@@ -190,13 +190,17 @@ def send_line(world: World, source_id: str, value: Any, unit: str = "F", *, at: 
     return world.kernel.ingest(source_id, zone_line(world.clock.now if at is None else at, value, unit))
 
 
-def build_world(db_path: str | Path, clock: FakeClock | None = None, ids: Ids = CANONICAL) -> World:
-    clock = clock or FakeClock()
-    adapters = {
+def world_adapters(ids: Ids = CANONICAL) -> dict:
+    """The two known sources' adapters, exactly as the operator installs them (same code and configuration, same fingerprints)."""
+    return {
         ids.adapter1: ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit),
         ids.adapter2: ZoneSensorAdapter(zones={"upstairs": ids.zone}, property=ids.temperature),
     }
-    kernel = EvidenceKernel(db_path, clock, adapters)
+
+
+def build_world(db_path: str | Path, clock: FakeClock | None = None, ids: Ids = CANONICAL) -> World:
+    clock = clock or FakeClock()
+    kernel = EvidenceKernel(db_path, clock, world_adapters(ids))
     world = World(kernel, ids, clock)
     kernel.register_resource(zone_spec(ids), actor="operator")
     for source_id, description in ((ids.s1, "synthetic thermostat"), (ids.s2, "synthetic zone sensor")):
