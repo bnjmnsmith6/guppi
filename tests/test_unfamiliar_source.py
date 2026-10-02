@@ -243,8 +243,9 @@ def test_FINDING_F2_the_silent_change_is_NOT_caught_where_values_stay_in_range(s
             admitted_wrong.append((s.n, s.age, c.dec_value(row["value"]), s.true_pct))
     idle = [s for s in _silent_samples() if s.state == "idle"]
     assert len(admitted_wrong) == len(idle) == 7, admitted_wrong
-    # ...and for a while it is the *current state*: right after frame 32's idle samples the compressor "draws 42 % of nameplate"
-    now = S.device_time(32, 1) + timedelta(seconds=1)
+    # ...and it is the *current state* a live consumer sees: right after frame 32 arrives the compressor "draws 42 % of nameplate".
+    # (Before CENTRAL CHANGE #1 this was masked as INVALID, by accident: frame 32's early invalid samples were ordered by receipt time.)
+    now = S.RECEIVED[32] + timedelta(seconds=1)
     p = s3.kernel.project(D1, "power_pct_of_nameplate", now=now)
     assert p.status is Status.KNOWN and p.estimate == Fraction(42) and p.estimate != next(s.true_pct for s in idle if (s.n, s.age) == (32, 1))
 
@@ -262,7 +263,6 @@ def test_every_other_property_survived_the_silent_change_untouched(s3):
 
 # ------------------------------------------------------------------ FINDING F3: a defect in the frozen kernel that only batched payloads expose
 
-@pytest.mark.xfail(strict=True, reason="FINDING F3: the frozen projection orders every invalid observation by receipt time, so one bad early sample in a batch hides its valid newer samples. Fixed by CENTRAL CHANGE #1; this marker is removed in that commit.")
 def test_FINDING_F3_one_bad_early_sample_in_a_batch_must_not_hide_its_valid_newer_samples(ready):
     """Single-claim payloads (the two known sources) cannot show this.  A CW-3 frame carries up to eight samples.  Here the OLDEST
     sample's voltage is out of range and the two NEWER ones are fine.  The freshest report is valid, so the state should be

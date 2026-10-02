@@ -6,8 +6,10 @@ about instant ``now``?"  It stores nothing and chooses no winner between sources
  1. Universe = observations derived at seq <= upto_seq.  Not the latest interpretation of their raw ->
     SUPERSEDED_INTERPRETATION; mapping not approved at upto_seq -> MAPPING_REVOKED; a claim its mapping was never
     authorised to make -> TARGET_NOT_AUTHORIZED (visible, but never influences status: an unauthorised write is not
-    that source's report about the target); effective time > now -> OBSERVED_AFTER_NOW.  (Effective time =
-    observed_at for valid rows, receipt time for invalid ones, whose own timestamp cannot be trusted.)
+    that source's report about the target); effective time > now -> OBSERVED_AFTER_NOW.  (Effective time = the
+    instant the observation claims, unless the timestamp is itself the defect - missing, zone-less or ahead of
+    receipt - in which case it is the receipt time.  An observation that is invalid for its *value* keeps its
+    claimed time, so a bad early sample in a batch cannot outrank the valid samples taken after it.)
  2. Per source, its latest report over ALL its rows (valid or not).  Older rows -> SUPERSEDED.
  3. If a source's latest report is entirely invalid it contributes nothing (LATEST_INVALID): an older valid
     reading must not mask a source that is now emitting garbage.  Exact repeats collapse (DUPLICATE).
@@ -38,6 +40,9 @@ from .contract import (
 )
 
 
+_TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
+
+
 @dataclass(frozen=True)
 class ObsRow:
     obs_id: int
@@ -54,8 +59,9 @@ class ObsRow:
 
     @property
     def effective_us(self) -> int:
-        # an invalid row's own timestamp is not trusted: order it by when we received it
-        return self.observed_at_us if (self.quality is Quality.VALID and self.observed_at_us is not None) else self.received_at_us
+        # Placed at the instant it claims, unless that claim is itself the defect; then the only trustworthy position is receipt.
+        trusted = self.observed_at_us is not None and not _TIME_DEFECTS.intersection(self.reasons)
+        return self.observed_at_us if trusted else self.received_at_us
 
 
 def _same(a: Any, b: Any) -> bool:

@@ -183,6 +183,29 @@ def test_a_source_correcting_itself_later_is_not_a_dispute(world):
     assert p.supporting == (r2.observation_ids[0],)
 
 
+# ------------------------------------------------------------------ where an invalid observation is placed in time (CENTRAL CHANGE #1)
+
+def test_a_value_invalid_late_arrival_is_placed_where_it_was_observed_not_where_it_arrived(world):
+    world.clock.advance(seconds=100)
+    newer = world.s1(temp_c=21.0)                                      # observed T0+100
+    world.clock.advance(seconds=10)
+    late = world.s1(temp_c=9999, at=T0)                                # an older reading, out of range, arriving 110 s late
+    p = conserved(world, world.temp())
+    assert p.status is Status.KNOWN and p.estimate == 21 and p.supporting == (newer.observation_ids[0],)
+    assert reasons_of(p)[late.observation_ids[0]] is Reason.SUPERSEDED
+
+
+@pytest.mark.parametrize("lines, expected", [
+    (b"1790877540,upstairs,9999,F\n1790877600,upstairs,75.2,F\n", Status.KNOWN),         # worst sample is the oldest: judged by the newest
+    (b"1790877540,upstairs,75.2,F\n1790877600,upstairs,9999,F\n", Status.INVALID),       # newest sample is bad: the source is currently bad
+    (b"1790877540,upstairs,75.2,F\n,upstairs,75.2,F\n", Status.INVALID),                 # a sample with no usable time can only be placed at receipt
+])
+def test_a_batch_is_judged_by_its_newest_sample_not_by_its_worst(world, lines, expected):
+    world.kernel.ingest(world.ids.s2, lines)
+    p = conserved(world, world.temp())
+    assert p.status is expected
+
+
 def test_boolean_disagreement_is_a_dispute_too(world):
     add_thermostat_clone(world, "tstat-b")
     send(world, world.ids.s1, fan_on=True)

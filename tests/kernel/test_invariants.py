@@ -150,7 +150,8 @@ def make_scenario(seed: int, ids):
             else:
                 payload = zone_line(at, fahrenheit(celsius), "F")
         receipt = world.kernel.ingest(source_id, payload)
-        events.append(Ev(source_id, valid, observed_us if valid else None, observed_us if valid else receipt_us,
+        trusted_time = valid or kind == "out_of_range"                       # invalid for its value, but the claimed time is sound
+        events.append(Ev(source_id, valid, observed_us if valid else None, observed_us if trusted_time else receipt_us,
                          value if valid else None, ttl, basis, receipt.observation_ids[0], receipt.raw_seq))
     return rng, world, events
 

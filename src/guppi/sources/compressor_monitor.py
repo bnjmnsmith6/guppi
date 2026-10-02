@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable
 
 from guppi.kernel.contract import Claim, ParsedPayload, PropertySpec, ResourceSpec, SourceMapping, TargetSpec
 
