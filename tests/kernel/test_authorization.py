@@ -265,3 +265,23 @@ def test_unverified_evidence_stops_blocking_only_when_its_verified_bounds_prove_
     rows = [_row(1, 0, verified=False, skew_s=old_skew_s), _row(2, newer_s, verified=True)]
     now = T0 + __import__("datetime").timedelta(seconds=now_s)
     assert _blocking(None, spec, rows, (), now=now, upto_seq=99, max_future_skew_us=300_000_000) == (False, blocks)
+
+
+def test_a_restored_derivation_is_bounded_by_the_skew_allowance_it_was_made_under(db_path, clock, ids):
+    """A lax kernel (2 h allowance) admitted a setpoint of 30 timed an hour after its receipt.  A strict kernel (300 s) cannot
+    vouch for it, so it stays unverified.  Later the strict kernel receives a verified 22, timed at its own receipt, 600 s after
+    the first.  That newer receipt does not prove the old claim superseded: under the allowance it was made under, the old claim
+    could be timed up to 2 h after its receipt, and once that time has come it is the newest word - unverified, so not actionable."""
+    from datetime import timedelta
+    from synthetic import build_world, world_adapters
+    world = build_world(db_path, clock, ids)
+    world.kernel.close()
+    first = clock.now
+    lax = EvidenceKernel(db_path, clock, world_adapters(ids), max_future_skew_s=7200)
+    lax.ingest(ids.s1, thermostat_payload(first + timedelta(hours=1), setpoint_c=30))
+    lax.close()
+    strict = EvidenceKernel(db_path, clock, world_adapters(ids))
+    clock.advance(seconds=600)
+    strict.ingest(ids.s1, thermostat_payload(clock.now, setpoint_c=22))
+    p = strict.project(ids.zone, ids.setpoint, now=first + timedelta(hours=1, minutes=1))
+    assert (p.estimate, p.actionable) == (30, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
