@@ -23,7 +23,7 @@ meaning; stale data appear current; or evidence loses provenance. (Report's stop
    kernel's data model invented an unfamiliar telemetry device and wrote its vendor spec, payloads and ground truth *outside* the
    repo. Only file names and hashes came back; they are in `s3-blind-manifest.sha256` (committed before this freeze). The implementer
    has not read the content. (Disclosure: the file list shows that two payloads have identical bytes, i.e. one is an exact retransmission.)
-3. **Freeze.** Tag `evidence-kernel-freeze` marks the kernel as it stood at the end of stage 1.
+3. **Freeze.** Commit `2c65b46` (tag `evidence-kernel-freeze`) marks the kernel as it stood at the end of stage 1. The tag exists in the original session's clone but could not be pushed (the cloud git proxy refused tag refs); recreate it with `git tag evidence-kernel-freeze 2c65b46`.
 4. **Stage 2 - accommodate S3.** Write an adapter, a mapping, fixtures and tests for S3, touching only `src/guppi/sources/` and `tests/`.
    Check: `git diff evidence-kernel-freeze -- src/guppi/kernel` must be empty.
    **If S3 cannot be accommodated without a kernel change, the change goes in a separate, labelled commit, gets a row in the ledger below,
@@ -199,8 +199,9 @@ ground truth also says `fault`/`lockout` where the spec says alarm/"call present
 python3 -m pip install pytest
 python3 -m pytest -q                                              # 489 passed, 1 xfailed
 for s in 0 1 2; do PYTHONHASHSEED=$s python3 -m pytest -q -p no:cacheprovider; done
-git diff --stat evidence-kernel-freeze -- src/guppi/kernel        # exactly one file: project.py (CENTRAL CHANGE #1)
-git log --oneline evidence-kernel-freeze^..                       # the story, in order
+git diff --stat 2c65b46 -- src/guppi/kernel                       # kernel vs its freeze: exactly one file, project.py (CENTRAL CHANGE #1)
+git tag evidence-kernel-freeze 2c65b46                            # optional: the tag was not pushed; this enables the one test that skips without it
+git log --oneline 2c65b46^..                                      # the story, in order
 sha256sum -c docs/experiments/s3-blind-manifest.sha256            # run inside tests/fixtures/s3: the blind materials are untouched
 ```
 Suggested reading order: this file, `src/guppi/kernel/project.py` (the rules are in its docstring), `tests/test_unfamiliar_source.py`,
