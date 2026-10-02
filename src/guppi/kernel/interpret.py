@@ -78,23 +78,27 @@ def _configuration(adapter: Any) -> dict:
     return state
 
 
-def module_sha256(adapter: Any) -> str:
-    """An adapter's identity: its class (module and qualified name), the source text of every module defining a class in its
-    hierarchy, and its configuration (every instance attribute, typed and in order).  A different class from the same module,
-    changed inherited code, or the same code configured differently (e.g. routing a zone to another resource) is a different
-    adapter, so it cannot inherit an approval it did not earn.  Configuration it cannot encode is refused (raises), never
-    skipped.  Not covered: helper modules the adapter merely imports, and module or class globals mutated at runtime."""
-    h = hashlib.sha256()
-    modules: list[str] = []
+def adapter_identity(adapter: Any) -> dict:
+    """What identifies an adapter version, as data the ledger records with every proposal: its class (module and qualified name)
+    and every class in its hierarchy, the sha256 of the source text of each module defining one, and its configuration (every
+    instance attribute, typed and in order).  Configuration it cannot encode is refused (raises), never skipped.  Not covered:
+    helper modules the adapter merely imports, and module or class globals mutated at runtime."""
+    classes: list[list[str]] = []
+    sources: dict[str, str] = {}
     for cls in type(adapter).__mro__:
         if cls is object or cls.__module__ in ("builtins", "typing", "abc"):
             continue
-        h.update(canon_json([cls.__module__, cls.__qualname__]))
-        if cls.__module__ not in modules:
-            modules.append(cls.__module__)
-            h.update(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8"))
-    h.update(json.dumps(_identity_value(_configuration(adapter)), separators=(",", ":"), ensure_ascii=True).encode("ascii"))
-    return h.hexdigest()
+        classes.append([cls.__module__, cls.__qualname__])
+        if cls.__module__ not in sources:
+            sources[cls.__module__] = hashlib.sha256(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8")).hexdigest()
+    return {"classes": classes, "module_source_sha256": sources, "configuration": _identity_value(_configuration(adapter))}
+
+
+def module_sha256(adapter: Any) -> str:
+    """An adapter version's immutable identifier: the sha256 of its identity (``adapter_identity``).  A different class from the
+    same module, changed inherited code, or the same code configured differently (e.g. routing a zone to another resource) is a
+    different adapter, so it cannot inherit an approval it did not earn."""
+    return hashlib.sha256(canon_json(adapter_identity(adapter))).hexdigest()
 
 
 @dataclass(frozen=True)

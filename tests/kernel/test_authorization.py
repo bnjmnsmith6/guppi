@@ -22,10 +22,12 @@ from dataclasses import replace
 import pytest
 
 from guppi.kernel import EvidenceKernel, Reason, Status
+from guppi.kernel.contract import canon_json
+from guppi.kernel.interpret import adapter_identity
 from guppi.sources.zone_sensor import ZoneSensorAdapter
 from guppi.kernel import SourceMapping
 from guppi.sources.thermostat import ThermostatAdapter
-from synthetic import T0, thermostat_cases, thermostat_mapping, thermostat_payload, zone_sensor_cases, zone_sensor_mapping
+from synthetic import T0, thermostat_cases, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping
 from test_startup_integrity import _append
 
 UNREADABLE = Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE
@@ -152,9 +154,21 @@ def upgraded(world, db_path):
     return world, adapters, old
 
 
+def test_the_ledger_records_each_adapter_versions_identity(upgraded, db_path):
+    world, adapters, old = upgraded
+    k = EvidenceKernel(db_path, world.clock, adapters)
+    versions = {(v["adapter_ref"], v["fingerprint"]): v for v in k.adapter_versions()}
+    for adapter in (adapters[world.ids.adapter1], adapters[world.ids.adapter2], old):
+        identity = adapter_identity(adapter)
+        entry = next(v for v in versions.values() if v["identity"] == identity)
+        assert entry["fingerprint"] == __import__("hashlib").sha256(canon_json(identity)).hexdigest()   # the identifier is the identity's hash
+
+
 def test_a_missing_version_leaves_only_its_own_history_unverified_and_blocks_only_where_it_could_matter(upgraded, db_path):
     world, adapters, old = upgraded
     k = EvidenceKernel(db_path, world.clock, adapters)
+    missing = [v for v in k.adapter_versions() if v["waiting_derivations"]]
+    assert [(v["adapter_ref"], v["installed"], v["archived"]) for v in missing] == [(world.ids.adapter2, False, False)]
     assert k.unverified_derivations()                                         # the old zone-sensor history
     t = k.project(world.ids.zone, world.ids.temperature, now=world.clock.now)
     assert (t.estimate, t.actionable, t.uncertainties) == (25, True, ())      # superseded by the newer, verified reading
@@ -162,6 +176,27 @@ def test_a_missing_version_leaves_only_its_own_history_unverified_and_blocks_onl
     before_revocation = next(e["seq"] for e in k.events("mapping_revoked")) - 1
     then = k.project(world.ids.zone, world.ids.temperature, now=T0, upto_seq=before_revocation)    # then, that history WAS the answer
     assert Reason.DERIVATION_UNVERIFIED in then.uncertainties and not then.actionable
+
+
+@pytest.mark.parametrize("how", ["at-open", "installed-later"])
+def test_restoring_the_archived_version_verifies_its_history(upgraded, db_path, how):
+    world, adapters, old = upgraded
+    if how == "at-open":
+        k = EvidenceKernel(db_path, world.clock, adapters, archived_adapters=[old])
+    else:
+        k = EvidenceKernel(db_path, world.clock, adapters)
+        assert k.install_archived_adapter(old) == next(v["fingerprint"] for v in k.adapter_versions() if v["identity"] == adapter_identity(old))
+    assert k.unverified_derivations() == []
+    assert all(v["waiting_derivations"] == 0 for v in k.adapter_versions())
+    assert k.project(world.ids.zone, world.ids.temperature, now=T0).actionable
+    assert k.rebuild_into(":memory:").unverified_derivations() == []          # the rebuilt kernel keeps the archive
+
+
+def test_an_archived_version_is_never_run_on_new_evidence(upgraded, db_path):
+    world, adapters, old = upgraded
+    k = EvidenceKernel(db_path, world.clock, {world.ids.adapter1: adapters[world.ids.adapter1]}, archived_adapters=[old])
+    receipt = k.ingest(world.ids.s2, zone_line(world.clock.now, "77", "F"))
+    assert receipt.reasons == (Reason.ADAPTER_UNAVAILABLE,)                    # archived for verification only
 
 
 def test_without_an_established_newer_reading_the_unverified_history_still_blocks(world, db_path):

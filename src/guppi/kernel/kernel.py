@@ -31,7 +31,7 @@ from .contract import (
     QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
-from .interpret import UNFINGERPRINTABLE, Candidate, Verdict, adapter_fingerprints, interpret_payload, module_sha256, run_conformance
+from .interpret import UNFINGERPRINTABLE, Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
 from .project import load_resources, project as _project
 
 
@@ -82,18 +82,24 @@ class _Replay:
 
 class EvidenceKernel:
     def __init__(self, db_path: str | Path, clock: Callable[[], datetime], adapters: Mapping[str, Adapter] | None = None,
-                 *, max_future_skew_s: int = 300):
+                 *, max_future_skew_s: int = 300, archived_adapters: Sequence[Adapter] = ()):
         """Open a ledger.  Refuses (LedgerTampered) a file that fails PRAGMA integrity_check, whose schema differs from the one this
         kernel installs, or whose hash chain is broken.  Then restores all derived state from the ledger's derivation records
         (DerivedStateMismatch if one is malformed, misplaced, or inconsistent with the evidence it names) and reconciles it: every
         derivation whose adapters are available is re-derived from the raw evidence and must equal its record
         (DerivedStateMismatch otherwise); the rest stay unverified - visible, but blocking action - until their adapters are
-        installed.  Nothing derived is read from the file except through a record that is re-derived before it is trusted."""
+        installed.  Nothing derived is read from the file except through a record that is re-derived before it is trusted.
+
+        ``archived_adapters``: older adapter versions kept so that history derived with them can still be re-derived (see
+        ``install_archived_adapter``).  They are matched by fingerprint and used only for that, never to interpret anything new."""
         self._conn = store.connect(db_path)
         self._clock = clock
         self._adapters: dict[str, Adapter] = dict(adapters or {})
         self._skew_us = max_future_skew_s * 1_000_000
         self._replay = _Replay()
+        self._archive: dict[str, Adapter] = {}
+        for archived in archived_adapters:
+            self._archive[self._fingerprint(archived)] = archived
         self._seen: dict[int, str] = {}              # seq -> row hash as verified when this process first read or wrote the row
         self._failed: Exception | None = None         # set when the ledger is found inconsistent while running: answer nothing more
         try:
@@ -125,14 +131,59 @@ class EvidenceKernel:
         not raises DerivedStateMismatch, and the kernel then refuses to answer or write (its ledger holds a false record)."""
         self._check_usable()
         self._adapters[adapter_ref] = adapter
-        if self._replay.pending:
-            try:
-                problems = self._reconcile()
-                if problems:
-                    raise store.DerivedStateMismatch(problems)
-            except store.StoreError as exc:
-                self._failed = exc
-                raise
+        self._reconcile_pending()
+
+    def install_archived_adapter(self, adapter: Adapter) -> str:
+        """Restore an older adapter version so that history derived with it can be re-derived, and return its fingerprint.
+
+        Retention: every adapter version an approved mapping pinned is identified, immutably, by its fingerprint, and the ledger
+        keeps its identity (``adapter_versions``): class, per-module source hashes and the full configuration.  Restoring it means
+        rebuilding that code with that configuration and supplying it here (or as ``archived_adapters`` at open).  It is matched
+        by fingerprint - anything else is simply never used - and serves only to verify history: it is never run on new evidence.
+        Derivations that reproduce become verified; one that does not stops the kernel, as with ``install_adapter``."""
+        self._check_usable()
+        fingerprint = self._fingerprint(adapter)
+        self._archive[fingerprint] = adapter
+        self._reconcile_pending()
+        return fingerprint
+
+    @staticmethod
+    def _fingerprint(adapter: Adapter) -> str:
+        try:
+            return module_sha256(adapter)
+        except Exception as exc:
+            raise GovernanceError(f"cannot fingerprint adapter: {exc}") from exc
+
+    def _reconcile_pending(self) -> None:
+        if not self._replay.pending:
+            return
+        try:
+            problems = self._reconcile()
+            if problems:
+                raise store.DerivedStateMismatch(problems)
+        except store.StoreError as exc:
+            self._failed = exc
+            raise
+
+    def adapter_versions(self) -> list[dict]:
+        """Every adapter version a proposal pinned: its reference, immutable fingerprint and the identity the ledger recorded,
+        whether it is available here (installed under its reference, or archived), and how many restored derivations are still
+        waiting for it.  A version that is missing leaves exactly those derivations unverified (DERIVATION_UNVERIFIED)."""
+        self._sync()
+        waiting: dict[tuple[str, str], int] = {}
+        for pending in self._replay.pending.values():
+            for ref, fp in pending.entry["fingerprints"].items():
+                if fp is not None:
+                    waiting[(ref, fp)] = waiting.get((ref, fp), 0) + 1
+        installed = adapter_fingerprints(self._adapters, [r[0] for r in self._conn.execute("SELECT DISTINCT adapter_ref FROM mapping")])
+        out: dict[tuple[str, str], dict] = {}
+        for mapping_id, ref, sha in self._conn.execute("SELECT mapping_id, adapter_ref, adapter_sha256 FROM mapping ORDER BY mapping_id"):
+            entry = out.setdefault((ref, sha), {
+                "adapter_ref": ref, "fingerprint": sha, "mapping_ids": [],
+                "identity": json.loads(store.read_verified(self._conn, mapping_id, self._seen.get(mapping_id))[4]).get("adapter_identity"),
+                "installed": installed.get(ref) == sha, "archived": sha in self._archive, "waiting_derivations": waiting.get((ref, sha), 0)})
+            entry["mapping_ids"].append(mapping_id)
+        return list(out.values())
 
     # ------------------------------------------------------------------ small helpers
 
@@ -282,12 +333,13 @@ class EvidenceKernel:
                 raise GovernanceError(f"revision {mapping.revision} of {mapping.source_id!r} schema {mapping.schema_version!r} already exists: "
                                       "a revision names one meaning, so a changed meaning needs a new revision")
         try:
+            identity = adapter_identity(adapter)
             sha = module_sha256(adapter)
         except Exception as exc:
             raise GovernanceError(f"cannot fingerprint adapter {mapping.adapter_ref!r}: {exc}") from exc
         with self._writing():
-            seq, at_us, body = self._event("mapping_proposed", {"actor": actor, "mapping": mapping_to_dict(mapping), "adapter_sha256": sha},
-                                           source_id=mapping.source_id)
+            seq, at_us, body = self._event("mapping_proposed", {"actor": actor, "mapping": mapping_to_dict(mapping), "adapter_sha256": sha,
+                                                                "adapter_identity": identity}, source_id=mapping.source_id)
             self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
         return seq
 
@@ -491,7 +543,7 @@ class EvidenceKernel:
         for (event, raw_seq), pending in sorted(self._replay.pending.items()):
             fingerprints = pending.entry["fingerprints"]
             source_id = self._conn.execute("SELECT source_id FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
-            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, archive or {})
+            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, {**self._archive, **(archive or {})})
             if missing:
                 if strict:
                     problems.append(f"raw {raw_seq} (record {pending.record_seq}): re-deriving it needs " + ", ".join(missing))
@@ -653,18 +705,20 @@ class EvidenceKernel:
         derivation allowed to stay unverified for want of its adapter).  All or nothing: on any problem nothing is kept (a target
         file this call created is removed) and DerivedStateMismatch lists every derivation it cannot reproduce.
         ``rebuild_into(':memory:')`` is a dry run.  It needs, for every adapter that actually ran, the same code and
-        configuration (same fingerprint): the installed one, or an older version passed in ``archived_adapters``.
+        configuration (same fingerprint): the installed one, or an older version archived here or passed in ``archived_adapters``.
 
         What it cannot check: the gate inputs a record carries are recorded by the kernel but, like every appended row, not
         authenticated.  A record claiming an adapter was absent reproduces (a forged one can suppress a reading, not invent one);
         one made under another skew setting reproduces but stays unverified if this kernel's setting would decide otherwise."""
         self._sync()
         created = str(db_path) != ":memory:" and not Path(db_path).exists()
-        other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000)
+        other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000,
+                               archived_adapters=list(self._archive.values()))
         try:
             if other.last_seq:
                 raise GovernanceError("rebuild target must be an empty database")
             archive = {fp: a for a in archived_adapters if (fp := adapter_fingerprints({"a": a}, ["a"])["a"]) not in (None, UNFINGERPRINTABLE)}
+            other._archive.update(archive)                                    # the rebuilt kernel keeps every version it was given
             with store.transaction(other._conn):
                 for row in self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger WHERE seq <= ? ORDER BY seq", (self._head[0],)).fetchall():
                     if self._seen.get(row[0]) != row[7]:
