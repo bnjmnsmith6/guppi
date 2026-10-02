@@ -10,7 +10,7 @@ Nothing here talks to a real device and nothing depends on an LLM.
 ```
 python3 -m pip install pytest      # the only dependency (dev only)
 python3 -m pytest -q               # deterministic: fake clock, fixed fixtures, seeded randomness
-python3 tools/mutation_check.py    # optional, ~15 min: breaks the code on purpose and checks the tests notice
+python3 tools/mutation_check.py    # optional, ~8 min on 4 CPUs: breaks the code on purpose and checks the tests notice
 ```
 
 Protocol, results and failed assumptions: `docs/experiments/01-evidence-contract.md`.

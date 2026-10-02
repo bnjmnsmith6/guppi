@@ -278,8 +278,8 @@ are the git-dependent tests): **59 mutants, 58 killed, 1 equivalent.**
 - **Round 1's mutant M26** ("time-defective rows keep their claimed time") **no longer exists.** Since F1 the projection never
   sees a defective claimed instant: the store leaves the interval empty for such rows. Every other round-1 mutant was re-targeted
   at the current code.
-- **The CW-3 adapter mutants mostly die by error, not by a specific assertion.** The shared onboarding fixture errors, which is
-  coarse but is a kill.
+- **Five of the eleven CW-3 adapter mutants (M27-M29, M31, M32) die by error, not by a specific assertion.** The shared
+  onboarding fixture fails, because approval refuses the mutated meaning. That is coarse, but it is a kill.
 - **Mutants are chosen, not exhaustive.** A kill shows that a test notices that break, not that coverage is complete.
 
 ## Why the kernel grew to about 1,500 lines, and what is unnecessary
@@ -365,7 +365,7 @@ triggers are dropped), `seq` as knowledge time, and the conservation check (it i
 python3 -m pyflakes src tests tools                                   # clean
 python3 -m pytest -q -p no:cacheprovider                              # 602 passed (0 skipped, 0 xfailed), ~40 s
 for s in 0 1 2; do PYTHONHASHSEED=$s python3 -m pytest -q -p no:cacheprovider; done   # 602 passed, each seed
-python3 tools/mutation_check.py --jobs 4                              # 59 mutants: 58 killed, 1 equivalent (M46); ~20 min on 4 CPUs
+python3 tools/mutation_check.py --jobs 4                              # 59 mutants: 58 killed, 1 equivalent (M46), exit 0; 7 min 53 s on 4 CPUs
 git diff --stat 2c65b46 -- src/guppi/kernel                           # see above
 # F3 generality, by hand: apply M25 in a scratch copy, then
 python3 -m pytest -q tests/kernel                                     # 22 kernel-only test cases fail (listed in the F3 section)
