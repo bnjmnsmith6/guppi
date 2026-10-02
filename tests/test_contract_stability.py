@@ -26,6 +26,8 @@ FIX = ROOT / "tests" / "fixtures" / "s3"
 MANIFEST = ROOT / "docs" / "experiments" / "s3-blind-manifest.sha256"
 LEDGER = ROOT / "docs" / "experiments" / "01-evidence-contract.md"
 FREEZE_TAG = "evidence-kernel-freeze"
+FREEZE_COMMIT = "2c65b46"                       # the same commit; the tag could not be pushed, the commit is in every full clone
+KERNEL_PATCH = ROOT / "docs" / "experiments" / "01-kernel-diff-since-freeze.patch"
 
 
 def test_the_vendors_materials_are_exactly_the_ones_hashed_before_the_freeze():
@@ -60,6 +62,14 @@ def test_the_kernel_differs_from_its_freeze_only_where_the_ledger_admits_it():
     changed |= now_files ^ frozen_files                                                    # added or removed kernel modules count too
     declared = {Path(p).name for p in _declared_central_changes()}
     assert changed == declared, f"kernel files changed since the freeze: {sorted(changed)}; the ledger declares: {sorted(declared)}"
+
+
+def test_the_committed_kernel_diff_is_exactly_the_kernel_diff_since_the_freeze():
+    """The reviewer's copy of every central change must be the real diff, not a summary of it."""
+    if shutil.which("git") is None or _git("cat-file", "-e", f"{FREEZE_COMMIT}^{{commit}}").returncode != 0:
+        pytest.skip("the freeze commit is not available in this checkout")
+    assert KERNEL_PATCH.read_text() == _git("diff", FREEZE_COMMIT, "--", "src/guppi/kernel").stdout, \
+        f"regenerate: git diff {FREEZE_COMMIT} -- src/guppi/kernel > {KERNEL_PATCH.relative_to(ROOT)}"
 
 
 def _executable_names_and_strings(tree: ast.AST):

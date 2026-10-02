@@ -371,6 +371,7 @@ def test_the_interval_projection_never_claims_more_than_every_consistent_world_s
             known_values = [v for a in answers if a["range"] and a["status"] == "known" for v in a["range"]]
             ctx = f"seed={seed} delta={delta} status={p.status.value} worlds={sorted(statuses)}"
             assert not p.actionable or p.status is Status.KNOWN, ctx
+            assert not (p.status is Status.KNOWN and Reason.FRESHNESS_UNCERTAIN in p.uncertainties), ctx     # never supports an answer
             if len(all_worlds) == 1:                                    # no bounded evidence: the exact rule table applies unchanged
                 assert p.status.value == answers[0]["status"] and not set(p.uncertainties) & {Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN}, ctx
             if p.actionable:                                            # every world agrees, with the projection, on a single answer
@@ -391,3 +392,40 @@ def test_the_interval_projection_never_claims_more_than_every_consistent_world_s
                 checked["uncertain_worlds"] += 1
         world.kernel.close()
     assert all(checked.values()), checked                                # each property was exercised, not vacuously true
+
+
+# ------------------------------------------------------------------ F3 generality: the CENTRAL CHANGE #1 rule with a batched source that is not the CW-3
+#
+# Rule: an observation is placed at the time it claims unless that time is itself the defect.  Nothing about it is specific to
+# one vendor; it only matters once a payload can carry several readings of one target, which the two original sources never did.
+
+def test_F3_generality_a_bad_early_sample_in_any_batch_does_not_hide_newer_good_ones(world):
+    onboard(world)
+    t = int(T0.timestamp())
+    bad, good = world.kernel.ingest("rel", f"9999,@{t - 60}\n21,@{t}".encode()).observation_ids
+    p = world.temp()
+    assert p.status is Status.KNOWN and p.estimate == 21 and p.actionable and dict(p.excluded)[bad] is Reason.SUPERSEDED
+
+
+def test_F3_generality_a_bad_newest_sample_still_withdraws_the_source(world):
+    onboard(world)
+    t = int(T0.timestamp())
+    world.kernel.ingest("rel", f"21,@{t - 60}\n9999,@{t}".encode())
+    p = world.temp()
+    assert p.status is Status.INVALID and Reason.LATEST_INVALID in p.reasons
+
+
+def test_F3_generality_a_sample_whose_time_is_the_defect_is_placed_at_receipt(world):
+    """Its claimed instant (an hour ahead of receipt) cannot be trusted, so it sits at receipt: newer than the good sample."""
+    onboard(world)
+    t = int(T0.timestamp())
+    world.kernel.ingest("rel", f"21,@{t - 60}\n22,@{t + 3600}".encode())
+    p = world.temp()
+    assert p.status is Status.INVALID and Reason.LATEST_INVALID in p.reasons
+
+
+def test_F3_generality_holds_for_a_clockless_batch_too(world):
+    onboard(world)
+    bad, good = world.kernel.ingest("rel", b"9999,60\n21,0").observation_ids
+    p = world.temp()
+    assert p.status is Status.KNOWN and p.estimate == 21 and dict(p.excluded)[bad] is Reason.SUPERSEDED
