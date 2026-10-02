@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -191,20 +191,64 @@ def test_while_a_device_clock_is_wrong_its_state_is_invalid_not_quietly_the_last
     assert other_device.status is Status.KNOWN                                                              # 2E90B4 is unaffected
 
 
+def _time_rows(kernel, raw_seq):
+    keys = ["property", "value", "observed_at_us", "earliest", "latest", "time_basis", "received", "quality"]
+    cur = kernel._conn.execute(
+        "SELECT o.property, o.value, o.observed_at_us, o.observed_earliest_us, o.observed_latest_us, o.time_basis, o.received_at_us, o.quality "
+        "FROM observation o WHERE o.raw_seq = ? AND o.interp_id = (SELECT MAX(interp_id) FROM interpretation WHERE raw_seq = o.raw_seq) "
+        "ORDER BY o.obs_id", (raw_seq,))
+    return [dict(zip(keys, r)) for r in cur]
+
+
+def _utc(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
 @pytest.mark.parametrize("n", S.NO_CLOCK)
-def test_frames_from_a_device_whose_clock_is_not_set_are_kept_but_carry_no_usable_time(s3, n):
-    """FINDING F1 (documented limit, pre-registered as P4).  The vendor says to anchor such samples to the receiver's own time of
-    receipt.  An adapter is a pure function of the payload and the contract never invents a time, so the evidence is preserved
-    but unusable.  Safe; but it is data the vendor says is good."""
-    assert reasons_in(s3.kernel, s3.raw[n]) == {(Reason.MISSING_TIMESTAMP.value,)}
-    assert S.rows_for(s3.kernel, s3.raw[n]), "the claims were stored, just not as admissible evidence"
+def test_F1_clockless_frames_are_usable_with_a_bounded_time_never_an_invented_instant(s3, n):
+    """F1 as approved (CENTRAL CHANGE #2).  Receipt time says when GUPPI observed the data; it bounds the event time but never
+    becomes it.  Each sample is 5 s x age before the frame's assembly, assembly was no later than receipt, and (by the vendor's
+    retransmission rules, declared in the mapping) no more than 120 s earlier."""
+    rows = _time_rows(s3.kernel, s3.raw[n])
+    received = c.to_us(S.RECEIVED[n])
+    assert rows and all(r["quality"] == "valid" and r["time_basis"] == "receipt_bounded" for r in rows)
+    assert all(r["observed_at_us"] is None for r in rows), "no physical event instant may be invented"
+    assert all(r["received"] == received for r in rows)
+    assert {r["latest"] for r in rows} <= {received - 5 * age * 1_000_000 for age in S.ages(n) + [0]}
+    assert all(r["earliest"] == r["latest"] - cw3.MAX_DELIVERY_DELAY_SECONDS * 1_000_000 for r in rows)
 
 
-@pytest.mark.xfail(strict=True, reason="FINDING F1: receipt-anchored relative time is not expressible in the frozen contract "
-                                       "(Adapter.parse sees only the payload; the contract never substitutes 'now'). A central change would be needed.")
-def test_vendor_sanctioned_receipt_anchoring_would_make_the_clockless_frame_usable(s3):
-    rows = S.rows_for(s3.kernel, s3.raw[24])
-    assert rows and all(r["quality"] == "valid" for r in rows)
+def test_F1_each_bounded_window_contains_the_true_sample_time_and_the_values_match_the_ground_truth(s3):
+    received = c.to_us(S.RECEIVED[24])
+    rows = _time_rows(s3.kernel, s3.raw[24])
+    for age, truth in zip(S.ages(24), S.GT[24]["samples"]):
+        sample = {r["property"]: r for r in rows if r["latest"] == received - 5 * age * 1_000_000}
+        assert sample["current_a"]["earliest"] <= c.to_us(_utc(truth["t_utc"])) <= sample["current_a"]["latest"]
+        assert c.dec_value(sample["current_a"]["value"]) == S.quantise(truth["compressor_current_a"], 100)
+        assert c.dec_value(sample["line_voltage_v"]["value"]) == S.quantise(truth["line_voltage_v"], 10)
+        assert c.dec_value(sample["discharge_temp_c"]["value"]) == S.quantise(truth["discharge_line_temp_c"], 2, -20)
+        assert c.dec_value(sample["power_w"]["value"]) == S.quantise(truth["compressor_power_w"], Fraction(1, 25))
+        assert c.dec_value(sample["state"]["value"]) == S.STATE_LABEL[truth["compressor_state"]]
+    starts = next(r for r in rows if r["property"] == "starts_total")
+    assert c.dec_value(starts["value"]) == S.GT[24]["compressor_starts_total"] and starts["latest"] == received
+
+
+def test_F1_after_a_clockless_frame_the_device_is_known_with_a_bounded_time_rather_than_invalid(s3):
+    p = s3.kernel.project(D2, "current_a", now=S.RECEIVED[24] + timedelta(seconds=60))
+    assert p.status is Status.KNOWN and p.estimate == Fraction(1317, 100) and p.actionable
+    assert p.uncertainties == (Reason.EVENT_TIME_BOUNDED,)
+    earliest, latest = p.observed_window
+    assert earliest < latest and earliest <= _utc(S.GT[24]["samples"][-1]["t_utc"]) <= latest
+
+
+def test_F1_without_a_declared_delivery_bound_the_same_frame_cannot_be_ordered_or_called_current():
+    """Remove the operator's 120 s assumption and the clockless frame's samples have no earliest possible time: they might be
+    older than frame 21's clocked readings.  The kernel refuses to pick, and nothing is actionable."""
+    world, receipts = S.onboarded_world()
+    S.release(world, receipts, max_delivery_delay_seconds=None)
+    p = world.kernel.project(D2, "current_a", now=S.RECEIVED[24] + timedelta(seconds=60))
+    assert p.status is Status.DISPUTED and not p.actionable
+    assert {Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.EVENT_TIME_BOUNDED} <= set(p.uncertainties)
 
 
 # ------------------------------------------------------------------ the silent change: what the kernel can and cannot catch
@@ -329,7 +373,8 @@ def test_a_saturated_pwr_is_a_lower_bound_so_it_is_withheld_not_guessed(ready):
 
 def test_tb_of_zero_means_the_clock_was_never_set_not_the_year_2016(ready):
     receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", "1"), ("FV", "10001"), ("TB", "00000000"), ("CY", "5000")], samples=[(1, sample())]))
-    assert reasons_in(ready, receipt.raw_seq) == {(Reason.MISSING_TIMESTAMP.value,)}
+    rows = _time_rows(ready, receipt.raw_seq)
+    assert rows and all(r["time_basis"] == "receipt_bounded" and r["observed_at_us"] is None and r["quality"] == "valid" for r in rows)
 
 
 def test_a_device_nobody_onboarded_cannot_write_to_anything(ready):

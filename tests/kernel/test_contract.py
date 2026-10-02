@@ -118,3 +118,24 @@ def test_declarations_survive_a_json_round_trip_exactly():
         "s", "1", "mod:Adapter", {("r", "temperature"): c.TargetSpec(
             {"degF": (Fraction(5, 9), Fraction(-160, 9)), "Cel": (Fraction(1), Fraction(0))}, 300, c.Basis.ESTIMATED)})
     assert c.canon_json(c.mapping_to_dict(mapping)) == c.canon_json(c.mapping_to_dict(c.mapping_from_dict(c.mapping_to_dict(mapping))))
+
+
+@pytest.mark.parametrize("delay", [-1, True, 1.5, "120"])
+def test_a_declared_delivery_bound_must_be_a_non_negative_whole_number_of_seconds(delay):
+    with pytest.raises(ValueError):
+        c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec()}, max_delivery_delay_seconds=delay)
+
+
+@pytest.mark.parametrize("delay", [None, 0, 120])
+def test_the_delivery_bound_survives_a_json_round_trip_and_older_declarations_mean_none(delay):
+    mapping = c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec()}, max_delivery_delay_seconds=delay)
+    assert c.mapping_from_dict(c.mapping_to_dict(mapping)) == mapping
+    legacy = c.mapping_to_dict(mapping)
+    del legacy["max_delivery_delay_seconds"]                           # a mapping recorded before F1 declared no bound
+    assert c.mapping_from_dict(legacy).max_delivery_delay_seconds is None
+
+
+def test_event_time_and_receipt_time_are_separate_fields_and_a_claim_may_carry_only_one_time_basis():
+    claim = c.Claim("r", "p", 1, None, None, None, before_receipt=timedelta(seconds=5))
+    assert claim.observed_at is None and claim.before_receipt == timedelta(seconds=5)
+    assert {b.value for b in c.TimeBasis} == {"device_clock", "receipt_bounded", "none"}

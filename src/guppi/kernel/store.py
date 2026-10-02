@@ -23,7 +23,7 @@ from typing import Iterator
 
 from .contract import canon_json
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2: observations carry event-time bounds, a time basis and uncertainties
 GENESIS = "0" * 64
 
 LEDGER_KINDS = (
@@ -95,11 +95,15 @@ CREATE TABLE observation(               -- typed claims; quality is judged by th
     property        TEXT    NOT NULL,
     value           TEXT    NOT NULL,
     unit            TEXT,
-    observed_at_us  INTEGER,
+    observed_at_us  INTEGER,                 -- the instant the source's clock claimed, if any (kept even when it is the defect)
     observed_at_raw TEXT,
-    received_at_us  INTEGER NOT NULL,
+    observed_earliest_us INTEGER,            -- admissible event-time bounds: equal for a device-clock instant; NULL earliest = unbounded
+    observed_latest_us   INTEGER,
+    time_basis      TEXT    NOT NULL CHECK (time_basis IN ('device_clock', 'receipt_bounded', 'none')),
+    received_at_us  INTEGER NOT NULL,        -- ingestion time on GUPPI's own clock: when GUPPI observed the data, not when it happened
     quality         TEXT    NOT NULL CHECK (quality IN ('valid', 'invalid')),
     reasons         TEXT    NOT NULL,
+    uncertainties   TEXT    NOT NULL,
     ttl_seconds     INTEGER NOT NULL,
     basis           TEXT    NOT NULL
 );

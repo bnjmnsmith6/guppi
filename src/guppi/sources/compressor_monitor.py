@@ -11,9 +11,11 @@ Written *after* the kernel was frozen, from the vendor spec alone.  Everything h
 * the firmware version: ``FV = major*10000 + minor*100 + patch``; the vendor guarantees minor/patch releases do not
   change encodings, so the adapter reports the *major* number as the schema version.
 
-What this adapter deliberately does NOT do (and why it matters for the experiment): it cannot anchor a frame that has no
-``TB`` to the moment of receipt, because an adapter is a pure function of the payload and the contract never invents a time.
-Such samples are emitted with no timestamp and are stored as invalid evidence.
+Frames without a device clock (``TB`` omitted, or ``TB=00000000`` from firmware before 1.2.0): the vendor says to anchor
+them to the receiver's time of receipt.  The adapter states only what the frame establishes - each sample is ``5 s * age``
+older than the frame's assembly, and assembly was no later than receipt - via ``Claim.before_receipt``.  The kernel bounds
+the event time with its own receipt clock; nobody turns it into an instant.  How much earlier than receipt assembly may have
+been is bounded by the vendor's retransmission rules (section 9), declared in the mapping as ``max_delivery_delay_seconds``.
 """
 from __future__ import annotations
 
@@ -31,6 +33,9 @@ RESOURCE_PREFIX = "hvac.compressor."
 CW_EPOCH = datetime(2016, 7, 1, tzinfo=timezone.utc)
 TICK_SECONDS = 5
 PWR_SATURATED = 255
+# Vendor section 9: a frame is retransmitted at most 3 times, 30 s apart, then discarded, so the last transmission leaves the
+# device no later than 90 s after assembly.  30 s is added for transit.  This is an operator assumption recorded in the mapping.
+MAX_DELIVERY_DELAY_SECONDS = 120
 
 STATES = ("idle", "starting", "running", "call_without_current", "alarm")
 ALARMS = ("sensor_fault", "overcurrent", "locked_rotor", "low_line_voltage", "high_line_voltage")
@@ -142,10 +147,11 @@ class CompressorMonitorAdapter:
             if int(tb_text, 16) != 0:
                 frame_time = CW_EPOCH + timedelta(seconds=int(tb_text, 16))
 
-        def stamp(age: int = 0) -> tuple[datetime | None, str]:
-            if frame_time is None:
-                return None, f"no TB in frame (age={age} ticks); the vendor says to anchor to receipt time"
-            return frame_time - timedelta(seconds=TICK_SECONDS * age), f"TB={tb_text}-{TICK_SECONDS}*{age}"
+        def stamp(age: int = 0) -> tuple[datetime | None, timedelta | None, str]:
+            offset = timedelta(seconds=TICK_SECONDS * age)
+            if frame_time is None:            # no device clock: only "this long before assembly", and assembly <= receipt
+                return None, offset, f"no TB; {TICK_SECONDS}*{age} s before frame assembly; assembly not after receipt"
+            return frame_time - offset, None, f"TB={tb_text}-{TICK_SECONDS}*{age}"
 
         claims: list[Claim] = []
         unmapped: dict[str, Any] = {k: v for k, v in header.items() if k not in self._HEADER_KEYS}
@@ -153,8 +159,8 @@ class CompressorMonitorAdapter:
             unmapped["HW"] = header["HW"]                 # documented, but there is nothing in the household model for it
 
         def add(prop: str, value: Any, unit: str | None, age: int = 0) -> None:
-            when, raw = stamp(age)
-            claims.append(Claim(resource, prop, value, unit, when, raw))
+            when, before_receipt, raw = stamp(age)
+            claims.append(Claim(resource, prop, value, unit, when, raw, before_receipt=before_receipt))
 
         if "CY" in header:
             add("starts_total", _count(header["CY"]), "count")
@@ -213,7 +219,7 @@ def resource_spec(device_id: str) -> ResourceSpec:
 
 
 def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str = ADAPTER_REF, source_id: str = SOURCE_ID,
-            power_w_per_count: Fraction | int = 25) -> SourceMapping:
+            power_w_per_count: Fraction | int = 25, max_delivery_delay_seconds: int | None = MAX_DELIVERY_DELAY_SECONDS) -> SourceMapping:
     """What the fields of one firmware generation mean, for the named devices only (the allow-list)."""
     if schema_version not in ("1", "2"):
         raise ValueError("this vendor document defines firmware generations 1 and 2")
@@ -231,4 +237,4 @@ def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str 
         per_device["power_pct_of_nameplate"] = TargetSpec({"PWR_count": (1, 0)})        # 1 % of NP per count
         per_device["nameplate_input_w"] = TargetSpec({"W": (1, 0)})
     targets = {(resource_id(device), prop): target for device in device_ids for prop, target in per_device.items()}
-    return SourceMapping(source_id, schema_version, adapter_ref, targets)
+    return SourceMapping(source_id, schema_version, adapter_ref, targets, max_delivery_delay_seconds=max_delivery_delay_seconds)

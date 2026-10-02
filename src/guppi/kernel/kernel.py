@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -27,7 +27,8 @@ def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
     h = hashlib.sha256()
     for c in cases:
         h.update(canon_json([hashlib.sha256(c.payload).hexdigest(), to_us(c.received_at),
-                             [[e.resource_id, e.property, str(e.value), to_us(e.observed_at)] for e in c.expect]]))
+                             [[e.resource_id, e.property, str(e.value), None if e.observed_at is None else to_us(e.observed_at),
+                               None if e.before_receipt is None else e.before_receipt // timedelta(microseconds=1)] for e in c.expect]]))
     return h.hexdigest()
 
 
@@ -265,9 +266,12 @@ class EvidenceKernel:
         for d in verdict.observations:
             obs = self._conn.execute(
                 "INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, observed_at_us, "
-                "observed_at_raw, received_at_us, quality, reasons, ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, reasons, uncertainties, ttl_seconds, basis) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (interp_id, raw_seq, event_seq, source_id, verdict.mapping_id, d.resource_id, d.property, d.value_text, d.unit, d.observed_at_us,
-                 d.observed_at_raw, received_us, d.quality.value, canon_json([r.value for r in d.reasons]).decode("ascii"), d.ttl_seconds, d.basis.value))
+                 d.observed_at_raw, d.observed_earliest_us, d.observed_latest_us, d.time_basis.value, received_us, d.quality.value,
+                 canon_json([r.value for r in d.reasons]).decode("ascii"), canon_json([r.value for r in d.uncertainties]).decode("ascii"),
+                 d.ttl_seconds, d.basis.value))
             obs_ids.append(obs.lastrowid)
         return verdict, obs_ids
 

@@ -14,14 +14,16 @@ import inspect
 import math
 import sys
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Sequence
 
 from .contract import (
     Adapter, Basis, Claim, ConformanceCase, Disposition, PropertySpec, Quality, Reason,
-    ResourceSpec, SourceMapping, ValueType, canon_json, dec_value, enc_value, to_fraction, to_us,
+    ResourceSpec, SourceMapping, TimeBasis, ValueType, canon_json, dec_value, enc_value, to_fraction, to_us,
 )
+
+_ONE_US = timedelta(microseconds=1)
 
 MAX_CLAIMS_PER_PAYLOAD = 256
 
@@ -52,6 +54,10 @@ class ObservationDraft:
     reasons: tuple[Reason, ...]
     ttl_seconds: int
     basis: Basis
+    observed_earliest_us: int | None = None
+    observed_latest_us: int | None = None
+    time_basis: TimeBasis = TimeBasis.NONE
+    uncertainties: tuple[Reason, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -116,18 +122,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
         reasons.append(Reason.TARGET_NOT_AUTHORIZED)
         target = spec = None
 
-    observed_at_us: int | None = None
-    if claim.observed_at is None:
-        reasons.append(Reason.MISSING_TIMESTAMP)                     # never substituted with "now"
-    elif claim.observed_at.utcoffset() is None:
-        reasons.append(Reason.TIMESTAMP_NAIVE)
+    # Event time.  Three cases, never mixed: an instant on the source's clock; a bound derived from GUPPI's own receipt
+    # clock when the source can only say "this long before you received it"; or nothing usable (never replaced by "now").
+    observed_at_us = earliest = latest = None
+    time_basis = TimeBasis.NONE
+    uncertainties: list[Reason] = []
+    if claim.observed_at is not None:
+        if claim.observed_at.utcoffset() is None:
+            reasons.append(Reason.TIMESTAMP_NAIVE)
+        else:
+            observed_at_us = to_us(claim.observed_at)
+            if observed_at_us > received_us + max_future_skew_us:
+                reasons.append(Reason.TIMESTAMP_AHEAD_OF_RECEIPT)    # also what epoch-milliseconds-read-as-seconds looks like
+            else:
+                time_basis, earliest, latest = TimeBasis.DEVICE_CLOCK, observed_at_us, observed_at_us
+    elif claim.before_receipt is not None:
+        offset_us = claim.before_receipt // _ONE_US
+        if offset_us < 0:
+            reasons.append(Reason.TIMESTAMP_AHEAD_OF_RECEIPT)        # "after it was received" is not a possible event time
+        else:
+            time_basis, latest = TimeBasis.RECEIPT_BOUNDED, received_us - offset_us     # cannot have happened later than this
+            if mapping.max_delivery_delay_seconds is not None:                          # nor (if the source bounds its delivery) earlier than this
+                earliest = latest - mapping.max_delivery_delay_seconds * 1_000_000
+            uncertainties.append(Reason.EVENT_TIME_BOUNDED)
     else:
-        observed_at_us = to_us(claim.observed_at)
-        if observed_at_us > received_us + max_future_skew_us:
-            reasons.append(Reason.TIMESTAMP_AHEAD_OF_RECEIPT)        # also what epoch-milliseconds-read-as-seconds looks like
+        reasons.append(Reason.MISSING_TIMESTAMP)
     raw_time = claim.observed_at_raw
     if raw_time is None and claim.observed_at is not None:
         raw_time = claim.observed_at.isoformat()
+    if raw_time is None and claim.before_receipt is not None:
+        raw_time = f"{claim.before_receipt} before receipt"
 
     canonical = None
     if spec is not None and target is not None:
@@ -147,6 +171,7 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
         observed_at_us=observed_at_us, observed_at_raw=raw_time,
         quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
         ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
+        observed_earliest_us=earliest, observed_latest_us=latest, time_basis=time_basis, uncertainties=tuple(uncertainties),
     )
 
 
@@ -162,6 +187,8 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
             return False
         if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
             return False
+        if c.before_receipt is not None and (not isinstance(c.before_receipt, timedelta) or c.observed_at is not None):
+            return False                                     # one time basis per claim, never both
     return True
 
 
@@ -257,9 +284,12 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
             if draft.quality is Quality.INVALID:
                 failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
             else:
-                got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.observed_at_us))
-        want = [(e.resource_id, e.property, _canonical_expected(e.value), to_us(e.observed_at)) for e in case.expect]
-        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3])            # noqa: E731
+                got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.time_basis.value, draft.observed_latest_us))
+        want = [(e.resource_id, e.property, _canonical_expected(e.value),
+                 TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
+                 to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
+                for e in case.expect]
+        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
         if sorted(got, key=key) != sorted(want, key=key):
             failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
     return failures

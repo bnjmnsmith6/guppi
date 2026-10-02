@@ -104,10 +104,10 @@ def register_everything(kernel: EvidenceKernel) -> None:
         kernel.register_resource(cw3.resource_spec(device), actor="operator")
 
 
-def approve_both_versions(kernel: EvidenceKernel) -> dict[str, int]:
+def approve_both_versions(kernel: EvidenceKernel, **mapping_options: Any) -> dict[str, int]:
     ids = {}
     for version, cases in (("1", (6, 8, 12, 27)), ("2", (19,))):
-        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES), actor="operator")
+        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES, **mapping_options), actor="operator")
         kernel.approve_mapping(mapping_id, actor="operator",
                                rationale=f"firmware generation {version} reproduces independently measured values (frames {list(cases)})",
                                cases=[conformance_case(n, version) for n in cases])
@@ -137,12 +137,12 @@ def onboarded_world(prelude=None, db_path: str = ":memory:") -> tuple[World, dic
     return world, replay_traffic(world.kernel, world.clock)
 
 
-def release(world: World, receipts: dict[int, Any]) -> dict[str, int]:
+def release(world: World, receipts: dict[int, Any], **mapping_options: Any) -> dict[str, int]:
     """Establish meaning explicitly, then release the quarantined traffic with a recorded reinterpret."""
     kernel = world.kernel
     register_everything(kernel)
     world.clock.set(RECEIVED[35] + timedelta(minutes=30))
-    mapping_ids = approve_both_versions(kernel)
+    mapping_ids = approve_both_versions(kernel, **mapping_options)
     kernel.reinterpret(sorted(r.raw_seq for r in receipts.values()), actor="operator")
     return mapping_ids
 

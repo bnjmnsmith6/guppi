@@ -170,6 +170,8 @@ def check_invariants(world, p):
         assert p.supporting == () and p.conflicting == () and p.agreeing_sources == 0
     ledger = {r[0] for r in world.kernel._conn.execute("SELECT obs_id FROM observation")}
     assert set(p.bucket_ids()) <= ledger                                                           # every cited id exists
+    assert p.uncertainties == ()                                                                   # every time here is an instant (F1 adds nothing)
+    assert p.actionable == (p.status is Status.KNOWN)
 
 
 @pytest.mark.parametrize("chunk", range(10))

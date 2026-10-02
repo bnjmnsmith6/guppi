@@ -53,6 +53,13 @@ class Status(str, enum.Enum):
     UNKNOWN = "unknown"      # nothing admissible has ever been observed
 
 
+class TimeBasis(str, enum.Enum):
+    """How an observation's *event* time is known.  Ingestion (receipt) time is always known and is a different thing."""
+    DEVICE_CLOCK = "device_clock"          # the source stated an instant on its own clock
+    RECEIPT_BOUNDED = "receipt_bounded"    # the source could only say how long before receipt; GUPPI bounds it with its own receipt clock
+    NONE = "none"                          # no usable event time (the observation is invalid)
+
+
 class Quality(str, enum.Enum):
     VALID = "valid"
     INVALID = "invalid"
@@ -105,6 +112,10 @@ class Reason(str, enum.Enum):
     INVALID = "invalid"
     UNDECLARED_TARGET = "undeclared_target"
     QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE = "quarantined_payloads_from_mapped_source"
+    FRESHNESS_UNCERTAIN = "freshness_uncertain"          # also an exclusion: might still be within its validity window, might not
+    # -- uncertainty: carried in StateProjection.uncertainties when an answer rests on something not fully established
+    EVENT_TIME_BOUNDED = "event_time_bounded"            # the event time is an interval derived from receipt, not an instant
+    ORDER_UNCERTAIN = "order_uncertain"                  # which of a source's disagreeing reports is newest cannot be established
 
 
 class GovernanceError(Exception):
@@ -131,8 +142,12 @@ class Claim:
     property: str
     value: Any
     unit: str | None = None
-    observed_at: datetime | None = None      # timezone-aware, or None when the source gave no usable time
+    observed_at: datetime | None = None      # timezone-aware instant on the source's clock, or None when it has none
     observed_at_raw: str | None = None       # the time exactly as the source wrote it, for audit
+    # A source without a usable clock may say only "this happened at least this long before you received it" (e.g. a sample's
+    # age within a batch).  The kernel then bounds the event time with its own receipt clock; it never turns that into an instant.
+    # At most one of observed_at / before_receipt may be given.
+    before_receipt: timedelta | None = None
 
 
 @dataclass(frozen=True)
@@ -242,12 +257,18 @@ class SourceMapping:
     schema_version: str
     adapter_ref: str
     targets: Mapping[tuple[str, str], TargetSpec]
+    # Longest the source can take to deliver a payload after assembling it.  Only with this declared can a receipt-bounded
+    # event time have a lower bound; without it the earliest possible time is unknown, so such evidence is never certainly fresh.
+    max_delivery_delay_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if not (self.source_id and self.schema_version and self.adapter_ref):
             raise ValueError("source_id, schema_version and adapter_ref are required")
         if not self.targets:
             raise ValueError("a mapping must target at least one (resource, property)")
+        d = self.max_delivery_delay_seconds
+        if d is not None and (not isinstance(d, int) or isinstance(d, bool) or d < 0):
+            raise ValueError("max_delivery_delay_seconds must be a non-negative int or None")
 
 
 @dataclass(frozen=True)
@@ -255,7 +276,8 @@ class ExpectedObservation:
     resource_id: str
     property: str
     value: Any                   # canonical value: Fraction | bool | str
-    observed_at: datetime
+    observed_at: datetime | None           # the instant, for a source with a clock
+    before_receipt: timedelta | None = None  # or, for a source without one, how long before receipt
 
 
 @dataclass(frozen=True)
@@ -281,11 +303,14 @@ class StateProjection:
     supporting: tuple[int, ...]               # observation ids
     conflicting: tuple[int, ...]
     excluded: tuple[tuple[int, Reason], ...]
-    last_observed: tuple[Any, datetime, Fraction] | None    # (value, observed_at, age_seconds) - STALE only
+    last_observed: tuple[Any, datetime, Fraction] | None    # (value, latest possible event time, minimum age in s) - STALE only
     reasons: tuple[Reason, ...]
     quarantined_raw_seqs: tuple[int, ...]
     now: datetime
     upto_seq: int
+    uncertainties: tuple[Reason, ...] = ()
+    observed_window: tuple[datetime | None, datetime] | None = None   # (earliest, latest) possible event time of the evidence relied on
+    actionable: bool = False     # KNOWN and free of any uncertainty that blocks action; necessary (not sufficient) for later authorisation
 
     def bucket_ids(self) -> list[int]:
         return sorted([*self.supporting, *self.conflicting, *(i for i, _ in self.excluded)])
@@ -409,9 +434,11 @@ def target_from_dict(d: Mapping[str, Any]) -> TargetSpec:
 
 def mapping_to_dict(m: SourceMapping) -> dict:
     return {"source_id": m.source_id, "schema_version": m.schema_version, "adapter_ref": m.adapter_ref,
+            "max_delivery_delay_seconds": m.max_delivery_delay_seconds,
             "targets": [{"resource_id": r, "property": p, **target_to_dict(t)} for (r, p), t in sorted(m.targets.items())]}
 
 
 def mapping_from_dict(d: Mapping[str, Any]) -> SourceMapping:
     return SourceMapping(d["source_id"], d["schema_version"], d["adapter_ref"],
-                         {(t["resource_id"], t["property"]): target_from_dict(t) for t in d["targets"]})
+                         {(t["resource_id"], t["property"]): target_from_dict(t) for t in d["targets"]},
+                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"))
