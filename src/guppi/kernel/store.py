@@ -34,7 +34,8 @@ from typing import Iterator
 
 from .contract import canon_json
 
-SCHEMA_VERSION = 4          # 2: event-time bounds; 3: the value as reported; 4: only the ledger is persisted, with derivation records
+SCHEMA_VERSION = 5          # 2: event-time bounds; 3: the value as reported; 4: only the ledger is persisted, with derivation records;
+                            # 5: boolean / enum values validated per value, code tables, adapter identity recorded at proposal
 GENESIS = "0" * 64
 
 LEDGER_KINDS = (
@@ -86,6 +87,7 @@ CREATE TEMP TABLE mapping_status(
     mapping_id INTEGER NOT NULL REFERENCES mapping(mapping_id),
     at_seq     INTEGER NOT NULL,
     status     TEXT    NOT NULL CHECK (status IN ('proposed', 'approved', 'revoked')),
+    validated  TEXT,                         -- approved: per boolean / enum target, the values its evidence validated (JSON)
     PRIMARY KEY (mapping_id, at_seq)
 );
 CREATE TEMP TABLE interpretation(            -- the derivation "activity" (PROV-lite): what was decided about a raw, by which mapping

@@ -575,7 +575,7 @@ class OddAdapter:
             return ParsedPayload([Claim(self.zone, self.prop, _Opaque(), None, T0, "T0")])
         if payload == b"bad-text":
             return ParsedPayload([Claim(self.zone, self.prop, True, None, T0, "\ud800")])
-        return ParsedPayload([Claim(self.zone, self.prop, False, None, T0, "T0")])
+        return ParsedPayload([Claim(self.zone, self.prop, payload == b"on", None, T0, "T0")])
 
 
 def _odd(world):
@@ -585,8 +585,9 @@ def _odd(world):
     k.install_adapter("odd@1", OddAdapter(ids.zone, ids.fan_on, "x"))
     k.register_source("odd", "misbehaving adapter", actor="operator")
     mapping_id = k.propose_mapping(SourceMapping("odd", "1", "odd@1", {(ids.zone, ids.fan_on): TargetSpec({})}), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[ConformanceCase(b"ok", T0, (ExpectedObservation(ids.zone, ids.fan_on, False, T0),),
-                                                                                       provenance="looked at the fan")])
+    k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[ConformanceCase(payload, T0, (ExpectedObservation(ids.zone, ids.fan_on, state, T0),),
+                                                                                       provenance="looked at the fan")
+                                                                       for payload, state in ((b"ok", False), (b"on", True))])
     return k
 
 

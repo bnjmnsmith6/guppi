@@ -18,14 +18,14 @@ import pytest
 
 from guppi.kernel import ConformanceCase, ConformanceFailure, Disposition, GovernanceError, Reason, Status, TargetSpec
 from guppi.kernel.contract import dec_value
-from synthetic import T0, thermostat_case, thermostat_mapping, zone_line, zone_sensor_case, zone_sensor_cases, zone_sensor_mapping
+from synthetic import T0, thermostat_case, thermostat_cases, thermostat_mapping, zone_line, zone_sensor_case, zone_sensor_cases, zone_sensor_mapping
 
 
 def remap(world, key, **changes):
     """Replace an approved mapping with its next revision (revoke, propose, approve): the only way meaning changes."""
     k = world.kernel
     mapping = {"s1": thermostat_mapping, "s2": zone_sensor_mapping}[key](world.ids)
-    cases = changes.pop("cases", None) or {"s1": lambda i: [thermostat_case(i)], "s2": zone_sensor_cases}[key](world.ids)
+    cases = changes.pop("cases", None) or {"s1": thermostat_cases, "s2": zone_sensor_cases}[key](world.ids)
     k.revoke_mapping(world.mapping_ids[key], actor="operator", rationale="superseded by a new revision")
     mapping_id = k.propose_mapping(replace(mapping, revision=changes.pop("revision", 2), **changes), actor="operator")
     k.approve_mapping(mapping_id, actor="operator", rationale="re-validated", cases=cases)
@@ -81,7 +81,7 @@ def test_approval_requires_the_provenance_of_the_independent_values(world, prove
     mapping_id = k.propose_mapping(replace(thermostat_mapping(world.ids), revision=2), actor="operator")
     events_before = len(k.events())
     with pytest.raises(GovernanceError, match="provenance"):
-        k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[replace(thermostat_case(world.ids), provenance=provenance)])
+        k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[replace(c, provenance=provenance) for c in thermostat_cases(world.ids)])
     assert k.mapping_status(mapping_id) == "proposed" and len(k.events()) == events_before
 
 

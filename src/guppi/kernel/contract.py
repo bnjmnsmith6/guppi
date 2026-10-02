@@ -102,6 +102,7 @@ class Reason(str, enum.Enum):
     VALUE_NOT_FINITE = "value_not_finite"
     VALUE_OUT_OF_RANGE = "value_out_of_range"
     ENUM_NOT_ALLOWED = "enum_not_allowed"
+    CODE_NOT_IN_TABLE = "code_not_in_table"              # a device code the mapping's (versioned) code table does not define
     # -- projection-level: why an observation sits in the "excluded" bucket, or a note on the result
     SUPERSEDED = "superseded"
     SUPERSEDED_INTERPRETATION = "superseded_interpretation"
@@ -119,6 +120,7 @@ class Reason(str, enum.Enum):
     ORDER_UNCERTAIN = "order_uncertain"                  # which of a source's disagreeing reports is newest cannot be established
     MEANING_UNCORROBORATED = "meaning_uncorroborated"    # the source reported it; nothing independent confirms what it physically means
     DERIVATION_UNVERIFIED = "derivation_unverified"      # restored from a ledger record this process has not re-derived from the evidence
+    VALUE_NOT_VALIDATED = "value_not_validated"          # a boolean or enum value the approval's independent evidence never exercised
 
 
 class GovernanceError(Exception):
@@ -190,6 +192,10 @@ class PropertySpec:
     enum_values: tuple[str, ...] = ()
     tolerance: Fraction = Fraction(0)        # two numeric claims "agree" iff max - min <= tolerance
     max_ttl_seconds: int = 300               # evidence older than this is stale; a mapping may only shorten it
+    # Enum meanings that can influence a consequential decision: approving a mapping for this property needs independent
+    # evidence for each of them that the mapping can produce.  None (the default) means every meaning does.  Both states of a
+    # boolean always do.  A meaning outside this set that the evidence never exercised is accepted but stays VALUE_NOT_VALIDATED.
+    consequential_values: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "value_type", ValueType(self.value_type))
@@ -211,6 +217,20 @@ class PropertySpec:
             raise ValueError("only number properties carry a unit or bounds")
         if self.value_type is not ValueType.ENUM and self.enum_values:
             raise ValueError("only enum properties carry enum_values")
+        if self.consequential_values is not None:
+            object.__setattr__(self, "consequential_values", tuple(self.consequential_values))
+            if self.value_type is not ValueType.ENUM:
+                raise ValueError("only enum properties carry consequential_values (both boolean states always are)")
+            if not set(self.consequential_values) <= set(self.enum_values):
+                raise ValueError("consequential_values must be enum values")
+
+    def consequential(self) -> frozenset:
+        """The values whose meaning approval must establish with independent evidence."""
+        if self.value_type is ValueType.BOOLEAN:
+            return frozenset({True, False})
+        if self.value_type is ValueType.ENUM:
+            return frozenset(self.enum_values if self.consequential_values is None else self.consequential_values)
+        return frozenset()
 
 
 @dataclass(frozen=True)
@@ -238,6 +258,10 @@ class TargetSpec:
     # changed silently before).  Its observations are stored as the source reported them, marked MEANING_UNCORROBORATED,
     # and never make an answer actionable unless an agreeing source without this mark supports the same answer.
     requires_corroboration: bool = False
+    # For an enum target whose source reports finite, documented device codes: wire code (as text) -> enum label.  Decoding is
+    # then reviewable, versioned data in the mapping (like a unit conversion), each code is validated on its own, and a code the
+    # table does not define is stored as invalid (CODE_NOT_IN_TABLE) rather than guessed.
+    codes: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "basis", Basis(self.basis))
@@ -253,6 +277,10 @@ class TargetSpec:
             raise ValueError("ttl_seconds must be a positive int or None")
         if not isinstance(self.requires_corroboration, bool):
             raise ValueError("requires_corroboration must be a bool")
+        codes = dict(self.codes)
+        if not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in codes.items()):
+            raise ValueError("codes maps non-empty code text to a non-empty label")
+        object.__setattr__(self, "codes", codes)
 
 
 @dataclass(frozen=True)
@@ -434,6 +462,7 @@ def property_to_dict(p: PropertySpec) -> dict:
         "value_type": p.value_type.value, "canonical_unit": p.canonical_unit,
         "lo": None if p.lo is None else str(p.lo), "hi": None if p.hi is None else str(p.hi),
         "enum_values": list(p.enum_values), "tolerance": str(p.tolerance), "max_ttl_seconds": p.max_ttl_seconds,
+        "consequential_values": None if p.consequential_values is None else list(p.consequential_values),
     }
 
 
@@ -442,6 +471,7 @@ def property_from_dict(d: Mapping[str, Any]) -> PropertySpec:
         value_type=ValueType(d["value_type"]), canonical_unit=d["canonical_unit"],
         lo=None if d["lo"] is None else Fraction(d["lo"]), hi=None if d["hi"] is None else Fraction(d["hi"]),
         enum_values=tuple(d["enum_values"]), tolerance=Fraction(d["tolerance"]), max_ttl_seconds=d["max_ttl_seconds"],
+        consequential_values=d.get("consequential_values"),
     )
 
 
@@ -457,12 +487,13 @@ def resource_from_dict(d: Mapping[str, Any]) -> ResourceSpec:
 
 def target_to_dict(t: TargetSpec) -> dict:
     return {"accepted_units": {u: [str(s), str(o)] for u, (s, o) in sorted(t.accepted_units.items())},
-            "ttl_seconds": t.ttl_seconds, "basis": t.basis.value, "requires_corroboration": t.requires_corroboration}
+            "ttl_seconds": t.ttl_seconds, "basis": t.basis.value, "requires_corroboration": t.requires_corroboration,
+            "codes": dict(sorted(t.codes.items()))}
 
 
 def target_from_dict(d: Mapping[str, Any]) -> TargetSpec:
     return TargetSpec({u: (Fraction(s), Fraction(o)) for u, (s, o) in d["accepted_units"].items()},
-                      d["ttl_seconds"], Basis(d["basis"]), d.get("requires_corroboration", False))
+                      d["ttl_seconds"], Basis(d["basis"]), d.get("requires_corroboration", False), d.get("codes", {}))
 
 
 def mapping_to_dict(m: SourceMapping) -> dict:

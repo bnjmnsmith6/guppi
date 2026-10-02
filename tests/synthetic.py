@@ -115,6 +115,16 @@ def thermostat_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
     ), provenance="reference thermometer beside the thermostat (synthetic)")
 
 
+def thermostat_cases(ids: Ids, at: datetime = T0) -> list[ConformanceCase]:
+    """The fan is a boolean: each of its two states is a meaning of its own, so each needs independently known values."""
+    fan_running = ConformanceCase(thermostat_payload(at, fan_on=True), at, (
+        ExpectedObservation(ids.zone, ids.temperature, Fraction(49, 2), at),
+        ExpectedObservation(ids.zone, ids.setpoint, 22, at),
+        ExpectedObservation(ids.zone, ids.fan_on, True, at),
+    ), provenance="reference thermometer beside the thermostat; fan heard running (synthetic)")
+    return [thermostat_case(ids, at), fan_running]
+
+
 def zone_sensor_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
     """75.2 F is exactly 24 C."""
     return ConformanceCase(zone_line(at, "75.2", "F"), at, (ExpectedObservation(ids.zone, ids.temperature, 24, at),), provenance="reference thermometer beside the zone sensor (synthetic)")
@@ -155,7 +165,7 @@ def add_thermostat_clone(world: World, source_id: str) -> int:
     k.install_adapter(ref, ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
     k.register_source(source_id, "synthetic thermostat clone", actor="operator")
     mapping_id = k.propose_mapping(SourceMapping(source_id, "1", ref, thermostat_mapping(ids).targets), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="same device model as the reference thermostat", cases=[thermostat_case(ids)])
+    k.approve_mapping(mapping_id, actor="operator", rationale="same device model as the reference thermostat", cases=thermostat_cases(ids))
     return mapping_id
 
 
@@ -191,7 +201,7 @@ def build_world(db_path: str | Path, clock: FakeClock | None = None, ids: Ids = 
     kernel.register_resource(zone_spec(ids), actor="operator")
     for source_id, description in ((ids.s1, "synthetic thermostat"), (ids.s2, "synthetic zone sensor")):
         kernel.register_source(source_id, description, actor="operator")
-    for key, mapping, cases in (("s1", thermostat_mapping(ids), [thermostat_case(ids)]), ("s2", zone_sensor_mapping(ids), zone_sensor_cases(ids))):
+    for key, mapping, cases in (("s1", thermostat_mapping(ids), thermostat_cases(ids)), ("s2", zone_sensor_mapping(ids), zone_sensor_cases(ids))):
         mapping_id = kernel.propose_mapping(mapping, actor="operator")
         kernel.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=cases)
         world.mapping_ids[key] = mapping_id

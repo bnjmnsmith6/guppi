@@ -41,7 +41,7 @@ def _seed_every_table(conn):
         conn.execute("INSERT INTO resource VALUES ('r', ?, '{}')", (s,))
         conn.execute("INSERT INTO source VALUES ('s', ?, 'd')", (s,))
         conn.execute("INSERT INTO mapping VALUES (?, 's', '1', 'a', 'h', '{}')", (s,))
-        conn.execute("INSERT INTO mapping_status VALUES (?, ?, 'proposed')", (s, s))
+        conn.execute("INSERT INTO mapping_status VALUES (?, ?, 'proposed', NULL)", (s, s))
         conn.execute("INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped, verified) "
                      "VALUES (?, ?, ?, 'h', 'interpreted', '[]', NULL, '{}', 1)", (s, s, s))
         conn.execute("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, "
@@ -136,13 +136,13 @@ def test_insert_or_replace_is_blocked_by_the_seq_guard_even_if_recursive_trigger
 
 def test_foreign_keys_are_enforced_among_derived_tables(conn):
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO mapping_status VALUES (12345, 1, 'proposed')")         # no such mapping
+        conn.execute("INSERT INTO mapping_status VALUES (12345, 1, 'proposed', NULL)")         # no such mapping
 
 
 def test_mapping_status_vocabulary_is_closed(conn):
     s = _seed_every_table(conn)
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO mapping_status VALUES (?, ?, 'trusted')", (s, s + 1))
+        conn.execute("INSERT INTO mapping_status VALUES (?, ?, 'trusted', NULL)", (s, s + 1))
 
 
 def test_a_failed_transaction_leaves_no_trace(conn):

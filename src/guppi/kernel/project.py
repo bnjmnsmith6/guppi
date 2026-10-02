@@ -60,7 +60,8 @@ from .contract import (
 
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
-_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED})
+_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
+                            Reason.VALUE_NOT_VALIDATED})
 
 
 @dataclass(frozen=True)
@@ -136,10 +137,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             uncertain.update(r.uncertainties)
             if r.source_id in order_uncertain_sources:
                 uncertain.add(Reason.ORDER_UNCERTAIN)
-        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning is not in question corroborates it
-            questioned = {r.source_id for r in basis_rows if Reason.MEANING_UNCORROBORATED in r.uncertainties}
-            if any(r.source_id not in questioned for r in basis_rows):
-                uncertain.discard(Reason.MEANING_UNCORROBORATED)
+        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning or value is not in question corroborates it
+            for mark in (Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED):
+                questioned = {r.source_id for r in basis_rows if mark in r.uncertainties}
+                if any(r.source_id not in questioned for r in basis_rows):
+                    uncertain.discard(mark)
         uncertainties = tuple(u for u in Reason if u in uncertain)           # stable order
         window = None
         if basis_rows:

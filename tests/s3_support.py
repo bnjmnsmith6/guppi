@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from guppi.kernel import ConformanceCase, EvidenceKernel, ExpectedObservation
-from guppi.kernel.contract import to_us
+from guppi.kernel.contract import dec_value, to_us
 from guppi.sources import compressor_monitor as cw3
 from synthetic import FakeClock, World, build_world
 
@@ -113,12 +113,44 @@ def register_everything(kernel: EvidenceKernel) -> None:
 # approved yet: their claims are kept, as unauthorised.  Only 7C41D9 ever ran firmware 2, so that meaning is approved for it alone.
 UNVALIDATED = {"1": ("alarm_cause", "reset_reason"), "2": ("alarm_cause", "reset_reason", "nameplate_input_w")}
 DEVICES_BY_VERSION = {"1": DEVICES, "2": ("7C41D9",)}
+# Every compressor state can influence a consequential decision, so each decoded state code needs independent evidence, for
+# each compressor.  The measured frames show 2E90B4 idle (0) and running (2) under firmware 1, and 7C41D9 only running (2),
+# under either firmware.  Starting (1), lockout (3) and fault (7) are documented but never measured, so they are not decoded:
+# frames carrying them keep the code, stored as invalid.
+EVIDENCED_STATE_CODES = {"1": {"7C41D9": {"state": (2,)}, "2E90B4": {"state": (0, 2)}}, "2": {"7C41D9": {"state": (2,)}}}
+CODE_OF = {prop: {label: code for code, label in table.items()}
+           for prop, table in (("state", cw3.STATE_CODES), ("alarm_cause", cw3.ALARM_CODES), ("reset_reason", cw3.RESET_CODES))}
+
+
+def as_reported(prop: str, value: Any) -> Any:
+    """What the frame carries for a value: the device's code for an enumerated property (stored as reported when not decoded)."""
+    return Fraction(CODE_OF[prop][value]) if prop in CODE_OF else value
+
+
+def decodes(n: int, version: str, prop: str, label: Any) -> bool:
+    """Whether the approved mapping decodes this value for frame n's device: only state codes with measured evidence are."""
+    if prop != "state":
+        return True
+    return CODE_OF["state"][label] in EVIDENCED_STATE_CODES[version].get(GT[n]["device_id"], {}).get("state", ())
+
+
+def undecoded_codes(n: int, version: str) -> set[Fraction]:
+    """The state codes frame n carries that its device's code table does not decode."""
+    labels = {STATE_LABEL[s["compressor_state"]] for s in GT[n]["samples"]}
+    return {as_reported("state", label) for label in labels if not decodes(n, version, "state", label)}
+
+
+def kept_undecoded(row: dict, n: int, version: str) -> bool:
+    """A state claim whose code has no measured evidence for this device: kept as reported, invalid, reason code_not_in_table."""
+    return row["property"] == "state" and json.loads(row["reasons"])[-1:] == ["code_not_in_table"] and \
+        dec_value(row["value"]) in undecoded_codes(n, version)
 
 
 def approve_both_versions(kernel: EvidenceKernel, **mapping_options: Any) -> dict[str, int]:
     ids = {}
     for version, cases in (("1", (6, 8, 12, 27)), ("2", (19,))):
-        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES_BY_VERSION[version], omit=UNVALIDATED[version], **mapping_options), actor="operator")
+        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES_BY_VERSION[version], omit=UNVALIDATED[version],
+                                                        codes=EVIDENCED_STATE_CODES[version], **mapping_options), actor="operator")
         kernel.approve_mapping(mapping_id, actor="operator",
                                rationale=f"firmware generation {version} reproduces independently measured values (frames {list(cases)})",
                                cases=[conformance_case(n, version) for n in cases])

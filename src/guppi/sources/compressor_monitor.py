@@ -9,7 +9,10 @@ Written *after* the kernel was frozen, from the vendor spec alone.  Everything h
   (``TD: count/2 - 20 degC``, ``PWR: 25 W per count`` for firmware 1.x and ``1 % of nameplate per count`` for 2.x).
   Scaling is therefore reviewable, versioned data in the ledger, not buried in code;
 * the firmware version: ``FV = major*10000 + minor*100 + patch``; the vendor guarantees minor/patch releases do not
-  change encodings, so the adapter reports the *major* number as the schema version.
+  change encodings, so the adapter reports the *major* number as the schema version;
+* enumerations (``RS`` state, ``FC`` alarm cause, ``RR`` reset reason) are finite, documented device codes.  The adapter
+  reports the code as sent; the mapping's versioned code table says what each code means, so each code's meaning is reviewed
+  and validated on its own, and a code the table does not define is kept, never guessed.
 
 Frames without a device clock (``TB`` omitted, or ``TB=00000000`` from firmware before 1.2.0): the vendor says to anchor
 them to the receiver's time of receipt.  The adapter states only what the frame establishes - each sample is ``5 s * age``
@@ -26,10 +29,10 @@ meaning for a stretch of receipt time ("watts", or "unknown": map everything els
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from guppi.kernel.contract import Claim, ParsedPayload, PropertySpec, ResourceSpec, SourceMapping, TargetSpec
 
@@ -46,9 +49,11 @@ MAX_DELIVERY_DELAY_SECONDS = 120
 STATES = ("idle", "starting", "running", "call_without_current", "alarm")
 ALARMS = ("sensor_fault", "overcurrent", "locked_rotor", "low_line_voltage", "high_line_voltage")
 RESETS = ("power_on", "watchdog", "firmware_update", "brown_out")
-_STATE_CODES = {0: STATES[0], 1: STATES[1], 2: STATES[2], 3: STATES[3], 7: STATES[4]}
-_ALARM_CODES = {1: ALARMS[0], 2: ALARMS[1], 3: ALARMS[2], 4: ALARMS[3], 5: ALARMS[4]}
-_RESET_CODES = {0: RESETS[0], 1: RESETS[1], 2: RESETS[2], 3: RESETS[3]}
+# The vendor's code tables (TS-DOC-0412 Rev. E).  They go into the mapping as data; see ``mapping(codes=...)``.
+STATE_CODES = {0: STATES[0], 1: STATES[1], 2: STATES[2], 3: STATES[3], 7: STATES[4]}
+ALARM_CODES = {1: ALARMS[0], 2: ALARMS[1], 3: ALARMS[2], 4: ALARMS[3], 5: ALARMS[4]}
+RESET_CODES = {0: RESETS[0], 1: RESETS[1], 2: RESETS[2], 3: RESETS[3]}
+_TABLES = {"state": STATE_CODES, "alarm_cause": ALARM_CODES, "reset_reason": RESET_CODES}
 
 
 # --------------------------------------------------------------------------- wire format
@@ -117,9 +122,9 @@ def _count(text: str) -> Any:
     return Fraction(int(text)) if text.isdigit() else text
 
 
-def _label(table: dict[int, str], text: str) -> str:
-    """Enumeration code -> label; unknown or unassigned codes become a label outside the enumeration (flagged invalid by the kernel)."""
-    return table.get(int(text), f"unassigned_{text}") if text.isdigit() else f"malformed_{text}"
+def _code(text: str) -> int | str:
+    """A device code as sent: its number, or the text itself if it is not one (the mapping's code table decides what it means)."""
+    return int(text) if text.isdigit() else text
 
 
 # --------------------------------------------------------------------------- the adapter
@@ -180,15 +185,15 @@ class CompressorMonitorAdapter:
         if "NP" in header:
             add("nameplate_input_w", _count(header["NP"]), "W")
         if "RR" in header:
-            add("reset_reason", _label(_RESET_CODES, header["RR"]), None)
+            add("reset_reason", _code(header["RR"]), None)
 
         power_prop = "power_w" if major == 1 else self.v2_power_property
         for age, sample in frame.samples:
             for key, text in sample.items():
                 if key == "RS":
-                    add("state", _label(_STATE_CODES, text), None, age)
+                    add("state", _code(text), None, age)
                 elif key == "FC":
-                    add("alarm_cause", _label(_ALARM_CODES, text), None, age)
+                    add("alarm_cause", _code(text), None, age)
                 elif key == "PWR":
                     if text == str(PWR_SATURATED):        # "255 = saturated": a lower bound, not a reading. Say so; do not guess.
                         unmapped.setdefault("PWR_saturated_at_age", []).append(age)
@@ -234,7 +239,8 @@ def resource_spec(device_id: str) -> ResourceSpec:
 def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str = ADAPTER_REF, source_id: str = SOURCE_ID,
             power_w_per_count: Fraction | int = 25, max_delivery_delay_seconds: int | None = MAX_DELIVERY_DELAY_SECONDS,
             pwr: str = "as_documented", revision: int = 1, valid_from: datetime | None = None,
-            valid_until: datetime | None = None, omit: Iterable[str] = ()) -> SourceMapping:
+            valid_until: datetime | None = None, omit: Iterable[str] = (),
+            codes: Mapping[str, Mapping[str, Iterable[int]]] | None = None) -> SourceMapping:
     """What the fields of one firmware generation mean, for the named devices only (the allow-list).
 
     ``pwr``: "as_documented" (25 W per count for 1.x, 1 % of nameplate per count for 2.x), "watts" (2.x only: 1 W per count,
@@ -242,13 +248,17 @@ def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str 
     "unknown" (PWR is left out of the allow-list, so its claims are kept but authorise nothing).
     ``omit``: properties left out of the allow-list, e.g. because no independently measured frame can validate them yet
     (approval requires every target to be exercised); their claims are kept, stored as unauthorised.
+    ``codes``: per device and enumerated property, which of the vendor's documented codes this mapping decodes (default: all of
+    them).  Approval needs independent evidence, for each device, of every decoded code whose meaning can influence a
+    consequential decision, so a mapping decodes only the codes its evidence covers; any other code is kept, stored as invalid
+    (``code_not_in_table``).
     """
     if schema_version not in ("1", "2"):
         raise ValueError("this vendor document defines firmware generations 1 and 2")
     if pwr not in ("as_documented", "watts", "unknown") or (pwr == "watts" and schema_version != "2"):
         raise ValueError("pwr must be as_documented, unknown, or (for firmware 2.x) watts")
     per_device: dict[str, TargetSpec] = {
-        "state": TargetSpec({}), "alarm_cause": TargetSpec({}), "reset_reason": TargetSpec({}),
+        **{prop: TargetSpec({}, codes={str(code): label for code, label in table.items()}) for prop, table in _TABLES.items()},
         "current_a": TargetSpec({"IC_count": (Fraction(1, 100), 0)}),                    # 10 mA per count
         "line_voltage_v": TargetSpec({"VL_count": (Fraction(1, 10), 0)}),               # 0.1 V per count
         "discharge_temp_c": TargetSpec({"TD_count": (Fraction(1, 2), -20)}),            # degC = count/2 - 20
@@ -264,9 +274,17 @@ def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str 
         per_device["power_w"] = TargetSpec({"PWR_count": (1, 0)}, **uncorroborated)                     # 1 W per count
     if schema_version == "2":
         per_device["nameplate_input_w"] = TargetSpec({"W": (1, 0)})
+    codes = {device: dict(per_prop) for device, per_prop in (codes or {}).items()}
+    if not set(codes) <= set(device_ids) or any(not set(selected) <= set(_TABLES.get(prop, ())) for per_prop in codes.values()
+                                                 for prop, selected in per_prop.items()):
+        raise ValueError("codes may select only documented codes of the enumerated properties of the named devices")
     omit = set(omit)
     if not omit <= set(per_device):
         raise ValueError(f"cannot omit properties this generation does not define: {sorted(omit - set(per_device))}")
-    targets = {(resource_id(device), prop): target for device in device_ids for prop, target in per_device.items() if prop not in omit}
+    def narrowed(device: str, prop: str, target: TargetSpec) -> TargetSpec:
+        selected = codes.get(device, {}).get(prop)
+        return target if selected is None else replace(target, codes={str(code): _TABLES[prop][code] for code in selected})
+    targets = {(resource_id(device), prop): narrowed(device, prop, target)
+               for device in device_ids for prop, target in per_device.items() if prop not in omit}
     return SourceMapping(source_id, schema_version, adapter_ref, targets, max_delivery_delay_seconds=max_delivery_delay_seconds,
                          revision=revision, valid_from=valid_from, valid_until=valid_until)

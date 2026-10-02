@@ -205,12 +205,18 @@ class EvidenceKernel:
         return load_resources(self._conn, upto)
 
     def _approved_candidates(self, source_id: str, upto: int = _NOW) -> list[Candidate]:
-        """The mappings approved for a source as of ledger position ``upto`` (governance is replayed bitemporally)."""
+        """The mappings approved for a source as of ledger position ``upto`` (governance is replayed bitemporally), each with
+        the boolean and enum values its approval's evidence validated."""
         out = []
         for mapping_id, spec, sha in self._conn.execute("SELECT mapping_id, spec, adapter_sha256 FROM mapping WHERE source_id = ? AND mapping_id <= ? "
                                                         "ORDER BY mapping_id", (source_id, upto)):
-            if self._status(mapping_id, upto) == "approved":
-                out.append(Candidate(mapping_id, mapping_from_dict(json.loads(spec)), sha))
+            row = self._conn.execute("SELECT status, validated FROM mapping_status WHERE mapping_id = ? AND at_seq <= ? ORDER BY at_seq DESC LIMIT 1",
+                                     (mapping_id, upto)).fetchone()
+            if row and row[0] == "approved":
+                mapping = mapping_from_dict(json.loads(spec))
+                recorded = json.loads(row[1])
+                validated = {t: frozenset(recorded.get(f"{t[0]}.{t[1]}", ())) for t in mapping.targets}
+                out.append(Candidate(mapping_id, mapping, sha, validated))
         return out
 
     @staticmethod
@@ -266,6 +272,11 @@ class EvidenceKernel:
                 raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
             if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                 raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
+            if target.codes and spec.value_type is not ValueType.ENUM:
+                raise GovernanceError(f"target {rid}.{prop}: only enum targets carry a code table")
+            unknown = sorted(set(target.codes.values()) - set(spec.enum_values))
+            if unknown:
+                raise GovernanceError(f"target {rid}.{prop}: the code table decodes to {unknown}, which the property does not define")
         for (other_spec,) in self._conn.execute("SELECT spec FROM mapping WHERE source_id = ? AND schema_version = ?", (mapping.source_id, mapping.schema_version)):
             if mapping_from_dict(json.loads(other_spec)).revision == mapping.revision:
                 raise GovernanceError(f"revision {mapping.revision} of {mapping.source_id!r} schema {mapping.schema_version!r} already exists: "
@@ -413,9 +424,12 @@ class EvidenceKernel:
             self._conn.execute("INSERT INTO mapping(mapping_id, source_id, schema_version, adapter_ref, adapter_sha256, spec) VALUES (?,?,?,?,?,?)",
                                (seq, m["source_id"], m["schema_version"], m["adapter_ref"], data["adapter_sha256"], canon_json(m).decode("ascii")))
             self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?, 'proposed')", (seq, seq))
-        elif kind in ("mapping_approved", "mapping_revoked"):
-            self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?,?)",
-                               (data["mapping_id"], seq, "approved" if kind == "mapping_approved" else "revoked"))
+        elif kind == "mapping_approved":
+            validated = {t: c["validated"] for t, c in data["coverage"].items() if "validated" in c}
+            self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status, validated) VALUES (?,?, 'approved', ?)",
+                               (data["mapping_id"], seq, canon_json(validated).decode("ascii")))
+        elif kind == "mapping_revoked":
+            self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?, 'revoked')", (data["mapping_id"], seq))
         elif kind == "reinterpret" and replay is not None:
             replay.reinterprets[seq] = (list(data["raw_seqs"]), data["mapping_id"])
         elif kind == "derivation":

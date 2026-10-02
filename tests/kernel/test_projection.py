@@ -358,11 +358,12 @@ def test_enumerations_follow_the_same_rules_and_off_is_a_value(db_path):
     clock = FakeClock()
     k = EvidenceKernel(db_path, clock, {"mode@1": ModeAdapter()})
     k.register_resource(ResourceSpec("dev.hvac", "hvac", "HVAC", {"mode": PropertySpec("enum", enum_values=("off", "cool", "heat"), max_ttl_seconds=60)}), actor="op")
-    case = ConformanceCase(b"mode=off;t=1790877600", T0, (ExpectedObservation("dev.hvac", "mode", "off", T0),), provenance="observed at the unit (synthetic)")
+    cases = [ConformanceCase(f"mode={m};t=1790877600".encode(), T0, (ExpectedObservation("dev.hvac", "mode", m, T0),), provenance="observed at the unit (synthetic)")
+             for m in ("off", "cool", "heat")]                                                    # every meaning needs its own evidence
     for source in ("m1", "m2"):
         k.register_source(source, "mode source", actor="op")
         mapping = k.propose_mapping(SourceMapping(source, "1", "mode@1", {("dev.hvac", "mode"): TargetSpec({})}), actor="op")
-        k.approve_mapping(mapping, actor="op", rationale="ok", cases=[case])
+        k.approve_mapping(mapping, actor="op", rationale="ok", cases=cases)
     k.ingest("m1", b"mode=off;t=1790877600")
     p = k.project("dev.hvac", "mode", now=T0)
     assert p.status is Status.KNOWN and p.estimate == "off"                                       # 'off' is a value, not an absence

@@ -99,10 +99,11 @@ def module_sha256(adapter: Any) -> str:
 
 @dataclass(frozen=True)
 class Candidate:
-    """An approved mapping the kernel may try for a payload."""
+    """An approved mapping the kernel may try for a payload, with the boolean and enum values its approval validated."""
     mapping_id: int
     mapping: SourceMapping
     pinned_sha256: str
+    validated: Mapping[tuple[str, str], frozenset[str]] = field(default_factory=dict)    # target -> validated value keys
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
             reasons.append(Reason.VALUE_TYPE_MISMATCH)
             return reasons, None
         return reasons, value
+    if target.codes:                                         # a documented device code, decoded by the mapping's table
+        key = code_key(value)
+        if key is None:
+            reasons.append(Reason.VALUE_TYPE_MISMATCH)
+            return reasons, None
+        if key not in target.codes:
+            reasons.append(Reason.CODE_NOT_IN_TABLE)
+            return reasons, None
+        value = target.codes[key]
     if not isinstance(value, str):
         reasons.append(Reason.VALUE_TYPE_MISMATCH)
         return reasons, None
@@ -176,9 +186,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
     return reasons, value
 
 
+def code_key(value: Any) -> str | None:
+    """A device code as the key of a mapping's code table: an int or a string, never a bool."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return str(value)
+    return value if isinstance(value, str) and value else None
+
+
+def validated_key(value: Any, canonical: Any, target) -> str:
+    """What approval validates for a boolean or enum target, and what ingest compares with it: the device code itself when the
+    mapping decodes codes (each code is its own meaning), otherwise the value's canonical encoding."""
+    return code_key(value) if target.codes else enc_value(canonical)
+
+
 def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str, ResourceSpec],
-                   received_us: int, max_future_skew_us: int) -> ObservationDraft:
-    """Judge one claim.  Never raises for any ``Claim`` content; every defect becomes a reason code."""
+                   received_us: int, max_future_skew_us: int,
+                   validated: Mapping[tuple[str, str], frozenset[str]] | None = None) -> ObservationDraft:
+    """Judge one claim.  Never raises for any ``Claim`` content; every defect becomes a reason code.  ``validated`` (from the
+    mapping's approval) marks a boolean or enum value its evidence never exercised as VALUE_NOT_VALIDATED; None skips that
+    check (conformance itself, which is what establishes the validated values)."""
     reasons: list[Reason] = []
     target = mapping.targets.get((claim.resource_id, claim.property))
     resource = resources.get(claim.resource_id)
@@ -229,6 +257,9 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
         unit_out = spec.canonical_unit
         if target.requires_corroboration:
             uncertainties.append(Reason.MEANING_UNCORROBORATED)
+        if validated is not None and spec.value_type is not ValueType.NUMBER and \
+                validated_key(claim.value, canonical, target) not in validated.get((claim.resource_id, claim.property), frozenset()):
+            uncertainties.append(Reason.VALUE_NOT_VALIDATED)        # trusted only once independent evidence exercised it
     else:
         value_text = enc_value(claim.value)
         unit_out = claim.unit
@@ -325,7 +356,7 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
     except Exception:
         return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
 
-    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us) for c in claims)   # gate 6
+    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us, cand.validated) for c in claims)   # gate 6
     return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
 
 
@@ -344,10 +375,15 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
     in the allow-list, and every accepted unit of a numeric target, must be exercised by reproduced values - for a unit that
     converts with an offset, two distinct values (one reading cannot fix both scale and offset); for a purely scaled unit, a
     non-zero value (zero checks no scale).  Approving a target nothing exercised would establish a meaning nothing checked.
-    Not covered: a boolean or enum target needs only one exercised value, so values never seen are trusted on the adapter's word.
+    A boolean target needs both states exercised.  An enum target needs every meaning that can influence a consequential
+    decision (``PropertySpec.consequential``) that the mapping can produce: each such code of its code table, or each such label.
+    The coverage map records, per boolean or enum target, exactly which values were validated; at ingest any other value is
+    marked VALUE_NOT_VALIDATED and authorises nothing - approval of a value is never inferred from a correctly decoded example.
     """
     failures: list[str] = []
     exercised: dict[tuple[str, str], dict[str, list[Any]]] = {}          # target -> unit -> reported values reproduced
+    validated: dict[tuple[str, str], set[str]] = {}                      # boolean / enum target -> validated value keys
+    meanings: dict[tuple[str, str], set[Any]] = {}                       # boolean / enum target -> canonical values reproduced
     used_by: dict[tuple[str, str], set[int]] = {}                        # target -> indices of the cases that exercised it
     for n, case in enumerate(cases):
         tag = f"case {n}"
@@ -376,9 +412,14 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
             if draft.quality is Quality.INVALID:
                 failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
             else:
-                got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.time_basis.value, draft.observed_latest_us))
-                exercised.setdefault((claim.resource_id, claim.property), {}).setdefault(claim.unit or "", []).append(claim.value)
-                used_by.setdefault((claim.resource_id, claim.property), set()).add(n)
+                canonical = dec_value(draft.value_text)
+                got.append((draft.resource_id, draft.property, canonical, draft.time_basis.value, draft.observed_latest_us))
+                key = (claim.resource_id, claim.property)
+                exercised.setdefault(key, {}).setdefault(claim.unit or "", []).append(claim.value)
+                used_by.setdefault(key, set()).add(n)
+                if resources[claim.resource_id].properties[claim.property].value_type is not ValueType.NUMBER:
+                    validated.setdefault(key, set()).add(validated_key(claim.value, canonical, mapping.targets[key]))
+                    meanings.setdefault(key, set()).add(canonical)
         want = [(e.resource_id, e.property, _canonical_expected(e.value),
                  TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
                  to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
@@ -399,8 +440,25 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
                 failures.append(f"coverage: {rid}.{prop} unit {unit!r} converts with an offset, so it needs two distinct reported values")
             elif offset == 0 and distinct == {0}:
                 failures.append(f"coverage: {rid}.{prop} unit {unit!r} is exercised only at zero, which checks no scale")
-    coverage = {f"{rid}.{prop}": {"cases": sorted(used_by.get((rid, prop), ())),
-                                   "values": {unit: sorted({enc_value(v) for v in vals})
-                                              for unit, vals in sorted(exercised.get((rid, prop), {}).items())}}
-                for (rid, prop) in sorted(mapping.targets)}
+        spec = resources[rid].properties[prop]
+        seen = meanings.get((rid, prop), set())
+        if spec.value_type is ValueType.BOOLEAN:
+            for state in sorted(spec.consequential() - seen):
+                failures.append(f"coverage: {rid}.{prop} is boolean and state {str(state).lower()} is not exercised by any case; "
+                                "both states need independent evidence")
+        elif spec.value_type is ValueType.ENUM and target.codes:
+            for code, label in sorted(target.codes.items()):
+                if label in spec.consequential() and code not in validated.get((rid, prop), set()):
+                    failures.append(f"coverage: {rid}.{prop} code {code!r} ({label}) can influence a consequential decision, "
+                                    "but no case exercises it")
+        elif spec.value_type is ValueType.ENUM:
+            for label in sorted(spec.consequential() - seen):
+                failures.append(f"coverage: {rid}.{prop} meaning {label!r} can influence a consequential decision, but no case exercises it")
+    coverage = {}
+    for (rid, prop) in sorted(mapping.targets):
+        coverage[f"{rid}.{prop}"] = {"cases": sorted(used_by.get((rid, prop), ())),
+                                     "values": {unit: sorted({enc_value(v) for v in vals})
+                                                for unit, vals in sorted(exercised.get((rid, prop), {}).items())}}
+        if resources[rid].properties[prop].value_type is not ValueType.NUMBER:
+            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
     return failures, coverage

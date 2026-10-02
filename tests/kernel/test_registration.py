@@ -12,7 +12,7 @@ from guppi.kernel import (
 )
 from guppi.sources.thermostat import ThermostatAdapter
 from guppi.sources.zone_sensor import ZoneSensorAdapter
-from synthetic import T0, thermostat_case, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping, zone_spec
+from synthetic import T0, thermostat_case, thermostat_cases, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping, zone_spec
 
 
 def test_both_known_sources_are_approved_through_the_generic_path(world):
@@ -80,7 +80,7 @@ def _fresh_proposal(world):
 def test_approval_requires_actor_rationale_and_at_least_one_case(world):
     mapping_id = _fresh_proposal(world)
     with pytest.raises(GovernanceError):
-        world.kernel.approve_mapping(mapping_id, actor="operator", rationale="  ", cases=[thermostat_case(world.ids)])
+        world.kernel.approve_mapping(mapping_id, actor="operator", rationale="  ", cases=thermostat_cases(world.ids))
     with pytest.raises(GovernanceError, match="at least one conformance case"):
         world.kernel.approve_mapping(mapping_id, actor="operator", rationale="because", cases=[])
     assert world.kernel.mapping_status(mapping_id) == "proposed"
@@ -115,9 +115,9 @@ def test_only_one_approved_mapping_per_source_and_schema_version(world):
     k = world.kernel
     duplicate = _fresh_proposal(world)
     with pytest.raises(GovernanceError, match="already approved"):
-        k.approve_mapping(duplicate, actor="operator", rationale="x", cases=[thermostat_case(world.ids)])
+        k.approve_mapping(duplicate, actor="operator", rationale="x", cases=thermostat_cases(world.ids))
     k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="replacing it")
-    k.approve_mapping(duplicate, actor="operator", rationale="x", cases=[thermostat_case(world.ids)])
+    k.approve_mapping(duplicate, actor="operator", rationale="x", cases=thermostat_cases(world.ids))
     assert k.mapping_status(duplicate) == "approved" and k.mapping_status(world.mapping_ids["s1"]) == "revoked"
 
 
@@ -129,12 +129,12 @@ def test_revocation_needs_a_rationale_and_is_one_way(world):
     with pytest.raises(GovernanceError, match="already"):
         k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="again")
     with pytest.raises(GovernanceError, match="not 'proposed'"):
-        k.approve_mapping(world.mapping_ids["s1"], actor="operator", rationale="resurrect", cases=[thermostat_case(world.ids)])
+        k.approve_mapping(world.mapping_ids["s1"], actor="operator", rationale="resurrect", cases=thermostat_cases(world.ids))
 
 
 def test_approving_an_unknown_mapping_is_refused(world):
     with pytest.raises(GovernanceError, match="no mapping"):
-        world.kernel.approve_mapping(424242, actor="operator", rationale="x", cases=[thermostat_case(world.ids)])
+        world.kernel.approve_mapping(424242, actor="operator", rationale="x", cases=thermostat_cases(world.ids))
 
 
 def test_property_specs_are_declared_data_not_kernel_knowledge(db_path, clock):
@@ -191,8 +191,10 @@ def test_coverage_may_be_pooled_across_cases(world):
     full = thermostat_case(ids)
     climate = replace(full, payload=thermostat_payload(T0, omit=("fan_on",)), expect=tuple(e for e in full.expect if e.property != ids.fan_on))
     fan = replace(full, payload=thermostat_payload(T0, omit=("temp_c", "setpoint_c")), expect=tuple(e for e in full.expect if e.property == ids.fan_on))
+    fan_running = replace(fan, payload=thermostat_payload(T0, fan_on=True, omit=("temp_c", "setpoint_c")),
+                          expect=(ExpectedObservation(ids.zone, ids.fan_on, True, T0),))
     k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="replaced")
-    k.approve_mapping(mapping_id, actor="operator", rationale="two partial cases, together complete", cases=[climate, fan])
+    k.approve_mapping(mapping_id, actor="operator", rationale="three partial cases, together complete", cases=[climate, fan, fan_running])
     assert k.mapping_status(mapping_id) == "approved"
 
 
@@ -297,16 +299,16 @@ class ConstantFanAdapter(ThermostatAdapter):
                               for c in parsed.claims], parsed.unmapped)
 
 
-def test_LIMIT_one_exercised_value_does_not_validate_a_boolean_or_enum_meaning(world):
-    """Coverage means at least one independently known value per target (and per unit, and not only zero).  For a boolean or an
-    enumeration that is one value: a decoder that always says 'off' passes a case where the fan was off.  Pinned until the reviewer
-    decides whether to require both boolean values / several labels (and two distinct values per numeric unit)."""
+def test_a_decoder_that_always_reports_one_boolean_state_is_refused(world):
+    """What round 3 pinned as a limitation: a decoder that always says the fan is off passed a case where the fan was off.  Both
+    states of a boolean now need independent evidence, and the fan-running case exposes it."""
     k, ids = world.kernel, world.ids
     k.install_adapter("constant-fan", ConstantFanAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint,
                                                          fan_on=ids.fan_on, unit=ids.canonical_unit))
     k.register_source("tstat-broken", "thermostat with a broken fan decoder", actor="operator")
     mapping_id = k.propose_mapping(SourceMapping("tstat-broken", "1", "constant-fan", thermostat_mapping(ids).targets), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=[thermostat_case(ids)])
-    k.ingest("tstat-broken", thermostat_payload(T0, fan_on=True))
-    p = k.project(ids.zone, ids.fan_on, now=T0)
-    assert k.mapping_status(mapping_id) == "approved" and p.estimate is False       # wrong, and approved
+    with pytest.raises(ConformanceFailure, match="case 1: expected"):
+        k.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=thermostat_cases(ids))
+    with pytest.raises(ConformanceFailure, match=f"coverage: {ids.zone}.{ids.fan_on} is boolean and state true is not exercised"):
+        k.approve_mapping(mapping_id, actor="operator", rationale="only the fan-off case", cases=[thermostat_case(ids)])
+    assert k.mapping_status(mapping_id) == "proposed"
