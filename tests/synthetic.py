@@ -139,6 +139,37 @@ class World:
         return self.kernel.project(self.ids.zone, self.ids.temperature, now=kw.pop("now", self.clock.now), **kw)
 
 
+def add_thermostat_clone(world: World, source_id: str) -> int:
+    """Another physical thermostat on the same zone: same wire format, its own identity, onboarded the ordinary way."""
+    ids, k, ref = world.ids, world.kernel, f"clone:{source_id}"
+    k.install_adapter(ref, ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.register_source(source_id, "synthetic thermostat clone", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping(source_id, "1", ref, thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="same device model as the reference thermostat", cases=[thermostat_case(ids)])
+    return mapping_id
+
+
+def add_estimate_source(world: World, source_id: str) -> int:
+    """A model-based source whose mapping declares its values to be estimates, not measurements."""
+    ids, k, ref = world.ids, world.kernel, f"estimator:{source_id}"
+    k.install_adapter(ref, ZoneSensorAdapter(zones={"upstairs": ids.zone}, property=ids.temperature))
+    k.register_source(source_id, "synthetic temperature estimator", actor="operator")
+    targets = {(ids.zone, ids.temperature): TargetSpec({"F": (Fraction(5, 9), Fraction(-160, 9)), "C": (1, 0)}, ttl_seconds=600, basis="estimated")}
+    mapping_id = k.propose_mapping(SourceMapping(source_id, "1", ref, targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="estimator reproduces the reference reading", cases=[zone_sensor_case(ids)])
+    return mapping_id
+
+
+def send(world: World, source_id: str, *, at: datetime | None = None, **kw: Any):
+    """Thermostat-format payload from any thermostat-style source (S1 or a clone)."""
+    return world.kernel.ingest(source_id, thermostat_payload(world.clock.now if at is None else at, **kw))
+
+
+def send_line(world: World, source_id: str, value: Any, unit: str = "F", *, at: datetime | None = None):
+    """Zone-sensor-format payload from any zone-sensor-style source (S2 or an estimator)."""
+    return world.kernel.ingest(source_id, zone_line(world.clock.now if at is None else at, value, unit))
+
+
 def build_world(db_path: str | Path, clock: FakeClock | None = None, ids: Ids = CANONICAL) -> World:
     clock = clock or FakeClock()
     adapters = {
