@@ -1,0 +1,265 @@
+"""Interpretation: turn the bytes a source sent into admissible evidence, or quarantine them.
+
+This module is pure (no database).  It owns the *gates* a payload must pass and the *validation* every
+claim must survive.  What it deliberately does not own is any knowledge of what a source's fields mean:
+that is supplied, as data and an injected adapter, by a mapping that a human explicitly approved.
+
+Nothing a payload says about itself (its own "quality", "trusted", "status", "source" ...) is ever read
+here; the kernel only ever sees what the adapter extracts into ``Claim`` objects.
+"""
+from __future__ import annotations
+
+import hashlib
+import inspect
+import math
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Mapping, Sequence
+
+from .contract import (
+    Adapter, Basis, Claim, ConformanceCase, Disposition, PropertySpec, Quality, Reason,
+    ResourceSpec, SourceMapping, ValueType, canon_json, dec_value, enc_value, to_fraction, to_us,
+)
+
+MAX_CLAIMS_PER_PAYLOAD = 256
+
+
+def module_sha256(adapter: Any) -> str:
+    """sha256 of the source text of the module that defines the adapter: its code identity."""
+    module = sys.modules[type(adapter).__module__]
+    return hashlib.sha256(inspect.getsource(module).encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """An approved mapping the kernel may try for a payload."""
+    mapping_id: int
+    mapping: SourceMapping
+    pinned_sha256: str
+
+
+@dataclass(frozen=True)
+class ObservationDraft:
+    resource_id: str
+    property: str
+    value_text: str
+    unit: str | None
+    observed_at_us: int | None
+    observed_at_raw: str | None
+    quality: Quality
+    reasons: tuple[Reason, ...]
+    ttl_seconds: int
+    basis: Basis
+
+
+@dataclass(frozen=True)
+class Verdict:
+    disposition: Disposition
+    reasons: tuple[Reason, ...] = ()                    # payload-level (quarantine) reasons
+    mapping_id: int | None = None
+    adapter_sha256: str | None = None
+    declared_version: str | None = None
+    unmapped: Mapping[str, Any] = field(default_factory=dict)
+    observations: tuple[ObservationDraft, ...] = ()
+
+
+# --------------------------------------------------------------------------- claim validation (the adapter cannot waive any of this)
+
+def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason], Any]:
+    """Return (reasons, canonical value or None)."""
+    reasons: list[Reason] = []
+    value = claim.value
+    unit = claim.unit or ""
+    if spec.value_type is ValueType.NUMBER:
+        f = to_fraction(value)
+        if f is None:
+            non_finite = (isinstance(value, float) and not math.isfinite(value)) or (isinstance(value, Decimal) and not value.is_finite())
+            reasons.append(Reason.VALUE_NOT_FINITE if non_finite else Reason.VALUE_TYPE_MISMATCH)
+            return reasons, None
+        pair = target.accepted_units.get(unit)
+        if pair is None:
+            reasons.append(Reason.UNIT_NOT_ACCEPTED)
+            return reasons, None
+        canonical = pair[0] * f + pair[1]
+        if (spec.lo is not None and canonical < spec.lo) or (spec.hi is not None and canonical > spec.hi):
+            reasons.append(Reason.VALUE_OUT_OF_RANGE)
+            return reasons, None
+        return reasons, canonical
+    # boolean / enum properties are unitless
+    if unit != "":
+        reasons.append(Reason.UNIT_NOT_ACCEPTED)
+        return reasons, None
+    if spec.value_type is ValueType.BOOLEAN:
+        if not isinstance(value, bool):
+            reasons.append(Reason.VALUE_TYPE_MISMATCH)
+            return reasons, None
+        return reasons, value
+    if not isinstance(value, str):
+        reasons.append(Reason.VALUE_TYPE_MISMATCH)
+        return reasons, None
+    if value not in spec.enum_values:
+        reasons.append(Reason.ENUM_NOT_ALLOWED)
+        return reasons, None
+    return reasons, value
+
+
+def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str, ResourceSpec],
+                   received_us: int, max_future_skew_us: int) -> ObservationDraft:
+    """Judge one claim.  Never raises for any ``Claim`` content; every defect becomes a reason code."""
+    reasons: list[Reason] = []
+    target = mapping.targets.get((claim.resource_id, claim.property))
+    resource = resources.get(claim.resource_id)
+    spec = resource.properties.get(claim.property) if resource else None
+    if target is None or spec is None:
+        reasons.append(Reason.TARGET_NOT_AUTHORIZED)
+        target = spec = None
+
+    observed_at_us: int | None = None
+    if claim.observed_at is None:
+        reasons.append(Reason.MISSING_TIMESTAMP)                     # never substituted with "now"
+    elif claim.observed_at.utcoffset() is None:
+        reasons.append(Reason.TIMESTAMP_NAIVE)
+    else:
+        observed_at_us = to_us(claim.observed_at)
+        if observed_at_us > received_us + max_future_skew_us:
+            reasons.append(Reason.TIMESTAMP_AHEAD_OF_RECEIPT)        # also what epoch-milliseconds-read-as-seconds looks like
+    raw_time = claim.observed_at_raw
+    if raw_time is None and claim.observed_at is not None:
+        raw_time = claim.observed_at.isoformat()
+
+    canonical = None
+    if spec is not None and target is not None:
+        value_reasons, canonical = _check_value(claim, target, spec)
+        reasons.extend(value_reasons)
+
+    valid = not reasons
+    if valid:
+        value_text = enc_value(canonical)
+        unit_out = spec.canonical_unit
+    else:
+        value_text = enc_value(claim.value)
+        unit_out = claim.unit
+    ttl = 1 if spec is None else (spec.max_ttl_seconds if target.ttl_seconds is None else min(target.ttl_seconds, spec.max_ttl_seconds))
+    return ObservationDraft(
+        resource_id=claim.resource_id, property=claim.property, value_text=value_text, unit=unit_out,
+        observed_at_us=observed_at_us, observed_at_raw=raw_time,
+        quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
+        ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
+    )
+
+
+def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+    for c in claims:
+        if not isinstance(c, Claim):
+            return False
+        if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
+            return False
+        if c.unit is not None and not isinstance(c.unit, str):
+            return False
+        if c.observed_at is not None and not isinstance(c.observed_at, datetime):
+            return False
+        if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
+            return False
+    return True
+
+
+# --------------------------------------------------------------------------- the ingest gates
+
+def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Sequence[Candidate],
+                      adapters: Mapping[str, Adapter], resources: Mapping[str, ResourceSpec],
+                      received_us: int, max_future_skew_us: int) -> Verdict:
+    """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
+    if not source_registered:                                                    # gate 1
+        return Verdict(Disposition.QUARANTINED, (Reason.UNREGISTERED_SOURCE,))
+    if not candidates:                                                           # gate 2
+        return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
+
+    runnable: list[tuple[Candidate, Adapter, str]] = []                          # gate 3: adapter code identity
+    changed = False
+    for cand in candidates:
+        adapter = adapters.get(cand.mapping.adapter_ref)
+        if adapter is None:
+            continue                                                             # not installed: nothing to run
+        try:
+            sha = module_sha256(adapter)
+        except Exception:
+            sha = None
+        if sha != cand.pinned_sha256:
+            changed = True                                                       # that adapter's code is never executed
+            continue
+        runnable.append((cand, adapter, sha))
+    if not runnable:
+        return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
+
+    matches: list[tuple[Candidate, Adapter, str]] = []                           # gate 4: declared version
+    seen_version: str | None = None
+    for cand, adapter, sha in runnable:
+        try:
+            declared = adapter.declared_version(payload)
+        except Exception:
+            declared = None                                                      # a probe that raises matches nothing
+        if isinstance(declared, str):
+            seen_version = seen_version or declared
+            if declared == cand.mapping.schema_version:
+                matches.append((cand, adapter, sha))
+    if not matches:
+        return Verdict(Disposition.QUARANTINED, (Reason.SCHEMA_VERSION_UNKNOWN,), declared_version=seen_version)
+    if len(matches) > 1:
+        return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
+
+    cand, adapter, sha = matches[0]                                              # gate 5: the adapter must behave
+    try:
+        parsed = adapter.parse(payload)
+        claims = list(parsed.claims)
+        unmapped = dict(parsed.unmapped)
+        canon_json(unmapped)                                                     # must be storable (rejects NaN / odd types)
+        if len(claims) > MAX_CLAIMS_PER_PAYLOAD or not _claims_are_well_typed(claims):
+            raise TypeError("adapter returned malformed claims")
+    except Exception:
+        return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
+
+    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us) for c in claims)   # gate 6
+    return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
+
+
+# --------------------------------------------------------------------------- conformance
+
+def _canonical_expected(value: Any) -> Any:
+    f = to_fraction(value)
+    return f if f is not None else value
+
+
+def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
+                    resources: Mapping[str, ResourceSpec], max_future_skew_us: int) -> list[str]:
+    """Run a proposed mapping against independently known values.  Returns human-readable failures (empty = pass)."""
+    failures: list[str] = []
+    for n, case in enumerate(cases):
+        tag = f"case {n}"
+        try:
+            declared = adapter.declared_version(case.payload)
+            if declared != mapping.schema_version:
+                failures.append(f"{tag}: payload declares version {declared!r}, mapping is for {mapping.schema_version!r}")
+                continue
+            parsed = adapter.parse(case.payload)
+            claims = list(parsed.claims)
+            if not _claims_are_well_typed(claims):
+                failures.append(f"{tag}: adapter returned malformed claims")
+                continue
+        except Exception as exc:
+            failures.append(f"{tag}: adapter raised {type(exc).__name__}: {exc}")
+            continue
+        received_us = to_us(case.received_at)
+        got: list[tuple] = []
+        for claim in claims:
+            draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
+            if draft.quality is Quality.INVALID:
+                failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
+            else:
+                got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.observed_at_us))
+        want = [(e.resource_id, e.property, _canonical_expected(e.value), to_us(e.observed_at)) for e in case.expect]
+        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3])            # noqa: E731
+        if sorted(got, key=key) != sorted(want, key=key):
+            failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
+    return failures
