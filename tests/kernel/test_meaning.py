@@ -222,3 +222,14 @@ def test_the_mark_is_part_of_the_approved_meaning_not_a_property_of_the_payload(
         zone_sensor_mapping(world.ids).targets[(world.ids.zone, world.ids.temperature)], requires_corroboration=True)
     with pytest.raises(ValueError):
         TargetSpec(requires_corroboration="yes")
+
+
+def test_LIMIT_a_meaning_can_be_approved_for_a_period_using_evidence_from_outside_it(world):
+    """Review item 4.  Conformance validates *what* a mapping means; nothing yet establishes *when* that meaning held.  Here the
+    only evidence was received a day before the period it is approved for, and approval succeeds.  The report proposes a
+    separate validity attestation; until that is approved, this test pins today's behaviour (and that it is at least visible)."""
+    k, start = world.kernel, T0 + timedelta(days=1)
+    mapping_id = remap(world, "s2", valid_from=start)
+    assert k.mapping_status(mapping_id) == "approved"
+    (approval,) = [e["body"] for e in k.events("mapping_approved") if e["body"]["mapping_id"] == mapping_id]
+    assert all(case["received_at_us"] < start.timestamp() * 1_000_000 for case in approval["cases"])

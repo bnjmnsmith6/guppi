@@ -140,3 +140,17 @@ def test_property_specs_are_declared_data_not_kernel_knowledge(db_path, clock):
     seq = k.register_resource(ResourceSpec("anything.at.all", "whatever", "Anything", {
         "x": PropertySpec("enum", enum_values=("a", "b")), "y": PropertySpec("number", "furlongs", lo=0, hi=10)}), actor="operator")
     assert seq == 1 and k.verify_chain() is None
+
+
+# ------------------------------------------------------------------ LIMITS pinned for review (proposals in the report, not implemented)
+
+def test_LIMIT_a_registered_resource_cannot_gain_a_property(world):
+    """Review item 3.  Resource specs are immutable, so a household device that gains a sensor needs a new resource identity
+    today.  The report proposes append-only resource-schema revisions; until that is approved, this test pins the refusal."""
+    k, ids = world.kernel, world.ids
+    grown = zone_spec(ids)
+    grown = ResourceSpec(grown.resource_id, grown.resource_type, grown.display_name,
+                         {**grown.properties, "humidity": PropertySpec("number", "%", lo=0, hi=100, max_ttl_seconds=600)})
+    with pytest.raises(GovernanceError, match="immutable"):
+        k.register_resource(grown, actor="operator")
+    assert len(k.events("resource_registered")) == 1
