@@ -1,15 +1,22 @@
-"""SQLite persistence for the evidence ledger and the tables derived from it.
+"""SQLite persistence for the evidence ledger; per-connection tables derived from it.
 
 Guarantees, and their honest limits
 -----------------------------------
-* Every table is append-only: BEFORE UPDATE / BEFORE DELETE triggers abort.  SQLite's
-  ``INSERT OR REPLACE`` deletes conflicting rows *without* firing delete triggers unless
-  ``recursive_triggers`` is ON, so the pragma is set on every connection, and the ledger also carries a
-  trigger that refuses any explicit ``seq`` that does not strictly increase.
-* The ledger is hash-chained (``prev_hash`` / ``row_hash``) so tampering by someone who can drop triggers
-  is *detected* by ``verify_chain`` (including deletion of the tail, via ``sqlite_sequence``).
-  That makes it tamper-resistant and tamper-evident.  It is NOT tamper-proof: whoever can rewrite the whole
-  file and recompute the chain can forge history.  Anchoring the head hash elsewhere is out of scope.
+* Only the LEDGER is persisted.  Everything derived from it (resources, sources, mappings and their status,
+  interpretations, observations) lives in this connection's TEMP schema: rebuilt from the ledger at every open,
+  invisible to other connections and processes, and never written to the file.  Derived state therefore cannot
+  become authoritative by being edited on disk: there is nothing on disk to edit.  Interpretations are rebuilt from
+  ``derivation`` records - the full content of each derivation, appended to the ledger in the same transaction that
+  produced it - so a restart needs no adapter code and reproduces exactly what was decided.
+* The ledger is append-only: BEFORE UPDATE / BEFORE DELETE triggers abort.  SQLite's ``INSERT OR REPLACE`` deletes
+  conflicting rows *without* firing delete triggers unless ``recursive_triggers`` is ON, so the pragma is set on every
+  connection, and a trigger refuses any explicit ``seq`` that does not strictly increase.
+* The ledger is hash-chained (``prev_hash`` / ``row_hash``), so editing or deleting a row is *detected* by
+  ``verify_chain``, and the kernel refuses to open a ledger that fails it, fails ``PRAGMA integrity_check``, or whose
+  schema (tables, indexes, triggers) differs from what this module installs.  That is tamper-EVIDENCE for rewrites.
+  It is NOT authentication: the chain has no key, so whoever can write the file can APPEND rows that verify (a
+  forged payload, approval or derivation record), and can delete the tail if they also lower ``sqlite_sequence``.
+  Detecting those needs a key or a head hash anchored outside the file; both are out of scope here.
 * WAL is deliberately not used.  The research report requires SQLite >= 3.51.3 for a WAL-reset fix; the
   runtime here may be older, and this experiment has no concurrency need, so the rollback journal is forced.
 """
@@ -23,15 +30,15 @@ from typing import Iterator
 
 from .contract import canon_json
 
-SCHEMA_VERSION = 3          # 2: observations carry event-time bounds, a time basis and uncertainties; 3: the value as reported
+SCHEMA_VERSION = 4          # 2: event-time bounds; 3: the value as reported; 4: only the ledger is persisted, with derivation records
 GENESIS = "0" * 64
 
 LEDGER_KINDS = (
     "raw", "resource_registered", "source_registered",
-    "mapping_proposed", "mapping_approved", "mapping_approval_denied", "mapping_revoked", "reinterpret",
+    "mapping_proposed", "mapping_approved", "mapping_approval_denied", "mapping_revoked", "reinterpret", "derivation",
 )
 
-_DDL = """
+_LEDGER_DDL = """
 CREATE TABLE ledger(
     seq         INTEGER PRIMARY KEY AUTOINCREMENT,
     at_us       INTEGER NOT NULL,
@@ -47,35 +54,40 @@ CREATE TRIGGER ledger_seq_increases BEFORE INSERT ON ledger
     WHEN NEW.seq > 0 AND NEW.seq <= COALESCE((SELECT MAX(seq) FROM ledger), 0)
     BEGIN SELECT RAISE(ABORT, 'ledger seq must strictly increase'); END;
 
--- everything below is DERIVED from the ledger and can be rebuilt from it
-CREATE TABLE resource(
+CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+"""
+
+_DERIVED_DDL = """
+-- DERIVED from the ledger, per connection (TEMP), rebuilt at every open; never persisted
+CREATE TEMP TABLE resource(
     resource_id TEXT PRIMARY KEY,
-    at_seq      INTEGER NOT NULL REFERENCES ledger(seq),
+    at_seq      INTEGER NOT NULL,
     spec        TEXT    NOT NULL
 );
-CREATE TABLE source(
+CREATE TEMP TABLE source(
     source_id   TEXT PRIMARY KEY,
-    at_seq      INTEGER NOT NULL REFERENCES ledger(seq),
+    at_seq      INTEGER NOT NULL,
     description TEXT    NOT NULL
 );
-CREATE TABLE mapping(
-    mapping_id     INTEGER PRIMARY KEY REFERENCES ledger(seq),
+CREATE TEMP TABLE mapping(
+    mapping_id     INTEGER PRIMARY KEY,
     source_id      TEXT NOT NULL,
     schema_version TEXT NOT NULL,
     adapter_ref    TEXT NOT NULL,
     adapter_sha256 TEXT NOT NULL,
     spec           TEXT NOT NULL
 );
-CREATE TABLE mapping_status(
+CREATE TEMP TABLE mapping_status(
     mapping_id INTEGER NOT NULL REFERENCES mapping(mapping_id),
-    at_seq     INTEGER NOT NULL REFERENCES ledger(seq),
+    at_seq     INTEGER NOT NULL,
     status     TEXT    NOT NULL CHECK (status IN ('proposed', 'approved', 'revoked')),
     PRIMARY KEY (mapping_id, at_seq)
 );
-CREATE TABLE interpretation(            -- the derivation "activity" (PROV-lite): what was decided about a raw, by which mapping
+CREATE TEMP TABLE interpretation(            -- the derivation "activity" (PROV-lite): what was decided about a raw, by which mapping
     interp_id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    at_seq           INTEGER NOT NULL REFERENCES ledger(seq),
-    raw_seq          INTEGER NOT NULL REFERENCES ledger(seq),
+    at_seq           INTEGER NOT NULL,
+    raw_seq          INTEGER NOT NULL,
     mapping_id       INTEGER REFERENCES mapping(mapping_id),
     adapter_sha256   TEXT,
     disposition      TEXT NOT NULL CHECK (disposition IN ('interpreted', 'quarantined')),
@@ -84,11 +96,11 @@ CREATE TABLE interpretation(            -- the derivation "activity" (PROV-lite)
     unmapped         TEXT NOT NULL
 );
 CREATE INDEX interpretation_raw ON interpretation(raw_seq);
-CREATE TABLE observation(               -- typed claims; quality is judged by the kernel, never by the source
+CREATE TEMP TABLE observation(               -- typed claims; quality is judged by the kernel, never by the source
     obs_id          INTEGER PRIMARY KEY AUTOINCREMENT,
     interp_id       INTEGER NOT NULL REFERENCES interpretation(interp_id),
-    raw_seq         INTEGER NOT NULL REFERENCES ledger(seq),
-    at_seq          INTEGER NOT NULL REFERENCES ledger(seq),
+    raw_seq         INTEGER NOT NULL,
+    at_seq          INTEGER NOT NULL,
     source_id       TEXT    NOT NULL,
     mapping_id      INTEGER NOT NULL REFERENCES mapping(mapping_id),
     resource_id     TEXT    NOT NULL,
@@ -112,8 +124,7 @@ CREATE TABLE observation(               -- typed claims; quality is judged by th
 CREATE INDEX observation_target ON observation(resource_id, property);
 """
 
-DERIVED_TABLES = ("resource", "source", "mapping", "mapping_status", "interpretation", "observation")
-ALL_TABLES = ("ledger", *DERIVED_TABLES)
+DERIVED_TABLES = ("resource", "source", "mapping", "mapping_status", "interpretation", "observation")    # TEMP, per connection
 
 
 class StoreError(Exception):
@@ -124,13 +135,42 @@ class LedgerTampered(StoreError):
     pass
 
 
+class DerivedStateMismatch(StoreError):
+    """Derived state cannot be (re)built consistently with the ledger's derivation records.  ``problems`` lists every one found."""
+
+    def __init__(self, problems: list[str]):
+        super().__init__("; ".join(problems[:20]) + (f" (and {len(problems) - 20} more)" if len(problems) > 20 else ""))
+        self.problems = problems
+
+
 def _install(conn: sqlite3.Connection) -> None:
-    script = [_DDL]
-    for t in ALL_TABLES:
-        script.append(f"CREATE TRIGGER {t}_no_update BEFORE UPDATE ON {t} BEGIN SELECT RAISE(ABORT, '{t} is append-only'); END;")
-        script.append(f"CREATE TRIGGER {t}_no_delete BEFORE DELETE ON {t} BEGIN SELECT RAISE(ABORT, '{t} is append-only'); END;")
-    conn.executescript("\n".join(script))
+    conn.executescript(_LEDGER_DDL)
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def _schema(conn: sqlite3.Connection) -> set[tuple]:
+    """The persisted schema objects, as (type, name, table, sql).  sqlite_stat* (written by ANALYZE) is harmless and ignored."""
+    return {r for r in conn.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master WHERE name NOT LIKE 'sqlite_stat%'")}
+
+
+def startup_problems(conn: sqlite3.Connection) -> list[str]:
+    """Everything that makes a persisted ledger unfit to serve from: page-level corruption (including an index that disagrees
+    with its table), a schema that differs from what ``_install`` creates (e.g. a dropped append-only trigger, or an extra
+    trigger that would fire on the kernel's own writes), and a broken hash chain."""
+    problems = [f"integrity_check: {r[0]}" for r in conn.execute("PRAGMA integrity_check") if r[0] != "ok"]
+    reference = sqlite3.connect(":memory:")
+    try:
+        _install(reference)
+        expected = _schema(reference)
+    finally:
+        reference.close()
+    actual = _schema(conn)
+    problems += [f"schema object missing or altered: {obj[0]} {obj[1]}" for obj in sorted(expected - actual, key=str)]
+    problems += [f"unexpected schema object: {obj[0]} {obj[1]}" for obj in sorted(actual - expected, key=str)]
+    bad = verify_chain(conn)
+    if bad is not None:
+        problems.append(f"ledger hash chain fails at seq {bad}")
+    return problems
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -138,15 +178,18 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), isolation_level=None)        # we manage transactions explicitly
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA recursive_triggers = ON")                  # without this INSERT OR REPLACE bypasses delete triggers
+    conn.execute("PRAGMA temp_store = MEMORY")                     # derived state: this connection's memory only
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = DELETE")                 # never WAL here (see module docstring)
-    has_ledger = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger'").fetchone()
+    has_ledger = conn.execute("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='ledger'").fetchone()
     if not has_ledger:
         _install(conn)
     else:
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version != SCHEMA_VERSION:
+            conn.close()
             raise StoreError(f"unsupported schema version {version} (expected {SCHEMA_VERSION})")
+    conn.executescript(_DERIVED_DDL)                                # empty; the kernel rebuilds it from the ledger
     return conn
 
 
@@ -172,13 +215,18 @@ def row_hash(prev_hash: str, seq: int, at_us: int, kind: str, source_id: str | N
     return _sha256(canon_json([prev_hash, seq, at_us, kind, source_id, body_sha256]))
 
 
+def tail(conn: sqlite3.Connection) -> tuple[int, str]:
+    """(seq, row_hash) of the last ledger row, or (0, GENESIS)."""
+    return _tail(conn)
+
+
 def _tail(conn: sqlite3.Connection) -> tuple[int, str]:
     row = conn.execute("SELECT seq, row_hash FROM ledger ORDER BY seq DESC LIMIT 1").fetchone()
     return (row[0], row[1]) if row else (0, GENESIS)
 
 
 def _highest_seq_ever(conn: sqlite3.Connection) -> int:
-    row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'ledger'").fetchone()
+    row = conn.execute("SELECT seq FROM main.sqlite_sequence WHERE name = 'ledger'").fetchone()     # main: TEMP has its own
     return row[0] if row else 0
 
 
@@ -211,6 +259,20 @@ def copy_row(conn: sqlite3.Connection, row: tuple) -> None:
 
 
 LEDGER_COLUMNS = "seq, at_us, kind, source_id, body, body_sha256, prev_hash, row_hash"
+
+
+def read_verified(conn: sqlite3.Connection, seq: int) -> tuple:
+    """One ledger row, re-checked against its own hash and its predecessor's, so bytes read back after open cannot have been
+    swapped underneath the kernel.  Returns (seq, at_us, kind, source_id, body)."""
+    row = conn.execute(f"SELECT {LEDGER_COLUMNS} FROM ledger WHERE seq = ?", (seq,)).fetchone()
+    if row is None:
+        raise LedgerTampered(f"seq {seq} is missing")
+    seq, at_us, kind, source_id, body, body_sha, prev_hash, rhash = row
+    before = conn.execute("SELECT row_hash FROM ledger WHERE seq = ?", (seq - 1,)).fetchone()
+    if (before[0] if before else GENESIS) != prev_hash or _sha256(body) != body_sha or \
+            row_hash(prev_hash, seq, at_us, kind, source_id, body_sha) != rhash:
+        raise LedgerTampered(f"seq {seq} fails its hash")
+    return seq, at_us, kind, source_id, body
 
 
 def verify_chain(conn: sqlite3.Connection) -> int | None:

@@ -1,14 +1,16 @@
 """Requirement 7 (reproducibility) at the architectural level: derived state is a pure function of the ledger.
 
-``rebuild_into`` copies ONLY the ledger into a fresh database and re-derives everything.  If anything hidden
-(wall-clock reads, unordered iteration, leftover mutable state) had leaked into the derived tables, the rebuilt
-database would disagree with the original.
+Two mechanisms.  Every open rebuilds the derived tables from the ledger's derivation records (no adapter needed).
+``rebuild_into`` copies ONLY the ledger into a fresh database and re-derives every recorded derivation from the raw
+evidence with the installed adapters, requiring each to equal its record.  If anything hidden (wall-clock reads,
+unordered iteration, leftover mutable state) had leaked into derivation, the two would disagree.
 """
 from __future__ import annotations
 
 import pytest
 
-from guppi.kernel import EvidenceKernel, GovernanceError, Reason, Status, store
+from guppi.kernel import EvidenceKernel, GovernanceError, Reason, Status
+from guppi.kernel.store import DerivedStateMismatch
 from synthetic import T0, add_estimate_source, add_thermostat_clone, build_world, send, send_line, thermostat_payload
 
 DERIVED = ("resource", "source", "mapping", "mapping_status", "interpretation", "observation")
@@ -91,32 +93,47 @@ def test_derived_state_is_replaceable_even_if_it_is_corrupted(world, tmp_path):
     assert answers(rebuilt) == honest                                                            # and the ledger is enough to recover the truth
 
 
-def test_a_rebuild_with_changed_adapter_code_does_not_silently_trust_it(world, tmp_path):
+def test_a_rebuild_with_changed_adapter_code_fails_loudly_and_keeps_nothing(world, tmp_path):
+    """Re-deriving needs the code that actually ran.  With an impostor installed under the thermostat's reference, the rebuild
+    names every derivation it cannot reproduce and leaves no partial database behind; the original is untouched."""
     from test_quarantine import Impostor
     k = rich_history(world)
     ids = world.ids
-    impostor = Impostor(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit)
-    swapped = dict(k._adapters)
-    swapped[ids.adapter1] = impostor
-    rebuilt = EvidenceKernel(tmp_path / "rebuilt.db", world.clock, swapped)
-    for row in k._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger ORDER BY seq").fetchall():
-        with store.transaction(rebuilt._conn):
-            store.copy_row(rebuilt._conn, row)
-            rebuilt._apply(row[0], row[1], row[2], row[3], row[4])
-    quarantined = [e for e in rebuilt.quarantine_inspect(ids.s1) if Reason.ADAPTER_CODE_CHANGED in e.reasons]
-    assert quarantined, "payloads interpreted by the old code must not be re-trusted under different code"
-    assert answers(rebuilt) != answers(k)
+    honest = answers(k)
+    k.install_adapter(ids.adapter1, Impostor(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on,
+                                             unit=ids.canonical_unit))
+    with pytest.raises(DerivedStateMismatch) as failure:
+        k.rebuild_into(tmp_path / "rebuilt.db")
+    assert failure.value.problems and all("needs adapter" in p and ids.adapter1 in p for p in failure.value.problems)
+    assert not (tmp_path / "rebuilt.db").exists()
+    assert answers(k) == honest
 
 
-def test_a_crashed_derivation_is_repaired_by_a_rebuild_but_not_hidden_in_the_original(world, tmp_path, monkeypatch):
+def test_derived_state_rebuilt_at_open_equals_the_state_it_was_derived_as(world, db_path):
+    """Every open rebuilds derived tables from the ledger's records, with no adapter installed at all."""
+    k = rich_history(world)
+    before = {t: dump(k, t) for t in DERIVED}, answers(k)
+    k.close()
+    reopened = EvidenceKernel(db_path, world.clock, {})
+    assert ({t: dump(reopened, t) for t in DERIVED}, answers(reopened)) == before
+
+
+def test_a_crashed_derivation_stays_visible_through_a_rebuild_and_only_an_explicit_reinterpret_repairs_it(world, tmp_path, monkeypatch):
+    """A rebuild reproduces what was decided, faithfully: a payload whose derivation never committed stays uninterpreted (and is
+    surfaced by projections), rather than being silently derived by the rebuild.  Repair is an explicit, recorded act."""
     k = world.kernel
     real = k._derive_raw
     monkeypatch.setattr(k, "_derive_raw", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("power cut")))
     with pytest.raises(RuntimeError):
+        receipt_seq = k.last_seq + 1
         k.ingest(world.ids.s1, thermostat_payload(T0))
     monkeypatch.setattr(k, "_derive_raw", real)
     assert [e.reasons for e in k.quarantine_inspect()] == [(Reason.UNINTERPRETED,)]            # visible, not hidden
     rebuilt = k.rebuild_into(tmp_path / "rebuilt.db")
+    assert [e.reasons for e in rebuilt.quarantine_inspect()] == [(Reason.UNINTERPRETED,)]
+    p = rebuilt.project(world.ids.zone, world.ids.temperature, now=T0)
+    assert p.status is Status.UNKNOWN and p.quarantined_raw_seqs == (receipt_seq,)
+    rebuilt.reinterpret([receipt_seq], actor="operator")
     assert rebuilt.quarantine_inspect() == []
     assert rebuilt.project(world.ids.zone, world.ids.temperature, now=T0).status is Status.KNOWN
 

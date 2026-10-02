@@ -1,17 +1,24 @@
 """EvidenceKernel: the public face of the evidence contract.
 
-Everything that happens is first an append to the ledger.  Interpretation rows and typed observations are
-*derived* from the ledger by ``_apply`` and can be rebuilt from it alone (``rebuild_into``); projections are
-computed on demand and never stored.  The kernel never imports a source: adapters are injected by the caller.
+Everything that happens is first an append to the ledger.  Interpretation rows and typed observations are *derived*:
+each derivation is recorded in full in the ledger (a ``derivation`` record, in the same transaction), and the derived
+tables live only in this connection's memory.  Opening a kernel verifies the ledger (integrity, schema, hash chain) and
+rebuilds every derived table from it, so derived state can never be more authoritative than the ledger it came from.
+``rebuild_into`` goes further: it re-derives every recorded derivation from the raw evidence with the installed adapters
+and requires it to equal its record.  Projections are computed on demand and never stored.  The kernel never imports a
+source: adapters are injected by the caller.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from . import store
 from .contract import (
@@ -19,7 +26,7 @@ from .contract import (
     QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
-from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run_conformance
+from .interpret import Candidate, Verdict, adapter_fingerprints, interpret_payload, module_sha256, run_conformance
 from .project import load_resources, project as _project
 
 
@@ -38,13 +45,53 @@ def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
     return h.hexdigest()
 
 
+DERIVATION_VERSION = 1
+_INTERPRETATION_INSERT = ("INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped) "
+                          "VALUES (?,?,?,?,?,?,?,?)")
+_OBSERVATION_INSERT = ("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, "
+                       "reported_unit, observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, "
+                       "reasons, uncertainties, ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+
+
+@dataclass
+class _Replay:
+    """State while derived tables are rebuilt from the ledger.  ``rederive``: re-run each recorded derivation from the raw evidence
+    and require equality (reconciliation); otherwise restore the recorded content (every open)."""
+    rederive: bool
+    problems: list[str] = field(default_factory=list)
+    raws: set[int] = field(default_factory=set)
+    reinterprets: dict[int, list[int]] = field(default_factory=dict)
+    recorded: set[int] = field(default_factory=set)
+
+    def finish(self) -> None:
+        self.problems += [f"reinterpret event {e} has no derivation record" for e in sorted(set(self.reinterprets) - self.recorded)]
+
+
 class EvidenceKernel:
     def __init__(self, db_path: str | Path, clock: Callable[[], datetime], adapters: Mapping[str, Adapter] | None = None,
                  *, max_future_skew_s: int = 300):
+        """Open a ledger.  Refuses (LedgerTampered) a file that fails PRAGMA integrity_check, whose schema differs from the one this
+        kernel installs, or whose hash chain is broken; then rebuilds all derived state from the ledger (DerivedStateMismatch if a
+        derivation record is malformed).  Nothing derived is read from the file, so nothing derived on disk can be believed."""
         self._conn = store.connect(db_path)
         self._clock = clock
         self._adapters: dict[str, Adapter] = dict(adapters or {})
         self._skew_us = max_future_skew_s * 1_000_000
+        try:
+            problems = store.startup_problems(self._conn)
+            if problems:
+                raise store.LedgerTampered("refusing to open: " + "; ".join(problems))
+            replay = _Replay(rederive=False)
+            for seq, at_us, kind, source_id, body in self._conn.execute(
+                    "SELECT seq, at_us, kind, source_id, CASE WHEN kind = 'raw' THEN NULL ELSE body END FROM ledger ORDER BY seq").fetchall():
+                self._apply(seq, at_us, kind, source_id, body, replay=replay)
+            replay.finish()
+            if replay.problems:
+                raise store.DerivedStateMismatch(replay.problems)
+        except BaseException:
+            self._conn.close()
+            raise
+        self._head = store.tail(self._conn)
 
     def close(self) -> None:
         self._conn.close()
@@ -58,6 +105,16 @@ class EvidenceKernel:
 
     def _now_us(self) -> int:
         return to_us(self._clock())
+
+    @contextmanager
+    def _writing(self) -> Iterator[None]:
+        """A write transaction that refuses to extend a ledger someone else has appended to since this kernel last wrote: the
+        derived state in memory would no longer be the ledger's."""
+        with store.transaction(self._conn):
+            if store.tail(self._conn) != self._head:
+                raise store.LedgerTampered("the ledger changed under this kernel (another writer?); refusing to write")
+            yield
+        self._head = store.tail(self._conn)
 
     def _event(self, kind: str, body: Mapping[str, Any], *, source_id: str | None = None) -> tuple[int, int, bytes]:
         at_us, payload = self._now_us(), canon_json(body)
@@ -98,7 +155,7 @@ class EvidenceKernel:
             if existing[1] != encoded:
                 raise GovernanceError(f"resource {spec.resource_id!r} is already registered with a different spec (identity is immutable)")
             return existing[0]
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("resource_registered", {"actor": actor, "spec": resource_to_dict(spec)})
             self._apply(seq, at_us, "resource_registered", None, body)
         return seq
@@ -112,7 +169,7 @@ class EvidenceKernel:
             if existing[1] != description:
                 raise GovernanceError(f"source {source_id!r} is already registered with a different description")
             return existing[0]
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("source_registered", {"actor": actor, "description": description}, source_id=source_id)
             self._apply(seq, at_us, "source_registered", source_id, body)
         return seq
@@ -144,7 +201,7 @@ class EvidenceKernel:
             sha = module_sha256(adapter)
         except Exception as exc:
             raise GovernanceError(f"cannot fingerprint adapter {mapping.adapter_ref!r}: {exc}") from exc
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("mapping_proposed", {"actor": actor, "mapping": mapping_to_dict(mapping), "adapter_sha256": sha},
                                            source_id=mapping.source_id)
             self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
@@ -176,7 +233,7 @@ class EvidenceKernel:
             failures, coverage = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
         cases_sha = _cases_sha256(cases)
         if failures:
-            with store.transaction(self._conn):
+            with self._writing():
                 self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "cases_sha256": cases_sha,
                                                         "cases": [_case_record(c) for c in cases], "coverage": coverage, "failures": failures},
                             source_id=mapping.source_id)
@@ -186,7 +243,7 @@ class EvidenceKernel:
             if other.schema_version == mapping.schema_version and other.overlaps(mapping) and self._status(other_id) == "approved":
                 raise GovernanceError(f"mapping {other_id} is already approved for {mapping.source_id!r} schema {mapping.schema_version!r} "
                                       "over an overlapping validity period; revoke it or narrow the periods first")
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("mapping_approved", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "revision": mapping.revision,
                                                                 "cases_sha256": cases_sha, "case_count": len(cases),
                                                                 "cases": [_case_record(c) for c in cases], "coverage": coverage}, source_id=mapping.source_id)
@@ -198,7 +255,7 @@ class EvidenceKernel:
         mapping, _ = self._mapping(mapping_id)
         if self._status(mapping_id) not in ("proposed", "approved"):
             raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
             self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
         return seq
@@ -213,10 +270,11 @@ class EvidenceKernel:
             raise TypeError("payload must be bytes")
         payload = bytes(payload)
         at_us = self._now_us()
-        with store.transaction(self._conn):
+        with self._writing():
             seq = store.append(self._conn, at_us=at_us, kind="raw", source_id=source_id, body=payload)
-        with store.transaction(self._conn):
-            verdict, obs_ids = self._derive_raw(seq, seq, at_us, source_id, payload, only_mapping=None)
+        with self._writing():
+            verdict, obs_ids, entry = self._derive_raw(seq, seq, at_us, source_id, payload, only_mapping=None)
+            self._record(seq, [entry])
         return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
 
     def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
@@ -237,16 +295,28 @@ class EvidenceKernel:
                     raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
                 if not mapping.valid_at(row[2]):
                     raise GovernanceError(f"seq {s} was received outside mapping {mapping_id}'s validity period")
-        with store.transaction(self._conn):
+        with self._writing():
             seq, at_us, body = self._event("reinterpret", {"actor": actor, "mapping_id": mapping_id, "raw_seqs": seqs})
-            self._apply(seq, at_us, "reinterpret", None, body)
+            entries = []
+            for raw_seq in seqs:
+                _, raw_at_us, _, raw_source, raw_body = store.read_verified(self._conn, raw_seq)
+                entries.append(self._derive_raw(raw_seq, seq, raw_at_us, raw_source, raw_body, only_mapping=mapping_id)[2])
+            self._record(seq, entries)
         return seq
 
-    # ------------------------------------------------------------------ derivation (a pure function of ledger events, in seq order)
+    # ------------------------------------------------------------------ derivation, its records, and rebuilding from them
 
-    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
+    def _record(self, event_seq: int, entries: list[dict]) -> None:
+        """Append the full content of a derivation to the ledger (same transaction as the derivation itself)."""
+        body = {"v": DERIVATION_VERSION, "event_seq": event_seq, "skew_us": self._skew_us, "entries": entries}
+        store.append(self._conn, at_us=self._now_us(), kind="derivation", source_id=None, body=canon_json(body))
+
+    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes | None, *, replay: _Replay | None = None) -> None:
+        """Derive the tables for one ledger event.  Live, only governance events come through here; during a replay every event
+        does, and a derivation record either restores its recorded content or (``rederive``) is re-derived and compared."""
         if kind == "raw":
-            self._derive_raw(seq, seq, at_us, source_id, body, only_mapping=None)
+            if replay is not None:
+                replay.raws.add(seq)
             return
         data = json.loads(body)
         if kind == "resource_registered":
@@ -262,39 +332,94 @@ class EvidenceKernel:
         elif kind in ("mapping_approved", "mapping_revoked"):
             self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?,?)",
                                (data["mapping_id"], seq, "approved" if kind == "mapping_approved" else "revoked"))
-        elif kind == "reinterpret":
-            for raw_seq in data["raw_seqs"]:
-                raw_at_us, raw_source, raw_body = self._conn.execute("SELECT at_us, source_id, body FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()
-                self._derive_raw(raw_seq, seq, raw_at_us, raw_source, raw_body, only_mapping=data["mapping_id"])
+        elif kind == "reinterpret" and replay is not None:
+            replay.reinterprets[seq] = list(data["raw_seqs"])
+        elif kind == "derivation":
+            if replay is None:
+                raise store.DerivedStateMismatch(["a derivation record is only ever replayed"])
+            self._replay_record(seq, data, replay)
         # mapping_approval_denied is audit-only: nothing is derived from it
 
-    def _derive_raw(self, raw_seq: int, event_seq: int, received_us: int, source_id: str, payload: bytes,
-                    *, only_mapping: int | None) -> tuple[Verdict, list[int]]:
+    def _replay_record(self, seq: int, data: Mapping[str, Any], replay: _Replay) -> None:
+        event = data.get("event_seq") if isinstance(data, dict) else None
+        entries = data.get("entries") if isinstance(data, dict) else None
+        expected = [event] if event in replay.raws else replay.reinterprets.get(event)
+        problem = None
+        if data.get("v") != DERIVATION_VERSION:
+            problem = f"derivation record {seq} has unknown version {data.get('v')!r}"
+        elif event != seq - 1 or expected is None:
+            problem = f"derivation record {seq} does not directly follow the payload or reinterpretation it derives"
+        elif not isinstance(entries, list) or [e.get("raw_seq") if isinstance(e, dict) else None for e in entries] != expected:
+            problem = f"derivation record {seq} does not cover exactly the raws of event {event}"
+        if problem is not None:
+            if not replay.rederive:
+                raise store.DerivedStateMismatch([problem])
+            replay.problems.append(problem)
+            return
+        replay.recorded.add(event)
+        reinterpret = event not in replay.raws
+        mapping_id = json.loads(store.read_verified(self._conn, event)[4])["mapping_id"] if reinterpret and replay.rederive else None
+        for entry in entries:
+            if not replay.rederive:
+                try:
+                    self._insert_entry(entry)
+                except (sqlite3.Error, KeyError, TypeError, ValueError) as exc:
+                    raise store.DerivedStateMismatch([f"derivation record {seq}: content for raw {entry.get('raw_seq')} is malformed ({exc})"]) from exc
+                continue
+            _, raw_at_us, _, raw_source, raw_body = store.read_verified(self._conn, entry["raw_seq"])
+            missing = self._unreproducible(raw_source, mapping_id, entry.get("fingerprints") or {})
+            if missing:
+                replay.problems.append(f"raw {entry['raw_seq']} (record {seq}): re-deriving it needs " + ", ".join(missing))
+                self._insert_entry(entry)
+                continue
+            redone = self._derive_raw(entry["raw_seq"], event, raw_at_us, raw_source, raw_body, only_mapping=mapping_id,
+                                      fingerprints=entry.get("fingerprints") or {}, skew_us=data.get("skew_us"))[2]
+            if canon_json(redone) != canon_json(entry):
+                replay.problems.append(f"raw {entry['raw_seq']} (record {seq}): re-deriving it from the evidence does not reproduce its record")
+
+    def _unreproducible(self, source_id: str, only_mapping: int | None, recorded: Mapping[str, Any]) -> list[str]:
+        """Adapters a re-derivation would have to RUN (recorded as installed and matching the pin) but that are not installed here
+        with that exact fingerprint.  Adapters recorded as absent or changed need no code: the gates reproduce that from the record."""
+        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping)
+                  if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
+        installed = adapter_fingerprints(self._adapters, needed)
+        return [f"adapter {ref!r} with fingerprint {fp[:12]}" for ref, fp in sorted(needed.items()) if installed.get(ref) != fp]
+
+    def _candidates(self, source_id: str, only_mapping: int | None) -> list[Candidate]:
         candidates = self._approved_candidates(source_id)
-        if only_mapping is not None:
-            candidates = [c for c in candidates if c.mapping_id == only_mapping]
+        return candidates if only_mapping is None else [c for c in candidates if c.mapping_id == only_mapping]
+
+    def _insert_entry(self, entry: Mapping[str, Any]) -> list[int]:
+        interpretation, observations = entry["interpretation"], entry["observations"]
+        if len(interpretation) != 8 or any(len(o) != 21 for o in observations):
+            raise ValueError("wrong number of columns")
+        interp_id = self._conn.execute(_INTERPRETATION_INSERT, interpretation).lastrowid
+        return [self._conn.execute(_OBSERVATION_INSERT, (interp_id, *o)).lastrowid for o in observations]
+
+    def _derive_raw(self, raw_seq: int, event_seq: int, received_us: int, source_id: str, payload: bytes, *, only_mapping: int | None,
+                    fingerprints: Mapping[str, Any] | None = None, skew_us: int | None = None) -> tuple[Verdict, list[int], dict]:
+        """Interpret one raw, insert what was derived, and return it as a record entry (exactly the values inserted)."""
+        candidates = self._candidates(source_id, only_mapping)
+        if fingerprints is None:                                          # live: what is installed now, recorded so a replay can reproduce the gates
+            fingerprints = adapter_fingerprints(self._adapters, {c.mapping.adapter_ref for c in candidates})
         verdict = interpret_payload(
             payload, source_registered=bool(self._conn.execute("SELECT 1 FROM source WHERE source_id = ?", (source_id,)).fetchone()),
-            candidates=candidates, adapters=self._adapters, resources=self._resources(),
-            received_us=received_us, max_future_skew_us=self._skew_us,
+            candidates=candidates, adapters=self._adapters, fingerprints=fingerprints, resources=self._resources(),
+            received_us=received_us, max_future_skew_us=self._skew_us if skew_us is None else skew_us,
         )
-        cur = self._conn.execute(
-            "INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped) VALUES (?,?,?,?,?,?,?,?)",
-            (event_seq, raw_seq, verdict.mapping_id, verdict.adapter_sha256, verdict.disposition.value,
-             canon_json([r.value for r in verdict.reasons]).decode("ascii"), verdict.declared_version, canon_json(dict(verdict.unmapped)).decode("ascii")))
-        interp_id, obs_ids = cur.lastrowid, []
-        for d in verdict.observations:
-            obs = self._conn.execute(
-                "INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, reported_unit, "
-                "observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, reasons, uncertainties, "
-                "ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (interp_id, raw_seq, event_seq, source_id, verdict.mapping_id, d.resource_id, d.property, d.value_text, d.unit,
-                 d.reported_text, d.reported_unit, d.observed_at_us,
-                 d.observed_at_raw, d.observed_earliest_us, d.observed_latest_us, d.time_basis.value, received_us, d.quality.value,
-                 canon_json([r.value for r in d.reasons]).decode("ascii"), canon_json([r.value for r in d.uncertainties]).decode("ascii"),
-                 d.ttl_seconds, d.basis.value))
-            obs_ids.append(obs.lastrowid)
-        return verdict, obs_ids
+        entry = {
+            "raw_seq": raw_seq,
+            "fingerprints": dict(sorted(fingerprints.items())),
+            "interpretation": [event_seq, raw_seq, verdict.mapping_id, verdict.adapter_sha256, verdict.disposition.value,
+                               canon_json([r.value for r in verdict.reasons]).decode("ascii"), verdict.declared_version,
+                               canon_json(dict(verdict.unmapped)).decode("ascii")],
+            "observations": [[raw_seq, event_seq, source_id, verdict.mapping_id, d.resource_id, d.property, d.value_text, d.unit,
+                              d.reported_text, d.reported_unit, d.observed_at_us, d.observed_at_raw, d.observed_earliest_us,
+                              d.observed_latest_us, d.time_basis.value, received_us, d.quality.value,
+                              canon_json([r.value for r in d.reasons]).decode("ascii"), canon_json([r.value for r in d.uncertainties]).decode("ascii"),
+                              d.ttl_seconds, d.basis.value] for d in verdict.observations],
+        }
+        return verdict, self._insert_entry(entry), entry
 
     # ------------------------------------------------------------------ read
 
@@ -367,13 +492,29 @@ class EvidenceKernel:
         return store.diagnostics(self._conn)
 
     def rebuild_into(self, db_path: str | Path) -> "EvidenceKernel":
-        """Copy ONLY the ledger into a fresh database and re-derive everything from it, in seq order."""
+        """Reconcile with the evidence: copy ONLY the ledger into a fresh database and re-derive every recorded derivation from the raw
+        payloads with the adapters installed here, requiring each to equal its record.  All or nothing: on any problem nothing is
+        kept (a target file this call created is removed) and DerivedStateMismatch lists every problem.  ``rebuild_into(':memory:')``
+        is a dry run.  It needs, for every adapter that actually ran, the same code and configuration (same fingerprint)."""
+        created = str(db_path) != ":memory:" and not Path(db_path).exists()
         other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000)
-        if other.last_seq:
-            raise GovernanceError("rebuild target must be an empty database")
-        for row in self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger ORDER BY seq").fetchall():
-            seq, at_us, kind, source_id, body = row[:5]
+        try:
+            if other.last_seq:
+                raise GovernanceError("rebuild target must be an empty database")
+            replay = _Replay(rederive=True)
             with store.transaction(other._conn):
-                store.copy_row(other._conn, row)
-                other._apply(seq, at_us, kind, source_id, body)
-        return other
+                for row in self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger ORDER BY seq").fetchall():
+                    store.copy_row(other._conn, row)
+                    other._apply(*row[:5], replay=replay)
+                replay.finish()
+                if replay.problems:
+                    raise store.DerivedStateMismatch(replay.problems)
+            other._head = store.tail(other._conn)
+            return other
+        except BaseException:
+            other.close()
+            if created:
+                for leftover in (Path(db_path), Path(f"{db_path}-journal")):
+                    if leftover.exists():
+                        os.remove(leftover)
+            raise

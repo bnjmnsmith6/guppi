@@ -28,6 +28,25 @@ _ONE_US = timedelta(microseconds=1)
 MAX_CLAIMS_PER_PAYLOAD = 256
 
 
+UNFINGERPRINTABLE = "unfingerprintable"
+
+
+def adapter_fingerprints(adapters: Mapping[str, Any], refs: Any) -> dict[str, str | None]:
+    """For each adapter reference: the installed adapter's fingerprint, None if nothing is installed under it, or
+    UNFINGERPRINTABLE.  Computed once per derivation and recorded with it, so a replay can reproduce the code-identity gate."""
+    out: dict[str, str | None] = {}
+    for ref in sorted(set(refs)):
+        adapter = adapters.get(ref)
+        if adapter is None:
+            out[ref] = None
+            continue
+        try:
+            out[ref] = module_sha256(adapter)
+        except Exception:
+            out[ref] = UNFINGERPRINTABLE
+    return out
+
+
 def module_sha256(adapter: Any) -> str:
     """An adapter's identity: sha256 of its module's source text AND of its configuration (instance attributes, as canonical
     JSON).  The same code configured differently - e.g. routing a zone to another resource - is a different adapter, so it
@@ -203,7 +222,7 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
 # --------------------------------------------------------------------------- the ingest gates
 
 def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Sequence[Candidate],
-                      adapters: Mapping[str, Adapter], resources: Mapping[str, ResourceSpec],
+                      adapters: Mapping[str, Adapter], fingerprints: Mapping[str, str | None], resources: Mapping[str, ResourceSpec],
                       received_us: int, max_future_skew_us: int) -> Verdict:
     """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
     if not source_registered:                                                    # gate 1
@@ -211,20 +230,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
     if not candidates:                                                           # gate 2
         return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
 
-    runnable: list[tuple[Candidate, Adapter, str]] = []                          # gate 3: adapter code identity
+    runnable: list[tuple[Candidate, Adapter, str]] = []                          # gate 3: adapter code identity (from ``fingerprints``)
     changed = False
     for cand in candidates:
-        adapter = adapters.get(cand.mapping.adapter_ref)
-        if adapter is None:
+        sha = fingerprints.get(cand.mapping.adapter_ref)
+        if sha is None:
             continue                                                             # not installed: nothing to run
-        try:
-            sha = module_sha256(adapter)
-        except Exception:
-            sha = None
         if sha != cand.pinned_sha256:
             changed = True                                                       # that adapter's code is never executed
             continue
-        runnable.append((cand, adapter, sha))
+        runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))
     if not runnable:
         return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
 

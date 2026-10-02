@@ -30,8 +30,9 @@ Rules, in order:
  6. Otherwise KNOWN, or ESTIMATED iff every supporting claim's mapping declares basis=estimated.
  7. No fresh claims: expired or freshness-uncertain claims -> STALE (FRESHNESS_UNCERTAIN noted when it applies);
     else a source whose newest report is invalid -> INVALID; else UNKNOWN.  An undeclared target is UNKNOWN.
- 8. Payloads quarantined from a source that has had an approved mapping for this target are surfaced as a reason,
-    so a firmware change reads as "stale because v2 payloads are quarantined", not as a silent gap.
+ 8. Payloads quarantined from a source that has had an approved mapping for this target - or received but never
+    interpreted (a derivation that did not commit) - are surfaced as a reason, so a firmware change reads as "stale
+    because v2 payloads are quarantined", and a crash as "newer evidence not interpreted", not as a silent gap.
  9. ``uncertainties`` names what the answer rests on that is not fully established.  ``actionable`` is True only for
     a KNOWN answer free of uncertainty that blocks action.  A bounded event time alone does not block action once
     freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
@@ -289,18 +290,25 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
 
 
 _QUARANTINED_SQL = """
-SELECT i.raw_seq FROM interpretation i
-WHERE i.at_seq <= :upto AND i.disposition = 'quarantined'
-  AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
-  AND EXISTS (SELECT 1 FROM ledger l WHERE l.seq = i.raw_seq AND l.source_id = :sid)
-  AND i.raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o
-                            WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto), 0)
-ORDER BY i.raw_seq
+SELECT raw_seq FROM (
+    SELECT i.raw_seq FROM interpretation i                                  -- quarantined
+    WHERE i.at_seq <= :upto AND i.disposition = 'quarantined'
+      AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
+      AND EXISTS (SELECT 1 FROM ledger l WHERE l.seq = i.raw_seq AND l.source_id = :sid)
+    UNION
+    SELECT l.seq FROM ledger l                                              -- received, but its derivation never committed
+    WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
+      AND NOT EXISTS (SELECT 1 FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto)
+)
+WHERE raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o
+                          WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto), 0)
+ORDER BY raw_seq
 """
 
 
 def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> tuple[int, ...]:
-    """Quarantined raws from sources that have an approved mapping for this target and no observation since."""
+    """Quarantined or never-interpreted raws from sources that have had an approved mapping for this target, newer than that
+    source's latest observation of it: evidence the answer cannot reflect."""
     mapped: set[str] = set()
     for mapping_id, spec in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
         m = mapping_from_dict(json.loads(spec))

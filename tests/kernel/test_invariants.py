@@ -245,7 +245,8 @@ def test_the_ledger_is_only_ever_extended_never_changed(seed):
         world.clock.advance(seconds=rng.randint(0, 60))
         send(world, rng.choice([ids.s1, "tstat-c1"]), temp_c=float(rng.choice(CELSIUS)))
     after, derived_after = snapshot(), derived()
-    assert after[:len(before)] == before and len(after) == len(before) + 10                        # untouched prefix; each ingest appends exactly one raw row
+    assert after[:len(before)] == before and len(after) == len(before) + 20                        # untouched prefix; each ingest appends its raw row...
+    assert [row[2] for row in after[len(before):]] == ["raw", "derivation"] * 10                      # ...then the record of what was derived from it
     for table, rows in derived_before.items():
         assert derived_after[table][:len(rows)] == rows, f"{table} rows were altered"
     assert kernel.verify_chain() is None

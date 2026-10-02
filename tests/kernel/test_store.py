@@ -1,4 +1,4 @@
-"""The ledger store: append-only, byte-exact, hash-chained, durable, never WAL."""
+"""The ledger store: append-only, byte-exact, hash-chained, durable, never WAL; derived tables per connection, never persisted."""
 from __future__ import annotations
 
 import sqlite3
@@ -87,19 +87,32 @@ def test_unknown_schema_version_is_refused_rather_than_guessed(db_path):
 
 # ------------------------------------------------------------------ append-only is enforced by the database
 
-@pytest.mark.parametrize("table", store.ALL_TABLES)
-def test_update_is_blocked_on_every_table(conn, table):
+def test_update_and_delete_are_blocked_on_the_ledger(conn):
     _seed_every_table(conn)
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-        conn.execute(f"UPDATE {table} SET rowid = rowid")
-
-
-@pytest.mark.parametrize("table", store.ALL_TABLES)
-def test_delete_is_blocked_on_every_table(conn, table):
-    _seed_every_table(conn)
+        conn.execute("UPDATE ledger SET rowid = rowid")
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-        conn.execute(f"DELETE FROM {table}")
-    assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] >= 1
+        conn.execute("DELETE FROM ledger")
+    assert conn.execute("SELECT COUNT(*) FROM ledger").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("table", store.DERIVED_TABLES)
+def test_derived_tables_are_per_connection_and_never_persisted(db_path, table):
+    """Review finding 2: derived state edited in the file became authoritative after a restart.  Derived tables are now TEMP:
+    nothing derived is ever written to the file, another connection cannot see or edit them, and each open starts empty
+    (the kernel rebuilds them from the ledger)."""
+    first = store.connect(db_path)
+    _seed_every_table(first)
+    assert first.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 1
+    other = sqlite3.connect(db_path)
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        other.execute(f"SELECT * FROM {table}")
+    other.close()
+    first.close()
+    reopened = store.connect(db_path)
+    assert reopened.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    assert {r[0] for r in reopened.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} == {"ledger", "sqlite_sequence"}
+    reopened.close()
 
 
 def test_insert_or_replace_cannot_overwrite_a_ledger_row(conn):
@@ -121,16 +134,9 @@ def test_insert_or_replace_is_blocked_by_the_seq_guard_even_if_recursive_trigger
     assert conn.execute("SELECT body FROM ledger WHERE seq=1").fetchone()[0] == b"original"
 
 
-def test_insert_or_replace_cannot_overwrite_a_derived_row_either(conn):
-    _seed_every_table(conn)
-    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
-        conn.execute("INSERT OR REPLACE INTO resource VALUES ('r', 1, '{\"changed\": true}')")
-    assert conn.execute("SELECT spec FROM resource WHERE resource_id='r'").fetchone()[0] == "{}"
-
-
-def test_foreign_keys_are_enforced(conn):
+def test_foreign_keys_are_enforced_among_derived_tables(conn):
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute("INSERT INTO resource VALUES ('r', 12345, '{}')")
+        conn.execute("INSERT INTO mapping_status VALUES (12345, 1, 'proposed')")         # no such mapping
 
 
 def test_mapping_status_vocabulary_is_closed(conn):
