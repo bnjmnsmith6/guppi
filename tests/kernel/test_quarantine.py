@@ -120,7 +120,7 @@ def probe_mapping(version="1.2", source="src.unfamiliar", adapter="probe@1"):
 
 
 def probe_case(at=T0):
-    return ConformanceCase(PROBE, at, (ExpectedObservation(COMPRESSOR, "duty", 75, at),))
+    return ConformanceCase(PROBE, at, (ExpectedObservation(COMPRESSOR, "duty", 75, at),), provenance="clamp meter on the compressor (synthetic)")
 
 
 def onboard(lab, source="src.unfamiliar", version="1.2", adapter="probe@1", case=None):
@@ -178,7 +178,7 @@ def test_a_denied_approval_grants_nothing(lab):
     k = lab.kernel
     k.register_source("src.unfamiliar", "unfamiliar device", actor="operator")
     mapping_id = k.propose_mapping(probe_mapping(), actor="operator")
-    wrong = ConformanceCase(PROBE, T0, (ExpectedObservation(COMPRESSOR, "duty", Fraction(750), T0),))      # someone assumed watts
+    wrong = ConformanceCase(PROBE, T0, (ExpectedObservation(COMPRESSOR, "duty", Fraction(750), T0),), provenance="clamp meter on the compressor (synthetic)")      # someone assumed watts
     with pytest.raises(GovernanceError):
         k.approve_mapping(mapping_id, actor="operator", rationale="assumed it was watts", cases=[wrong])
     assert k.ingest("src.unfamiliar", PROBE).reasons == (Reason.NO_APPROVED_MAPPING,)
@@ -261,7 +261,7 @@ def test_meaning_can_be_established_for_the_new_version_without_touching_the_old
     onboard(lab, version="1.2")
     assert lab.kernel.ingest("src.unfamiliar", b"PWR=1840;T=1790877600;fw=2.0").reasons == (Reason.SCHEMA_VERSION_UNKNOWN,)
     onboard_v2 = lab.kernel.propose_mapping(SourceMapping("src.unfamiliar", "2.0", "probe@1", {(COMPRESSOR, "duty"): TargetSpec({"%": (1, 0)})}), actor="operator")
-    watts = ConformanceCase(b"PWR=60;T=1790877600;fw=2.0", T0, (ExpectedObservation(COMPRESSOR, "duty", 60, T0),))
+    watts = ConformanceCase(b"PWR=60;T=1790877600;fw=2.0", T0, (ExpectedObservation(COMPRESSOR, "duty", 60, T0),), provenance="clamp meter on the compressor (synthetic)")
     lab.kernel.approve_mapping(onboard_v2, actor="operator", rationale="v2 reports percent again", cases=[watts])
     assert lab.kernel.ingest("src.unfamiliar", b"PWR=60;T=1790877600;fw=2.0").disposition is Disposition.INTERPRETED
     assert lab.kernel.ingest("src.unfamiliar", b"PWR=70;T=1790877600;fw=1.2").disposition is Disposition.INTERPRETED
@@ -304,7 +304,7 @@ def test_an_adapter_that_cannot_parse_quarantines_with_the_raw_intact(world, pay
     (b"probe-raises", (Reason.SCHEMA_VERSION_UNKNOWN,)),
 ])
 def test_a_hostile_adapter_is_contained_at_the_gate(lab, payload, expected):
-    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),)))
+    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),), provenance="clamp meter on the compressor (synthetic)"))
     receipt = lab.kernel.ingest("src.hostile", payload)
     assert receipt.disposition is Disposition.QUARANTINED and receipt.reasons == expected
     assert observation_count(lab.kernel) == 0 and lab.kernel.verify_chain() is None
@@ -315,7 +315,7 @@ def test_a_hostile_adapter_is_contained_at_the_gate(lab, payload, expected):
     (b"unprintable-value", "value_type_mismatch"),
 ])
 def test_hostile_values_become_invalid_observations_not_crashes(lab, payload, reason):
-    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),)))
+    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),), provenance="clamp meter on the compressor (synthetic)"))
     receipt = lab.kernel.ingest("src.hostile", payload)
     assert receipt.disposition is Disposition.INTERPRETED
     (row,) = lab.kernel._conn.execute("SELECT quality, reasons FROM observation").fetchall()
@@ -323,7 +323,7 @@ def test_hostile_values_become_invalid_observations_not_crashes(lab, payload, re
 
 
 def test_a_hostile_adapter_cannot_write_outside_its_allow_list(lab):
-    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),)))
+    onboard(lab, source="src.hostile", version="1", adapter="hostile@1", case=ConformanceCase(b"good", T0, (ExpectedObservation(COMPRESSOR, "duty", 50, T0),), provenance="clamp meter on the compressor (synthetic)"))
     ids, k = lab.ids, lab.kernel
     k.ingest(ids.s1, thermostat_payload(T0))                                                      # a legitimate fresh temperature
     before = k.project(ids.zone, ids.temperature, now=T0)

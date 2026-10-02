@@ -58,6 +58,8 @@ class ObservationDraft:
     observed_latest_us: int | None = None
     time_basis: TimeBasis = TimeBasis.NONE
     uncertainties: tuple[Reason, ...] = ()
+    reported_text: str = "null"                       # the value and unit exactly as the source reported them (before any conversion)
+    reported_unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
     if valid:
         value_text = enc_value(canonical)
         unit_out = spec.canonical_unit
+        if target.requires_corroboration:
+            uncertainties.append(Reason.MEANING_UNCORROBORATED)
     else:
         value_text = enc_value(claim.value)
         unit_out = claim.unit
@@ -172,6 +176,7 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
         quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
         ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
         observed_earliest_us=earliest, observed_latest_us=latest, time_basis=time_basis, uncertainties=tuple(uncertainties),
+        reported_text=enc_value(claim.value), reported_unit=claim.unit,
     )
 
 
@@ -233,6 +238,9 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
                 matches.append((cand, adapter, sha))
     if not matches:
         return Verdict(Disposition.QUARANTINED, (Reason.SCHEMA_VERSION_UNKNOWN,), declared_version=seen_version)
+    matches = [m for m in matches if m[0].mapping.valid_at(received_us)]           # gate 4b: meaning asserted for when it arrived
+    if not matches:
+        return Verdict(Disposition.QUARANTINED, (Reason.OUTSIDE_MAPPING_VALIDITY,), declared_version=seen_version)
     if len(matches) > 1:
         return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
 
@@ -264,6 +272,9 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
     failures: list[str] = []
     for n, case in enumerate(cases):
         tag = f"case {n}"
+        if not case.expect:
+            failures.append(f"{tag}: expects no observation, so it establishes nothing")
+            continue
         try:
             declared = adapter.declared_version(case.payload)
             if declared != mapping.schema_version:
@@ -281,6 +292,8 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
         got: list[tuple] = []
         for claim in claims:
             draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
+            if Reason.TARGET_NOT_AUTHORIZED in draft.reasons:
+                continue                      # outside this mapping's allow-list: it establishes no meaning for it (at ingest: stored invalid)
             if draft.quality is Quality.INVALID:
                 failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
             else:

@@ -292,6 +292,93 @@ def test_FINDING_F2_the_silent_change_is_NOT_caught_where_values_stay_in_range(s
     now = S.RECEIVED[32] + timedelta(seconds=1)
     p = s3.kernel.project(D1, "power_pct_of_nameplate", now=now)
     assert p.status is Status.KNOWN and p.estimate == Fraction(42) and p.estimate != next(s.true_pct for s in idle if (s.n, s.age) == (32, 1))
+    # CENTRAL CHANGE #3 does not make it right.  It makes the wrong answer explicitly uncertain and unable to authorise anything,
+    # because the operator declared PWR's meaning uncorroborated (it had changed once already).
+    assert p.uncertainties == (Reason.MEANING_UNCORROBORATED,) and not p.actionable
+
+
+def test_F2_the_source_reported_count_is_kept_beside_the_interpretation_that_turned_out_wrong(s3):
+    (row,) = [r for r in _power_rows(s3.kernel, s3.raw[32]) if r["observed_at_us"] == c.to_us(S.device_time(32, 1))]
+    assert (row["reported_value"], row["reported_unit"]) == (c.enc_value(42), "PWR_count")      # what the device said
+    assert (c.dec_value(row["value"]), row["unit"]) == (Fraction(42), "%")                       # what the documented meaning made of it
+
+
+def _power_rows(kernel, raw_seq):
+    keys = ["property", "value", "unit", "reported_value", "reported_unit", "observed_at_us", "quality", "reasons", "uncertainties"]
+    cur = kernel._conn.execute(
+        f"SELECT {', '.join('o.' + k for k in keys)} FROM observation o WHERE o.raw_seq = ? AND o.property LIKE 'power%' "
+        "AND o.interp_id = (SELECT MAX(interp_id) FROM interpretation WHERE raw_seq = o.raw_seq) ORDER BY o.obs_id", (raw_seq,))
+    return [dict(zip(keys, r)) for r in cur]
+
+
+def test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged(s3):
+    """Pinned: every firmware-2.x PWR sample, its ground truth, and the kernel's verdict under the documented meaning.  A change
+    here is a change in what GUPPI believes about the silent change, and must be deliberate (regenerate, review, commit)."""
+    assert S.pwr_regression(s3.kernel, s3.raw) == json.loads(S.PWR_REGRESSION.read_text())
+    samples = json.loads(S.PWR_REGRESSION.read_text())["samples"]
+    silent = [x for x in samples if x["segment"] == "silent_change"]
+    control = [x for x in samples if x["segment"] == "control"]
+    assert all(x["documented_meaning_correct"] for x in control) and not any(x["documented_meaning_correct"] for x in silent)
+    admitted = [x for x in silent if x["kernel"]["quality"] == "valid"]
+    assert len(admitted) == 7 and all(x["kernel"]["uncertainties"] == ["meaning_uncorroborated"] for x in admitted)
+    assert all(x["kernel"]["reasons"] == ["value_out_of_range"] for x in silent if x not in admitted)
+
+
+def test_F2_evidence_for_milestone_B_cross_signal_check_on_the_regression_fixture():
+    """Not a GUPPI capability: evidence that the acceptance test proposed for Milestone B is satisfiable on this data.  Real power
+    cannot exceed apparent power (V x I).  Allowing one PWR count (25 W) of quantisation, the documented meaning violates that
+    bound on every in-range silent-change sample and on no control sample.  V and I come from the same device, so this is a
+    consistency check, not an independent measurement - and a change that lowered the numbers would pass it."""
+    samples = json.loads(S.PWR_REGRESSION.read_text())["samples"]
+    impossible = lambda x: x["documented_meaning_w"] > Fraction(x["apparent_power_va"]) + 25          # noqa: E731
+    in_range_silent = [x for x in samples if x["segment"] == "silent_change" and x["pwr_count"] <= 255]
+    assert in_range_silent and all(impossible(x) for x in in_range_silent)
+    assert not any(impossible(x) for x in samples if x["segment"] == "control")
+    assert any(x["documented_meaning_w"] > Fraction(x["apparent_power_va"]) for x in samples if x["segment"] == "control"), \
+        "without the quantisation allowance the check would raise false alarms on idle control samples"
+
+
+def test_F2_once_found_by_independent_measurement_the_history_is_split_and_rederived_without_editing_anything():
+    """The operator's response, using only what CENTRAL CHANGE #3 adds.  Independent measurements exist for frame 19 (PWR is a
+    percentage) and frame 31 (PWR is watts, same firmware marker).  Between them nobody knows which meaning applied, so that
+    stretch is mapped with PWR left unauthorised.  Nothing here detected the change; it only records the operator's finding."""
+    world, receipts = S.onboarded_world()
+    ids = S.release(world, receipts)
+    k = world.kernel
+    believed_at = k.last_seq
+    v2 = [n for n in sorted(receipts) if cw3.CompressorMonitorAdapter().declared_version(S.PAYLOAD[n]) == "2"]
+    last_pct, first_watts = S.RECEIVED[19] + timedelta(microseconds=1), S.RECEIVED[31]
+    non_power = tuple(sorted({e.property for e in S.expected_observations(19, "2")} - {"power_pct_of_nameplate"}))
+
+    k.revoke_mapping(ids["2"], actor="operator", rationale="frame 31 measured independently: PWR is watts under FV 2.0.0")
+    k.install_adapter("cw3@watts", cw3.CompressorMonitorAdapter(v2_power_property="power_w"))
+    revisions = [
+        (cw3.mapping("2", S.DEVICES, revision=2, valid_until=last_pct), [S.conformance_case(19, "2")]),
+        (cw3.mapping("2", S.DEVICES, pwr="unknown", revision=3, valid_from=last_pct, valid_until=first_watts),
+         [S.conformance_case(19, "2", only=non_power), S.conformance_case(31, "2", only=non_power)]),
+        (cw3.mapping("2", S.DEVICES, pwr="watts", adapter_ref="cw3@watts", revision=4, valid_from=first_watts), [S.conformance_case(31, "2", pwr="watts")]),
+    ]
+    for mapping, cases in revisions:
+        mapping_id = k.propose_mapping(mapping, actor="operator")
+        k.approve_mapping(mapping_id, actor="operator", rationale=f"revision {mapping.revision}", cases=cases)
+        k.reinterpret([receipts[n].raw_seq for n in v2 if mapping.valid_at(c.to_us(S.RECEIVED[n]))], actor="operator", mapping_id=mapping_id)
+
+    power = {n: _power_rows(k, receipts[n].raw_seq) for n in v2}
+    assert all(r["property"] == "power_pct_of_nameplate" and r["quality"] == "valid" for n in v2 if n <= 19 for r in power[n])
+    assert all("target_not_authorized" in json.loads(r["reasons"]) for n in v2 if 19 < n < 31 for r in power[n])     # 20 ... 30
+    watts = [r for n in v2 if n >= 31 for r in power[n]]
+    assert watts and all(r["property"] == "power_w" and r["quality"] == "valid" for r in watts)
+    assert sorted(c.dec_value(r["value"]) for r in watts) == sorted(Fraction(s["compressor_power_w"]) for n in v2 if n >= 31 for s in S.GT[n]["samples"])
+    assert all(r["quality"] == "valid" for r in S.rows_for(k, receipts[30].raw_seq) if not r["property"].startswith("power"))   # the rest of frame 30 survives
+
+    after_32 = S.RECEIVED[32] + timedelta(seconds=1)
+    corrected = k.project(D1, "power_w", now=S.RECEIVED[35] + timedelta(seconds=1))
+    assert corrected.status is Status.KNOWN and corrected.estimate == 1879
+    assert Reason.MEANING_UNCORROBORATED in corrected.uncertainties and not corrected.actionable    # right now, still not trustworthy
+    assert k.project(D1, "power_pct_of_nameplate", now=after_32).status is Status.STALE              # the 42 % is gone from current belief...
+    then = k.project(D1, "power_pct_of_nameplate", now=after_32, upto_seq=believed_at)
+    assert then.status is Status.KNOWN and then.estimate == 42                                      # ...but not from the record of what was believed
+    assert k.verify_chain() is None
 
 
 def test_by_the_end_of_the_silent_segment_the_state_is_invalid_again(s3):
@@ -419,3 +506,17 @@ def test_the_adapter_itself_is_a_pure_function_of_the_frame(ready):
     for n in S.GOOD_V1 + S.GOOD_V2:
         assert adapter.parse(S.PAYLOAD[n]) == adapter.parse(S.PAYLOAD[n])
         assert adapter.declared_version(S.PAYLOAD[n]) == adapter.declared_version(S.PAYLOAD[n])
+
+
+def test_F2_minimal_regression_one_count_two_meanings_no_difference_in_the_bytes(ready):
+    """The silent change reduced to its core: before and after it, an idle compressor reporting PWR=42 under FV 2.0.0 sends the
+    same frame.  Before, 42 means 42 % of nameplate (1050 W); after, 42 W.  No version marker, range or format check can tell the
+    two apart, so the kernel interprets both identically - and marks both as uncorroborated rather than as known physics."""
+    def frame(sq, tb):
+        return S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", sq), ("FV", "20000"), ("TB", tb), ("CY", "5183")],
+                           samples=[(1, sample(RS="0", PWR="42", IC="18", VL="2402"))])
+    before, after = frame("3", "13491400"), frame("4", "1349145B")          # both before the receiver's clock
+    rows = [_power_rows(ready, ready.ingest(cw3.SOURCE_ID, payload).raw_seq) for payload in (before, after)]
+    assert [(r["value"], r["unit"], r["quality"], r["uncertainties"]) for r in rows[0]] == \
+           [(r["value"], r["unit"], r["quality"], r["uncertainties"]) for r in rows[1]] == \
+           [(c.enc_value(42), "%", "valid", '["meaning_uncorroborated"]')]

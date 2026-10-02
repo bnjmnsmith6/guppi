@@ -44,9 +44,10 @@ def _seed_every_table(conn):
         conn.execute("INSERT INTO mapping_status VALUES (?, ?, 'proposed')", (s, s))
         conn.execute("INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped) "
                      "VALUES (?, ?, ?, 'h', 'interpreted', '[]', NULL, '{}')", (s, s, s))
-        conn.execute("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, observed_at_us, "
-                     "observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, reasons, uncertainties, ttl_seconds, basis) "
-                     "VALUES (1, ?, ?, 's', ?, 'r', 'p', '{}', NULL, 1, NULL, 1, 1, 'device_clock', 1, 'valid', '[]', '[]', 60, 'measured')", (s, s, s))
+        conn.execute("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, "
+                     "reported_unit, observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, "
+                     "reasons, uncertainties, ttl_seconds, basis) "
+                     "VALUES (1, ?, ?, 's', ?, 'r', 'p', '{}', NULL, '{}', NULL, 1, NULL, 1, 1, 'device_clock', 1, 'valid', '[]', '[]', 60, 'measured')", (s, s, s))
     return s
 
 

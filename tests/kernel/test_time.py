@@ -52,7 +52,7 @@ def onboard(world, source="rel", delay=DELAY):
     mapping = SourceMapping(source, "1", f"rel@{source}", {(ids.zone, ids.temperature): TargetSpec({"C": (1, 0)}, ttl_seconds=300)},
                             max_delivery_delay_seconds=delay)
     mapping_id = k.propose_mapping(mapping, actor="operator")
-    case = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, None, before_receipt=timedelta(seconds=10)),))
+    case = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, None, before_receipt=timedelta(seconds=10)),), provenance="reference thermometer (synthetic)")
     k.approve_mapping(mapping_id, actor="operator", rationale="reference thermometer, clockless", cases=[case])
     return mapping_id
 
@@ -113,10 +113,10 @@ def test_a_clockless_source_can_be_approved_against_independent_values(world):
     k.install_adapter("rel@x", RelativeTimeAdapter(ids.zone, ids.temperature))
     k.register_source("x", "clockless", actor="operator")
     mapping_id = k.propose_mapping(SourceMapping("x", "1", "rel@x", {(ids.zone, ids.temperature): TargetSpec({"C": (1, 0)})}), actor="operator")
-    wrong = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, None, before_receipt=timedelta(seconds=20)),))
+    wrong = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, None, before_receipt=timedelta(seconds=20)),), provenance="reference thermometer (synthetic)")
     with pytest.raises(ConformanceFailure):
         k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[wrong])
-    exact_claimed = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, T0 - timedelta(seconds=10)),))
+    exact_claimed = ConformanceCase(b"21.5,10", T0, (ExpectedObservation(ids.zone, ids.temperature, 21.5, T0 - timedelta(seconds=10)),), provenance="reference thermometer (synthetic)")
     with pytest.raises(ConformanceFailure):                                # an interval is not the instant at its end
         k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[exact_claimed])
 

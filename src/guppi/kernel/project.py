@@ -34,7 +34,9 @@ Rules, in order:
     so a firmware change reads as "stale because v2 payloads are quarantined", not as a silent gap.
  9. ``uncertainties`` names what the answer rests on that is not fully established.  ``actionable`` is True only for
     a KNOWN answer free of uncertainty that blocks action.  A bounded event time alone does not block action once
-    freshness is certain; uncertain order or freshness does.
+    freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
+    claim comes from a target whose mapping says its physical meaning is not independently checked, and no agreeing
+    source without that mark supports the same answer.  The value is still reported; it just authorises nothing.
 
 Conservation: every observation considered lands in exactly one of supporting / conflicting / excluded.
 """
@@ -55,7 +57,7 @@ from .contract import (
 
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
-_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN})
+_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED})
 
 
 @dataclass(frozen=True)
@@ -130,6 +132,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             uncertain.update(r.uncertainties)
             if r.source_id in order_uncertain_sources:
                 uncertain.add(Reason.ORDER_UNCERTAIN)
+        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning is not in question corroborates it
+            questioned = {r.source_id for r in basis_rows if Reason.MEANING_UNCORROBORATED in r.uncertainties}
+            if any(r.source_id not in questioned for r in basis_rows):
+                uncertain.discard(Reason.MEANING_UNCORROBORATED)
         uncertainties = tuple(u for u in Reason if u in uncertain)           # stable order
         window = None
         if basis_rows:

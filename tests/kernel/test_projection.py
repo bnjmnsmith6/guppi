@@ -358,7 +358,7 @@ def test_enumerations_follow_the_same_rules_and_off_is_a_value(db_path):
     clock = FakeClock()
     k = EvidenceKernel(db_path, clock, {"mode@1": ModeAdapter()})
     k.register_resource(ResourceSpec("dev.hvac", "hvac", "HVAC", {"mode": PropertySpec("enum", enum_values=("off", "cool", "heat"), max_ttl_seconds=60)}), actor="op")
-    case = ConformanceCase(b"mode=off;t=1790877600", T0, (ExpectedObservation("dev.hvac", "mode", "off", T0),))
+    case = ConformanceCase(b"mode=off;t=1790877600", T0, (ExpectedObservation("dev.hvac", "mode", "off", T0),), provenance="observed at the unit (synthetic)")
     for source in ("m1", "m2"):
         k.register_source(source, "mode source", actor="op")
         mapping = k.propose_mapping(SourceMapping(source, "1", "mode@1", {("dev.hvac", "mode"): TargetSpec({})}), actor="op")

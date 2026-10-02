@@ -23,10 +23,16 @@ from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run
 from .project import load_resources, project as _project
 
 
+def _case_record(case: ConformanceCase) -> dict:
+    """What an approval rested on, kept in the ledger: where the independent values came from, and which payload they describe."""
+    return {"provenance": case.provenance, "payload_sha256": hashlib.sha256(case.payload).hexdigest(),
+            "received_at_us": to_us(case.received_at), "expected": len(case.expect)}
+
+
 def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
     h = hashlib.sha256()
     for c in cases:
-        h.update(canon_json([hashlib.sha256(c.payload).hexdigest(), to_us(c.received_at),
+        h.update(canon_json([hashlib.sha256(c.payload).hexdigest(), to_us(c.received_at), c.provenance,
                              [[e.resource_id, e.property, str(e.value), None if e.observed_at is None else to_us(e.observed_at),
                                None if e.before_receipt is None else e.before_receipt // timedelta(microseconds=1)] for e in c.expect]]))
     return h.hexdigest()
@@ -129,6 +135,10 @@ class EvidenceKernel:
                 raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
             if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                 raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
+        for (other_spec,) in self._conn.execute("SELECT spec FROM mapping WHERE source_id = ? AND schema_version = ?", (mapping.source_id, mapping.schema_version)):
+            if mapping_from_dict(json.loads(other_spec)).revision == mapping.revision:
+                raise GovernanceError(f"revision {mapping.revision} of {mapping.source_id!r} schema {mapping.schema_version!r} already exists: "
+                                      "a revision names one meaning, so a changed meaning needs a new revision")
         try:
             sha = module_sha256(adapter)
         except Exception as exc:
@@ -145,6 +155,8 @@ class EvidenceKernel:
         cases = tuple(cases)
         if not cases:
             raise GovernanceError("approval requires at least one conformance case of independently known values")
+        if not all(isinstance(c.provenance, str) and c.provenance.strip() for c in cases):
+            raise GovernanceError("every conformance case must state the provenance of its independently known values")
         mapping, pinned = self._mapping(mapping_id)
         if self._status(mapping_id) != "proposed":
             raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
@@ -163,15 +175,18 @@ class EvidenceKernel:
         cases_sha = _cases_sha256(cases)
         if failures:
             with store.transaction(self._conn):
-                self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale,
-                                                        "cases_sha256": cases_sha, "failures": failures}, source_id=mapping.source_id)
+                self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "cases_sha256": cases_sha,
+                                                        "cases": [_case_record(c) for c in cases], "failures": failures}, source_id=mapping.source_id)
             raise ConformanceFailure(failures)
         for other_id, other_spec in self._conn.execute("SELECT mapping_id, spec FROM mapping WHERE source_id = ? AND mapping_id != ?", (mapping.source_id, mapping_id)):
-            if mapping_from_dict(json.loads(other_spec)).schema_version == mapping.schema_version and self._status(other_id) == "approved":
-                raise GovernanceError(f"mapping {other_id} is already approved for {mapping.source_id!r} schema {mapping.schema_version!r}; revoke it first")
+            other = mapping_from_dict(json.loads(other_spec))
+            if other.schema_version == mapping.schema_version and other.overlaps(mapping) and self._status(other_id) == "approved":
+                raise GovernanceError(f"mapping {other_id} is already approved for {mapping.source_id!r} schema {mapping.schema_version!r} "
+                                      "over an overlapping validity period; revoke it or narrow the periods first")
         with store.transaction(self._conn):
-            seq, at_us, body = self._event("mapping_approved", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale,
-                                                                "cases_sha256": cases_sha, "case_count": len(cases)}, source_id=mapping.source_id)
+            seq, at_us, body = self._event("mapping_approved", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "revision": mapping.revision,
+                                                                "cases_sha256": cases_sha, "case_count": len(cases),
+                                                                "cases": [_case_record(c) for c in cases]}, source_id=mapping.source_id)
             self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
         return seq
 
@@ -208,7 +223,7 @@ class EvidenceKernel:
         if not seqs:
             raise GovernanceError("no raw sequence numbers given")
         for s in seqs:
-            row = self._conn.execute("SELECT kind, source_id FROM ledger WHERE seq = ?", (s,)).fetchone()
+            row = self._conn.execute("SELECT kind, source_id, at_us FROM ledger WHERE seq = ?", (s,)).fetchone()
             if not row or row[0] != "raw":
                 raise GovernanceError(f"seq {s} is not a raw payload")
             if mapping_id is not None:
@@ -217,6 +232,8 @@ class EvidenceKernel:
                     raise GovernanceError(f"mapping {mapping_id} is not approved")
                 if row[1] != mapping.source_id:
                     raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
+                if not mapping.valid_at(row[2]):
+                    raise GovernanceError(f"seq {s} was received outside mapping {mapping_id}'s validity period")
         with store.transaction(self._conn):
             seq, at_us, body = self._event("reinterpret", {"actor": actor, "mapping_id": mapping_id, "raw_seqs": seqs})
             self._apply(seq, at_us, "reinterpret", None, body)
@@ -265,10 +282,11 @@ class EvidenceKernel:
         interp_id, obs_ids = cur.lastrowid, []
         for d in verdict.observations:
             obs = self._conn.execute(
-                "INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, observed_at_us, "
-                "observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, reasons, uncertainties, ttl_seconds, basis) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (interp_id, raw_seq, event_seq, source_id, verdict.mapping_id, d.resource_id, d.property, d.value_text, d.unit, d.observed_at_us,
+                "INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, reported_unit, "
+                "observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, reasons, uncertainties, "
+                "ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (interp_id, raw_seq, event_seq, source_id, verdict.mapping_id, d.resource_id, d.property, d.value_text, d.unit,
+                 d.reported_text, d.reported_unit, d.observed_at_us,
                  d.observed_at_raw, d.observed_earliest_us, d.observed_latest_us, d.time_basis.value, received_us, d.quality.value,
                  canon_json([r.value for r in d.reasons]).decode("ascii"), canon_json([r.value for r in d.uncertainties]).decode("ascii"),
                  d.ttl_seconds, d.basis.value))

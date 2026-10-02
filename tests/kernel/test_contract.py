@@ -139,3 +139,26 @@ def test_event_time_and_receipt_time_are_separate_fields_and_a_claim_may_carry_o
     claim = c.Claim("r", "p", 1, None, None, None, before_receipt=timedelta(seconds=5))
     assert claim.observed_at is None and claim.before_receipt == timedelta(seconds=5)
     assert {b.value for b in c.TimeBasis} == {"device_clock", "receipt_bounded", "none"}
+
+
+@pytest.mark.parametrize("kwargs", [
+    dict(revision=0), dict(revision=True), dict(revision="2"),
+    dict(valid_from=datetime(2026, 10, 1)),                                                  # naive: whose clock?
+    dict(valid_from=datetime(2026, 10, 1, tzinfo=timezone.utc), valid_until=datetime(2026, 10, 1, tzinfo=timezone.utc)),
+])
+def test_revisions_and_validity_periods_refuse_to_be_constructed_malformed(kwargs):
+    with pytest.raises(ValueError):
+        c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec()}, **kwargs)
+
+
+def test_validity_periods_are_half_open_on_receipt_time_and_survive_a_json_round_trip():
+    start, end = datetime(2026, 10, 1, tzinfo=timezone.utc), datetime(2026, 10, 2, tzinfo=timezone.utc)
+    m = c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec(requires_corroboration=True)}, revision=3, valid_from=start, valid_until=end)
+    assert m.valid_at(c.to_us(start)) and not m.valid_at(c.to_us(end)) and not m.valid_at(c.to_us(start) - 1)
+    assert c.mapping_from_dict(c.mapping_to_dict(m)) == m
+    after = c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec()}, valid_from=end)
+    assert not m.overlaps(after) and m.overlaps(c.SourceMapping("s", "1", "adapter", {("r", "p"): c.TargetSpec()}))
+    legacy = c.mapping_to_dict(m)
+    for key in ("revision", "valid_from_us", "valid_until_us"):
+        del legacy[key]
+    assert c.mapping_from_dict(legacy) == c.SourceMapping("s", "1", "adapter", m.targets)   # older declarations: revision 1, open period

@@ -23,7 +23,7 @@ from typing import Iterator
 
 from .contract import canon_json
 
-SCHEMA_VERSION = 2          # 2: observations carry event-time bounds, a time basis and uncertainties
+SCHEMA_VERSION = 3          # 2: observations carry event-time bounds, a time basis and uncertainties; 3: the value as reported
 GENESIS = "0" * 64
 
 LEDGER_KINDS = (
@@ -93,8 +93,10 @@ CREATE TABLE observation(               -- typed claims; quality is judged by th
     mapping_id      INTEGER NOT NULL REFERENCES mapping(mapping_id),
     resource_id     TEXT    NOT NULL,
     property        TEXT    NOT NULL,
-    value           TEXT    NOT NULL,
+    value           TEXT    NOT NULL,        -- the mapping's interpretation (canonical) when valid; as reported when invalid
     unit            TEXT,
+    reported_value  TEXT    NOT NULL,        -- what the source said, before any interpretation
+    reported_unit   TEXT,
     observed_at_us  INTEGER,                 -- the instant the source's clock claimed, if any (kept even when it is the defect)
     observed_at_raw TEXT,
     observed_earliest_us INTEGER,            -- admissible event-time bounds: equal for a device-clock instant; NULL earliest = unbounded

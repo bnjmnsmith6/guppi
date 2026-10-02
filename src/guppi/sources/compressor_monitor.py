@@ -16,6 +16,12 @@ them to the receiver's time of receipt.  The adapter states only what the frame 
 older than the frame's assembly, and assembly was no later than receipt - via ``Claim.before_receipt``.  The kernel bounds
 the event time with its own receipt clock; nobody turns it into an instant.  How much earlier than receipt assembly may have
 been is bounded by the vendor's retransmission rules (section 9), declared in the mapping as ``max_delivery_delay_seconds``.
+
+PWR (finding F2): its meaning has already changed once across firmware generations, and once more *without* any change to the
+firmware marker.  Nothing in a frame can show which meaning applies, so the power targets are declared
+``requires_corroboration``: their values are kept exactly as reported and never authorise an action on their own.  Once a
+change has been found by independent measurement, ``mapping(pwr=...)`` with a validity period expresses the corrected
+meaning for a stretch of receipt time ("watts", or "unknown": map everything else and leave PWR unauthorised).
 """
 from __future__ import annotations
 
@@ -124,6 +130,13 @@ class CompressorMonitorAdapter:
     _SAMPLE_KEYS = {"RS", "PWR", "IC", "VL", "TD", "TS", "FC"}
     _HEADER_KEYS = {"ID", "SQ", "FV", "TB", "CY", "HW", "RR", "NP"}
 
+    def __init__(self, v2_power_property: str = "power_pct_of_nameplate"):
+        # Which property firmware 2.x's PWR field is reported as: what the vendor documents, or "power_w" for an
+        # operator-installed variant after the silent change was found (see ``mapping(pwr="watts")``).
+        if v2_power_property not in ("power_pct_of_nameplate", "power_w"):
+            raise ValueError("v2_power_property must be power_pct_of_nameplate or power_w")
+        self.v2_power_property = v2_power_property
+
     def declared_version(self, payload: bytes) -> str | None:
         found = re.search(rb"\|FV=(\d{1,6})\|", payload)
         return str(int(found.group(1)) // 10000) if found else None
@@ -169,7 +182,7 @@ class CompressorMonitorAdapter:
         if "RR" in header:
             add("reset_reason", _label(_RESET_CODES, header["RR"]), None)
 
-        power_prop = "power_w" if major == 1 else "power_pct_of_nameplate"
+        power_prop = "power_w" if major == 1 else self.v2_power_property
         for age, sample in frame.samples:
             for key, text in sample.items():
                 if key == "RS":
@@ -219,10 +232,19 @@ def resource_spec(device_id: str) -> ResourceSpec:
 
 
 def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str = ADAPTER_REF, source_id: str = SOURCE_ID,
-            power_w_per_count: Fraction | int = 25, max_delivery_delay_seconds: int | None = MAX_DELIVERY_DELAY_SECONDS) -> SourceMapping:
-    """What the fields of one firmware generation mean, for the named devices only (the allow-list)."""
+            power_w_per_count: Fraction | int = 25, max_delivery_delay_seconds: int | None = MAX_DELIVERY_DELAY_SECONDS,
+            pwr: str = "as_documented", revision: int = 1, valid_from: datetime | None = None,
+            valid_until: datetime | None = None) -> SourceMapping:
+    """What the fields of one firmware generation mean, for the named devices only (the allow-list).
+
+    ``pwr``: "as_documented" (25 W per count for 1.x, 1 % of nameplate per count for 2.x), "watts" (2.x only: 1 W per count,
+    the meaning found after the silent change; pair it with an adapter built with ``v2_power_property="power_w"``), or
+    "unknown" (PWR is left out of the allow-list, so its claims are kept but authorise nothing).
+    """
     if schema_version not in ("1", "2"):
         raise ValueError("this vendor document defines firmware generations 1 and 2")
+    if pwr not in ("as_documented", "watts", "unknown") or (pwr == "watts" and schema_version != "2"):
+        raise ValueError("pwr must be as_documented, unknown, or (for firmware 2.x) watts")
     per_device: dict[str, TargetSpec] = {
         "state": TargetSpec({}), "alarm_cause": TargetSpec({}), "reset_reason": TargetSpec({}),
         "current_a": TargetSpec({"IC_count": (Fraction(1, 100), 0)}),                    # 10 mA per count
@@ -231,10 +253,15 @@ def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str 
         "suction_temp_c": TargetSpec({"TS_count": (Fraction(1, 2), -20)}),
         "starts_total": TargetSpec({"count": (1, 0)}),
     }
-    if schema_version == "1":
-        per_device["power_w"] = TargetSpec({"PWR_count": (power_w_per_count, 0)})       # 25 W per count
-    else:
-        per_device["power_pct_of_nameplate"] = TargetSpec({"PWR_count": (1, 0)})        # 1 % of NP per count
+    uncorroborated = dict(requires_corroboration=True)                                  # see the module docstring (F2)
+    if pwr == "as_documented" and schema_version == "1":
+        per_device["power_w"] = TargetSpec({"PWR_count": (power_w_per_count, 0)}, **uncorroborated)     # 25 W per count
+    elif pwr == "as_documented":
+        per_device["power_pct_of_nameplate"] = TargetSpec({"PWR_count": (1, 0)}, **uncorroborated)      # 1 % of NP per count
+    elif pwr == "watts":
+        per_device["power_w"] = TargetSpec({"PWR_count": (1, 0)}, **uncorroborated)                     # 1 W per count
+    if schema_version == "2":
         per_device["nameplate_input_w"] = TargetSpec({"W": (1, 0)})
     targets = {(resource_id(device), prop): target for device in device_ids for prop, target in per_device.items()}
-    return SourceMapping(source_id, schema_version, adapter_ref, targets, max_delivery_delay_seconds=max_delivery_delay_seconds)
+    return SourceMapping(source_id, schema_version, adapter_ref, targets, max_delivery_delay_seconds=max_delivery_delay_seconds,
+                         revision=revision, valid_from=valid_from, valid_until=valid_until)

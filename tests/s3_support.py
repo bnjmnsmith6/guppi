@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from guppi.kernel import ConformanceCase, EvidenceKernel, ExpectedObservation
+from guppi.kernel.contract import to_us
 from guppi.sources import compressor_monitor as cw3
 from synthetic import FakeClock, World, build_world
 
@@ -55,7 +57,7 @@ def quantise(value: Any, steps_per_unit: int, offset: int = 0) -> Fraction:
     return Fraction(round((v - offset) * steps_per_unit), steps_per_unit) + offset
 
 
-def expected_observations(n: int, version: str) -> list[ExpectedObservation]:
+def expected_observations(n: int, version: str, pwr: str = "as_documented") -> list[ExpectedObservation]:
     """Everything the ground truth says frame n should yield, in the property vocabulary of the mapping."""
     entry, dev, out = GT[n], cw3.resource_id(GT[n]["device_id"]), []
     for age, s in zip(ages(n), entry["samples"]):
@@ -67,6 +69,8 @@ def expected_observations(n: int, version: str) -> list[ExpectedObservation]:
                 ExpectedObservation(dev, "state", STATE_LABEL[s["compressor_state"]], when)]
         if version == "1":
             out.append(ExpectedObservation(dev, "power_w", quantise(s["compressor_power_w"], Fraction(1, 25)), when))
+        elif pwr == "watts":
+            out.append(ExpectedObservation(dev, "power_w", Fraction(s["compressor_power_w"]), when))
         else:
             out.append(ExpectedObservation(dev, "power_pct_of_nameplate", Fraction(round(Fraction(s["compressor_power_w"] * 100, NAMEPLATE_W))), when))
         if s.get("alarm"):
@@ -76,9 +80,9 @@ def expected_observations(n: int, version: str) -> list[ExpectedObservation]:
     return out
 
 
-def conformance_case(n: int, version: str, *, only: tuple[str, ...] | None = None) -> ConformanceCase:
-    expect = [e for e in expected_observations(n, version) if only is None or e.property in only]
-    return ConformanceCase(PAYLOAD[n], RECEIVED[n], tuple(expect))
+def conformance_case(n: int, version: str, *, only: tuple[str, ...] | None = None, pwr: str = "as_documented") -> ConformanceCase:
+    expect = [e for e in expected_observations(n, version, pwr) if only is None or e.property in only]
+    return ConformanceCase(PAYLOAD[n], RECEIVED[n], tuple(expect), provenance="vendor ground truth, independently measured frame (tests/fixtures/s3/ground_truth.json)")
 
 
 # --------------------------------------------------------------------------- the operator's sequence
@@ -159,3 +163,38 @@ def cw3_frame(ftype: str = "R", header: list[tuple[str, str]] | None = None, sam
     covered = ("|".join(items) + "|").encode("utf-8")
     check = cw3.crc16_ccitt_false(covered) if crc is None else crc
     return covered + f"CK={check:04X}".encode() + terminator
+
+
+# --------------------------------------------------------------------------- F2 regression fixture: the silent PWR change
+
+PWR_REGRESSION = Path(__file__).parent / "fixtures" / "regression" / "cw3_pwr_silent_change.json"
+
+
+def pwr_regression(kernel: EvidenceKernel, raw: dict[int, int]) -> dict:
+    """Every firmware-2.x PWR sample, read from the frame text and the ground truth, beside what the kernel made of it under
+    the vendor-documented mapping.  Kernel-independent columns let Milestone B check its cross-signal rules against it."""
+    samples = []
+    for n in sorted(raw):
+        found = re.search(r"\|FV=(\d+)\|", text(n))
+        if not found or int(found.group(1)) // 10000 != 2 or not ages(n):
+            continue
+        items = re.findall(r"@(\d+):([^|]*)", text(n))
+        for (age, body), truth in zip(items, GT[n]["samples"]):
+            fields = dict(pair.split("=") for pair in body.split(","))
+            count, ic, vl = int(fields["PWR"]), int(fields["IC"]), int(fields["VL"])
+            obs = kernel._conn.execute(
+                "SELECT quality, reasons, uncertainties, reported_value FROM observation o WHERE o.raw_seq = ? AND o.property = 'power_pct_of_nameplate' "
+                "AND o.observed_at_us = ? AND o.interp_id = (SELECT MAX(interp_id) FROM interpretation WHERE raw_seq = o.raw_seq)",
+                (raw[n], to_us(device_time(n, int(age))))).fetchone()
+            samples.append({
+                "frame": n, "age": int(age), "segment": "silent_change" if n in SILENT_CHANGE else "control",
+                "pwr_count": count, "true_state": truth["compressor_state"], "true_power_w": truth["compressor_power_w"],
+                "documented_meaning_w": count * NAMEPLATE_W // 100,                 # 1 % of the 2500 W nameplate per count
+                "documented_meaning_correct": count == round(Fraction(truth["compressor_power_w"] * 100, NAMEPLATE_W)),
+                "ic_count": ic, "vl_count": vl, "apparent_power_va": str(Decimal(ic * vl) / 1000),     # V x I from the same frame
+                "kernel": {"quality": obs[0], "reasons": json.loads(obs[1]), "uncertainties": json.loads(obs[2]),
+                           "reported_value": obs[3]},
+            })
+    return {"_about": "Firmware 2.x PWR samples of CW-3 device 7C41D9: control (documented meaning holds) and the silent change "
+                      "(same FV marker, PWR now in watts). Regenerate only deliberately: see docs/experiments/01-evidence-contract.md.",
+            "nameplate_w": NAMEPLATE_W, "samples": samples}

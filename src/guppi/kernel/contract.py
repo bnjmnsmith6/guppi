@@ -90,6 +90,7 @@ class Reason(str, enum.Enum):
     ADAPTER_CODE_CHANGED = "adapter_code_changed"
     SCHEMA_VERSION_UNKNOWN = "schema_version_unknown"
     ADAPTER_ERROR = "adapter_error"
+    OUTSIDE_MAPPING_VALIDITY = "outside_mapping_validity"   # a mapping for this version exists, but not for when the payload was received
     UNINTERPRETED = "uninterpreted"          # raw is safe in the ledger; derivation has not (yet) run
     # -- claim-level: why a single observation was stored as invalid
     TARGET_NOT_AUTHORIZED = "target_not_authorized"
@@ -116,6 +117,7 @@ class Reason(str, enum.Enum):
     # -- uncertainty: carried in StateProjection.uncertainties when an answer rests on something not fully established
     EVENT_TIME_BOUNDED = "event_time_bounded"            # the event time is an interval derived from receipt, not an instant
     ORDER_UNCERTAIN = "order_uncertain"                  # which of a source's disagreeing reports is newest cannot be established
+    MEANING_UNCORROBORATED = "meaning_uncorroborated"    # the source reported it; nothing independent confirms what it physically means
 
 
 class GovernanceError(Exception):
@@ -231,6 +233,10 @@ class TargetSpec:
     accepted_units: Mapping[str, tuple[Fraction, Fraction]] = field(default_factory=dict)   # unit -> (scale, offset); canonical = scale*x + offset; "" = unitless
     ttl_seconds: int | None = None
     basis: Basis = Basis.MEASURED
+    # The operator's declaration that this field's meaning is not independently checked while the source runs (e.g. it has
+    # changed silently before).  Its observations are stored as the source reported them, marked MEANING_UNCORROBORATED,
+    # and never make an answer actionable unless an agreeing source without this mark supports the same answer.
+    requires_corroboration: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "basis", Basis(self.basis))
@@ -244,6 +250,8 @@ class TargetSpec:
         object.__setattr__(self, "accepted_units", units)
         if self.ttl_seconds is not None and (not isinstance(self.ttl_seconds, int) or isinstance(self.ttl_seconds, bool) or self.ttl_seconds <= 0):
             raise ValueError("ttl_seconds must be a positive int or None")
+        if not isinstance(self.requires_corroboration, bool):
+            raise ValueError("requires_corroboration must be a bool")
 
 
 @dataclass(frozen=True)
@@ -260,6 +268,13 @@ class SourceMapping:
     # Longest the source can take to deliver a payload after assembling it.  Only with this declared can a receipt-bounded
     # event time have a lower bound; without it the earliest possible time is unknown, so such evidence is never certainly fresh.
     max_delivery_delay_seconds: int | None = None
+    # Which revision of GUPPI's understanding of this schema version this is.  The source's own version marker says nothing
+    # about whether a field's meaning changed (finding F2), so meaning is versioned separately, by the operator.
+    revision: int = 1
+    # The receipt-time period [valid_from, valid_until) this meaning is asserted for, on GUPPI's own clock (None: open).
+    # Lets an operator who has *found* a change of meaning split the history; it detects nothing by itself.
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
 
     def __post_init__(self) -> None:
         if not (self.source_id and self.schema_version and self.adapter_ref):
@@ -269,6 +284,22 @@ class SourceMapping:
         d = self.max_delivery_delay_seconds
         if d is not None and (not isinstance(d, int) or isinstance(d, bool) or d < 0):
             raise ValueError("max_delivery_delay_seconds must be a non-negative int or None")
+        if not isinstance(self.revision, int) or isinstance(self.revision, bool) or self.revision < 1:
+            raise ValueError("revision must be a positive int")
+        for bound in (self.valid_from, self.valid_until):
+            if bound is not None and (not isinstance(bound, datetime) or bound.utcoffset() is None):
+                raise ValueError("validity bounds must be timezone-aware datetimes or None")
+        if self.valid_from is not None and self.valid_until is not None and self.valid_until <= self.valid_from:
+            raise ValueError("valid_until must be after valid_from")
+
+    def valid_at(self, received_us: int) -> bool:
+        return ((self.valid_from is None or to_us(self.valid_from) <= received_us)
+                and (self.valid_until is None or received_us < to_us(self.valid_until)))
+
+    def overlaps(self, other: "SourceMapping") -> bool:
+        lo = max(-1 << 62 if m.valid_from is None else to_us(m.valid_from) for m in (self, other))
+        hi = min(1 << 62 if m.valid_until is None else to_us(m.valid_until) for m in (self, other))
+        return lo < hi
 
 
 @dataclass(frozen=True)
@@ -286,6 +317,7 @@ class ConformanceCase:
     payload: bytes
     received_at: datetime
     expect: tuple[ExpectedObservation, ...]
+    provenance: str = ""         # where the independent values came from (instrument, person, record); required to approve
 
 
 # --------------------------------------------------------------------------- results
@@ -424,21 +456,25 @@ def resource_from_dict(d: Mapping[str, Any]) -> ResourceSpec:
 
 def target_to_dict(t: TargetSpec) -> dict:
     return {"accepted_units": {u: [str(s), str(o)] for u, (s, o) in sorted(t.accepted_units.items())},
-            "ttl_seconds": t.ttl_seconds, "basis": t.basis.value}
+            "ttl_seconds": t.ttl_seconds, "basis": t.basis.value, "requires_corroboration": t.requires_corroboration}
 
 
 def target_from_dict(d: Mapping[str, Any]) -> TargetSpec:
     return TargetSpec({u: (Fraction(s), Fraction(o)) for u, (s, o) in d["accepted_units"].items()},
-                      d["ttl_seconds"], Basis(d["basis"]))
+                      d["ttl_seconds"], Basis(d["basis"]), d.get("requires_corroboration", False))
 
 
 def mapping_to_dict(m: SourceMapping) -> dict:
-    return {"source_id": m.source_id, "schema_version": m.schema_version, "adapter_ref": m.adapter_ref,
+    return {"source_id": m.source_id, "schema_version": m.schema_version, "adapter_ref": m.adapter_ref, "revision": m.revision,
             "max_delivery_delay_seconds": m.max_delivery_delay_seconds,
+            "valid_from_us": None if m.valid_from is None else to_us(m.valid_from),
+            "valid_until_us": None if m.valid_until is None else to_us(m.valid_until),
             "targets": [{"resource_id": r, "property": p, **target_to_dict(t)} for (r, p), t in sorted(m.targets.items())]}
 
 
 def mapping_from_dict(d: Mapping[str, Any]) -> SourceMapping:
+    bound = lambda k: None if d.get(k) is None else from_us(d[k])          # noqa: E731
     return SourceMapping(d["source_id"], d["schema_version"], d["adapter_ref"],
                          {(t["resource_id"], t["property"]): target_from_dict(t) for t in d["targets"]},
-                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"))
+                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
+                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))

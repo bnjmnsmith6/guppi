@@ -1,6 +1,7 @@
 """Requirement 1: register two known sources - and prove the path is the same one any source must take."""
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
@@ -69,8 +70,8 @@ def test_malformed_mappings_are_refused_at_proposal(world, mutate, message):
 
 
 def _fresh_proposal(world):
-    """A second, not-yet-approved mapping for the thermostat source (same schema version)."""
-    return world.kernel.propose_mapping(thermostat_mapping(world.ids), actor="operator")
+    """A second, not-yet-approved mapping for the thermostat source (same schema version, next revision)."""
+    return world.kernel.propose_mapping(replace(thermostat_mapping(world.ids), revision=2), actor="operator")
 
 
 def test_approval_requires_actor_rationale_and_at_least_one_case(world):
@@ -85,7 +86,7 @@ def test_approval_requires_actor_rationale_and_at_least_one_case(world):
 def test_a_mapping_that_does_not_reproduce_known_values_is_denied_and_the_denial_is_recorded(world):
     k, ids = world.kernel, world.ids
     mapping_id = _fresh_proposal(world)
-    wrong = ConformanceCase(thermostat_payload(T0), T0, (ExpectedObservation(ids.zone, ids.temperature, Fraction(25), T0),))
+    wrong = ConformanceCase(thermostat_payload(T0), T0, (ExpectedObservation(ids.zone, ids.temperature, Fraction(25), T0),), provenance="reference thermometer (synthetic)")
     with pytest.raises(ConformanceFailure) as failure:
         k.approve_mapping(mapping_id, actor="operator", rationale="trust me", cases=[wrong])
     assert any("expected" in f for f in failure.value.failures)
@@ -100,7 +101,7 @@ def test_a_mapping_that_does_not_reproduce_known_values_is_denied_and_the_denial
     (b"not even json", "declares version"),
 ])
 def test_conformance_cases_that_the_mapping_cannot_honour_are_failures(world, payload, why):
-    case = ConformanceCase(payload, T0, (ExpectedObservation(world.ids.zone, world.ids.temperature, Fraction(49, 2), T0),))
+    case = ConformanceCase(payload, T0, (ExpectedObservation(world.ids.zone, world.ids.temperature, Fraction(49, 2), T0),), provenance="reference thermometer (synthetic)")
     mapping_id = _fresh_proposal(world)
     with pytest.raises(ConformanceFailure) as failure:
         world.kernel.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[case])

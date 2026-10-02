@@ -112,12 +112,12 @@ def thermostat_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
         ExpectedObservation(ids.zone, ids.temperature, Fraction(49, 2), at),
         ExpectedObservation(ids.zone, ids.setpoint, 22, at),
         ExpectedObservation(ids.zone, ids.fan_on, False, at),
-    ))
+    ), provenance="reference thermometer beside the thermostat (synthetic)")
 
 
 def zone_sensor_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
     """75.2 F is exactly 24 C."""
-    return ConformanceCase(zone_line(at, "75.2", "F"), at, (ExpectedObservation(ids.zone, ids.temperature, 24, at),))
+    return ConformanceCase(zone_line(at, "75.2", "F"), at, (ExpectedObservation(ids.zone, ids.temperature, 24, at),), provenance="reference thermometer beside the zone sensor (synthetic)")
 
 
 @dataclass
