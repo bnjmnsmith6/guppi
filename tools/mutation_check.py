@@ -74,7 +74,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "        return max(values) - min(values) > spec.tolerance",
      "        vs = sorted(values)\n        return any(b - a > spec.tolerance for a, b in zip(vs, vs[1:]))"),
     ("M16 projection: duplicates not collapsed", K + "project.py",
-     "            elif any(_same(r.value, k.value) and (r.lo, r.hi) == (k.lo, k.hi) and set(r.uncertainties) == set(k.uncertainties) for k in kept):",
+     "            elif any(_same(r.value, k.value) and (r.lo, r.hi, r.ttl_seconds, r.basis) == (k.lo, k.hi, k.ttl_seconds, k.basis)\n"
+     "                     and set(r.uncertainties) == set(k.uncertainties) for k in kept):",
      "            elif False:"),
     ("M17 projection: superseded interpretations still counted", K + "project.py", "        if not r.latest_interpretation:", "        if False:"),
     ("M18 projection: revoked mappings still trusted", K + "project.py", '        elif r.mapping_status != "approved":', "        elif False:"),
@@ -278,8 +279,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      '                and r.lo is not None and r.hi <= now_us:',
      '                and r.lo is not None:'),
     ('M122 authorization: the skew bound ignores the allowance a derivation was made under', K + 'project.py',
-     '       COALESCE(i.verified, 1) = 0, MAX(:skew, COALESCE(i.skew_us, 0))\n',
-     '       COALESCE(i.verified, 1) = 0, :skew\n'),
+     '       MAX(:skew, COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), 0))\n',
+     '       :skew\n'),
     ('M123 authorization: expired unreadable evidence still blocks', K + 'project.py',
      ' and now_us - bound < max_ttl_us',
      ''),
@@ -371,8 +372,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      '"archived": sha in self._archive and adapter_fingerprints({ref: self._archive[sha]}, [ref])[ref] == sha}',
      '"archived": False}'),
     ("M153 retention: a module's text is trusted to be the code that is loaded", K + 'interpret.py',
-     '    if not all(any(c == f.__code__ for c in compiled.get(',
-     '    if False and not all(any(c == f.__code__ for c in compiled.get('),
+     '        if all(any(c == code for c in compiled.get((code.co_qualname, code.co_firstlineno), ())) for code in reached):',
+     '        if True:'),
     ("M154 retention: a class without functions takes the text of whatever module holds its name", K + 'interpret.py',
      '        if held is not cls:\n            raise TypeError',
      '        if False:\n            raise TypeError'),
@@ -382,8 +383,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ('M156 values: reports at one instant collapse whatever their marks', K + 'project.py',
      ' and set(r.uncertainties) == set(k.uncertainties) for k in kept):', ' for k in kept):'),
     ('M157 values: only an undefined code blocks, not an undefined label or a value of the wrong type', K + 'project.py',
-     '_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH})',
-     '_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE})'),
+     '_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH,',
+     '_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.UNIT_NOT_ACCEPTED, '),
     ('M158 coverage: a conformance value that cannot be encoded escapes as an exception', K + 'interpret.py',
      '        except Exception as exc:                                         # e.g. a value too large to encode: the case fails, recorded',
      '        except ZeroDivisionError as exc:'),
@@ -402,7 +403,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ('M164 retention: module functions the class calls are not compared', K + 'interpret.py',
      '            pending.extend(g for g in map(namespace.get, code.co_names)', '            pending.extend(g for g in map(namespace.get, ())'),
     ('M165 retention: a class is re-identified from its file at every use', K + 'interpret.py',
-     '    if cls in _IDENTIFIED:\n        return _IDENTIFIED[cls]', '    if False:\n        return _IDENTIFIED[cls]'),
+     '    if known is not None and len(known[2]) == len(reached) and all(a is b for a, b in zip(known[2], reached)):',
+     '    if False:'),
     ('M166 retention: install does not identify an adapter at once', K + 'kernel.py',
      '        adapter_fingerprints({adapter_ref: adapter}, [adapter_ref])     # identify it now, as loaded (later file edits change nothing)\n',
      ''),
@@ -412,7 +414,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      'p.value_range, p.supporting, p.conflicting, p.last_observed, p.uncertainties, p.actionable',
      'p.value_range, p.last_observed, p.uncertainties, p.actionable'),
     ("M169 relevance: an unverified record's own (stricter) skew allowance is trusted", K + 'project.py',
-     'MAX(:skew, COALESCE(i.skew_us, 0))', 'COALESCE(i.skew_us, :skew)'),
+     'MAX(:skew, COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), 0))',
+     'COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), :skew)'),
     ('M170 relevance: a verified report counts as superseding before it has surely happened', K + 'project.py',
      '                and r.lo is not None and r.hi <= now_us:', '                and r.lo is not None and r.lo <= now_us:'),
     ('M171 relevance: what was readable is judged by interpretations made after the horizon', K + 'project.py',
@@ -421,10 +424,36 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      '_MEANING_DEFECTS.intersection(r.reasons) and now_us - r.hi < r.ttl_seconds * 1_000_000 for r in newest)',
      '_MEANING_DEFECTS.intersection(r.reasons) for r in newest)'),
     ('M173 retention: a retained file without a final newline is read differently from inspect', K + 'interpret.py',
-     '        if lines and not lines[-1].endswith("\\n"):\n            lines[-1] += "\\n"', '        pass'),
+     '                if lines and not lines[-1].endswith("\\n"):\n                    lines[-1] += "\\n"', '                pass'),
     ('M174 restart: restored values are not decoded at open', K + 'kernel.py',
-     '                    dec_value(o[6]), dec_value(o[8]), Quality(o[16]), Basis(o[20])\n                    [Reason(x) for x in json.loads(o[17]) + json.loads(o[18])]',
-     '                    pass'),
+     '                self._check_restored(entry, event)\n', ''),
+    ("M175 relevance: a later record narrows the window an earlier derivation of the payload opened", K + 'project.py',
+     'MAX(:skew, COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), 0))', 'MAX(:skew, COALESCE(i.skew_us, 0))'),
+    ("M176 restart: a restored valid claim's value need not fit its property", K + 'kernel.py',
+     "                if not ok:\n                    raise ValueError", "                if False:\n                    raise ValueError"),
+    ('M177 restart: restored times and TTLs need not be integers', K + 'kernel.py',
+     "            if not (all(o[i] is None or type(o[i]) is int for i in (10, 12, 13)) and type(o[19]) is int and o[19] > 0):",
+     "            if False:"),
+    ('M178 restart: restored number text is parsed whatever its form', K + 'kernel.py',
+     ' and not (isinstance(data["v"], str) and _NUMBER_TEXT.fullmatch(data["v"])):', ' and False:'),
+    ('M179 restart: restored interpretation reasons are not decoded', K + 'kernel.py',
+     "        [Reason(x) for x in json.loads(interpretation[5])]\n", ""),
+    ('M180 projection: reports that differ in TTL or basis collapse as repeats', K + 'project.py',
+     "(r.lo, r.hi, r.ttl_seconds, r.basis) == (k.lo, k.hi, k.ttl_seconds, k.basis)", "(r.lo, r.hi) == (k.lo, k.hi)"),
+    ('M181 restart: re-deriving a gate-3 quarantine requires the adapters recorded as installed', K + 'kernel.py',
+     "            return dict(self._adapters), []                               # gate 3 quarantines: no adapter code runs\n", ""),
+    ('M182 retention: configuration held as container contents is not part of the identity', K + 'interpret.py',
+     '    if isinstance(adapter, dict):\n        state["__items__"]', '    if False:\n        state["__items__"]'),
+    ('M183 retention: one loaded module may be identified by two texts', K + 'interpret.py',
+     "    for source in ([cached[1]] if same else []) + [None]:", "    for source in [None]:"),
+    ('M184 values: a value in a unit nobody accepted does not block other sources', K + 'project.py',
+     "                              Reason.UNIT_NOT_ACCEPTED})", "                              })"),
+    ('M185 retention: a cached identity is returned although the code it reaches has changed (reload)', K + 'interpret.py',
+     '    if known is not None and len(known[2]) == len(reached) and all(a is b for a, b in zip(known[2], reached)):',
+     '    if known is not None:'),
+    ('M186 restart: gate 3 looks up the adapters it will not run', K + 'interpret.py',
+     "            runnable.append((cand, adapters.get(cand.mapping.adapter_ref), sha))",
+     "            runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))"),
     # -- the unfamiliar source's adapter and mapping (domain-owned, outside the kernel)
     ("M27 S3: device epoch off by a year", S3, "CW_EPOCH = datetime(2016, 7, 1, tzinfo=timezone.utc)", "CW_EPOCH = datetime(2017, 7, 1, tzinfo=timezone.utc)"),
     ("M28 S3: discharge temperature offset wrong", S3,
@@ -449,6 +478,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
 EQUIVALENT = {
     "M46": "a KNOWN answer never carries FRESHNESS_UNCERTAIN (freshness-uncertain claims never support an answer), so removing it "
            "from the action-blocking set changes nothing; the entry is defence in depth",
+    "M178": "the canonical round trip (enc_value(dec_value(text)) == text) refuses every number text the kernel would not write, "
+            "with or without the pattern; the pattern only spares the cost of parsing a huge exponent form before refusing it",
 }
 
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
@@ -471,7 +502,7 @@ def _run(name: str, rel: str, old: str, new: str, scratch: Path) -> tuple[str, s
         failed = re.findall(r"^(?:FAILED|ERROR) (\S+)", r.stdout, re.M)
         if r.returncode == 0:
             return name, "SURVIVED", r.stdout.strip().splitlines()[-1]
-        return name, "KILLED", failed[0] if failed else r.stdout.strip().splitlines()[-1]
+        return name, "KILLED", failed[0] if failed else ((r.stdout.strip() or r.stderr.strip() or "no output").splitlines() or ["no output"])[-1]
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -291,10 +291,10 @@ index 2fcafe5..aac2a38 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..6f21b3b 100644
+index 60e5a96..c00eafa 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
-@@ -9,35 +9,204 @@ here; the kernel only ever sees what the adapter extracts into ``Claim`` objects
+@@ -9,35 +9,235 @@ here; the kernel only ever sees what the adapter extracts into ``Claim`` objects
  """
  from __future__ import annotations
  
@@ -306,6 +306,7 @@ index 60e5a96..6f21b3b 100644
  import sys
 +import tokenize
 +import types
++import weakref
  from dataclasses import dataclass, field
 -from datetime import datetime
 +from datetime import datetime, timedelta
@@ -362,8 +363,13 @@ index 60e5a96..6f21b3b 100644
 +
 +
 +def _configuration(adapter: Any) -> dict:
-+    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy."""
++    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy, and the contents of an adapter that
++    is itself a container or a value (a NamedTuple, a dict subclass ...)."""
 +    state = dict(vars(adapter)) if hasattr(adapter, "__dict__") else {}
++    if isinstance(adapter, dict):
++        state["__items__"] = list(adapter.items())
++    elif isinstance(adapter, (tuple, list, set, frozenset, str, bytes, int, float, complex)):
++        state["__items__"] = adapter if isinstance(adapter, (str, bytes, int, float, complex)) else list(adapter)
 +    for cls in type(adapter).__mro__:
 +        slots = getattr(cls, "__slots__", ())
 +        for name in (slots,) if isinstance(slots, str) else slots:
@@ -372,7 +378,16 @@ index 60e5a96..6f21b3b 100644
 +    return state
 +
 +
-+_IDENTIFIED: dict[type, str] = {}                   # class -> the source text it was identified by (checked against its code)
++_IDENTIFIED: dict[int, tuple[Any, str, tuple]] = {}   # id(class) -> (weak ref to it, its text, the code objects checked)
++_TEXTS: dict[int, tuple[Any, str]] = {}               # id(module namespace) -> (weak ref to a function or module of it, its text)
++
++
++def _remember(table: dict, key: int, obj: Any, *value: Any) -> None:
++    """Keep ``value`` under ``key`` for as long as ``obj`` lives (weakly: nothing is kept alive by being identified)."""
++    def forget(ref: Any) -> None:
++        if key in table and table[key][0] is ref:
++            del table[key]
++    table[key] = (weakref.ref(obj, forget), *value)
 +
 +
 +def _functions_of(cls: type) -> list[types.FunctionType]:
@@ -405,24 +420,29 @@ index 60e5a96..6f21b3b 100644
 +    not the module that currently holds the class's module name, so an older version loaded beside the current one (e.g.
 +    restored from retained source to verify history) is identified by its own text.  A class without such functions is
 +    identified by name only if that module holds this very class.  The text is compiled (never executed) and each of those
-+    functions - and each function of the module they call by name - must equal the code compiled at its name and first line;
-+    otherwise the instance cannot be identified (raises), so it is never run or used to verify anything.  A class is
-+    identified once: later edits to its file change nothing (the code that runs did not change either).
++    functions - and each function of the module they name - must equal the code compiled at its name and first line;
++    otherwise the instance cannot be identified (raises), so it is never run or used to verify anything.  One loaded module is
++    identified by one text: the text first identified for it, as long as its code still matches (a later edit of the file
++    changes nothing); a class is re-checked whenever the code it reaches has changed (e.g. after ``importlib.reload``).
 +
-+    Not checked: values - module and class constants, default arguments, arguments bound by ``partialmethod`` - and functions
-+    of other modules attached to the class: only code is compared.  An edit of those between import and identification goes
-+    unnoticed, so adapter code must not change under a running process (the kernel identifies an adapter as soon as it is
-+    given one)."""
-+    if cls in _IDENTIFIED:
-+        return _IDENTIFIED[cls]
++    Checked: the code of plain, static and class methods, property accessors, functions decorators wrap, and the module
++    functions those name.  Not checked: values (module and class constants, default arguments, arguments bound by partial
++    methods), and code reached in other ways (a module function held as a method, wrappers, nested or helper classes, dispatch
++    tables, metaclasses, functions of other modules).  An edit of those between import and identification goes unnoticed, so
++    adapter code must not change under a running process; the kernel identifies an adapter as soon as it is given one."""
 +    body = [f for f in _functions_of(cls) if f.__code__.co_qualname.startswith(cls.__qualname__ + ".")
-+            and not f.__code__.co_filename.startswith("<")]
++            and not f.__code__.co_filename.startswith("<") and f.__globals__.get("__name__") == cls.__module__]
 +    namespaces = {id(f.__globals__): f.__globals__ for f in body}
 +    module = sys.modules.get(cls.__module__)
-+    if len(namespaces) > 1 or any(ns.get("__name__") != cls.__module__ for ns in namespaces.values()):
++    known = _IDENTIFIED.get(id(cls))
++    if known is not None and known[0]() is not cls:
++        known = None
++    if len(namespaces) > 1:
 +        raise TypeError(f"the code of {cls.__qualname__} does not come from one module named {cls.__module__}")
 +    if namespaces:
 +        namespace = next(iter(namespaces.values()))
++    elif known is not None:                              # no code of its own, identified before: nothing it runs can have changed
++        return known[1]
 +    else:                                                # only its module's name leads to its source, so that module
 +        held = module                                    # must hold this very class (not a namesake version)
 +        for part in cls.__qualname__.split("."):
@@ -430,25 +450,7 @@ index 60e5a96..6f21b3b 100644
 +        if held is not cls:
 +            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
 +        namespace = vars(module)
-+    path = namespace.get("__file__")
-+    if module is not None and vars(module) is namespace:
-+        source = inspect.getsource(module)
-+    elif path:
-+        with tokenize.open(path) as text:               # as inspect reads a module's file (encoding cookie, BOM)
-+            lines = text.readlines()
-+        if lines and not lines[-1].endswith("\n"):
-+            lines[-1] += "\n"
-+        source = "".join(lines)
-+    else:
-+        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-+    compiled: dict[tuple[str, int], list[types.CodeType]] = {}
-+    pending = [compile(source, path or "", "exec", dont_inherit=True)]           # as the import system compiles it
-+    while pending:
-+        for const in pending.pop().co_consts:
-+            if isinstance(const, types.CodeType):
-+                compiled.setdefault((const.co_qualname, const.co_firstlineno), []).append(const)
-+                pending.append(const)
-+    checked, pending = {}, list(body)                    # the class's functions, and the module's functions they call by name
++    checked, pending = {}, list(body)                    # the class's functions, and the module's functions they name
 +    while pending:
 +        f = pending.pop()
 +        if id(f) in checked:
@@ -460,10 +462,39 @@ index 60e5a96..6f21b3b 100644
 +            codes.extend(c for c in code.co_consts if isinstance(c, types.CodeType))
 +            pending.extend(g for g in map(namespace.get, code.co_names) if isinstance(g, types.FunctionType)
 +                           and g.__globals__ is namespace and not g.__code__.co_filename.startswith("<"))
-+    if not all(any(c == f.__code__ for c in compiled.get((f.__code__.co_qualname, f.__code__.co_firstlineno), ())) for f in checked.values()):
-+        raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
-+    _IDENTIFIED[cls] = source
-+    return source
++    reached = tuple(f.__code__ for f in checked.values())
++    if known is not None and len(known[2]) == len(reached) and all(a is b for a, b in zip(known[2], reached)):
++        return known[1]
++    path = namespace.get("__file__")
++    cached = _TEXTS.get(id(namespace))
++    holder = cached[0]() if cached is not None else None
++    same = holder is not None and (getattr(holder, "__globals__", None) is namespace or vars(holder) is namespace)
++    for source in ([cached[1]] if same else []) + [None]:
++        if source is None:
++            if module is not None and vars(module) is namespace:
++                source = inspect.getsource(module)
++            elif path:
++                with tokenize.open(path) as text:       # as inspect reads a module's file (encoding cookie, BOM)
++                    lines = text.readlines()
++                if lines and not lines[-1].endswith("\n"):
++                    lines[-1] += "\n"
++                source = "".join(lines)
++            else:
++                raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
++        compiled: dict[tuple[str, int], list[types.CodeType]] = {}
++        stack = [compile(source, path or "", "exec", dont_inherit=True)]          # as the import system compiles it
++        while stack:
++            for const in stack.pop().co_consts:
++                if isinstance(const, types.CodeType):
++                    compiled.setdefault((const.co_qualname, const.co_firstlineno), []).append(const)
++                    stack.append(const)
++        if all(any(c == code for c in compiled.get((code.co_qualname, code.co_firstlineno), ())) for code in reached):
++            anchor = next(iter(checked.values()), None) or (module if module is not None and vars(module) is namespace else None)
++            if anchor is not None:
++                _remember(_TEXTS, id(namespace), anchor, source)
++            _remember(_IDENTIFIED, id(cls), cls, source, reached)
++            return source
++    raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
 +
 +
 +def adapter_identity(adapter: Any) -> dict:
@@ -505,7 +536,7 @@ index 60e5a96..6f21b3b 100644
  
  
  @dataclass(frozen=True)
-@@ -52,6 +221,12 @@ class ObservationDraft:
+@@ -52,6 +252,12 @@ class ObservationDraft:
      reasons: tuple[Reason, ...]
      ttl_seconds: int
      basis: Basis
@@ -518,7 +549,7 @@ index 60e5a96..6f21b3b 100644
  
  
  @dataclass(frozen=True)
-@@ -96,6 +271,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -96,6 +302,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
              reasons.append(Reason.VALUE_TYPE_MISMATCH)
              return reasons, None
          return reasons, value
@@ -534,7 +565,7 @@ index 60e5a96..6f21b3b 100644
      if not isinstance(value, str):
          reasons.append(Reason.VALUE_TYPE_MISMATCH)
          return reasons, None
-@@ -105,9 +289,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -105,9 +320,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
      return reasons, value
  
  
@@ -564,7 +595,7 @@ index 60e5a96..6f21b3b 100644
      reasons: list[Reason] = []
      target = mapping.targets.get((claim.resource_id, claim.property))
      resource = resources.get(claim.resource_id)
-@@ -116,18 +318,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -116,18 +349,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          reasons.append(Reason.TARGET_NOT_AUTHORIZED)
          target = spec = None
  
@@ -609,7 +640,7 @@ index 60e5a96..6f21b3b 100644
  
      canonical = None
      if spec is not None and target is not None:
-@@ -138,6 +358,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -138,6 +389,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
      if valid:
          value_text = enc_value(canonical)
          unit_out = spec.canonical_unit
@@ -621,7 +652,7 @@ index 60e5a96..6f21b3b 100644
      else:
          value_text = enc_value(claim.value)
          unit_out = claim.unit
-@@ -147,13 +372,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -147,13 +403,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          observed_at_us=observed_at_us, observed_at_raw=raw_time,
          quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
          ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
@@ -648,7 +679,7 @@ index 60e5a96..6f21b3b 100644
          if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
              return False
          if c.unit is not None and not isinstance(c.unit, str):
-@@ -162,13 +400,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+@@ -162,13 +431,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
              return False
          if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
              return False
@@ -665,7 +696,7 @@ index 60e5a96..6f21b3b 100644
                        received_us: int, max_future_skew_us: int) -> Verdict:
      """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
      if not source_registered:                                                    # gate 1
-@@ -176,21 +416,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -176,21 +447,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      if not candidates:                                                           # gate 2
          return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
  
@@ -688,7 +719,7 @@ index 60e5a96..6f21b3b 100644
 -    if not runnable:
 +        sha = fingerprints.get(cand.mapping.adapter_ref)
 +        if sha is not None and sha == cand.pinned_sha256:
-+            runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))
++            runnable.append((cand, adapters.get(cand.mapping.adapter_ref), sha))
 +        elif cand.mapping.valid_at(received_us):         # an approved meaning that could claim this payload cannot be run:
 +            absent = absent or sha is None               # never guess without it (it could make the payload ambiguous,
 +            changed = changed or sha is not None         # and a record saying "absent" must not be able to resolve that)
@@ -696,7 +727,7 @@ index 60e5a96..6f21b3b 100644
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
  
      matches: list[tuple[Candidate, Adapter, str]] = []                           # gate 4: declared version
-@@ -200,12 +435,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -200,12 +466,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
              declared = adapter.declared_version(payload)
          except Exception:
              declared = None                                                      # a probe that raises matches nothing
@@ -713,7 +744,7 @@ index 60e5a96..6f21b3b 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -220,7 +458,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -220,7 +489,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      except Exception:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
  
@@ -725,7 +756,7 @@ index 60e5a96..6f21b3b 100644
      return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
  
  
-@@ -232,11 +473,28 @@ def _canonical_expected(value: Any) -> Any:
+@@ -232,11 +504,28 @@ def _canonical_expected(value: Any) -> Any:
  
  
  def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
@@ -756,7 +787,7 @@ index 60e5a96..6f21b3b 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -251,15 +509,70 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -251,15 +540,70 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
              failures.append(f"{tag}: adapter raised {type(exc).__name__}: {exc}")
              continue
          received_us = to_us(case.received_at)
@@ -839,10 +870,10 @@ index 60e5a96..6f21b3b 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..6f61f53 100644
+index acd5a16..d6f39ab 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
-@@ -1,62 +1,250 @@
+@@ -1,62 +1,268 @@
  """EvidenceKernel: the public face of the evidence contract.
  
 -Everything that happens is first an append to the ledger.  Interpretation rows and typed observations are
@@ -866,11 +897,13 @@ index acd5a16..6f61f53 100644
  import hashlib
  import json
 +import os
++import re
  import sqlite3
 -from datetime import datetime
 +from contextlib import contextmanager
 +from dataclasses import dataclass, field
 +from datetime import datetime, timedelta
++from fractions import Fraction
  from pathlib import Path
 -from typing import Any, Callable, Mapping, Sequence
 +from typing import Any, Callable, Iterator, Mapping, Sequence
@@ -880,20 +913,21 @@ index acd5a16..6f61f53 100644
 -    Adapter, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain,
 -    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
 +    Adapter, Basis, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain, Quality,
-+    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value,
++    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value, enc_value,
      from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
  )
 -from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run_conformance
+-from .project import load_resources, project as _project
 +from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
- from .project import load_resources, project as _project
- 
- 
++from .project import load_property, load_resources, project as _project
++
++
 +def _case_record(case: ConformanceCase) -> dict:
 +    """What an approval rested on, kept in the ledger: where the independent values came from, and which payload they describe."""
 +    return {"provenance": case.provenance, "payload_sha256": hashlib.sha256(case.payload).hexdigest(),
 +            "received_at_us": to_us(case.received_at), "expected": len(case.expect)}
-+
-+
+ 
+ 
  def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
      h = hashlib.sha256()
      for c in cases:
@@ -934,6 +968,22 @@ index acd5a16..6f61f53 100644
 +
 +    def unrecorded(self) -> list[str]:
 +        return [f"reinterpret event {e} has no derivation record" for e in sorted(set(self.reinterprets) - self.recorded)]
++
++
++_NUMBER_TEXT = re.compile(r"-?[0-9]{1,1000}(/[0-9]{1,1000})?")
++
++
++def _canonical_value(text: Any) -> Any:
++    """Decode a value text written by ``enc_value``, refusing anything it would not have written (so no costly or failing parse
++    of foreign text: exponent forms, zero denominators, untagged JSON)."""
++    data = json.loads(text)
++    if not isinstance(data, dict) or set(data) != {"t", "v"} or data["t"] not in ("n", "b", "s", "x") \
++            or data["t"] == "n" and not (isinstance(data["v"], str) and _NUMBER_TEXT.fullmatch(data["v"])):
++        raise ValueError(f"not a value the kernel writes: {str(text)[:80]!r}")
++    value = dec_value(text)
++    if enc_value(value) != text and data["t"] != "x":
++        raise ValueError(f"not a value the kernel writes: {str(text)[:80]!r}")
++    return value
 +
 +
  class EvidenceKernel:
@@ -1107,7 +1157,7 @@ index acd5a16..6f61f53 100644
          return row[0] if row else None
  
      def _mapping(self, mapping_id: int) -> tuple[SourceMapping, str]:
-@@ -65,14 +253,22 @@ class EvidenceKernel:
+@@ -65,14 +271,22 @@ class EvidenceKernel:
              raise GovernanceError(f"no mapping {mapping_id}")
          return mapping_from_dict(json.loads(row[0])), row[1]
  
@@ -1136,7 +1186,7 @@ index acd5a16..6f61f53 100644
          return out
  
      @staticmethod
-@@ -90,7 +286,7 @@ class EvidenceKernel:
+@@ -90,7 +304,7 @@ class EvidenceKernel:
              if existing[1] != encoded:
                  raise GovernanceError(f"resource {spec.resource_id!r} is already registered with a different spec (identity is immutable)")
              return existing[0]
@@ -1145,7 +1195,7 @@ index acd5a16..6f61f53 100644
              seq, at_us, body = self._event("resource_registered", {"actor": actor, "spec": resource_to_dict(spec)})
              self._apply(seq, at_us, "resource_registered", None, body)
          return seq
-@@ -104,7 +300,7 @@ class EvidenceKernel:
+@@ -104,7 +318,7 @@ class EvidenceKernel:
              if existing[1] != description:
                  raise GovernanceError(f"source {source_id!r} is already registered with a different description")
              return existing[0]
@@ -1154,7 +1204,7 @@ index acd5a16..6f61f53 100644
              seq, at_us, body = self._event("source_registered", {"actor": actor, "description": description}, source_id=source_id)
              self._apply(seq, at_us, "source_registered", source_id, body)
          return seq
-@@ -118,6 +314,9 @@ class EvidenceKernel:
+@@ -118,6 +332,9 @@ class EvidenceKernel:
          if adapter is None:
              raise GovernanceError(f"no adapter installed as {mapping.adapter_ref!r}")
          resources = self._resources()
@@ -1164,7 +1214,7 @@ index acd5a16..6f61f53 100644
          for (rid, prop), target in mapping.targets.items():
              spec = resources.get(rid).properties.get(prop) if rid in resources else None
              if spec is None:
-@@ -128,13 +327,23 @@ class EvidenceKernel:
+@@ -128,13 +345,23 @@ class EvidenceKernel:
                  raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
              if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                  raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
@@ -1191,7 +1241,7 @@ index acd5a16..6f61f53 100644
              self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
          return seq
  
-@@ -144,6 +353,8 @@ class EvidenceKernel:
+@@ -144,6 +371,8 @@ class EvidenceKernel:
          cases = tuple(cases)
          if not cases:
              raise GovernanceError("approval requires at least one conformance case of independently known values")
@@ -1200,7 +1250,7 @@ index acd5a16..6f61f53 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -157,20 +368,30 @@ class EvidenceKernel:
+@@ -157,20 +386,30 @@ class EvidenceKernel:
                      failures.append("adapter code changed since the mapping was proposed")
              except Exception as exc:
                  failures.append(f"cannot fingerprint adapter: {exc}")
@@ -1240,7 +1290,7 @@ index acd5a16..6f61f53 100644
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -179,7 +400,7 @@ class EvidenceKernel:
+@@ -179,7 +418,7 @@ class EvidenceKernel:
          mapping, _ = self._mapping(mapping_id)
          if self._status(mapping_id) not in ("proposed", "approved"):
              raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
@@ -1249,7 +1299,7 @@ index acd5a16..6f61f53 100644
              seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
          return seq
-@@ -194,10 +415,13 @@ class EvidenceKernel:
+@@ -194,10 +433,13 @@ class EvidenceKernel:
              raise TypeError("payload must be bytes")
          payload = bytes(payload)
          at_us = self._now_us()
@@ -1266,7 +1316,7 @@ index acd5a16..6f61f53 100644
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
      def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
-@@ -207,7 +431,7 @@ class EvidenceKernel:
+@@ -207,7 +449,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -1275,7 +1325,7 @@ index acd5a16..6f61f53 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,16 +440,34 @@ class EvidenceKernel:
+@@ -216,16 +458,34 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -1298,13 +1348,13 @@ index acd5a16..6f61f53 100644
  
 -    # ------------------------------------------------------------------ derivation (a pure function of ledger events, in seq order)
 +    # ------------------------------------------------------------------ derivation, its records, and rebuilding from them
- 
--    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
++
 +    def _record(self, event_seq: int, entries: list[dict]) -> None:
 +        """Append the full content of a derivation to the ledger (same transaction as the derivation itself)."""
 +        body = {"v": DERIVATION_VERSION, "event_seq": event_seq, "skew_us": self._skew_us, "entries": entries}
 +        store.append(self._conn, at_us=self._now_us(), kind="derivation", source_id=None, body=canon_json(body))
-+
+ 
+-    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
 +    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes | None, *, replay: _Replay | None = None) -> None:
 +        """Derive the tables for one ledger event.  Live, only governance events come through here; during a replay every event
 +        does, and a derivation record restores its recorded content, unverified, for ``_reconcile`` to re-derive."""
@@ -1315,7 +1365,7 @@ index acd5a16..6f61f53 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -234,77 +476,198 @@ class EvidenceKernel:
+@@ -234,77 +494,223 @@ class EvidenceKernel:
          elif kind == "source_registered":
              self._conn.execute("INSERT INTO source(source_id, at_seq, description) VALUES (?,?,?)", (source_id, seq, data["description"]))
          elif kind == "mapping_proposed":
@@ -1387,15 +1437,35 @@ index acd5a16..6f61f53 100644
 +            if interpretation[2] is not None and not self._conn.execute(
 +                    "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
 +                refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
-+            try:                                         # every value a projection decodes must decode (or it would fail there)
-+                for o in observations:
-+                    dec_value(o[6]), dec_value(o[8]), Quality(o[16]), Basis(o[20])
-+                    [Reason(x) for x in json.loads(o[17]) + json.loads(o[18])]
++            try:
++                self._check_restored(entry, event)
 +                self._insert_entry(entry, verified=False, skew_us=skew_us)
-+            except (sqlite3.Error, TypeError, ValueError, KeyError) as exc:
++            except (sqlite3.Error, TypeError, ValueError, KeyError, ArithmeticError) as exc:
 +                refuse(f"content for raw {raw_seq} is malformed ({exc!r})")
 +            replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
 +        replay.recorded.add(event)
++
++    def _check_restored(self, entry: Mapping[str, Any], event: int) -> None:
++        """Every value a projection reads from a restored record must have the type the kernel itself writes (or a projection
++        would fail on it, unrelated verified evidence included): canonical value text, integer times and TTLs, known reasons,
++        and, for a valid claim, a value of its property's type.  Raises ValueError (or TypeError) otherwise."""
++        interpretation = entry["interpretation"]
++        [Reason(x) for x in json.loads(interpretation[5])]
++        json.loads(interpretation[7])
++        for o in entry["observations"]:
++            values = [_canonical_value(o[6]), _canonical_value(o[8])]
++            Quality(o[16]), Basis(o[20])
++            reasons, uncertainties = json.loads(o[17]), json.loads(o[18])
++            [Reason(x) for x in [*reasons, *uncertainties]]
++            if not (all(o[i] is None or type(o[i]) is int for i in (10, 12, 13)) and type(o[19]) is int and o[19] > 0):
++                raise ValueError("times and TTL must be integers")
++            if o[16] == Quality.VALID.value:
++                spec = load_property(self._conn, o[4], o[5], event)
++                kind = None if spec is None else spec.value_type
++                ok = (kind is ValueType.NUMBER and type(values[0]) is Fraction or kind is ValueType.BOOLEAN and type(values[0]) is bool
++                      or kind is ValueType.ENUM and type(values[0]) is str and values[0] in spec.enum_values)
++                if not ok:
++                    raise ValueError(f"a valid claim's value does not fit {o[4]}.{o[5]}")
 +
 +    def _reconcile(self, *, archive: Mapping[str, Adapter] | None = None, strict: bool = False) -> list[str]:
 +        """Re-derive each restored, unverified derivation from its raw evidence - with the governance in force at its event, the
@@ -1408,7 +1478,8 @@ index acd5a16..6f61f53 100644
 +        for (event, raw_seq), pending in sorted(self._replay.pending.items()):
 +            fingerprints = pending.entry["fingerprints"]
 +            source_id = self._conn.execute("SELECT source_id FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
-+            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, {**self._archive, **(archive or {})})
++            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, raw_seq, fingerprints,
++                                                        {**self._archive, **(archive or {})})
 +            pending.missing = missing
 +            if missing:
 +                if strict:
@@ -1428,14 +1499,18 @@ index acd5a16..6f61f53 100644
 +                self._conn.execute("UPDATE interpretation SET verified = 1 WHERE at_seq = ? AND raw_seq = ?", (event, raw_seq))
 +        return problems
 +
-+    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, recorded: Mapping[str, Any],
++    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, raw_seq: int, recorded: Mapping[str, Any],
 +                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[tuple[str, str]]]:
 +        """The adapters a re-derivation must RUN (recorded as installed and matching the pin), found by fingerprint among those
 +        installed here and the archived versions supplied - each re-fingerprinted now, so a version changed since it was supplied
 +        is never used - and the (reference, fingerprint) of those found nowhere.  Adapters recorded as absent or changed need no
-+        code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
-+        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping, upto)
-+                  if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
++        code: the gates reproduce that from the record, and an approved meaning valid for the payload that could not run
++        quarantines it without running anything (so a forged "absent" can suppress a reading, never invent one)."""
++        candidates = self._candidates(source_id, only_mapping, upto)
++        received_us = self._conn.execute("SELECT at_us FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
++        if any(c.mapping.valid_at(received_us) and recorded.get(c.mapping.adapter_ref) != c.pinned_sha256 for c in candidates):
++            return dict(self._adapters), []                               # gate 3 quarantines: no adapter code runs
++        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in candidates if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
 +        installed = adapter_fingerprints(self._adapters, needed)
 +        adapters, missing = dict(self._adapters), []
 +        for ref, fp in sorted(needed.items()):
@@ -1551,7 +1626,7 @@ index acd5a16..6f61f53 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +676,7 @@ class EvidenceKernel:
+@@ -313,6 +719,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1559,7 +1634,7 @@ index acd5a16..6f61f53 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +705,50 @@ class EvidenceKernel:
+@@ -341,14 +748,50 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
@@ -1621,7 +1696,7 @@ index acd5a16..6f61f53 100644
 +                        os.remove(leftover)
 +            raise
 diff --git a/src/guppi/kernel/project.py b/src/guppi/kernel/project.py
-index 84da276..7c4acd2 100644
+index 84da276..54835aa 100644
 --- a/src/guppi/kernel/project.py
 +++ b/src/guppi/kernel/project.py
 @@ -1,24 +1,54 @@
@@ -1657,9 +1732,9 @@ index 84da276..7c4acd2 100644
 +    other's latest, or when both came in one payload with receipt-relative times (the source's own offsets order them).
 +    If several could be newest and they disagree (or one of them is invalid), the order is uncertain (ORDER_UNCERTAIN).
 + 3. If none of a source's possibly-newest reports is valid it contributes nothing (LATEST_INVALID): an older valid
-+    reading must not mask a source now emitting garbage.  Exact repeats (same value, same time, same marks) collapse
++    reading must not mask a source now emitting garbage.  Exact repeats (same value, time, TTL, basis and marks) collapse
 +    (DUPLICATE).  For a boolean or enum target, a possibly-newest report whose value has no meaning (a code the table does
-+    not define, a label the property does not define, a value of the wrong type) that is still within its TTL could be
++    not define, a label the property does not define, a value of the wrong type or unit) that is still within its TTL could be
 +    the contradiction nobody can read: the answer is marked VALUE_NOT_VALIDATED, whatever other sources say.
 + 4. Freshness is judged on the whole interval: fresh only if even the earliest possible time is within the TTL;
 +    expired if even the latest possible time is not (TTL_EXPIRED); otherwise FRESHNESS_UNCERTAIN.
@@ -1706,12 +1781,13 @@ index 84da276..7c4acd2 100644
  
  from .contract import (
      Basis, Quality, Reason, ResourceSpec, StateProjection, Status, ValueType, dec_value, from_us, mapping_from_dict,
-@@ -38,47 +68,110 @@ from .contract import (
+@@ -38,47 +68,111 @@ from .contract import (
  )
  
  
 +_TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
-+_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH})   # a value nobody gave a meaning
++_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH,   # a value nobody gave a meaning
++                              Reason.UNIT_NOT_ACCEPTED})
 +_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
 +                            Reason.VALUE_NOT_VALIDATED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE})
 +
@@ -1829,7 +1905,7 @@ index 84da276..7c4acd2 100644
          )
          if out.bucket_ids() != sorted(r.obs_id for r in rows):          # conservation: never silently drop evidence
              raise RuntimeError("projection lost or duplicated an observation")
-@@ -98,8 +191,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -98,8 +192,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
              excluded[r.obs_id] = Reason.MAPPING_REVOKED
          elif Reason.TARGET_NOT_AUTHORIZED in r.reasons:
              excluded[r.obs_id] = Reason.TARGET_NOT_AUTHORIZED
@@ -1841,7 +1917,7 @@ index 84da276..7c4acd2 100644
          else:
              live.append(r)
  
-@@ -109,57 +204,75 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -109,57 +205,76 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  
      claims: list[ObsRow] = []
      invalid_sources: list[str] = []
@@ -1878,7 +1954,8 @@ index 84da276..7c4acd2 100644
 -        kept: list[ObsRow] = []
 -        for r in valid_latest:
 -            if any(_same(r.value, k.value) for k in kept):
-+            elif any(_same(r.value, k.value) and (r.lo, r.hi) == (k.lo, k.hi) and set(r.uncertainties) == set(k.uncertainties) for k in kept):
++            elif any(_same(r.value, k.value) and (r.lo, r.hi, r.ttl_seconds, r.basis) == (k.lo, k.hi, k.ttl_seconds, k.basis)
++                     and set(r.uncertainties) == set(k.uncertainties) for k in kept):
                  excluded[r.obs_id] = Reason.DUPLICATE
              else:
                  kept.append(r)
@@ -1946,7 +2023,7 @@ index 84da276..7c4acd2 100644
      if invalid_sources:
          return result(Status.INVALID)
      return result(Status.UNKNOWN)
-@@ -168,11 +281,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -168,11 +283,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  # --------------------------------------------------------------------------- loading from the database
  
  _ROWS_SQL = """
@@ -1961,7 +2038,7 @@ index 84da276..7c4acd2 100644
  WHERE o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
  ORDER BY o.obs_id
  """
-@@ -180,10 +293,14 @@ ORDER BY o.obs_id
+@@ -180,10 +295,14 @@ ORDER BY o.obs_id
  
  def load_rows(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> list[ObsRow]:
      out = []
@@ -1979,7 +2056,7 @@ index 84da276..7c4acd2 100644
      return out
  
  
-@@ -197,36 +314,93 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+@@ -197,36 +316,94 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
              for rid, spec in conn.execute("SELECT resource_id, spec FROM resource WHERE at_seq <= ? ORDER BY resource_id", (upto_seq,))}
  
  
@@ -1994,7 +2071,8 @@ index 84da276..7c4acd2 100644
 +_LATEST_STATUS = "(SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = i.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1)"
 +_UNREADABLE_SQL = f"""
 +SELECT l.seq, l.at_us, i.interp_id IS NULL OR i.disposition = 'quarantined' OR {_LATEST_STATUS} IS NOT 'approved',
-+       COALESCE(i.verified, 1) = 0, MAX(:skew, COALESCE(i.skew_us, 0))
++       COALESCE(i.verified, 1) = 0,
++       MAX(:skew, COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), 0))
 +FROM ledger l
 +LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
 +WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
@@ -2051,8 +2129,8 @@ index 84da276..7c4acd2 100644
 +    target (never mapped, or revoked without replacement) can affect no answer about it.
 +
 +    Which could still matter.  Their content cannot be read, so it is judged only from what is verified: the payload's receipt
-+    time and the skew allowance (no claim can be timed later than receipt plus the larger of this kernel's allowance and the one
-+    it was derived under).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
++    time and the skew allowance (no claim can be timed later than receipt plus the largest of this kernel's allowance and those
++    of every derivation of it so far - a later record, forged or not, can never narrow the window an earlier one opened).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
 +    verified evidence for this target, live in the projection (mapping approved, authorised, latest interpretation), already
 +    happened at ``now`` and established newer - or (b) expired: even its latest possible time has outlived the longest TTL."""
 +    now_us = to_us(now)

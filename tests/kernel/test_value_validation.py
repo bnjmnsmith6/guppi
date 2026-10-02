@@ -33,6 +33,8 @@ class ModeAdapter:
     def parse(self, payload):
         kv = dict(part.split("=", 1) for part in payload.decode().split(";"))
         value = int(kv["mode"]) if kv["mode"].isdigit() else kv["mode"]
+        if "u" in kv:                                         # a unit attached to a label
+            return ParsedPayload([Claim("dev.hvac", "mode", value, kv["u"], datetime.fromtimestamp(int(kv["t"]), tz=timezone.utc), kv["t"])])
         if "ago" in kv:                                       # no clock: "this happened <ago> seconds before you received it"
             return ParsedPayload([Claim("dev.hvac", "mode", value, None, None, None, before_receipt=timedelta(seconds=int(kv["ago"])))])
         if "t" not in kv:                                     # no time at all (MISSING_TIMESTAMP)
@@ -283,7 +285,7 @@ def test_a_validated_and_an_unvalidated_code_at_one_instant_never_vouch_for_each
     assert (p.estimate, len(p.supporting), p.actionable) == ("off", 2, False) and Reason.VALUE_NOT_VALIDATED in p.uncertainties
 
 
-@pytest.mark.parametrize("newest, reason", [("defrost", "enum_not_allowed"), (5, "value_type_mismatch")])
+@pytest.mark.parametrize("newest, reason", [("defrost", "enum_not_allowed"), (5, "value_type_mismatch"), ("heat;u=kW", "unit_not_accepted")])
 def test_a_newest_value_nobody_gave_a_meaning_blocks_an_agreeing_answer_from_another_source(k, newest, reason):
     """Like an undefined code: a label the property does not define, or a value of the wrong type, from a source mapped to the
     target is still that source's newest word, and it could be the contradiction nobody can read."""

@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import sys
+from typing import NamedTuple
 
 import pytest
 
@@ -162,3 +163,82 @@ def test_a_genuine_version_is_identified_also_when_restored_beside_the_current_o
     pinned = module_sha256(current.A())
     beside = load(path, "guppi_test_genuine")                          # restored beside it, under the same name
     assert beside is not sys.modules["guppi_test_genuine"] and module_sha256(beside.A()) == pinned
+
+
+# ------------------------------------------------------------------ regressions found by the last review of round 4
+
+class Routed(NamedTuple):
+    """An adapter whose configuration is its fields."""
+    zone: str
+    resource: str
+
+
+def test_configuration_held_as_container_contents_is_part_of_the_identity():
+    assert [x[1] for x in adapter_identity(Routed("upstairs", "r1"))["configuration"][1]] != \
+        [x[1] for x in adapter_identity(Routed("downstairs", "r1"))["configuration"][1]]
+    assert module_sha256(RoutingTable({"upstairs": "r1"})) != module_sha256(RoutingTable({"downstairs": "r1"}))
+
+
+class RoutingTable(dict):
+    """An adapter that is its own routing table."""
+
+    def parse(self, payload):
+        return self
+
+
+RELOADED = """def helper(v):
+    return v + {offset}
+
+
+class Adapter:
+    def parse(self, payload):
+        return helper(payload)
+"""
+
+
+def test_a_reloaded_module_is_identified_again(tmp_path, registered):
+    """importlib.reload rewrites the module in place: an old instance's methods now call the new helper, so its identity is
+    taken again (from the new text) - it no longer passes for the version that was approved."""
+    path = tmp_path / "reload_mod.py"
+    registered.append("guppi_test_reload")
+    module = load(path, "guppi_test_reload", RELOADED.format(offset=0), register=True)
+    old = module.Adapter()
+    pinned = module_sha256(old)
+    path.write_text(RELOADED.format(offset=12) + "# a different length, so the import system sees the change\n")
+    module.__spec__.loader.exec_module(module)                          # what importlib.reload does: the same namespace, re-run
+    assert old.parse(3) == 15 and module_sha256(old) != pinned
+
+
+SIBLINGS = """class Base:
+    def parse(self, payload):
+        return payload
+
+
+class Variant(Base):
+    def declared_version(self, payload):
+        return "1"
+"""
+
+
+def test_one_loaded_module_is_identified_by_one_text(tmp_path, registered):
+    """Base is identified first; then a comment is added to the file (no loaded code changes).  Variant, from the same loaded
+    module, is identified by the same text - not refused as coming from another version of its module."""
+    path = tmp_path / "siblings.py"
+    registered.append("guppi_test_siblings")
+    module = load(path, "guppi_test_siblings", SIBLINGS, register=True)
+    first = module_sha256(module.Base())
+    path.write_text(SIBLINGS + "# a comment added later\n")
+    assert adapter_identity(module.Variant())["module_source_sha256"]["guppi_test_siblings"] == hashlib.sha256(SIBLINGS.encode()).hexdigest()
+    assert module_sha256(module.Base()) == first
+
+
+def test_identifying_an_adapter_keeps_nothing_alive(tmp_path):
+    import gc
+    import weakref
+    from guppi.kernel import interpret
+    module = load(tmp_path / "transient.py", "guppi_test_transient", SIBLINGS)
+    module_sha256(module.Variant())
+    gone = weakref.ref(module.Variant)
+    del module
+    gc.collect()
+    assert gone() is None and not any(entry[0]() is None for entry in interpret._IDENTIFIED.values())

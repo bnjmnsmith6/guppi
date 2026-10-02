@@ -17,6 +17,7 @@ import math
 import sys
 import tokenize
 import types
+import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -71,8 +72,13 @@ def _identity_value(v: Any) -> Any:
 
 
 def _configuration(adapter: Any) -> dict:
-    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy."""
+    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy, and the contents of an adapter that
+    is itself a container or a value (a NamedTuple, a dict subclass ...)."""
     state = dict(vars(adapter)) if hasattr(adapter, "__dict__") else {}
+    if isinstance(adapter, dict):
+        state["__items__"] = list(adapter.items())
+    elif isinstance(adapter, (tuple, list, set, frozenset, str, bytes, int, float, complex)):
+        state["__items__"] = adapter if isinstance(adapter, (str, bytes, int, float, complex)) else list(adapter)
     for cls in type(adapter).__mro__:
         slots = getattr(cls, "__slots__", ())
         for name in (slots,) if isinstance(slots, str) else slots:
@@ -81,7 +87,16 @@ def _configuration(adapter: Any) -> dict:
     return state
 
 
-_IDENTIFIED: dict[type, str] = {}                   # class -> the source text it was identified by (checked against its code)
+_IDENTIFIED: dict[int, tuple[Any, str, tuple]] = {}   # id(class) -> (weak ref to it, its text, the code objects checked)
+_TEXTS: dict[int, tuple[Any, str]] = {}               # id(module namespace) -> (weak ref to a function or module of it, its text)
+
+
+def _remember(table: dict, key: int, obj: Any, *value: Any) -> None:
+    """Keep ``value`` under ``key`` for as long as ``obj`` lives (weakly: nothing is kept alive by being identified)."""
+    def forget(ref: Any) -> None:
+        if key in table and table[key][0] is ref:
+            del table[key]
+    table[key] = (weakref.ref(obj, forget), *value)
 
 
 def _functions_of(cls: type) -> list[types.FunctionType]:
@@ -114,24 +129,29 @@ def _defining_source(cls: type) -> str:
     not the module that currently holds the class's module name, so an older version loaded beside the current one (e.g.
     restored from retained source to verify history) is identified by its own text.  A class without such functions is
     identified by name only if that module holds this very class.  The text is compiled (never executed) and each of those
-    functions - and each function of the module they call by name - must equal the code compiled at its name and first line;
-    otherwise the instance cannot be identified (raises), so it is never run or used to verify anything.  A class is
-    identified once: later edits to its file change nothing (the code that runs did not change either).
+    functions - and each function of the module they name - must equal the code compiled at its name and first line;
+    otherwise the instance cannot be identified (raises), so it is never run or used to verify anything.  One loaded module is
+    identified by one text: the text first identified for it, as long as its code still matches (a later edit of the file
+    changes nothing); a class is re-checked whenever the code it reaches has changed (e.g. after ``importlib.reload``).
 
-    Not checked: values - module and class constants, default arguments, arguments bound by ``partialmethod`` - and functions
-    of other modules attached to the class: only code is compared.  An edit of those between import and identification goes
-    unnoticed, so adapter code must not change under a running process (the kernel identifies an adapter as soon as it is
-    given one)."""
-    if cls in _IDENTIFIED:
-        return _IDENTIFIED[cls]
+    Checked: the code of plain, static and class methods, property accessors, functions decorators wrap, and the module
+    functions those name.  Not checked: values (module and class constants, default arguments, arguments bound by partial
+    methods), and code reached in other ways (a module function held as a method, wrappers, nested or helper classes, dispatch
+    tables, metaclasses, functions of other modules).  An edit of those between import and identification goes unnoticed, so
+    adapter code must not change under a running process; the kernel identifies an adapter as soon as it is given one."""
     body = [f for f in _functions_of(cls) if f.__code__.co_qualname.startswith(cls.__qualname__ + ".")
-            and not f.__code__.co_filename.startswith("<")]
+            and not f.__code__.co_filename.startswith("<") and f.__globals__.get("__name__") == cls.__module__]
     namespaces = {id(f.__globals__): f.__globals__ for f in body}
     module = sys.modules.get(cls.__module__)
-    if len(namespaces) > 1 or any(ns.get("__name__") != cls.__module__ for ns in namespaces.values()):
+    known = _IDENTIFIED.get(id(cls))
+    if known is not None and known[0]() is not cls:
+        known = None
+    if len(namespaces) > 1:
         raise TypeError(f"the code of {cls.__qualname__} does not come from one module named {cls.__module__}")
     if namespaces:
         namespace = next(iter(namespaces.values()))
+    elif known is not None:                              # no code of its own, identified before: nothing it runs can have changed
+        return known[1]
     else:                                                # only its module's name leads to its source, so that module
         held = module                                    # must hold this very class (not a namesake version)
         for part in cls.__qualname__.split("."):
@@ -139,25 +159,7 @@ def _defining_source(cls: type) -> str:
         if held is not cls:
             raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
         namespace = vars(module)
-    path = namespace.get("__file__")
-    if module is not None and vars(module) is namespace:
-        source = inspect.getsource(module)
-    elif path:
-        with tokenize.open(path) as text:               # as inspect reads a module's file (encoding cookie, BOM)
-            lines = text.readlines()
-        if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"
-        source = "".join(lines)
-    else:
-        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-    compiled: dict[tuple[str, int], list[types.CodeType]] = {}
-    pending = [compile(source, path or "", "exec", dont_inherit=True)]           # as the import system compiles it
-    while pending:
-        for const in pending.pop().co_consts:
-            if isinstance(const, types.CodeType):
-                compiled.setdefault((const.co_qualname, const.co_firstlineno), []).append(const)
-                pending.append(const)
-    checked, pending = {}, list(body)                    # the class's functions, and the module's functions they call by name
+    checked, pending = {}, list(body)                    # the class's functions, and the module's functions they name
     while pending:
         f = pending.pop()
         if id(f) in checked:
@@ -169,10 +171,39 @@ def _defining_source(cls: type) -> str:
             codes.extend(c for c in code.co_consts if isinstance(c, types.CodeType))
             pending.extend(g for g in map(namespace.get, code.co_names) if isinstance(g, types.FunctionType)
                            and g.__globals__ is namespace and not g.__code__.co_filename.startswith("<"))
-    if not all(any(c == f.__code__ for c in compiled.get((f.__code__.co_qualname, f.__code__.co_firstlineno), ())) for f in checked.values()):
-        raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
-    _IDENTIFIED[cls] = source
-    return source
+    reached = tuple(f.__code__ for f in checked.values())
+    if known is not None and len(known[2]) == len(reached) and all(a is b for a, b in zip(known[2], reached)):
+        return known[1]
+    path = namespace.get("__file__")
+    cached = _TEXTS.get(id(namespace))
+    holder = cached[0]() if cached is not None else None
+    same = holder is not None and (getattr(holder, "__globals__", None) is namespace or vars(holder) is namespace)
+    for source in ([cached[1]] if same else []) + [None]:
+        if source is None:
+            if module is not None and vars(module) is namespace:
+                source = inspect.getsource(module)
+            elif path:
+                with tokenize.open(path) as text:       # as inspect reads a module's file (encoding cookie, BOM)
+                    lines = text.readlines()
+                if lines and not lines[-1].endswith("\n"):
+                    lines[-1] += "\n"
+                source = "".join(lines)
+            else:
+                raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
+        compiled: dict[tuple[str, int], list[types.CodeType]] = {}
+        stack = [compile(source, path or "", "exec", dont_inherit=True)]          # as the import system compiles it
+        while stack:
+            for const in stack.pop().co_consts:
+                if isinstance(const, types.CodeType):
+                    compiled.setdefault((const.co_qualname, const.co_firstlineno), []).append(const)
+                    stack.append(const)
+        if all(any(c == code for c in compiled.get((code.co_qualname, code.co_firstlineno), ())) for code in reached):
+            anchor = next(iter(checked.values()), None) or (module if module is not None and vars(module) is namespace else None)
+            if anchor is not None:
+                _remember(_TEXTS, id(namespace), anchor, source)
+            _remember(_IDENTIFIED, id(cls), cls, source, reached)
+            return source
+    raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
 
 
 def adapter_identity(adapter: Any) -> dict:
@@ -421,7 +452,7 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
     for cand in candidates:
         sha = fingerprints.get(cand.mapping.adapter_ref)
         if sha is not None and sha == cand.pinned_sha256:
-            runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))
+            runnable.append((cand, adapters.get(cand.mapping.adapter_ref), sha))
         elif cand.mapping.valid_at(received_us):         # an approved meaning that could claim this payload cannot be run:
             absent = absent or sha is None               # never guess without it (it could make the payload ambiguous,
             changed = changed or sha is not None         # and a record saying "absent" must not be able to resolve that)

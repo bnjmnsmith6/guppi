@@ -18,21 +18,23 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from . import store
 from .contract import (
     Adapter, Basis, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain, Quality,
-    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value,
+    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value, enc_value,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
 from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
-from .project import load_resources, project as _project
+from .project import load_property, load_resources, project as _project
 
 
 def _case_record(case: ConformanceCase) -> dict:
@@ -79,6 +81,22 @@ class _Replay:
 
     def unrecorded(self) -> list[str]:
         return [f"reinterpret event {e} has no derivation record" for e in sorted(set(self.reinterprets) - self.recorded)]
+
+
+_NUMBER_TEXT = re.compile(r"-?[0-9]{1,1000}(/[0-9]{1,1000})?")
+
+
+def _canonical_value(text: Any) -> Any:
+    """Decode a value text written by ``enc_value``, refusing anything it would not have written (so no costly or failing parse
+    of foreign text: exponent forms, zero denominators, untagged JSON)."""
+    data = json.loads(text)
+    if not isinstance(data, dict) or set(data) != {"t", "v"} or data["t"] not in ("n", "b", "s", "x") \
+            or data["t"] == "n" and not (isinstance(data["v"], str) and _NUMBER_TEXT.fullmatch(data["v"])):
+        raise ValueError(f"not a value the kernel writes: {str(text)[:80]!r}")
+    value = dec_value(text)
+    if enc_value(value) != text and data["t"] != "x":
+        raise ValueError(f"not a value the kernel writes: {str(text)[:80]!r}")
+    return value
 
 
 class EvidenceKernel:
@@ -532,15 +550,35 @@ class EvidenceKernel:
             if interpretation[2] is not None and not self._conn.execute(
                     "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
                 refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
-            try:                                         # every value a projection decodes must decode (or it would fail there)
-                for o in observations:
-                    dec_value(o[6]), dec_value(o[8]), Quality(o[16]), Basis(o[20])
-                    [Reason(x) for x in json.loads(o[17]) + json.loads(o[18])]
+            try:
+                self._check_restored(entry, event)
                 self._insert_entry(entry, verified=False, skew_us=skew_us)
-            except (sqlite3.Error, TypeError, ValueError, KeyError) as exc:
+            except (sqlite3.Error, TypeError, ValueError, KeyError, ArithmeticError) as exc:
                 refuse(f"content for raw {raw_seq} is malformed ({exc!r})")
             replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
         replay.recorded.add(event)
+
+    def _check_restored(self, entry: Mapping[str, Any], event: int) -> None:
+        """Every value a projection reads from a restored record must have the type the kernel itself writes (or a projection
+        would fail on it, unrelated verified evidence included): canonical value text, integer times and TTLs, known reasons,
+        and, for a valid claim, a value of its property's type.  Raises ValueError (or TypeError) otherwise."""
+        interpretation = entry["interpretation"]
+        [Reason(x) for x in json.loads(interpretation[5])]
+        json.loads(interpretation[7])
+        for o in entry["observations"]:
+            values = [_canonical_value(o[6]), _canonical_value(o[8])]
+            Quality(o[16]), Basis(o[20])
+            reasons, uncertainties = json.loads(o[17]), json.loads(o[18])
+            [Reason(x) for x in [*reasons, *uncertainties]]
+            if not (all(o[i] is None or type(o[i]) is int for i in (10, 12, 13)) and type(o[19]) is int and o[19] > 0):
+                raise ValueError("times and TTL must be integers")
+            if o[16] == Quality.VALID.value:
+                spec = load_property(self._conn, o[4], o[5], event)
+                kind = None if spec is None else spec.value_type
+                ok = (kind is ValueType.NUMBER and type(values[0]) is Fraction or kind is ValueType.BOOLEAN and type(values[0]) is bool
+                      or kind is ValueType.ENUM and type(values[0]) is str and values[0] in spec.enum_values)
+                if not ok:
+                    raise ValueError(f"a valid claim's value does not fit {o[4]}.{o[5]}")
 
     def _reconcile(self, *, archive: Mapping[str, Adapter] | None = None, strict: bool = False) -> list[str]:
         """Re-derive each restored, unverified derivation from its raw evidence - with the governance in force at its event, the
@@ -553,7 +591,8 @@ class EvidenceKernel:
         for (event, raw_seq), pending in sorted(self._replay.pending.items()):
             fingerprints = pending.entry["fingerprints"]
             source_id = self._conn.execute("SELECT source_id FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
-            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, {**self._archive, **(archive or {})})
+            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, raw_seq, fingerprints,
+                                                        {**self._archive, **(archive or {})})
             pending.missing = missing
             if missing:
                 if strict:
@@ -573,14 +612,18 @@ class EvidenceKernel:
                 self._conn.execute("UPDATE interpretation SET verified = 1 WHERE at_seq = ? AND raw_seq = ?", (event, raw_seq))
         return problems
 
-    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, recorded: Mapping[str, Any],
+    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, raw_seq: int, recorded: Mapping[str, Any],
                            archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[tuple[str, str]]]:
         """The adapters a re-derivation must RUN (recorded as installed and matching the pin), found by fingerprint among those
         installed here and the archived versions supplied - each re-fingerprinted now, so a version changed since it was supplied
         is never used - and the (reference, fingerprint) of those found nowhere.  Adapters recorded as absent or changed need no
-        code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
-        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping, upto)
-                  if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
+        code: the gates reproduce that from the record, and an approved meaning valid for the payload that could not run
+        quarantines it without running anything (so a forged "absent" can suppress a reading, never invent one)."""
+        candidates = self._candidates(source_id, only_mapping, upto)
+        received_us = self._conn.execute("SELECT at_us FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
+        if any(c.mapping.valid_at(received_us) and recorded.get(c.mapping.adapter_ref) != c.pinned_sha256 for c in candidates):
+            return dict(self._adapters), []                               # gate 3 quarantines: no adapter code runs
+        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in candidates if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
         installed = adapter_fingerprints(self._adapters, needed)
         adapters, missing = dict(self._adapters), []
         for ref, fp in sorted(needed.items()):

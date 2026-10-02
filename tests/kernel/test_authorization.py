@@ -34,6 +34,14 @@ from test_startup_integrity import _append
 UNREADABLE = Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE
 
 
+def json_events(db_path, kind):
+    conn = sqlite3.connect(db_path)
+    try:
+        return [{"seq": seq} for (seq,) in conn.execute("SELECT seq FROM ledger WHERE kind = ?", (kind,))]
+    finally:
+        conn.close()
+
+
 def crash_derivation(world, monkeypatch, **payload):
     """A payload whose raw commits but whose derivation never does (e.g. a power cut between the two)."""
     real = world.kernel._derive_entry
@@ -120,11 +128,26 @@ def test_a_forged_adapter_absence_record_cannot_promote_a_delayed_older_sample(w
     assert (p.estimate, p.actionable) == (22, False) and UNREADABLE in p.uncertainties
 
 
+def bound_firmware_1(world, until_s=300):
+    """Retire firmware 1 the way an operator must for firmware-2 payloads to be read once its adapter is gone (gate 3): its
+    meaning is re-approved for receipts before T0+until_s, and its readings are reinterpreted under it.  Its history stays
+    approved; only its adapter will be missing."""
+    from datetime import timedelta
+    k, ids = world.kernel, world.ids
+    raws = [e["seq"] for e in k.events("raw") if e["source_id"] == ids.s1]
+    k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="firmware 1 is being retired")
+    bounded = k.propose_mapping(replace(thermostat_mapping(ids), revision=2, valid_until=T0 + timedelta(seconds=until_s)), actor="operator")
+    k.approve_mapping(bounded, actor="operator", rationale="firmware 1, until the upgrade", cases=thermostat_cases(ids))
+    k.reinterpret(raws, actor="operator", mapping_id=bounded)
+    return bounded
+
+
 def test_evidence_the_projection_excludes_supersedes_nothing(world, db_path):
     """The firmware-1 adapter is retired, so the firmware-1 reading (22) is unverified.  A firmware-2 reading (23) arrives later,
     and then the firmware-2 mapping is revoked: the revoked reading cannot vouch that the unverified one is out of date."""
     k, ids = world.kernel, world.ids
     world.s1()
+    bound_firmware_1(world)
     adapters = {ids.adapter2: k._adapters[ids.adapter2]}
     k.close()
     k = EvidenceKernel(db_path, world.clock, adapters)
@@ -133,7 +156,7 @@ def test_evidence_the_projection_excludes_supersedes_nothing(world, db_path):
     k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
                                                                           for c in thermostat_cases(ids)])
     world.clock.advance(seconds=400)
-    k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    assert k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23)).reasons == ()       # read, verified
     k.revoke_mapping(v2, actor="operator", rationale="firmware 2 meaning withdrawn")
     p = k.project(ids.zone, ids.setpoint, now=world.clock.now)
     assert (p.estimate, p.actionable) == (22, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
@@ -453,10 +476,13 @@ def test_an_unverified_record_cannot_promote_itself_by_the_time_it_claims(world,
     unverified record, so it authorises nothing."""
     from datetime import timedelta
     k, ids = world.kernel, world.ids
-    genuine = world.s1()                                                        # firmware 1, 22, at T0
+    world.s1()                                                                  # firmware 1, 22, at T0
+    bound_firmware_1(world)
     k.close()
-    body = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (genuine.raw_seq + 1,)).fetchone()[0])
-    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [genuine.raw_seq]})
+    record_seq = max(e["seq"] for e in json_events(db_path, "derivation"))     # its reinterpretation under the bounded meaning
+    body = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (record_seq,)).fetchone()[0])
+    genuine_raw = body["entries"][0]["raw_seq"]
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [genuine_raw]})
     entry = body["entries"][0]
     entry["interpretation"][0] = event
     later = int((T0 + timedelta(seconds=1000)).timestamp()) * 1_000_000
@@ -472,7 +498,7 @@ def test_an_unverified_record_cannot_promote_itself_by_the_time_it_claims(world,
     k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
                                                                           for c in thermostat_cases(ids)])
     world.clock.set(T0 + timedelta(seconds=400))
-    k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    assert k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23)).reasons == ()       # read, verified
     p = k.project(ids.zone, ids.setpoint, now=T0 + timedelta(seconds=1100))
     assert (p.estimate, p.actionable) == (35, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
 
@@ -930,3 +956,84 @@ def test_an_unverified_record_whose_values_do_not_decode_is_refused_at_open(worl
         {"raw_seq": raw, "fingerprints": entry["fingerprints"], "observations": forged, "interpretation": [event, *entry["interpretation"][1:]]}]})
     with pytest.raises(DerivedStateMismatch, match="malformed"):
         EvidenceKernel(db_path, world.clock, adapters)
+
+
+
+# ------------------------------------------------------------------ regressions found by the last review of round 4
+
+def test_a_later_record_can_never_narrow_the_window_an_earlier_derivation_opened(db_path, clock, ids):
+    """The lax kernel's record (30, timed 1 h after receipt) is unverified and blocks for its 2 h bound.  A forged quarantine of
+    the same payload, recorded under 300 s and reproducing without any code, would be verified and bounded by 300 s - so the
+    newer verified 22 would 'prove' the payload superseded.  The bound is the largest allowance of any derivation of it."""
+    from datetime import timedelta
+    from synthetic import build_world
+    world = build_world(db_path, clock, ids)
+    world.kernel.close()
+    first = clock.now
+    lax = EvidenceKernel(db_path, clock, world_adapters(ids), max_future_skew_s=7200)
+    raw = lax.ingest(ids.s1, thermostat_payload(first + timedelta(hours=1), setpoint_c=30)).raw_seq
+    lax.close()
+    strict = EvidenceKernel(db_path, clock, world_adapters(ids))
+    clock.advance(seconds=600)
+    strict.ingest(ids.s1, thermostat_payload(clock.now, setpoint_c=22))
+    strict.close()
+    genuine = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]})
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": 300 * 1_000_000, "entries": [
+        {"raw_seq": raw, "fingerprints": {ref: None for ref in genuine["entries"][0]["fingerprints"]}, "observations": [],
+         "interpretation": [event, raw, None, None, "quarantined", '["adapter_unavailable"]', None, "{}"]}]})
+    strict = EvidenceKernel(db_path, clock, world_adapters(ids))
+    p = strict.project(ids.zone, ids.setpoint, now=first + timedelta(hours=1, minutes=1))
+    assert (p.estimate, p.actionable) == (22, False) and UNREADABLE in p.uncertainties
+
+
+@pytest.mark.parametrize("field, forged", [
+    ("value", '{"t":"s","v":"30"}'), ("value", '{"t":"x","v":"30"}'), ("value", '{"t":"n","v":"1/0"}'),
+    ("value", '{"t":"n","v":"1e30000000"}'), ("ttl", "abc"), ("earliest", "abc"), ("interpretation reasons", '["no_such_reason"]'),
+])
+def test_a_restored_record_whose_values_a_projection_cannot_use_is_refused_at_open(world, db_path, field, forged):
+    """A text where a number belongs, an untyped value, a zero denominator, a costly exponent, a text TTL or time, an unknown
+    reason: the kernel never writes these, and a projection could not use them (it would fail, unrelated targets included)."""
+    from guppi.kernel.store import DerivedStateMismatch
+    k, ids = world.kernel, world.ids
+    raw = world.s1(setpoint_c=30).raw_seq
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != ids.adapter1}
+    k.close()
+    record = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]})
+    entry = record["entries"][0]
+    column = {"value": 6, "ttl": 19, "earliest": 12}.get(field)
+    observations = [[event if i == 1 else (forged if i == column and o[5] == ids.setpoint else x) for i, x in enumerate(o)] for o in entry["observations"]]
+    interpretation = [event, *entry["interpretation"][1:]]
+    if field == "interpretation reasons":
+        interpretation[5] = forged
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": record["skew_us"], "entries": [
+        {"raw_seq": raw, "fingerprints": entry["fingerprints"], "observations": observations, "interpretation": interpretation}]})
+    with pytest.raises(DerivedStateMismatch, match="malformed"):
+        EvidenceKernel(db_path, world.clock, adapters)
+
+
+def test_a_gate_3_quarantine_is_re_derived_without_any_adapter(db_path):
+    """No adapter code ran on it, so none is needed to verify it: it is verified at open without adapters, and rebuilds."""
+    from synthetic import FakeClock
+    clock = FakeClock(T0)
+    two_firmware_kernel(db_path, clock).close()
+    k = EvidenceKernel(db_path, clock, {"mode@2": FirmwareTwoModeAdapter()})
+    assert k.ingest("m1", mode_frame(2, T0)).reasons == (Reason.ADAPTER_UNAVAILABLE,)
+    k.close()
+    bare = EvidenceKernel(db_path, clock, {})
+    assert bare.unverified_derivations() == [] and bare.rebuild_into(":memory:") is not None
+
+
+@pytest.mark.parametrize("order", ["long TTL first", "short TTL first"])
+def test_reports_that_differ_in_ttl_are_not_repeats(order):
+    """Same source, value and instant, but one mapping keeps it 3600 s and the other 10 s: collapsing them would let arrival
+    order decide whether the answer is fresh."""
+    from guppi.kernel.project import compute_projection
+    from guppi.kernel.contract import PropertySpec
+    long, short = replace(_row(0), obs_id=1), replace(_row(0), obs_id=2, ttl_seconds=10)
+    rows = [long, short] if order == "long TTL first" else [replace(short, obs_id=1), replace(long, obs_id=2)]
+    now = T0 + __import__("datetime").timedelta(seconds=100)
+    p = compute_projection("r", "p", PropertySpec("number", "C", lo=0, hi=100, max_ttl_seconds=3600), rows, now=now, upto_seq=10,
+                           quarantined_raw_seqs=())
+    assert (p.status, p.estimate) == (Status.KNOWN, 22)

@@ -20,9 +20,9 @@ Rules, in order:
     other's latest, or when both came in one payload with receipt-relative times (the source's own offsets order them).
     If several could be newest and they disagree (or one of them is invalid), the order is uncertain (ORDER_UNCERTAIN).
  3. If none of a source's possibly-newest reports is valid it contributes nothing (LATEST_INVALID): an older valid
-    reading must not mask a source now emitting garbage.  Exact repeats (same value, same time, same marks) collapse
+    reading must not mask a source now emitting garbage.  Exact repeats (same value, time, TTL, basis and marks) collapse
     (DUPLICATE).  For a boolean or enum target, a possibly-newest report whose value has no meaning (a code the table does
-    not define, a label the property does not define, a value of the wrong type) that is still within its TTL could be
+    not define, a label the property does not define, a value of the wrong type or unit) that is still within its TTL could be
     the contradiction nobody can read: the answer is marked VALUE_NOT_VALIDATED, whatever other sources say.
  4. Freshness is judged on the whole interval: fresh only if even the earliest possible time is within the TTL;
     expired if even the latest possible time is not (TTL_EXPIRED); otherwise FRESHNESS_UNCERTAIN.
@@ -69,7 +69,8 @@ from .contract import (
 
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
-_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH})   # a value nobody gave a meaning
+_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH,   # a value nobody gave a meaning
+                              Reason.UNIT_NOT_ACCEPTED})
 _BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
                             Reason.VALUE_NOT_VALIDATED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE})
 
@@ -225,7 +226,8 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
         for r in newest:
             if r.quality is not Quality.VALID:
                 excluded[r.obs_id] = Reason.INVALID
-            elif any(_same(r.value, k.value) and (r.lo, r.hi) == (k.lo, k.hi) and set(r.uncertainties) == set(k.uncertainties) for k in kept):
+            elif any(_same(r.value, k.value) and (r.lo, r.hi, r.ttl_seconds, r.basis) == (k.lo, k.hi, k.ttl_seconds, k.basis)
+                     and set(r.uncertainties) == set(k.uncertainties) for k in kept):
                 excluded[r.obs_id] = Reason.DUPLICATE
             else:
                 kept.append(r)
@@ -317,7 +319,8 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
 _LATEST_STATUS = "(SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = i.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1)"
 _UNREADABLE_SQL = f"""
 SELECT l.seq, l.at_us, i.interp_id IS NULL OR i.disposition = 'quarantined' OR {_LATEST_STATUS} IS NOT 'approved',
-       COALESCE(i.verified, 1) = 0, MAX(:skew, COALESCE(i.skew_us, 0))
+       COALESCE(i.verified, 1) = 0,
+       MAX(:skew, COALESCE((SELECT MAX(i3.skew_us) FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto), 0))
 FROM ledger l
 LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
 WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
@@ -356,8 +359,8 @@ def unreadable_evidence(conn: sqlite3.Connection, spec: PropertySpec, resource_i
     target (never mapped, or revoked without replacement) can affect no answer about it.
 
     Which could still matter.  Their content cannot be read, so it is judged only from what is verified: the payload's receipt
-    time and the skew allowance (no claim can be timed later than receipt plus the larger of this kernel's allowance and the one
-    it was derived under).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
+    time and the skew allowance (no claim can be timed later than receipt plus the largest of this kernel's allowance and those
+    of every derivation of it so far - a later record, forged or not, can never narrow the window an earlier one opened).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
     verified evidence for this target, live in the projection (mapping approved, authorised, latest interpretation), already
     happened at ``now`` and established newer - or (b) expired: even its latest possible time has outlived the longest TTL."""
     now_us = to_us(now)

@@ -105,7 +105,7 @@ def _dynamic_code(tree: ast.AST) -> tuple[list[str], list[str]]:
     submodule) or of builtins; any reference to exec, eval, __import__ or __builtins__ (so no alias either); a call, in any
     spelling, of something that runs or builds code (exec, eval, compile, __import__, FunctionType, LambdaType, CodeType,
     MethodType); a call of what a call returned (``type(f)(code)``); an assignment to ``__code__``; import_module.  A tripwire
-    for these spellings, not a sandbox."""
+    for these spellings, not a sandbox: a determined author could still reach code execution by spellings it does not list."""
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     violations: list[str] = []
     compiles: list[str] = []
@@ -129,7 +129,8 @@ def _dynamic_code(tree: ast.AST) -> tuple[list[str], list[str]]:
             violations.append("assigns __code__")
         elif isinstance(node, ast.Attribute) and node.attr == "import_module":
             violations.append("refers to import_module")
-        if isinstance(node, ast.Name) and node.id == "compile" or isinstance(node, ast.Attribute) and node.attr == "compile":
+        regex = isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "re"   # re.compile builds a pattern
+        if isinstance(node, ast.Name) and node.id == "compile" or isinstance(node, ast.Attribute) and node.attr == "compile" and not regex:
             scope = node
             while scope in parents and not isinstance(scope, ast.FunctionDef):
                 scope = parents[scope]
