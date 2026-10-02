@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import hashlib
 import inspect
+import json
 import math
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from typing import Any, Mapping, Sequence
 
 from .contract import (
@@ -47,13 +49,52 @@ def adapter_fingerprints(adapters: Mapping[str, Any], refs: Any) -> dict[str, st
     return out
 
 
+def _identity_value(v: Any) -> Any:
+    """A typed, order-preserving encoding of configuration for fingerprints (unlike storage JSON, which sorts keys): a reordered
+    first-match routing table, {1: r} vs {"1": r}, or a tuple vs a list are different adapters.  Anything else is refused."""
+    if v is None or isinstance(v, (bool, int, str)):
+        return [type(v).__name__, v]
+    if isinstance(v, float):
+        return ["float", repr(v)]
+    if isinstance(v, (Fraction, Decimal)):
+        return [type(v).__name__, str(v)]
+    if isinstance(v, (list, tuple)):
+        return [type(v).__name__, [_identity_value(x) for x in v]]
+    if isinstance(v, (set, frozenset)):
+        return [type(v).__name__, sorted((_identity_value(x) for x in v), key=json.dumps)]
+    if isinstance(v, dict):
+        return ["dict", [[_identity_value(k), _identity_value(x)] for k, x in v.items()]]
+    raise TypeError(f"configuration of type {type(v).__name__} cannot be fingerprinted")
+
+
+def _configuration(adapter: Any) -> dict:
+    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy."""
+    state = dict(vars(adapter)) if hasattr(adapter, "__dict__") else {}
+    for cls in type(adapter).__mro__:
+        slots = getattr(cls, "__slots__", ())
+        for name in (slots,) if isinstance(slots, str) else slots:
+            if name not in ("__dict__", "__weakref__") and hasattr(adapter, name):
+                state.setdefault(name, getattr(adapter, name))
+    return state
+
+
 def module_sha256(adapter: Any) -> str:
-    """An adapter's identity: sha256 of its module's source text AND of its configuration (instance attributes, as canonical
-    JSON).  The same code configured differently - e.g. routing a zone to another resource - is a different adapter, so it
-    cannot inherit an approval it did not earn.  Configuration that is not canonical JSON cannot be fingerprinted (raises)."""
-    module = sys.modules[type(adapter).__module__]
-    config = canon_json(dict(vars(adapter)) if hasattr(adapter, "__dict__") else {})
-    return hashlib.sha256(inspect.getsource(module).encode("utf-8") + b"\n" + config).hexdigest()
+    """An adapter's identity: its class (module and qualified name), the source text of every module defining a class in its
+    hierarchy, and its configuration (every instance attribute, typed and in order).  A different class from the same module,
+    changed inherited code, or the same code configured differently (e.g. routing a zone to another resource) is a different
+    adapter, so it cannot inherit an approval it did not earn.  Configuration it cannot encode is refused (raises), never
+    skipped.  Not covered: helper modules the adapter merely imports, and module or class globals mutated at runtime."""
+    h = hashlib.sha256()
+    modules: list[str] = []
+    for cls in type(adapter).__mro__:
+        if cls is object or cls.__module__ in ("builtins", "typing", "abc"):
+            continue
+        h.update(canon_json([cls.__module__, cls.__qualname__]))
+        if cls.__module__ not in modules:
+            modules.append(cls.__module__)
+            h.update(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8"))
+    h.update(json.dumps(_identity_value(_configuration(adapter)), separators=(",", ":"), ensure_ascii=True).encode("ascii"))
+    return h.hexdigest()
 
 
 @dataclass(frozen=True)
@@ -300,9 +341,10 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
     """Run a proposed mapping against independently known values.  Returns (human-readable failures, empty = pass; coverage).
 
     Each case must reproduce exactly its expected observations, and together the cases must COVER the mapping: every target
-    in the allow-list, and every accepted unit of a numeric target, must be exercised by at least one reproduced value (for
-    a numeric unit, at least one non-zero value: a zero reading checks no scale).  Approving a target nothing exercised
-    would establish a meaning nothing checked.
+    in the allow-list, and every accepted unit of a numeric target, must be exercised by reproduced values - for a unit that
+    converts with an offset, two distinct values (one reading cannot fix both scale and offset); for a purely scaled unit, a
+    non-zero value (zero checks no scale).  Approving a target nothing exercised would establish a meaning nothing checked.
+    Not covered: a boolean or enum target needs only one exercised value, so values never seen are trusted on the adapter's word.
     """
     failures: list[str] = []
     exercised: dict[tuple[str, str], dict[str, list[Any]]] = {}          # target -> unit -> reported values reproduced
@@ -349,11 +391,13 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
         if units is None:
             failures.append(f"coverage: {rid}.{prop} is not exercised by any case; approving it would establish a meaning nothing checked")
             continue
-        for unit in sorted(target.accepted_units):
-            values = units.get(unit, [])
-            if not values:
+        for unit, (_, offset) in sorted(target.accepted_units.items()):
+            distinct = {to_fraction(v) for v in units.get(unit, [])}
+            if not distinct:
                 failures.append(f"coverage: {rid}.{prop} accepts unit {unit!r} but no case exercises it")
-            elif all(to_fraction(v) == 0 for v in values):
+            elif offset != 0 and len(distinct) < 2:
+                failures.append(f"coverage: {rid}.{prop} unit {unit!r} converts with an offset, so it needs two distinct reported values")
+            elif offset == 0 and distinct == {0}:
                 failures.append(f"coverage: {rid}.{prop} unit {unit!r} is exercised only at zero, which checks no scale")
     coverage = {f"{rid}.{prop}": {"cases": sorted(used_by.get((rid, prop), ())),
                                    "values": {unit: sorted({enc_value(v) for v in vals})

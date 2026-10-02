@@ -13,7 +13,7 @@ from fractions import Fraction
 import pytest
 
 from guppi.kernel import (
-    Claim, ConformanceCase, Disposition, EvidenceKernel, ExpectedObservation, GovernanceError, ParsedPayload, PropertySpec,
+    Claim, ConformanceCase, ConformanceFailure, Disposition, EvidenceKernel, ExpectedObservation, GovernanceError, ParsedPayload, PropertySpec,
     Reason, ResourceSpec, SourceMapping, Status, TargetSpec,
 )
 from guppi.sources.thermostat import ThermostatAdapter
@@ -391,3 +391,88 @@ def test_quarantine_inspection_is_read_only_and_filterable(lab):
     assert [e.source_id for e in k.quarantine_inspect()] == ["src.unfamiliar", "src.other"]
     assert [e.source_id for e in k.quarantine_inspect("src.other")] == ["src.other"]
     assert k.last_seq == seq and k.verify_chain() == chain is None                                # looking changed nothing
+
+
+# ------------------------------------------------------------------ adapter identity: class, inherited code, every piece of configuration
+
+from dataclasses import dataclass as _dataclass  # noqa: E402
+
+from guppi.kernel.interpret import module_sha256  # noqa: E402
+from guppi.sources.zone_sensor import ZoneSensorAdapter  # noqa: E402
+
+
+class SlottedZoneAdapter(ZoneSensorAdapter):
+    __slots__ = ("zones", "property")
+
+
+class SwappedZoneAdapter(ZoneSensorAdapter):
+    """Same module, same configuration as a ZoneSensorAdapter subclass would have - different behaviour."""
+
+    def parse(self, payload):
+        return super().parse(payload.replace(b"upstairs", b"attic"))
+
+
+@_dataclass(frozen=True, slots=True)
+class FrozenZoneAdapter:
+    zones: tuple
+    property: str = "temperature"
+
+    def declared_version(self, payload):
+        return "1"
+
+    def parse(self, payload):
+        return ZoneSensorAdapter(zones=dict(self.zones), property=self.property).parse(payload)
+
+
+def test_slotted_configuration_is_part_of_the_identity():
+    a = SlottedZoneAdapter(zones={"upstairs": "r1", "attic": "r2"})
+    b = SlottedZoneAdapter(zones={"upstairs": "r2", "attic": "r1"})
+    assert module_sha256(a) != module_sha256(b)
+    assert module_sha256(FrozenZoneAdapter((("upstairs", "r1"),))) != module_sha256(FrozenZoneAdapter((("upstairs", "r2"),)))
+
+
+def test_a_different_class_from_the_same_module_is_a_different_adapter():
+    class PlainZoneAdapter(ZoneSensorAdapter):
+        pass
+    assert module_sha256(PlainZoneAdapter(zones={"upstairs": "r1"})) != module_sha256(SwappedZoneAdapter(zones={"upstairs": "r1"}))
+
+
+def test_the_order_and_types_of_configuration_matter():
+    """A first-match routing table reordered, or an int key where a str key was, routes differently."""
+    first = ZoneSensorAdapter(zones={"up": "r1", "upstairs-attic": "r2"})
+    second = ZoneSensorAdapter(zones={"upstairs-attic": "r2", "up": "r1"})
+    assert module_sha256(first) != module_sha256(second)
+    assert module_sha256(ZoneSensorAdapter(zones={1: "r"})) != module_sha256(ZoneSensorAdapter(zones={"1": "r"}))
+
+
+def test_exact_and_set_valued_configuration_can_be_fingerprinted_but_unknown_objects_cannot():
+    class Tuned(ZoneSensorAdapter):
+        pass
+    exact = Tuned(zones={"upstairs": "r"})
+    exact.scale, exact.ignored = Fraction(1, 2), {"attic", "loft"}
+    assert module_sha256(exact)
+    opaque = Tuned(zones={"upstairs": "r"})
+    opaque.hook = lambda x: x
+    with pytest.raises(TypeError, match="cannot be fingerprinted"):
+        module_sha256(opaque)
+
+
+class CountingAdapter(ProbeAdapter):
+    def __init__(self):
+        self.frames = 0
+
+    def parse(self, payload):
+        self.frames += 1                                              # state that changes the adapter's own identity
+        return super().parse(payload)
+
+
+def test_an_adapter_that_changes_its_own_state_while_being_exercised_is_not_approved(lab):
+    """Found by the implementation review: approval used to succeed, then every payload was quarantined as changed code."""
+    k = lab.kernel
+    k.install_adapter("counting@1", CountingAdapter())
+    k.register_source("src.counting", "a stateful adapter", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping("src.counting", "1.2", "counting@1", {(COMPRESSOR, "duty"): TargetSpec({"%": (1, 0)})}),
+                                   actor="operator")
+    with pytest.raises(ConformanceFailure, match="changed its own state"):
+        k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[probe_case()])
+    assert k.mapping_status(mapping_id) == "proposed"

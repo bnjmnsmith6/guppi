@@ -121,10 +121,13 @@ def zone_sensor_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
 
 
 def zone_sensor_cases(ids: Ids, at: datetime = T0) -> list[ConformanceCase]:
-    """The sensor reports in either unit, so each unit's conversion needs its own independently known value."""
+    """The sensor reports in either unit, so each unit's conversion needs its own independently known values - two for
+    Fahrenheit, whose conversion has an offset (one reading cannot fix both scale and offset)."""
     celsius = ConformanceCase(zone_line(at, "21.5", "C"), at, (ExpectedObservation(ids.zone, ids.temperature, Fraction(43, 2), at),),
                               provenance="reference thermometer beside the zone sensor, sensor set to Celsius (synthetic)")
-    return [zone_sensor_case(ids, at), celsius]
+    cooler = ConformanceCase(zone_line(at, "68", "F"), at, (ExpectedObservation(ids.zone, ids.temperature, 20, at),),
+                             provenance="reference thermometer beside the zone sensor, room cooled (synthetic)")
+    return [zone_sensor_case(ids, at), celsius, cooler]
 
 
 @dataclass

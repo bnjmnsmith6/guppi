@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 import s3_support as S
-from guppi.kernel import ConformanceFailure, Disposition, Reason, Status
+from guppi.kernel import ConformanceFailure, Disposition, EvidenceKernel, Reason, Status
 from guppi.kernel import contract as c
 from guppi.sources import compressor_monitor as cw3
 from synthetic import T0, FakeClock
@@ -536,3 +536,27 @@ def test_F2_minimal_regression_one_count_two_meanings_no_difference_in_the_bytes
     assert [(r["value"], r["unit"], r["quality"], r["uncertainties"]) for r in rows[0]] == \
            [(r["value"], r["unit"], r["quality"], r["uncertainties"]) for r in rows[1]] == \
            [(c.enc_value(42), "%", "valid", '["meaning_uncorroborated"]')]
+
+
+class FaultBlindAdapter(cw3.CompressorMonitorAdapter):
+    """A wrong code table: the alarm state decodes as 'idle'.  The measured frames never show an alarm, so nothing contradicts it."""
+
+    def parse(self, payload):
+        parsed = super().parse(payload)
+        return dataclasses.replace(parsed, claims=[dataclasses.replace(cl, value="idle") if (cl.property, cl.value) == ("state", "alarm") else cl
+                                                   for cl in parsed.claims])
+
+
+def test_LIMIT_an_enum_meaning_is_approved_on_the_labels_it_was_exercised_with():
+    """Coverage requires every target to be exercised, but for an enumeration one label suffices.  The measured frames show the
+    compressors running and idle, never faulted, so a decoder that reads a fault as 'idle' is approved exactly like the right
+    one, and frame 21's faulted compressor is projected KNOWN 'idle', actionable.  Pinned for the reviewer's decision: trust only
+    exercised labels, or move code tables into the mapping as data so that each code is checked."""
+    kernel = EvidenceKernel(":memory:", FakeClock(S.RECEIVED[35] + timedelta(minutes=30)), {cw3.ADAPTER_REF: FaultBlindAdapter()})
+    S.register_everything(kernel)
+    S.approve_both_versions(kernel)
+    kernel._clock.set(S.RECEIVED[21])
+    kernel.ingest(cw3.SOURCE_ID, S.PAYLOAD[21])
+    assert [s["compressor_state"] for s in S.GT[21]["samples"]][-1] == "fault"
+    p = kernel.project(D2, "state", now=S.RECEIVED[21] + timedelta(seconds=1))
+    assert p.status is Status.KNOWN and p.estimate == "idle" and p.actionable

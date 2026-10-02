@@ -19,7 +19,7 @@ index e313766..e0f2506 100644
 +    "Quality", "Reason", "ResourceSpec", "SourceMapping", "StateProjection", "Status", "StoreError", "TargetSpec", "TimeBasis", "ValueType",
  ]
 diff --git a/src/guppi/kernel/contract.py b/src/guppi/kernel/contract.py
-index 2fcafe5..6458714 100644
+index 2fcafe5..24270f4 100644
 --- a/src/guppi/kernel/contract.py
 +++ b/src/guppi/kernel/contract.py
 @@ -53,6 +53,13 @@ class Status(str, enum.Enum):
@@ -70,6 +70,17 @@ index 2fcafe5..6458714 100644
  
  
  @dataclass(frozen=True)
+@@ -144,8 +161,8 @@ class ParsedPayload:
+ class Adapter(Protocol):
+     """Operator-installed code that knows one source's wire format.
+ 
+-    The kernel never imports an adapter; it is injected at runtime and pinned by the sha256 of its
+-    module source at the moment its mapping is proposed.
++    The kernel never imports an adapter; it is injected at runtime and pinned, when its mapping is proposed, by a fingerprint of
++    its class, its source and its configuration.  It must not change its own state: its configuration is part of its identity.
+     """
+ 
+     def declared_version(self, payload: bytes) -> str | None:
 @@ -216,6 +233,10 @@ class TargetSpec:
      accepted_units: Mapping[str, tuple[Fraction, Fraction]] = field(default_factory=dict)   # unit -> (scale, offset); canonical = scale*x + offset; "" = unitless
      ttl_seconds: int | None = None
@@ -213,16 +224,21 @@ index 2fcafe5..6458714 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..d0dbebd 100644
+index 60e5a96..62d6d56 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
-@@ -14,22 +14,46 @@ import inspect
+@@ -11,25 +11,90 @@ from __future__ import annotations
+ 
+ import hashlib
+ import inspect
++import json
  import math
  import sys
  from dataclasses import dataclass, field
 -from datetime import datetime
 +from datetime import datetime, timedelta
  from decimal import Decimal
++from fractions import Fraction
  from typing import Any, Mapping, Sequence
  
  from .contract import (
@@ -255,19 +271,59 @@ index 60e5a96..d0dbebd 100644
 +    return out
 +
 +
++def _identity_value(v: Any) -> Any:
++    """A typed, order-preserving encoding of configuration for fingerprints (unlike storage JSON, which sorts keys): a reordered
++    first-match routing table, {1: r} vs {"1": r}, or a tuple vs a list are different adapters.  Anything else is refused."""
++    if v is None or isinstance(v, (bool, int, str)):
++        return [type(v).__name__, v]
++    if isinstance(v, float):
++        return ["float", repr(v)]
++    if isinstance(v, (Fraction, Decimal)):
++        return [type(v).__name__, str(v)]
++    if isinstance(v, (list, tuple)):
++        return [type(v).__name__, [_identity_value(x) for x in v]]
++    if isinstance(v, (set, frozenset)):
++        return [type(v).__name__, sorted((_identity_value(x) for x in v), key=json.dumps)]
++    if isinstance(v, dict):
++        return ["dict", [[_identity_value(k), _identity_value(x)] for k, x in v.items()]]
++    raise TypeError(f"configuration of type {type(v).__name__} cannot be fingerprinted")
++
++
++def _configuration(adapter: Any) -> dict:
++    """Every instance attribute: __dict__ and slots declared anywhere in the class hierarchy."""
++    state = dict(vars(adapter)) if hasattr(adapter, "__dict__") else {}
++    for cls in type(adapter).__mro__:
++        slots = getattr(cls, "__slots__", ())
++        for name in (slots,) if isinstance(slots, str) else slots:
++            if name not in ("__dict__", "__weakref__") and hasattr(adapter, name):
++                state.setdefault(name, getattr(adapter, name))
++    return state
++
++
  def module_sha256(adapter: Any) -> str:
 -    """sha256 of the source text of the module that defines the adapter: its code identity."""
-+    """An adapter's identity: sha256 of its module's source text AND of its configuration (instance attributes, as canonical
-+    JSON).  The same code configured differently - e.g. routing a zone to another resource - is a different adapter, so it
-+    cannot inherit an approval it did not earn.  Configuration that is not canonical JSON cannot be fingerprinted (raises)."""
-     module = sys.modules[type(adapter).__module__]
+-    module = sys.modules[type(adapter).__module__]
 -    return hashlib.sha256(inspect.getsource(module).encode("utf-8")).hexdigest()
-+    config = canon_json(dict(vars(adapter)) if hasattr(adapter, "__dict__") else {})
-+    return hashlib.sha256(inspect.getsource(module).encode("utf-8") + b"\n" + config).hexdigest()
++    """An adapter's identity: its class (module and qualified name), the source text of every module defining a class in its
++    hierarchy, and its configuration (every instance attribute, typed and in order).  A different class from the same module,
++    changed inherited code, or the same code configured differently (e.g. routing a zone to another resource) is a different
++    adapter, so it cannot inherit an approval it did not earn.  Configuration it cannot encode is refused (raises), never
++    skipped.  Not covered: helper modules the adapter merely imports, and module or class globals mutated at runtime."""
++    h = hashlib.sha256()
++    modules: list[str] = []
++    for cls in type(adapter).__mro__:
++        if cls is object or cls.__module__ in ("builtins", "typing", "abc"):
++            continue
++        h.update(canon_json([cls.__module__, cls.__qualname__]))
++        if cls.__module__ not in modules:
++            modules.append(cls.__module__)
++            h.update(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8"))
++    h.update(json.dumps(_identity_value(_configuration(adapter)), separators=(",", ":"), ensure_ascii=True).encode("ascii"))
++    return h.hexdigest()
  
  
  @dataclass(frozen=True)
-@@ -52,6 +76,12 @@ class ObservationDraft:
+@@ -52,6 +117,12 @@ class ObservationDraft:
      reasons: tuple[Reason, ...]
      ttl_seconds: int
      basis: Basis
@@ -280,7 +336,7 @@ index 60e5a96..d0dbebd 100644
  
  
  @dataclass(frozen=True)
-@@ -116,18 +146,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -116,18 +187,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          reasons.append(Reason.TARGET_NOT_AUTHORIZED)
          target = spec = None
  
@@ -325,7 +381,7 @@ index 60e5a96..d0dbebd 100644
  
      canonical = None
      if spec is not None and target is not None:
-@@ -138,6 +186,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -138,6 +227,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
      if valid:
          value_text = enc_value(canonical)
          unit_out = spec.canonical_unit
@@ -334,7 +390,7 @@ index 60e5a96..d0dbebd 100644
      else:
          value_text = enc_value(claim.value)
          unit_out = claim.unit
-@@ -147,13 +197,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -147,13 +238,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          observed_at_us=observed_at_us, observed_at_raw=raw_time,
          quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
          ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
@@ -361,7 +417,7 @@ index 60e5a96..d0dbebd 100644
          if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
              return False
          if c.unit is not None and not isinstance(c.unit, str):
-@@ -162,13 +225,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+@@ -162,13 +266,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
              return False
          if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
              return False
@@ -378,7 +434,7 @@ index 60e5a96..d0dbebd 100644
                        received_us: int, max_future_skew_us: int) -> Verdict:
      """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
      if not source_registered:                                                    # gate 1
-@@ -176,20 +241,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -176,20 +282,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      if not candidates:                                                           # gate 2
          return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
  
@@ -403,7 +459,7 @@ index 60e5a96..d0dbebd 100644
      if not runnable:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
  
-@@ -200,12 +261,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -200,12 +302,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
              declared = adapter.declared_version(payload)
          except Exception:
              declared = None                                                      # a probe that raises matches nothing
@@ -420,7 +476,7 @@ index 60e5a96..d0dbebd 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -232,11 +296,22 @@ def _canonical_expected(value: Any) -> Any:
+@@ -232,11 +337,23 @@ def _canonical_expected(value: Any) -> Any:
  
  
  def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
@@ -430,9 +486,10 @@ index 60e5a96..d0dbebd 100644
 +    """Run a proposed mapping against independently known values.  Returns (human-readable failures, empty = pass; coverage).
 +
 +    Each case must reproduce exactly its expected observations, and together the cases must COVER the mapping: every target
-+    in the allow-list, and every accepted unit of a numeric target, must be exercised by at least one reproduced value (for
-+    a numeric unit, at least one non-zero value: a zero reading checks no scale).  Approving a target nothing exercised
-+    would establish a meaning nothing checked.
++    in the allow-list, and every accepted unit of a numeric target, must be exercised by reproduced values - for a unit that
++    converts with an offset, two distinct values (one reading cannot fix both scale and offset); for a purely scaled unit, a
++    non-zero value (zero checks no scale).  Approving a target nothing exercised would establish a meaning nothing checked.
++    Not covered: a boolean or enum target needs only one exercised value, so values never seen are trusted on the adapter's word.
 +    """
      failures: list[str] = []
 +    exercised: dict[tuple[str, str], dict[str, list[Any]]] = {}          # target -> unit -> reported values reproduced
@@ -445,7 +502,7 @@ index 60e5a96..d0dbebd 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -254,12 +329,34 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -254,12 +371,36 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
          got: list[tuple] = []
          for claim in claims:
              draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
@@ -473,11 +530,13 @@ index 60e5a96..d0dbebd 100644
 +        if units is None:
 +            failures.append(f"coverage: {rid}.{prop} is not exercised by any case; approving it would establish a meaning nothing checked")
 +            continue
-+        for unit in sorted(target.accepted_units):
-+            values = units.get(unit, [])
-+            if not values:
++        for unit, (_, offset) in sorted(target.accepted_units.items()):
++            distinct = {to_fraction(v) for v in units.get(unit, [])}
++            if not distinct:
 +                failures.append(f"coverage: {rid}.{prop} accepts unit {unit!r} but no case exercises it")
-+            elif all(to_fraction(v) == 0 for v in values):
++            elif offset != 0 and len(distinct) < 2:
++                failures.append(f"coverage: {rid}.{prop} unit {unit!r} converts with an offset, so it needs two distinct reported values")
++            elif offset == 0 and distinct == {0}:
 +                failures.append(f"coverage: {rid}.{prop} unit {unit!r} is exercised only at zero, which checks no scale")
 +    coverage = {f"{rid}.{prop}": {"cases": sorted(used_by.get((rid, prop), ())),
 +                                   "values": {unit: sorted({enc_value(v) for v in vals})
@@ -485,7 +544,7 @@ index 60e5a96..d0dbebd 100644
 +                for (rid, prop) in sorted(mapping.targets)}
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..53299d1 100644
+index acd5a16..7253811 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
 @@ -1,17 +1,25 @@
@@ -693,7 +752,7 @@ index acd5a16..53299d1 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -157,20 +258,25 @@ class EvidenceKernel:
+@@ -157,20 +258,30 @@ class EvidenceKernel:
                      failures.append("adapter code changed since the mapping was proposed")
              except Exception as exc:
                  failures.append(f"cannot fingerprint adapter: {exc}")
@@ -701,6 +760,11 @@ index acd5a16..53299d1 100644
          if not failures:
 -            failures = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
 +            failures, coverage = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
++            try:
++                if module_sha256(adapter) != pinned:
++                    failures.append("the adapter changed its own state while being exercised; an adapter must be stateless")
++            except Exception as exc:
++                failures.append(f"cannot fingerprint adapter: {exc}")
          cases_sha = _cases_sha256(cases)
          if failures:
 -            with store.transaction(self._conn):
@@ -728,7 +792,7 @@ index acd5a16..53299d1 100644
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -179,7 +285,7 @@ class EvidenceKernel:
+@@ -179,7 +290,7 @@ class EvidenceKernel:
          mapping, _ = self._mapping(mapping_id)
          if self._status(mapping_id) not in ("proposed", "approved"):
              raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
@@ -737,7 +801,7 @@ index acd5a16..53299d1 100644
              seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
          return seq
-@@ -194,10 +300,11 @@ class EvidenceKernel:
+@@ -194,10 +305,11 @@ class EvidenceKernel:
              raise TypeError("payload must be bytes")
          payload = bytes(payload)
          at_us = self._now_us()
@@ -752,7 +816,7 @@ index acd5a16..53299d1 100644
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
      def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
-@@ -207,7 +314,7 @@ class EvidenceKernel:
+@@ -207,7 +319,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -761,7 +825,7 @@ index acd5a16..53299d1 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,16 +323,30 @@ class EvidenceKernel:
+@@ -216,16 +328,30 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -780,13 +844,13 @@ index acd5a16..53299d1 100644
  
 -    # ------------------------------------------------------------------ derivation (a pure function of ledger events, in seq order)
 +    # ------------------------------------------------------------------ derivation, its records, and rebuilding from them
-+
+ 
+-    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
 +    def _record(self, event_seq: int, entries: list[dict]) -> None:
 +        """Append the full content of a derivation to the ledger (same transaction as the derivation itself)."""
 +        body = {"v": DERIVATION_VERSION, "event_seq": event_seq, "skew_us": self._skew_us, "entries": entries}
 +        store.append(self._conn, at_us=self._now_us(), kind="derivation", source_id=None, body=canon_json(body))
- 
--    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
++
 +    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes | None, *, replay: _Replay | None = None) -> None:
 +        """Derive the tables for one ledger event.  Live, only governance events come through here; during a replay every event
 +        does, and a derivation record either restores its recorded content or (``rederive``) is re-derived and compared."""
@@ -797,7 +861,7 @@ index acd5a16..53299d1 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -241,70 +362,145 @@ class EvidenceKernel:
+@@ -241,70 +367,145 @@ class EvidenceKernel:
          elif kind in ("mapping_approved", "mapping_revoked"):
              self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?,?)",
                                 (data["mapping_id"], seq, "approved" if kind == "mapping_approved" else "revoked"))
@@ -974,7 +1038,7 @@ index acd5a16..53299d1 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +509,7 @@ class EvidenceKernel:
+@@ -313,6 +514,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -982,7 +1046,7 @@ index acd5a16..53299d1 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +538,37 @@ class EvidenceKernel:
+@@ -341,14 +543,37 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  

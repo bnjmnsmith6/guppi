@@ -161,8 +161,8 @@ class ParsedPayload:
 class Adapter(Protocol):
     """Operator-installed code that knows one source's wire format.
 
-    The kernel never imports an adapter; it is injected at runtime and pinned by the sha256 of its
-    module source at the moment its mapping is proposed.
+    The kernel never imports an adapter; it is injected at runtime and pinned, when its mapping is proposed, by a fingerprint of
+    its class, its source and its configuration.  It must not change its own state: its configuration is part of its identity.
     """
 
     def declared_version(self, payload: bytes) -> str | None:

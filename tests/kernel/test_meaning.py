@@ -89,13 +89,14 @@ def test_an_approval_records_what_it_rested_on(world):
     k = world.kernel
     mapping_id = remap(world, "s2")
     (approval,) = [e["body"] for e in k.events("mapping_approved") if e["body"]["mapping_id"] == mapping_id]
-    fahrenheit, celsius = approval["cases"]
-    assert approval["revision"] == 2 and approval["case_count"] == 2
+    fahrenheit, celsius, cooler = approval["cases"]
+    assert approval["revision"] == 2 and approval["case_count"] == 3
     assert [c["provenance"] for c in approval["cases"]] == [c.provenance for c in zone_sensor_cases(world.ids)]
-    assert fahrenheit["expected"] == celsius["expected"] == 1
+    assert fahrenheit["expected"] == celsius["expected"] == cooler["expected"] == 1
     assert fahrenheit["received_at_us"] == 1790877600 * 1_000_000 and len(fahrenheit["payload_sha256"]) == 64
     target = f"{world.ids.zone}.{world.ids.temperature}"
-    assert approval["coverage"] == {target: {"cases": [0, 1], "values": {"C": ['{"t":"n","v":"43/2"}'], "F": ['{"t":"n","v":"376/5"}']}}}
+    assert approval["coverage"] == {target: {"cases": [0, 1, 2], "values": {"C": ['{"t":"n","v":"43/2"}'],
+                                                                         "F": ['{"t":"n","v":"376/5"}', '{"t":"n","v":"68"}']}}}
     (obs,) = world.s2("75.2", "F").observation_ids
     chain = k.explain(obs)
     assert chain.mapping["body"]["mapping"]["revision"] == 2

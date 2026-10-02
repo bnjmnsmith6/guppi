@@ -12,7 +12,7 @@ from guppi.kernel import (
 )
 from guppi.sources.thermostat import ThermostatAdapter
 from guppi.sources.zone_sensor import ZoneSensorAdapter
-from synthetic import T0, thermostat_case, thermostat_mapping, thermostat_payload, zone_sensor_cases, zone_sensor_mapping, zone_spec
+from synthetic import T0, thermostat_case, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping, zone_spec
 
 
 def test_both_known_sources_are_approved_through_the_generic_path(world):
@@ -196,9 +196,36 @@ def test_every_accepted_unit_needs_its_own_evidence(world):
     """Each accepted unit is its own declared conversion; approving 'C' on evidence that only ever used 'F' checks nothing about 'C'."""
     k, ids = world.kernel, world.ids
     mapping_id = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    fahrenheit_only = [c for c in zone_sensor_cases(ids) if b",F" in c.payload]
     with pytest.raises(ConformanceFailure) as refused:
-        k.approve_mapping(mapping_id, actor="operator", rationale="Fahrenheit only", cases=zone_sensor_cases(ids)[:1])
+        k.approve_mapping(mapping_id, actor="operator", rationale="Fahrenheit only", cases=fahrenheit_only)
     assert _gaps(refused) == [f"coverage: {ids.zone}.{ids.temperature} accepts unit 'C' but no case exercises it"]
+
+
+def test_a_conversion_with_an_offset_needs_two_distinct_readings(world):
+    """Found by the implementation review: Fahrenheit converts with an offset, so one reading cannot tell a right conversion from
+    a wrong one.  (1, -51.2) maps 75.2 F to 24 C exactly as (5/9, -160/9) does - and maps 32 F to -19.2 C."""
+    k, ids = world.kernel, world.ids
+    wrong = SourceMapping(ids.s2, "1", ids.adapter2, {(ids.zone, ids.temperature): TargetSpec({"F": (1, Fraction(-256, 5)), "C": (1, 0)}, ttl_seconds=600)},
+                          revision=2)
+    one_fahrenheit = [c for c in zone_sensor_cases(ids) if c.payload.endswith(b"75.2,F\n") or b",C" in c.payload]
+    with pytest.raises(ConformanceFailure) as refused:
+        k.approve_mapping(k.propose_mapping(wrong, actor="operator"), actor="operator", rationale="one reading agrees", cases=one_fahrenheit)
+    assert _gaps(refused) == [f"coverage: {ids.zone}.{ids.temperature} unit 'F' converts with an offset, so it needs two distinct reported values"]
+    with pytest.raises(ConformanceFailure, match="expected"):                               # the second reading exposes it
+        k.approve_mapping(k.propose_mapping(replace(wrong, revision=3), actor="operator"), actor="operator", rationale="x",
+                          cases=zone_sensor_cases(ids))
+
+
+def test_a_zero_reading_is_valid_evidence_for_a_conversion_with_an_offset(world):
+    """0 F is as informative as any other reading for an offset conversion; only a purely scaled one learns nothing from zero."""
+    k, ids = world.kernel, world.ids
+    zero = replace(zone_sensor_cases(ids)[0], payload=zone_line(T0, "0", "F"),
+                   expect=(ExpectedObservation(ids.zone, ids.temperature, Fraction(-160, 9), T0),))
+    mapping_id = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="replaced")
+    k.approve_mapping(mapping_id, actor="operator", rationale="0 F and 75.2 F", cases=[zero, *zone_sensor_cases(ids)[:2]])
+    assert k.mapping_status(mapping_id) == "approved"
 
 
 def test_every_device_in_a_mapping_needs_its_own_evidence(world):

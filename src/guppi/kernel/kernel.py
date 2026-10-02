@@ -261,6 +261,11 @@ class EvidenceKernel:
         coverage: dict = {}
         if not failures:
             failures, coverage = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
+            try:
+                if module_sha256(adapter) != pinned:
+                    failures.append("the adapter changed its own state while being exercised; an adapter must be stateless")
+            except Exception as exc:
+                failures.append(f"cannot fingerprint adapter: {exc}")
         cases_sha = _cases_sha256(cases)
         if failures:
             with self._writing():
