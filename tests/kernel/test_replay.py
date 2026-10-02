@@ -1,13 +1,16 @@
 """Requirement 7 (reproducibility) at the architectural level: derived state is a pure function of the ledger.
 
-Two mechanisms.  Every open rebuilds the derived tables from the ledger's derivation records (no adapter needed).
-``rebuild_into`` copies ONLY the ledger into a fresh database and re-derives every recorded derivation from the raw
-evidence with the installed adapters, requiring each to equal its record.  If anything hidden (wall-clock reads,
-unordered iteration, leftover mutable state) had leaked into derivation, the two would disagree.
+Every open restores the derived tables from the ledger's derivation records and reconciles them: each derivation whose
+adapter is installed is re-derived from the raw evidence and must equal its record; the rest stay unverified (and block
+action) until their adapter is installed.  ``rebuild_into`` copies ONLY the ledger into a fresh database and requires every
+derivation to reproduce.  If anything hidden (wall-clock reads, unordered iteration, leftover mutable state, governance
+read as of "now" instead of as of the event) had leaked into derivation, re-deriving would disagree with the record.
 """
 from __future__ import annotations
 
 import pytest
+
+from dataclasses import replace
 
 from guppi.kernel import EvidenceKernel, GovernanceError, Reason, Status
 from guppi.kernel.store import DerivedStateMismatch
@@ -82,9 +85,6 @@ def test_rebuilding_from_the_ledger_alone_reproduces_everything(world, tmp_path)
 def test_derived_state_is_replaceable_even_if_it_is_corrupted(world, tmp_path):
     k = rich_history(world)
     honest = [(n, u, p) for n, u, p in answers(k)]
-    for table in DERIVED:                                                                        # a privileged actor wipes the guards and vandalises the derived tables
-        for kind in ("update", "delete"):
-            k._conn.execute(f"DROP TRIGGER IF EXISTS {table}_no_{kind}")
     k._conn.execute("UPDATE observation SET value = '{\"t\":\"n\",\"v\":\"1000\"}', quality = 'valid'")
     k._conn.execute("UPDATE mapping_status SET status = 'approved'")
     assert answers(k) != honest, "the vandalism should have changed what the original database says"
@@ -109,25 +109,45 @@ def test_a_rebuild_with_changed_adapter_code_fails_loudly_and_keeps_nothing(worl
     assert answers(k) == honest
 
 
-def test_derived_state_rebuilt_at_open_equals_the_state_it_was_derived_as(world, db_path):
-    """Every open rebuilds derived tables from the ledger's records, with no adapter installed at all."""
+def test_derived_state_restored_at_open_is_unverified_until_re_derived_and_then_equals_what_was_derived(world, db_path):
+    """Opened with no adapter installed, every derivation comes back exactly as recorded, but only those the gates decide without
+    adapter code (e.g. an unregistered source) can be re-derived; every answer resting on the rest says DERIVATION_UNVERIFIED
+    and is not actionable.  Installing the adapters re-derives them - each against the governance in force at its own event,
+    including a mapping revoked since - and then everything equals what was derived, actionability included."""
     k = rich_history(world)
-    before = {t: dump(k, t) for t in DERIVED}, answers(k)
+    adapters = dict(k._adapters)
+    tables, honest = {t: dump(k, t) for t in DERIVED}, answers(k)
     k.close()
-    reopened = EvidenceKernel(db_path, world.clock, {})
-    assert ({t: dump(reopened, t) for t in DERIVED}, answers(reopened)) == before
+    cold = EvidenceKernel(db_path, world.clock, {})
+    restored = {t: dump(cold, t) for t in DERIVED}
+    assert restored["interpretation"] != tables["interpretation"]                               # the verified flag differs ...
+    assert {t: rows if t != "interpretation" else [r[:-1] for r in rows] for t, rows in restored.items()} == \
+        {t: rows if t != "interpretation" else [r[:-1] for r in rows] for t, rows in tables.items()}      # ... nothing else does
+    assert 0 < len(cold.unverified_derivations()) < len(tables["interpretation"])
+    was_actionable = 0
+    for (_, _, was), (_, _, now) in zip(honest, answers(cold), strict=True):
+        assert replace(now, uncertainties=was.uncertainties, actionable=was.actionable) == was
+        assert not now.actionable
+        was_actionable += was.actionable
+        if now.supporting or now.conflicting:
+            assert Reason.DERIVATION_UNVERIFIED in now.uncertainties
+    assert was_actionable
+    for ref, adapter in adapters.items():
+        cold.install_adapter(ref, adapter)
+    assert cold.unverified_derivations() == []
+    assert ({t: dump(cold, t) for t in DERIVED}, answers(cold)) == (tables, honest)
 
 
 def test_a_crashed_derivation_stays_visible_through_a_rebuild_and_only_an_explicit_reinterpret_repairs_it(world, tmp_path, monkeypatch):
     """A rebuild reproduces what was decided, faithfully: a payload whose derivation never committed stays uninterpreted (and is
     surfaced by projections), rather than being silently derived by the rebuild.  Repair is an explicit, recorded act."""
     k = world.kernel
-    real = k._derive_raw
-    monkeypatch.setattr(k, "_derive_raw", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("power cut")))
+    real = k._derive_entry
+    monkeypatch.setattr(k, "_derive_entry", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("power cut")))
     with pytest.raises(RuntimeError):
         receipt_seq = k.last_seq + 1
         k.ingest(world.ids.s1, thermostat_payload(T0))
-    monkeypatch.setattr(k, "_derive_raw", real)
+    monkeypatch.setattr(k, "_derive_entry", real)
     assert [e.reasons for e in k.quarantine_inspect()] == [(Reason.UNINTERPRETED,)]            # visible, not hidden
     rebuilt = k.rebuild_into(tmp_path / "rebuilt.db")
     assert [e.reasons for e in rebuilt.quarantine_inspect()] == [(Reason.UNINTERPRETED,)]

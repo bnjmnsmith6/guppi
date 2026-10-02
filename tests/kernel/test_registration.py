@@ -166,9 +166,11 @@ def _gaps(failure):
 
 
 def test_a_mapping_cannot_be_approved_on_evidence_for_only_some_of_its_targets(world):
-    """The reviewer's case: three authorised properties, independent evidence for one.  Refused, and the refusal says which."""
+    """The reviewer's case: three authorised properties, independent evidence for one.  Refused, and the refusal says which.
+    (The approved revision 1 is revoked first, so nothing but coverage can stand in the way of this approval.)"""
     k, ids = world.kernel, world.ids
     mapping_id = k.propose_mapping(replace(thermostat_mapping(ids), revision=2), actor="operator")
+    k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="replaced")
     only_temperature = ConformanceCase(thermostat_payload(T0, omit=("setpoint_c", "fan_on")), T0,
                                        (ExpectedObservation(ids.zone, ids.temperature, Fraction(49, 2), T0),), provenance="reference thermometer")
     with pytest.raises(ConformanceFailure) as refused:
@@ -179,6 +181,8 @@ def test_a_mapping_cannot_be_approved_on_evidence_for_only_some_of_its_targets(w
     denial = k.events("mapping_approval_denied")[-1]["body"]
     assert denial["mapping_id"] == mapping_id and _gaps(refused) == [f for f in denial["failures"] if f.startswith("coverage:")]
     assert denial["coverage"][f"{ids.zone}.{ids.setpoint}"] == {"cases": [], "values": {}}
+    receipt = world.s1()                                                                     # nothing the refused mapping would have authorised is served
+    assert receipt.observation_ids == () and receipt.reasons[0].value == "no_approved_mapping"
 
 
 def test_coverage_may_be_pooled_across_cases(world):
@@ -196,6 +200,7 @@ def test_every_accepted_unit_needs_its_own_evidence(world):
     """Each accepted unit is its own declared conversion; approving 'C' on evidence that only ever used 'F' checks nothing about 'C'."""
     k, ids = world.kernel, world.ids
     mapping_id = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="replaced")         # only coverage can refuse it now
     fahrenheit_only = [c for c in zone_sensor_cases(ids) if b",F" in c.payload]
     with pytest.raises(ConformanceFailure) as refused:
         k.approve_mapping(mapping_id, actor="operator", rationale="Fahrenheit only", cases=fahrenheit_only)

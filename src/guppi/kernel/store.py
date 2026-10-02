@@ -3,20 +3,24 @@
 Guarantees, and their honest limits
 -----------------------------------
 * Only the LEDGER is persisted.  Everything derived from it (resources, sources, mappings and their status,
-  interpretations, observations) lives in this connection's TEMP schema: rebuilt from the ledger at every open,
-  invisible to other connections and processes, and never written to the file.  Derived state therefore cannot
-  become authoritative by being edited on disk: there is nothing on disk to edit.  Interpretations are rebuilt from
-  ``derivation`` records - the full content of each derivation, appended to the ledger in the same transaction that
-  produced it - so a restart needs no adapter code and reproduces exactly what was decided.
+  interpretations, observations) lives in this connection's TEMP schema: restored from the ledger at every open,
+  invisible to other connections and processes, and never written to the file as tables.  Interpretations are restored
+  from ``derivation`` records - the full content of each derivation, appended to the ledger in the same transaction that
+  produced it.  Those records ARE persisted derived content, protected only as well as the rest of the ledger, so the
+  kernel does not trust them as restored: it re-derives each from its raw payload before treating it as verified (see
+  ``EvidenceKernel``), and one it cannot yet re-derive blocks action.
 * The ledger is append-only: BEFORE UPDATE / BEFORE DELETE triggers abort.  SQLite's ``INSERT OR REPLACE`` deletes
   conflicting rows *without* firing delete triggers unless ``recursive_triggers`` is ON, so the pragma is set on every
-  connection, and a trigger refuses any explicit ``seq`` that does not strictly increase.
-* The ledger is hash-chained (``prev_hash`` / ``row_hash``), so editing or deleting a row is *detected* by
-  ``verify_chain``, and the kernel refuses to open a ledger that fails it, fails ``PRAGMA integrity_check``, or whose
-  schema (tables, indexes, triggers) differs from what this module installs.  That is tamper-EVIDENCE for rewrites.
-  It is NOT authentication: the chain has no key, so whoever can write the file can APPEND rows that verify (a
-  forged payload, approval or derivation record), and can delete the tail if they also lower ``sqlite_sequence``.
-  Detecting those needs a key or a head hash anchored outside the file; both are out of scope here.
+  connection, and a trigger refuses any explicit ``seq`` that does not strictly increase.  An append that a planted
+  trigger silently discards is noticed (the row must be there afterwards).
+* The ledger is hash-chained (``prev_hash`` / ``row_hash``), so editing or deleting a row is detected by ``verify_chain``
+  unless the chain is recomputed from that row onwards, and the kernel refuses to open a ledger that fails it, fails
+  ``PRAGMA integrity_check``, or whose schema (tables, indexes, triggers) differs from what this module installs.  That is
+  tamper-EVIDENCE against naive edits only.  It is NOT authentication: the chain has no key, so whoever can write the
+  file can append rows that verify, rewrite any row and recompute the chain after it, or delete the tail if they also
+  lower ``sqlite_sequence``.  Re-deriving records catches a rewritten or appended derivation of a genuine payload; a
+  rewritten or forged PAYLOAD, derived honestly, is indistinguishable from evidence.  Detecting that needs a key or a
+  head hash anchored outside the file; both are out of scope here (a decision for the reviewer).
 * WAL is deliberately not used.  The research report requires SQLite >= 3.51.3 for a WAL-reset fix; the
   runtime here may be older, and this experiment has no concurrency need, so the rollback journal is forced.
 """
@@ -93,7 +97,8 @@ CREATE TEMP TABLE interpretation(            -- the derivation "activity" (PROV-
     disposition      TEXT NOT NULL CHECK (disposition IN ('interpreted', 'quarantined')),
     reasons          TEXT NOT NULL,
     declared_version TEXT,
-    unmapped         TEXT NOT NULL
+    unmapped         TEXT NOT NULL,
+    verified         INTEGER NOT NULL CHECK (verified IN (0, 1))   -- 1: derived, or re-derived from the evidence, by this process
 );
 CREATE INDEX interpretation_raw ON interpretation(raw_seq);
 CREATE TEMP TABLE observation(               -- typed claims; quality is judged by the kernel, never by the source
@@ -244,10 +249,12 @@ def append(conn: sqlite3.Connection, *, at_us: int, kind: str, source_id: str | 
     seq = tail_seq + 1
     body = bytes(body)
     body_sha = _sha256(body)
-    conn.execute(
+    inserted = conn.execute(
         "INSERT INTO ledger(seq, at_us, kind, source_id, body, body_sha256, prev_hash, row_hash) VALUES (?,?,?,?,?,?,?,?)",
         (seq, at_us, kind, source_id, body, body_sha, tail_hash, row_hash(tail_hash, seq, at_us, kind, source_id, body_sha)),
-    )
+    ).rowcount
+    if inserted != 1 or _tail(conn)[0] != seq:            # e.g. a trigger planted after open that silently discards the insert
+        raise LedgerTampered(f"appending seq {seq} did not take effect; refusing to continue")
     return seq
 
 
@@ -265,18 +272,16 @@ def copy_row(conn: sqlite3.Connection, row: tuple) -> None:
 LEDGER_COLUMNS = "seq, at_us, kind, source_id, body, body_sha256, prev_hash, row_hash"
 
 
-def read_verified(conn: sqlite3.Connection, seq: int) -> tuple:
-    """One ledger row, re-checked against its own hash and its predecessor's, so bytes read back after open cannot have been
-    swapped underneath the kernel.  Returns (seq, at_us, kind, source_id, body)."""
+def read_verified(conn: sqlite3.Connection, seq: int, verified_row_hash: str | None) -> tuple:
+    """One ledger row, re-checked against the row hash the caller verified when it first read or wrote that row (as part of
+    the whole chain at open, or on append).  Bytes read back later therefore cannot have been swapped underneath the caller,
+    however the swap recomputed the file's own digests and links.  Returns (seq, at_us, kind, source_id, body)."""
     row = conn.execute(f"SELECT {LEDGER_COLUMNS} FROM ledger WHERE seq = ?", (seq,)).fetchone()
     if row is None:
         raise LedgerTampered(f"seq {seq} is missing")
-    seq, at_us, kind, source_id, body, body_sha, prev_hash, rhash = row
-    before = conn.execute("SELECT row_hash FROM ledger WHERE seq = ?", (seq - 1,)).fetchone()
-    after = conn.execute("SELECT prev_hash FROM ledger WHERE seq = ?", (seq + 1,)).fetchone()
-    if (before[0] if before else GENESIS) != prev_hash or (after is not None and after[0] != rhash) or _sha256(body) != body_sha or \
-            row_hash(prev_hash, seq, at_us, kind, source_id, body_sha) != rhash:
-        raise LedgerTampered(f"seq {seq} fails its hash")
+    seq, at_us, kind, source_id, body, _, prev_hash, _ = row
+    if verified_row_hash is None or row_hash(prev_hash, seq, at_us, kind, source_id, _sha256(body)) != verified_row_hash:
+        raise LedgerTampered(f"seq {seq} fails its hash (it is not the row verified earlier)")
     return seq, at_us, kind, source_id, body
 
 

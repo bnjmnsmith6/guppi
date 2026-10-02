@@ -207,14 +207,14 @@ def test_ingest_argument_validation(world):
 def test_a_crash_between_raw_commit_and_derivation_leaves_the_raw_visible_and_repairable(world, monkeypatch):
     kernel = world.kernel
     payload = thermostat_payload(T0)
-    real = kernel._derive_raw
+    real = kernel._derive_entry
 
     def crash(*a, **kw):
         raise RuntimeError("power cut during derivation")
-    monkeypatch.setattr(kernel, "_derive_raw", crash)
+    monkeypatch.setattr(kernel, "_derive_entry", crash)
     with pytest.raises(RuntimeError):
         kernel.ingest(world.ids.s1, payload)
-    monkeypatch.setattr(kernel, "_derive_raw", real)
+    monkeypatch.setattr(kernel, "_derive_entry", real)
 
     (raw,) = kernel.events("raw")
     assert raw["body"] == payload                                                           # the evidence survived

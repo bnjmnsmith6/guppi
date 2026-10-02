@@ -38,6 +38,8 @@ Rules, in order:
     freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
     claim comes from a target whose mapping says its physical meaning is not independently checked, and no agreeing
     source without that mark supports the same answer.  The value is still reported; it just authorises nothing.
+    DERIVATION_UNVERIFIED blocks action too: an observation (or a quarantine) the answer could reflect was restored from a
+    ledger record that this process has not yet re-derived from the raw evidence (e.g. its adapter is not installed).
 
 Conservation: every observation considered lands in exactly one of supporting / conflicting / excluded.
 """
@@ -58,7 +60,7 @@ from .contract import (
 
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
-_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED})
+_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED})
 
 
 @dataclass(frozen=True)
@@ -118,11 +120,12 @@ def _disagree(values: list[Any], spec: PropertySpec) -> bool:
 
 
 def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, rows: list[ObsRow], *,
-                       now: datetime, upto_seq: int, quarantined_raw_seqs: tuple[int, ...]) -> StateProjection:
+                       now: datetime, upto_seq: int, quarantined_raw_seqs: tuple[int, ...],
+                       derivation_unverified: bool = False) -> StateProjection:
     now_us = to_us(now)
     excluded: dict[int, Reason] = {}
     reasons: list[Reason] = []
-    uncertain: set[Reason] = set()
+    uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
     order_uncertain_sources: set[str] = set()
 
     def result(status: Status, basis_rows: Iterable[ObsRow] = (), **kw: Any) -> StateProjection:
@@ -326,8 +329,25 @@ def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, 
     return tuple(sorted(seqs))
 
 
+_UNVERIFIED_SQL = """
+SELECT 1 FROM interpretation i
+WHERE i.verified = 0 AND i.at_seq <= :upto
+  AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
+  AND (EXISTS (SELECT 1 FROM observation o WHERE o.interp_id = i.interp_id AND o.resource_id = :r AND o.property = :p)
+       OR i.raw_seq IN (SELECT value FROM json_each(:quarantined)))
+LIMIT 1
+"""
+
+
+def derivation_unverified(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int, quarantined: tuple[int, ...]) -> bool:
+    """Does the answer rest on a derivation restored from the ledger but not re-derived from the evidence by this process: an
+    observation of this target, or a surfaced quarantine, whose latest interpretation is unverified?"""
+    return conn.execute(_UNVERIFIED_SQL, {"upto": upto_seq, "r": resource_id, "p": prop, "quarantined": json.dumps(list(quarantined))}).fetchone() is not None
+
+
 def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> StateProjection:
     spec = load_property(conn, resource_id, prop, upto_seq)
     rows = load_rows(conn, resource_id, prop, upto_seq)
     quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
-    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined)
+    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
+                              derivation_unverified=derivation_unverified(conn, resource_id, prop, upto_seq, quarantined))
