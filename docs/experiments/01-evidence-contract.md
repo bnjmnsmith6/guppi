@@ -233,7 +233,7 @@ data side of B-F2-1 is already checked (`test_F2_evidence_for_milestone_B_cross_
   claim per payload. Round 1's scenarios simply never delivered an invalid reading late. Batching makes the situation unavoidable,
   since every CW-3 frame delivers old samples late by construction, which is why the CW-3 exposed it first.
 - **Tests that kill the pre-change rule (mutant M25) using only the kernel suite** (no CW-3 involved; verified by applying M25 and running
-  `pytest tests/kernel`):
+  `pytest tests/kernel`: 22 failing cases):
   - all 10 chunks of the differential oracle over random S1/S2 histories (the oracle was corrected in the same commit; it had encoded
     the same wrong rule, which is why it missed the defect);
   - the two S1/S2 projection tests above;
@@ -368,7 +368,7 @@ for s in 0 1 2; do PYTHONHASHSEED=$s python3 -m pytest -q -p no:cacheprovider; d
 python3 tools/mutation_check.py --jobs 4                              # 59 mutants: 58 killed, 1 equivalent (M46); ~20 min on 4 CPUs
 git diff --stat 2c65b46 -- src/guppi/kernel                           # see above
 # F3 generality, by hand: apply M25 in a scratch copy, then
-python3 -m pytest -q tests/kernel                                     # 20 kernel-only tests fail (listed in the F3 section)
+python3 -m pytest -q tests/kernel                                     # 22 kernel-only test cases fail (listed in the F3 section)
 ```
 
 | Module | Tests | Module | Tests |
