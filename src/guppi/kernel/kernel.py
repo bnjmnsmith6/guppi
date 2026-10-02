@@ -97,6 +97,7 @@ class EvidenceKernel:
         self._conn = store.connect(db_path)
         self._clock = clock
         self._adapters: dict[str, Adapter] = dict(adapters or {})
+        adapter_fingerprints(self._adapters, self._adapters)              # identify each now, as loaded
         self._skew_us = max_future_skew_s * 1_000_000
         self._replay = _Replay()
         self._seen: dict[int, str] = {}              # seq -> row hash as verified when this process first read or wrote the row
@@ -129,6 +130,7 @@ class EvidenceKernel:
         Restored derivations this adapter can now re-derive are reconciled: those that reproduce become verified; one that does
         not raises DerivedStateMismatch, and the kernel then refuses to answer or write (its ledger holds a false record)."""
         self._check_usable()
+        adapter_fingerprints({adapter_ref: adapter}, [adapter_ref])     # identify it now, as loaded (later file edits change nothing)
         self._adapters[adapter_ref] = adapter
         self._reconcile_pending()
 
@@ -179,7 +181,8 @@ class EvidenceKernel:
             entry = out.setdefault((ref, sha), {
                 "adapter_ref": ref, "fingerprint": sha, "mapping_ids": [],
                 "identity": json.loads(store.read_verified(self._conn, mapping_id, self._seen.get(mapping_id))[4]).get("adapter_identity"),
-                "installed": installed.get(ref) == sha, "archived": sha in self._archive, "waiting_derivations": waiting.get((ref, sha), 0)})
+                "installed": installed.get(ref) == sha, "waiting_derivations": waiting.get((ref, sha), 0),
+                "archived": sha in self._archive and adapter_fingerprints({ref: self._archive[sha]}, [ref])[ref] == sha})
             entry["mapping_ids"].append(mapping_id)
         return list(out.values())
 

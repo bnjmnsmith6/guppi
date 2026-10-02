@@ -20,7 +20,10 @@ Rules, in order:
     other's latest, or when both came in one payload with receipt-relative times (the source's own offsets order them).
     If several could be newest and they disagree (or one of them is invalid), the order is uncertain (ORDER_UNCERTAIN).
  3. If none of a source's possibly-newest reports is valid it contributes nothing (LATEST_INVALID): an older valid
-    reading must not mask a source now emitting garbage.  Exact repeats (same value, same time) collapse (DUPLICATE).
+    reading must not mask a source now emitting garbage.  Exact repeats (same value, same time, same marks) collapse
+    (DUPLICATE).  For a boolean or enum target, a possibly-newest report whose value has no meaning (a code the table does
+    not define, a label the property does not define, a value of the wrong type) that is still within its TTL could be
+    the contradiction nobody can read: the answer is marked VALUE_NOT_VALIDATED, whatever other sources say.
  4. Freshness is judged on the whole interval: fresh only if even the earliest possible time is within the TTL;
     expired if even the latest possible time is not (TTL_EXPIRED); otherwise FRESHNESS_UNCERTAIN.
  5. Fresh claims - together with any freshness-uncertain claims, which may be current too - whose spread (max - min)
@@ -30,16 +33,20 @@ Rules, in order:
  6. Otherwise KNOWN, or ESTIMATED iff every supporting claim's mapping declares basis=estimated.
  7. No fresh claims: expired or freshness-uncertain claims -> STALE (FRESHNESS_UNCERTAIN noted when it applies);
     else a source whose newest report is invalid -> INVALID; else UNKNOWN.  An undeclared target is UNKNOWN.
- 8. Payloads quarantined from a source that has had an approved mapping for this target - or received but never
-    interpreted (a derivation that did not commit) - are surfaced as a reason, so a firmware change reads as "stale
-    because v2 payloads are quarantined", and a crash as "newer evidence not interpreted", not as a silent gap.
+ 8. Payloads from a source with a mapping approved for this target (as of upto_seq) that cannot be read - quarantined,
+    never interpreted (a derivation that did not commit), read only under a mapping no longer approved - are surfaced
+    (QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE, with their raw seqs) and block action while they could still change the
+    answer at ``now``: until verified evidence proves them superseded, or their receipt time proves them expired
+    (``unreadable_evidence``).  So a firmware change reads as "stale because v2 payloads are quarantined", and a crash as
+    "newer evidence not interpreted", not as a silent gap.
  9. ``uncertainties`` names what the answer rests on that is not fully established.  ``actionable`` is True only for
     a KNOWN answer free of uncertainty that blocks action.  A bounded event time alone does not block action once
     freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
     claim comes from a target whose mapping says its physical meaning is not independently checked, and no agreeing
     source without that mark supports the same answer.  The value is still reported; it just authorises nothing.
     DERIVATION_UNVERIFIED blocks action too: an observation (or a quarantine) the answer could reflect was restored from a
-    ledger record that this process has not yet re-derived from the raw evidence (e.g. its adapter is not installed).
+    ledger record that this process has not yet re-derived from the raw evidence (e.g. its adapter is not installed), or
+    the answer - including its uncertainties and whether it is actionable - would differ without such observations.
 
 Conservation: every observation considered lands in exactly one of supporting / conflicting / excluded.
 """
@@ -60,6 +67,7 @@ from .contract import (
 
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
+_MEANING_DEFECTS = frozenset({Reason.CODE_NOT_IN_TABLE, Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH})   # a value nobody gave a meaning
 _BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
                             Reason.VALUE_NOT_VALIDATED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE})
 
@@ -129,7 +137,7 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
     excluded: dict[int, Reason] = {}
     reasons: list[Reason] = []
     uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
-    undecodable = False                                                  # set by rule 3: some source's newest word is an undefined code
+    undecodable = False                                                  # set by rule 3: some source's newest word has no meaning
     if uninterpreted_relevant:
         uncertain.add(Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE)     # newer evidence that could change the answer is unreadable
     order_uncertain_sources: set[str] = set()
@@ -148,7 +156,7 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             if any(r.source_id not in questioned for r in basis_rows):    # one clean source; two marked ones never vouch for each other
                 uncertain.difference_update(marks)
         if undecodable:
-            uncertain.add(Reason.VALUE_NOT_VALIDATED)                    # a source's newest word is a code nobody has given a meaning
+            uncertain.add(Reason.VALUE_NOT_VALIDATED)                    # a source's newest word is a value nobody has given a meaning
         uncertainties = tuple(u for u in Reason if u in uncertain)           # stable order
         window = None
         if basis_rows:
@@ -204,7 +212,8 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             if r.obs_id not in newest_ids:
                 excluded[r.obs_id] = Reason.SUPERSEDED
         valid_newest = [r for r in newest if r.quality is Quality.VALID]
-        undecodable = undecodable or any(Reason.CODE_NOT_IN_TABLE in r.reasons and now_us - r.hi < r.ttl_seconds * 1_000_000 for r in newest)
+        undecodable = undecodable or spec.value_type is not ValueType.NUMBER and any(
+            _MEANING_DEFECTS.intersection(r.reasons) and now_us - r.hi < r.ttl_seconds * 1_000_000 for r in newest)
         if not valid_newest:
             for r in newest:
                 excluded[r.obs_id] = Reason.LATEST_INVALID
@@ -214,7 +223,7 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
         for r in newest:
             if r.quality is not Quality.VALID:
                 excluded[r.obs_id] = Reason.INVALID
-            elif any(_same(r.value, k.value) and (r.lo, r.hi) == (k.lo, k.hi) for k in kept):
+            elif any(_same(r.value, k.value) and (r.lo, r.hi) == (k.lo, k.hi) and set(r.uncertainties) == set(k.uncertainties) for k in kept):
                 excluded[r.obs_id] = Reason.DUPLICATE
             else:
                 kept.append(r)
@@ -371,13 +380,15 @@ def unreadable_evidence(conn: sqlite3.Connection, spec: PropertySpec, resource_i
 
 
 def _answer(p: StateProjection) -> tuple:
-    return p.status, p.estimate, p.value_range, p.supporting, p.conflicting, p.last_observed
+    """Everything a decision can rest on: the answer, what it is uncertain about, and whether it permits action."""
+    return p.status, p.estimate, p.value_range, p.supporting, p.conflicting, p.last_observed, p.uncertainties, p.actionable
 
 
 def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int, max_future_skew_us: int = 0) -> StateProjection:
     """Rule 8 and 9's blocking: uninterpreted or unverified evidence that could change the answer (``unreadable_evidence``), and,
-    as a second line, an answer that would differ without the observations restored from unverified records: then it rests on
-    them (their recorded times cannot be trusted to place them, so they are checked by what they do, not by when they claim)."""
+    as a second line, an answer that would differ without the observations restored from unverified records - in its value,
+    its evidence, its uncertainties or whether it permits action: then it rests on them (their recorded times and reasons
+    cannot be trusted to place them, so they are checked by what they do, not by what they claim)."""
     spec = load_property(conn, resource_id, prop, upto_seq)
     rows = load_rows(conn, resource_id, prop, upto_seq)
     quarantined, unverified = ((), False) if spec is None else \

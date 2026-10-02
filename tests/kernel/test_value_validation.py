@@ -35,6 +35,8 @@ class ModeAdapter:
         value = int(kv["mode"]) if kv["mode"].isdigit() else kv["mode"]
         if "ago" in kv:                                       # no clock: "this happened <ago> seconds before you received it"
             return ParsedPayload([Claim("dev.hvac", "mode", value, None, None, None, before_receipt=timedelta(seconds=int(kv["ago"])))])
+        if "t" not in kv:                                     # no time at all (MISSING_TIMESTAMP)
+            return ParsedPayload([Claim("dev.hvac", "mode", value, None, None, None)])
         return ParsedPayload([Claim("dev.hvac", "mode", value, None, datetime.fromtimestamp(int(kv["t"]), tz=timezone.utc), kv["t"])])
 
 
@@ -265,3 +267,40 @@ def test_what_was_validated_is_recorded_per_target(db_path):
     a, b = (kernel.project("dev.pair", p, now=kernel._clock.now) for p in ("a", "b"))
     assert (a.estimate, a.actionable, a.uncertainties) == ("y", True, ())
     assert (b.estimate, b.actionable, b.uncertainties) == ("y", False, (Reason.VALUE_NOT_VALIDATED,))
+
+
+# ------------------------------------------------------------------ regressions found by the final review of round 4
+
+@pytest.mark.parametrize("order", [(0, 9), (9, 0)])
+def test_a_validated_and_an_unvalidated_code_at_one_instant_never_vouch_for_each_other_in_either_order(k, order):
+    """Codes 0 and 9 both mean 'off'; only 0 was validated.  Reported for the same instant they are not exact repeats (one is
+    marked), so neither collapses into the other, and the answer does not depend on which arrived first."""
+    approve(k, [case(1, "cool"), case(2, "heat"), case(0, "off")], codes={"0": "off", "1": "cool", "2": "heat", "9": "off"})
+    for code in order:
+        k.ingest("m1", frame(code, T0 + timedelta(seconds=1)))
+    k._clock.set(T0 + timedelta(seconds=2))
+    p = mode(k)
+    assert (p.estimate, len(p.supporting), p.actionable) == ("off", 2, False) and Reason.VALUE_NOT_VALIDATED in p.uncertainties
+
+
+@pytest.mark.parametrize("newest, reason", [("defrost", "enum_not_allowed"), (5, "value_type_mismatch")])
+def test_a_newest_value_nobody_gave_a_meaning_blocks_an_agreeing_answer_from_another_source(k, newest, reason):
+    """Like an undefined code: a label the property does not define, or a value of the wrong type, from a source mapped to the
+    target is still that source's newest word, and it could be the contradiction nobody can read."""
+    approve(k, [case("cool", "cool"), case("heat", "heat")], source="m1")
+    approve(k, [case("cool", "cool"), case("heat", "heat")], source="m2")
+    send(k, "m2", "cool", 1)
+    receipt = send(k, "m1", newest, 2)
+    assert k.explain(receipt.observation_ids[0]).observation["reasons"] == [reason]
+    p = mode(k)
+    assert (p.estimate, p.actionable) == ("cool", False) and Reason.VALUE_NOT_VALIDATED in p.uncertainties
+    send(k, "m1", "cool", 3)
+    assert mode(k).actionable
+
+
+def test_a_conformance_value_that_cannot_be_encoded_is_a_recorded_failure(k):
+    k.install_adapter("big@1", BigCodeAdapter())
+    mapping_id = k.propose_mapping(SourceMapping("m1", "1", "big@1", {("dev.hvac", "mode"): TargetSpec({})}), actor="op")
+    with pytest.raises(ConformanceFailure, match="cannot judge"):
+        k.approve_mapping(mapping_id, actor="op", rationale="x", cases=[case("cool", "cool")])
+    assert k.events("mapping_approval_denied")[-1]["body"]["mapping_id"] == mapping_id

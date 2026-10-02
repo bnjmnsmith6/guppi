@@ -34,8 +34,9 @@ from typing import Iterator
 
 from .contract import canon_json
 
-SCHEMA_VERSION = 5          # 2: event-time bounds; 3: the value as reported; 4: only the ledger is persisted, with derivation records;
-                            # 5: boolean / enum values validated per value, code tables, adapter identity recorded at proposal
+SCHEMA_VERSION = 6          # 2: event-time bounds; 3: the value as reported; 4: only the ledger is persisted, with derivation records;
+                            # 5: boolean / enum values validated per value, code tables, adapter identity recorded at proposal;
+                            # 6: an approved meaning that cannot run quarantines (records derived under 5 need not reproduce)
 GENESIS = "0" * 64
 
 LEDGER_KINDS = (

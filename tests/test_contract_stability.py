@@ -97,32 +97,79 @@ def _kernel_trees():
     return [(p.name, ast.parse(p.read_text())) for p in sorted(KERNEL.glob("*.py"))]
 
 
+_RUNS_CODE = ("exec", "eval", "compile", "__import__", "FunctionType", "LambdaType", "CodeType", "MethodType")
+
+
+def _dynamic_code(tree: ast.AST) -> tuple[list[str], list[str]]:
+    """(violations, the functions that hold a compile reference) of one module: an import of a source, of importlib (or any
+    submodule) or of builtins; any reference to exec, eval, __import__ or __builtins__ (so no alias either); a call, in any
+    spelling, of something that runs or builds code (exec, eval, compile, __import__, FunctionType, LambdaType, CodeType,
+    MethodType); a call of what a call returned (``type(f)(code)``); an assignment to ``__code__``; import_module.  A tripwire
+    for these spellings, not a sandbox."""
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    violations: list[str] = []
+    compiles: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if "sources" in module.split(".") or module.split(".")[0] in ("importlib", "builtins"):
+                violations.append(f"imports from {'.' * node.level}{module}")
+        elif isinstance(node, ast.Import):
+            violations.extend(f"imports {a.name}" for a in node.names
+                              if a.name.split(".")[0] in ("importlib", "builtins") or "sources" in a.name.split("."))
+        elif isinstance(node, ast.Name) and node.id in ("exec", "eval", "__import__", "__builtins__"):
+            violations.append(f"refers to {node.id}")
+        elif isinstance(node, ast.Call):
+            callee = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else None
+            if callee in _RUNS_CODE and callee != "compile":
+                violations.append(f"calls {callee}")
+            if isinstance(node.func, ast.Call):
+                violations.append("calls what a call returned")
+        elif isinstance(node, ast.Attribute) and node.attr == "__code__" and isinstance(node.ctx, ast.Store):
+            violations.append("assigns __code__")
+        elif isinstance(node, ast.Attribute) and node.attr == "import_module":
+            violations.append("refers to import_module")
+        if isinstance(node, ast.Name) and node.id == "compile" or isinstance(node, ast.Attribute) and node.attr == "compile":
+            scope = node
+            while scope in parents and not isinstance(scope, ast.FunctionDef):
+                scope = parents[scope]
+            call = parents.get(node)
+            direct = isinstance(call, ast.Call) and call.func is node and isinstance(node, ast.Name)
+            compiles.append(getattr(scope, "name", "<module>") if direct else "<not a direct call>")
+    return violations, compiles
+
+
 def test_the_kernel_imports_no_source_and_no_dynamic_code():
-    """No import of a source, no dynamic import, and nothing that runs code it built.  One exception, by name: adapter identity
-    (``interpret._defining_source``) compiles a module's text to compare it with the code that is loaded, and nothing in the
-    kernel can run a code object (no exec/eval, no function or code construction)."""
+    """No import of a source, no dynamic import, and nothing that runs code it built (see ``_dynamic_code``).  One exception,
+    by name: adapter identity (``interpret._defining_source``) compiles a module's text, never runs it, and only compares the
+    result with the code that is loaded - it is the one compile reference in the kernel."""
     compiles = []
     for name, tree in _kernel_trees():
-        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                module = ("." * node.level) + (node.module or "")
-                assert "sources" not in module.split("."), f"{name} imports {module}"
-                assert node.module != "importlib", name
-            elif isinstance(node, ast.Import):
-                assert not any(a.name.split(".")[0] in ("importlib", "guppi") and "sources" in a.name or a.name == "importlib" for a in node.names), name
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                assert node.func.id not in ("__import__", "exec", "eval", "FunctionType", "CodeType"), f"{name} calls {node.func.id}"
-                if node.func.id == "compile":
-                    scope = node
-                    while not isinstance(scope, ast.FunctionDef):
-                        scope = parents[scope]
-                    compiles.append((name, scope.name))
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                assert node.func.attr not in ("FunctionType", "CodeType", "MethodType"), f"{name} calls .{node.func.attr}"
-            if isinstance(node, ast.Attribute):
-                assert node.attr != "import_module", name
+        violations, sites = _dynamic_code(tree)
+        assert violations == [], f"{name}: {violations}"
+        compiles += [(name, site) for site in sites]
     assert compiles == [("interpret.py", "_defining_source")]
+
+
+DYNAMIC_CODE_PROBES = [
+    "import builtins", "import importlib.util", "from importlib import util", "from builtins import exec as run",
+    "run = exec", "builtins.exec(code, {})", "getattr(__builtins__, 'ev' + 'al')", "type(f)(code, {})()",
+    "types.LambdaType(code, {})()", "types.FunctionType(code, {})", "types.MethodType(f, obj)", "f.__code__ = code",
+    "eval('1')", "__import__('os')", "importlib.import_module('x')",
+]
+
+
+@pytest.mark.parametrize("probe", DYNAMIC_CODE_PROBES)
+def test_the_dynamic_code_rule_is_not_vacuous(probe):
+    violations, _ = _dynamic_code(ast.parse(probe))
+    assert violations, probe
+
+
+@pytest.mark.parametrize("probe", ["x = builtins.compile(text, 'f', 'exec')", "c = compile\nc(text, 'f', 'exec')",
+                                   "def g():\n    return compile(text, 'f', 'exec')"])
+def test_every_compile_reference_is_counted(probe):
+    _, sites = _dynamic_code(ast.parse(probe))
+    assert sites and sites != ["_defining_source"]
 
 
 def _source_tokens() -> set[str]:

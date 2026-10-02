@@ -552,6 +552,8 @@ def test_a_version_changed_after_it_was_archived_is_never_used(world, db_path):
     world.s2("75.2", "F")                                                         # the writer derives with the genuine version
     p = reader.project(ids.zone, ids.temperature, now=world.clock.now)          # catching up: the changed copy is not used ...
     assert not p.actionable and Reason.DERIVATION_UNVERIFIED in p.uncertainties  # ... so it is not verified, and nothing stops
+    entry = next(v for v in reader.adapter_versions() if v["adapter_ref"] == ids.adapter2)
+    assert (entry["archived"], entry["waiting_derivations"]) == (False, 1)        # and it is not reported as available
 
 
 def test_versions_waiting_are_only_those_actually_missing(world, db_path):
@@ -598,9 +600,9 @@ def test_an_unusable_archived_version_leaves_no_file_behind(world, tmp_path):
 
 
 def test_an_unverified_derivation_made_under_a_laxer_allowance_matters_for_that_long(world, db_path):
-    """A lax kernel (2 h allowance) derived the firmware-1 reading; its adapter is now retired, so the record is unverified.  A
-    verified firmware-2 reading 600 s later does not prove it out of date: under the allowance it was derived with, the genuine
-    reading could be timed up to 2 h after its receipt.  The record's own (early) time cannot be trusted to say otherwise."""
+    """A lax kernel (2 h allowance) derived the firmware-1 reading; its adapter is now retired with its mapping, so the record is
+    unverified.  A verified firmware-2 reading 600 s later does not prove it out of date: under the allowance it was derived
+    with, the genuine reading could be timed up to 2 h after its receipt.  The record's own (early) time cannot be trusted."""
     from datetime import timedelta
     ids = world.ids
     world.kernel.close()
@@ -609,6 +611,7 @@ def test_an_unverified_derivation_made_under_a_laxer_allowance_matters_for_that_
     lax.close()
     k = EvidenceKernel(db_path, world.clock, {ids.adapter2: world_adapters(ids)[ids.adapter2]})
     k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="firmware 1 retired with its adapter")
     v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
     k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
                                                                           for c in thermostat_cases(ids)])
@@ -675,6 +678,7 @@ def test_the_identity_names_each_class_and_the_sha256_of_each_defining_modules_s
         sys.modules["guppi_test_base"] = _load_module(tmp_path / "b1.py", "guppi_test_base", CODE_BASE)
         sys.modules["guppi_test_sub"] = _load_module(tmp_path / "s1.py", "guppi_test_sub", CODE_SUB)
         first = sys.modules["guppi_test_sub"].Sub(zones={"upstairs": "r1"})
+        never_identified = _load_module(tmp_path / "s0.py", "guppi_test_sub", CODE_SUB + "# another text\n").Sub(zones={"upstairs": "r1"})
         identity = adapter_identity(first)
         sys.modules["guppi_test_base"] = _load_module(tmp_path / "b2.py", "guppi_test_base", CODE_BASE.replace("# v1", "# v2"))
         sys.modules["guppi_test_sub"] = _load_module(tmp_path / "s2.py", "guppi_test_sub", CODE_SUB)
@@ -684,8 +688,9 @@ def test_the_identity_names_each_class_and_the_sha256_of_each_defining_modules_s
         assert identity["module_source_sha256"]["guppi_test_sub"] == adapter_identity(second)["module_source_sha256"]["guppi_test_sub"]
         assert identity["module_source_sha256"]["guppi_test_base"] == hashlib.sha256(CODE_BASE.encode()).hexdigest()
         assert module_sha256(second) != __import__("hashlib").sha256(canon_json(identity)).hexdigest()
-        with pytest.raises(TypeError, match="cannot identify"):     # its module now holds another Sub: by name it would borrow that text
-            adapter_identity(first)
+        assert adapter_identity(first) == identity                  # identified once, by the text it was loaded from
+        with pytest.raises(TypeError, match="cannot identify"):     # its module name holds another Sub: by name it would borrow that text
+            adapter_identity(never_identified)
     finally:
         sys.modules.pop("guppi_test_base", None)
         sys.modules.pop("guppi_test_sub", None)
@@ -710,27 +715,119 @@ class Sub(Base):
 """
 
 
-def test_an_adapter_whose_source_file_changed_after_it_was_loaded_is_never_run(world, tmp_path):
-    """The file on disk is no longer the code that runs, so the instance's identity cannot be established: it is not run under
-    the approval its code earned (ADAPTER_CODE_CHANGED), and cannot be proposed or archived."""
-    from guppi.kernel import GovernanceError
-    from guppi.kernel.interpret import module_sha256
-    from synthetic import zone_sensor_mapping as zsm
-    k, ids, path = world.kernel, world.ids, tmp_path / "drifting.py"
-    adapter = _load_module(path, "guppi_test_drifting", CODE_V1).CodeVersionedAdapter(zones={"upstairs": ids.zone}, property=ids.temperature)
-    k.install_adapter("drifting", adapter)
-    k.register_source("s5", "a zone sensor", actor="operator")
-    mapping_id = k.propose_mapping(SourceMapping("s5", "1", "drifting", zsm(ids).targets), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="reproduced", cases=zone_sensor_cases(ids))
-    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == ()
-    path.write_text(CODE_V1.replace("# version 1", "# version 1, a comment edited in place"))
-    assert module_sha256(adapter) != mapping_pin(k, mapping_id)               # the same code, but not the text that was approved
-    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == (Reason.ADAPTER_CODE_CHANGED,)
-    path.write_text(CODE_V1.replace("ZoneSensorAdapter.parse(self, payload)", "ZoneSensorAdapter.parse(self, payload.upper())"))
-    with pytest.raises(TypeError, match="no longer matches the loaded code"):
-        module_sha256(adapter)
-    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == (Reason.ADAPTER_CODE_CHANGED,)
-    with pytest.raises(GovernanceError, match="cannot fingerprint"):
-        k.install_archived_adapter(adapter)
-    path.write_text(CODE_V1)
-    assert module_sha256(adapter) == mapping_pin(k, mapping_id)               # text and code agree again
+# ------------------------------------------------------------------ regressions found by the final review of round 4
+
+from test_value_validation import ModeAdapter, case as mode_case, frame as mode_frame  # noqa: E402
+from guppi.kernel import PropertySpec, ResourceSpec, TargetSpec  # noqa: E402
+from guppi.kernel.contract import to_us  # noqa: E402
+
+
+class RetiredModeAdapter(ModeAdapter):
+    """The same decoding, a different version (another class): retired at the next open."""
+
+
+class FirmwareTwoModeAdapter(ModeAdapter):
+    def declared_version(self, payload):
+        return "2"
+
+
+def mode_kernel(db_path, clock, adapters):
+    k = EvidenceKernel(db_path, clock, adapters)
+    k.register_resource(ResourceSpec("dev.hvac", "hvac", "HVAC", {"mode": PropertySpec(
+        "enum", enum_values=("off", "cool", "heat", "fan"), consequential_values=("cool", "heat"), max_ttl_seconds=3600)}), actor="op")
+    return k
+
+
+def approve_mode(k, source, ref, *, codes=None, schema="1", **mapping):
+    mapping_id = k.propose_mapping(SourceMapping(source, schema, ref, {("dev.hvac", "mode"): TargetSpec({}, codes=codes or {})}, **mapping), actor="op")
+    cases = [mode_case(1, "cool"), mode_case(2, "heat")] if codes else [mode_case("cool", "cool"), mode_case("heat", "heat")]
+    k.approve_mapping(mapping_id, actor="op", rationale="reproduced", cases=cases)
+    return mapping_id
+
+
+def test_an_unverified_record_cannot_lift_an_uncertainty_that_blocks_action(db_path):
+    """m1's newest reports are a receipt-bounded 'cool' and, inside its window, a report with no timestamp: their order is
+    uncertain, so nothing is actionable although m2 agrees.  A forged reinterpretation of an old m1 payload (unverified: the
+    version it names is retired) places an agreeing, already expired 'cool' after the bad report, which removes the order
+    uncertainty - and changes nothing else.  The answer would differ without it, so it rests on it: DERIVATION_UNVERIFIED."""
+    from datetime import timedelta
+    from synthetic import FakeClock
+    clock = FakeClock(T0)
+    k = mode_kernel(db_path, clock, {"mode@1": RetiredModeAdapter(), "mode@2": ModeAdapter(), "mode@m2": ModeAdapter()})
+    for source in ("m1", "m2"):
+        k.register_source(source, "mode source", actor="op")
+    cut = T0 + timedelta(seconds=200)
+    approve_mode(k, "m1", "mode@1", valid_until=cut)
+    approve_mode(k, "m1", "mode@2", revision=2, valid_from=cut, max_delivery_delay_seconds=120)
+    approve_mode(k, "m2", "mode@m2")
+    old = k.ingest("m1", mode_frame("cool", T0)).raw_seq
+    k.close()
+    adapters = {"mode@2": ModeAdapter(), "mode@m2": ModeAdapter()}                 # mode@1 retired; its revision has expired
+    k = EvidenceKernel(db_path, clock, adapters)
+    clock.set(T0 + timedelta(seconds=900))
+    k.ingest("m1", b"mode=cool")                                                   # no timestamp: invalid, placed at T0+900
+    clock.set(T0 + timedelta(seconds=1000))
+    k.ingest("m1", b"mode=cool;ago=60")                                            # some time in [T0+820, T0+940]
+    k.ingest("m2", mode_frame("cool", clock.now))
+    before = k.project("dev.hvac", "mode", now=clock.now)
+    assert not before.actionable and Reason.ORDER_UNCERTAIN in before.uncertainties
+    k.close()
+    record = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (old + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [old]})
+    entry = record["entries"][0]
+    forged = list(entry["observations"][0])
+    at = to_us(T0 + timedelta(seconds=920))
+    forged[1], forged[10], forged[11], forged[12], forged[13], forged[19] = event, at, str(at // 1_000_000), at, at, 1   # TTL 1 s
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": record["skew_us"], "entries": [
+        {"raw_seq": old, "fingerprints": entry["fingerprints"], "observations": [forged], "interpretation": [event, *entry["interpretation"][1:]]}]})
+    k = EvidenceKernel(db_path, clock, adapters)
+    assert (event, old) in k.unverified_derivations()
+    after = k.project("dev.hvac", "mode", now=clock.now)
+    assert (after.supporting, after.actionable) == (before.supporting, False) and Reason.DERIVATION_UNVERIFIED in after.uncertainties
+
+
+def two_firmware_kernel(db_path, clock):
+    """m1 has two approved meanings: firmware 1 (labels, adapter declares "1") and firmware 2 (codes, adapter declares "2").
+    A frame that both adapters claim is ambiguous, and the kernel refuses to guess."""
+    k = mode_kernel(db_path, clock, {"mode@1": ModeAdapter(), "mode@2": FirmwareTwoModeAdapter()})
+    k.register_source("m1", "mode source, two firmware generations", actor="op")
+    approve_mode(k, "m1", "mode@1")
+    approve_mode(k, "m1", "mode@2", schema="2", codes={"1": "cool", "2": "heat"})
+    return k
+
+
+def test_an_approved_meaning_that_cannot_run_stops_the_others_from_guessing(db_path):
+    """With every adapter installed the frame is ambiguous (ADAPTER_ERROR).  Without firmware 1's adapter, firmware 2's alone
+    would read it - but firmware 1's could have claimed it too, so the kernel does not guess: the payload is quarantined
+    (ADAPTER_UNAVAILABLE), and blocks action, until the adapter is back or its meaning is revoked."""
+    from synthetic import FakeClock
+    clock = FakeClock(T0)
+    k = two_firmware_kernel(db_path, clock)
+    assert k.ingest("m1", mode_frame(2, T0)).reasons == (Reason.ADAPTER_ERROR,)
+    k.close()
+    k = EvidenceKernel(db_path, clock, {"mode@2": FirmwareTwoModeAdapter()})
+    assert k.ingest("m1", mode_frame(2, T0)).reasons == (Reason.ADAPTER_UNAVAILABLE,)
+    p = k.project("dev.hvac", "mode", now=T0)
+    assert (p.status, p.actionable) == (Status.UNKNOWN, False) and Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE in p.uncertainties
+
+
+def test_a_forged_absence_record_cannot_resolve_an_ambiguity(db_path):
+    """A record claiming firmware 1's adapter was absent, and that firmware 2's therefore read the frame, does not reproduce
+    under the gates (an approved meaning that cannot run quarantines), so the file is refused at open - like any false record."""
+    from synthetic import FakeClock
+    from guppi.kernel.store import DerivedStateMismatch
+    clock = FakeClock(T0)
+    k = two_firmware_kernel(db_path, clock)
+    raw = k.ingest("m1", mode_frame(2, T0)).raw_seq
+    event = k.last_seq + 1
+    v2 = next(m for m in (e["seq"] for e in k.events("mapping_proposed")) if k.events()[m - 1]["body"]["mapping"]["schema_version"] == "2")
+    _, received_us, _, sid, payload = __import__("guppi.kernel.store", fromlist=["x"]).read_verified(k._conn, raw, k._seen[raw])
+    verdict, entry = k._derive_entry(raw, event, received_us, sid, payload, only_mapping=v2)          # what firmware 2 alone reads
+    assert verdict.disposition.value == "interpreted"
+    entry["fingerprints"]["mode@1"] = None                                                            # "firmware 1 was not installed"
+    skew = k._skew_us
+    k.close()
+    assert _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]}) == event
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": skew, "entries": [entry]})
+    with pytest.raises(DerivedStateMismatch):
+        EvidenceKernel(db_path, clock, {"mode@1": ModeAdapter(), "mode@2": FirmwareTwoModeAdapter()})

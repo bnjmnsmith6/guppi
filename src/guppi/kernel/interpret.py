@@ -9,11 +9,13 @@ here; the kernel only ever sees what the adapter extracts into ``Claim`` objects
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import inspect
 import json
 import math
 import sys
+import tokenize
 import types
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -79,70 +81,115 @@ def _configuration(adapter: Any) -> dict:
     return state
 
 
-_SOURCE_CHECKED: dict[tuple[type, str], bool] = {}        # (class, sha256 of a source text) -> that text is the class's loaded code
+_IDENTIFIED: dict[type, str] = {}                   # class -> the source text it was identified by (checked against its code)
+
+
+def _functions_of(cls: type) -> list[types.FunctionType]:
+    """The functions a class holds: plain, static and class methods, property accessors, partial methods, and the functions
+    decorators wrap (``__wrapped__``)."""
+    out: list[types.FunctionType] = []
+    pending, seen = list(vars(cls).values()), set()
+    while pending:
+        v = pending.pop()
+        if id(v) in seen:
+            continue
+        seen.add(id(v))
+        if isinstance(v, (staticmethod, classmethod)):
+            pending.append(v.__func__)
+        elif isinstance(v, property):
+            pending.extend(f for f in (v.fget, v.fset, v.fdel) if f is not None)
+        elif isinstance(v, (functools.partialmethod, functools.partial)):
+            pending.append(v.func)
+        elif isinstance(v, types.FunctionType):
+            out.append(v)
+            if getattr(v, "__wrapped__", None) is not None:
+                pending.append(v.__wrapped__)
+    return out
 
 
 def _defining_source(cls: type) -> str:
-    """The source text of the module that actually defined ``cls``, checked against the code that is loaded.
+    """The source text of the module that defined ``cls``, checked against the class's loaded code.
 
-    The module is found through the class's own functions' globals, not by module name, so that an older version loaded beside
-    the current one (e.g. restored from retained source to verify history) is identified by its own code; a class without
-    functions of its own is identified by name only if that module holds this very class (else it raises).  The text is then
-    compiled (never executed) and every function the class defines must equal its loaded code: if the file was replaced after
-    the class was loaded, the instance cannot be identified (raises) and so is never run or used to verify anything.  Compared:
-    every function on the class that the module itself compiled from its file.  Not compared: methods generated without a file
-    (dataclass ``__init__``, ``__eq__`` ...), which derive from the class body, and functions of other modules attached to the
-    class (library helpers, or the runtime mutation ``adapter_identity`` already does not cover)."""
-    functions = [getattr(v, "__func__", v) for v in vars(cls).values() if isinstance(getattr(v, "__func__", v), types.FunctionType)]
-    namespace = next((f.__globals__ for f in functions if f.__code__.co_filename == f.__globals__.get("__file__")), None)
+    The module is the one whose globals the functions compiled in the class body (qualified name ``Class.<...>``) carry,
+    not the module that currently holds the class's module name, so an older version loaded beside the current one (e.g.
+    restored from retained source to verify history) is identified by its own text.  A class without such functions is
+    identified by name only if that module holds this very class.  The text is compiled (never executed) and each of those
+    functions - and each function of the module they call by name - must equal the code compiled at its name and first line;
+    otherwise the instance cannot be identified (raises), so it is never run or used to verify anything.  A class is
+    identified once: later edits to its file change nothing (the code that runs did not change either).
+
+    Not checked: values - module and class constants, default arguments, arguments bound by ``partialmethod`` - and functions
+    of other modules attached to the class: only code is compared.  An edit of those between import and identification goes
+    unnoticed, so adapter code must not change under a running process (the kernel identifies an adapter as soon as it is
+    given one)."""
+    if cls in _IDENTIFIED:
+        return _IDENTIFIED[cls]
+    body = [f for f in _functions_of(cls) if f.__code__.co_qualname.startswith(cls.__qualname__ + ".")
+            and not f.__code__.co_filename.startswith("<")]
+    namespaces = {id(f.__globals__): f.__globals__ for f in body}
     module = sys.modules.get(cls.__module__)
-    if namespace is None:                                # no function of its own: only its module's name leads to its source,
-        held = module                                    # so that module must hold this very class (not a namesake version)
+    if len(namespaces) > 1 or any(ns.get("__name__") != cls.__module__ for ns in namespaces.values()):
+        raise TypeError(f"the code of {cls.__qualname__} does not come from one module named {cls.__module__}")
+    if namespaces:
+        namespace = next(iter(namespaces.values()))
+    else:                                                # only its module's name leads to its source, so that module
+        held = module                                    # must hold this very class (not a namesake version)
         for part in cls.__qualname__.split("."):
             held = getattr(held, part, None)
         if held is not cls:
             raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-    if module is not None and (namespace is None or vars(module) is namespace):
-        source, path = inspect.getsource(module), getattr(module, "__file__", None)
-    else:
-        path = namespace.get("__file__") if namespace is not None else None
-        if not path:
-            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-        with open(path, encoding="utf-8") as text:
+        namespace = vars(module)
+    path = namespace.get("__file__")
+    if module is not None and vars(module) is namespace:
+        source = inspect.getsource(module)
+    elif path:
+        with tokenize.open(path) as text:               # as inspect reads a module's file (encoding cookie, BOM)
             lines = text.readlines()
         if lines and not lines[-1].endswith("\n"):
-            lines[-1] += "\n"                              # exactly as inspect.getsource reads a module's file
+            lines[-1] += "\n"
         source = "".join(lines)
-    key = (cls, hashlib.sha256(source.encode("utf-8")).hexdigest())
-    if key not in _SOURCE_CHECKED:
-        own = vars(module) if namespace is None else namespace
-        loaded = [f.__code__ for f in functions if f.__globals__ is own and not f.__code__.co_filename.startswith("<")]
-        compiled: dict[str, types.CodeType] = {}
-        pending = [compile(source, path or "", "exec", dont_inherit=True)]          # as the import system compiles it
-        while pending:
-            for const in pending.pop().co_consts:
-                if isinstance(const, types.CodeType):
-                    compiled[const.co_qualname] = const
-                    pending.append(const)
-        _SOURCE_CHECKED[key] = all(compiled.get(code.co_qualname) == code for code in loaded)   # equality includes the file
-    if not _SOURCE_CHECKED[key]:
+    else:
+        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
+    compiled: dict[tuple[str, int], list[types.CodeType]] = {}
+    pending = [compile(source, path or "", "exec", dont_inherit=True)]           # as the import system compiles it
+    while pending:
+        for const in pending.pop().co_consts:
+            if isinstance(const, types.CodeType):
+                compiled.setdefault((const.co_qualname, const.co_firstlineno), []).append(const)
+                pending.append(const)
+    checked, pending = {}, list(body)                    # the class's functions, and the module's functions they call by name
+    while pending:
+        f = pending.pop()
+        if id(f) in checked:
+            continue
+        checked[id(f)] = f
+        codes = [f.__code__]
+        while codes:
+            code = codes.pop()
+            codes.extend(c for c in code.co_consts if isinstance(c, types.CodeType))
+            pending.extend(g for g in map(namespace.get, code.co_names) if isinstance(g, types.FunctionType)
+                           and g.__globals__ is namespace and not g.__code__.co_filename.startswith("<"))
+    if not all(any(c == f.__code__ for c in compiled.get((f.__code__.co_qualname, f.__code__.co_firstlineno), ())) for f in checked.values()):
         raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
+    _IDENTIFIED[cls] = source
     return source
 
 
 def adapter_identity(adapter: Any) -> dict:
     """What identifies an adapter version, as data the ledger records with every proposal: its class (module and qualified name)
-    and every class in its hierarchy, the sha256 of the source text of each module defining one, and its configuration (every
-    instance attribute, typed and in order).  Configuration it cannot encode is refused (raises), never skipped.  Not covered:
-    helper modules the adapter merely imports, and module or class globals mutated at runtime."""
+    and every class in its hierarchy, the sha256 of the source text of each module defining one (each class checked against
+    its own code, ``_defining_source``), and its configuration (every instance attribute, typed and in order).  Configuration
+    it cannot encode, or two classes of one module name defined by different texts, are refused (raises), never skipped.
+    Not covered: helper modules the adapter merely imports, and module or class globals mutated at runtime."""
     classes: list[list[str]] = []
     sources: dict[str, str] = {}
     for cls in type(adapter).__mro__:
         if cls is object or cls.__module__ in ("builtins", "typing", "abc"):
             continue
         classes.append([cls.__module__, cls.__qualname__])
-        if cls.__module__ not in sources:
-            sources[cls.__module__] = hashlib.sha256(_defining_source(cls).encode("utf-8")).hexdigest()
+        digest = hashlib.sha256(_defining_source(cls).encode("utf-8")).hexdigest()
+        if sources.setdefault(cls.__module__, digest) != digest:
+            raise TypeError(f"classes of module {cls.__module__} come from different versions of its source")
     return {"classes": classes, "module_source_sha256": sources, "configuration": _identity_value(_configuration(adapter))}
 
 
@@ -370,16 +417,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
         return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
 
     runnable: list[tuple[Candidate, Adapter, str]] = []                          # gate 3: adapter code identity (from ``fingerprints``)
-    changed = False
+    absent = changed = False
     for cand in candidates:
         sha = fingerprints.get(cand.mapping.adapter_ref)
-        if sha is None:
-            continue                                                             # not installed: nothing to run
-        if sha != cand.pinned_sha256:
-            changed = True                                                       # that adapter's code is never executed
-            continue
-        runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))
-    if not runnable:
+        if sha is not None and sha == cand.pinned_sha256:
+            runnable.append((cand, adapters[cand.mapping.adapter_ref], sha))
+        elif cand.mapping.valid_at(received_us):         # an approved meaning that could claim this payload cannot be run:
+            absent = absent or sha is None               # never guess without it (it could make the payload ambiguous,
+            changed = changed or sha is not None         # and a record saying "absent" must not be able to resolve that)
+    if absent or changed or not runnable:
         return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
 
     matches: list[tuple[Candidate, Adapter, str]] = []                           # gate 4: declared version
@@ -463,25 +509,30 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
             failures.append(f"{tag}: adapter raised {type(exc).__name__}: {exc}")
             continue
         received_us = to_us(case.received_at)
-        got: list[tuple] = []
-        seen: list[tuple] = []                                           # (target, unit, reported value, validated key, canonical)
-        for claim in claims:
-            draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
-            if Reason.TARGET_NOT_AUTHORIZED in draft.reasons:
-                continue                      # outside this mapping's allow-list: it establishes no meaning for it (at ingest: stored invalid)
-            if draft.quality is Quality.INVALID:
-                failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
-            else:
-                canonical = dec_value(draft.value_text)
-                got.append((draft.resource_id, draft.property, canonical, draft.time_basis.value, draft.observed_latest_us))
-                key = (claim.resource_id, claim.property)
-                seen.append((key, claim.unit or "", claim.value, validated_key(claim.value, canonical, mapping.targets[key]), canonical))
-        want = [(e.resource_id, e.property, _canonical_expected(e.value),
-                 TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
-                 to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
-                for e in case.expect]
-        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
-        if sorted(got, key=key) != sorted(want, key=key):
+        try:
+            got: list[tuple] = []
+            seen: list[tuple] = []                                           # (target, unit, reported value, validated key, canonical)
+            for claim in claims:
+                draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
+                if Reason.TARGET_NOT_AUTHORIZED in draft.reasons:
+                    continue                      # outside this mapping's allow-list: it establishes no meaning for it (at ingest: stored invalid)
+                if draft.quality is Quality.INVALID:
+                    failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
+                else:
+                    canonical = dec_value(draft.value_text)
+                    got.append((draft.resource_id, draft.property, canonical, draft.time_basis.value, draft.observed_latest_us))
+                    key = (claim.resource_id, claim.property)
+                    seen.append((key, claim.unit or "", claim.value, validated_key(claim.value, canonical, mapping.targets[key]), canonical))
+            want = [(e.resource_id, e.property, _canonical_expected(e.value),
+                     TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
+                     to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
+                    for e in case.expect]
+            key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
+            reproduced = sorted(got, key=key) == sorted(want, key=key)
+        except Exception as exc:                                         # e.g. a value too large to encode: the case fails, recorded
+            failures.append(f"{tag}: adapter returned a claim the kernel cannot judge: {type(exc).__name__}: {exc}")
+            continue
+        if not reproduced:
             failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
             continue                                                     # a case that did not reproduce validates nothing
         for target, unit, value, vkey, canonical in seen:
