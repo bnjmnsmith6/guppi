@@ -385,3 +385,12 @@ def test_projection_never_stores_anything(world):
         world.kernel.project_all(now=T0)
     assert world.kernel.last_seq == seq
     assert world.kernel._conn.execute("SELECT COUNT(*) FROM observation").fetchone()[0] == rows
+
+
+def test_a_payload_reinterpreted_into_quarantine_is_surfaced_not_silently_dropped(world):
+    """Rule 8 compares with observations still standing: the superseded observations of the same raw do not hide it."""
+    receipt = world.s1()
+    world.kernel.install_adapter(world.ids.adapter1, object())                               # the adapter is gone (unfingerprintable stand-in)
+    world.kernel.reinterpret([receipt.raw_seq], actor="operator")
+    p = world.kernel.project(world.ids.zone, world.ids.setpoint, now=world.clock.now)
+    assert p.status is Status.UNKNOWN and p.quarantined_raw_seqs == (receipt.raw_seq,)

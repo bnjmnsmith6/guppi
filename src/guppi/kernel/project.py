@@ -300,8 +300,10 @@ SELECT raw_seq FROM (
     WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
       AND NOT EXISTS (SELECT 1 FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto)
 )
-WHERE raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o
-                          WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto), 0)
+WHERE raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o                  -- observations still standing, not superseded ones
+                          WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
+                            AND o.interp_id = (SELECT MAX(i4.interp_id) FROM interpretation i4
+                                               WHERE i4.raw_seq = o.raw_seq AND i4.at_seq <= :upto)), 0)
 ORDER BY raw_seq
 """
 

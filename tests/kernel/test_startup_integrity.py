@@ -116,6 +116,23 @@ def test_an_index_that_disagrees_with_its_table_is_refused_at_open(history, db_p
         EvidenceKernel(db_path, world.clock, adapters)
 
 
+@pytest.mark.parametrize("name", ["sqliteXstat_evil", "sqlite_stat1"])
+def test_a_trigger_named_like_the_statistics_tables_is_refused_too(history, db_path, name):
+    """Found by the implementation review: the exemption for ANALYZE's tables once matched any object whose name looked like
+    them (a LIKE pattern, '_' being a wildcard), so a planted trigger survived the check."""
+    world, adapters, _ = history
+    attacker = raw_connection(db_path)
+    attacker.execute("PRAGMA writable_schema = ON")
+    ddl = f"CREATE TRIGGER {name} BEFORE INSERT ON ledger WHEN NEW.kind = 'derivation' BEGIN SELECT RAISE(ABORT, 'no'); END"
+    if name.startswith("sqlite_"):                                                        # the reserved prefix needs writable_schema
+        attacker.execute("INSERT INTO sqlite_master(type, name, tbl_name, rootpage, sql) VALUES ('trigger', ?, 'ledger', 0, ?)", (name, ddl))
+    else:
+        attacker.execute(ddl)
+    attacker.close()
+    with pytest.raises(LedgerTampered, match=f"unexpected schema object: trigger {name}"):
+        EvidenceKernel(db_path, world.clock, adapters)
+
+
 def test_analyze_statistics_are_harmless(history, db_path):
     world, adapters, now = history
     raw_connection(db_path).execute("ANALYZE")
@@ -161,8 +178,8 @@ def test_a_malformed_derivation_record_is_refused(history, db_path):
 def test_LIMIT_a_forged_but_well_formed_appended_derivation_passes_open_and_is_caught_only_by_reconciliation(history, db_path):
     """The ledger has no key: whoever can write the file can append rows that verify - a forged payload just as easily as a
     forged derivation.  Opening checks structure, not truth.  Re-deriving from the evidence (rebuild_into) catches a forged
-    derivation of a genuine payload; nothing in the file can catch a forged payload.  Pinned until a key or an external head
-    anchor is approved."""
+    derivation of a genuine payload made under its recorded gate inputs; nothing in the file can catch a forged payload.
+    Pinned until a key or an external head anchor is approved."""
     world, adapters, now = history
     conn = sqlite3.connect(db_path)
     raw_seq = conn.execute("SELECT seq FROM ledger WHERE kind = 'raw' ORDER BY seq LIMIT 1").fetchone()[0]
@@ -198,7 +215,7 @@ def test_other_connections_cannot_see_or_edit_the_running_kernels_derived_state(
 def test_a_foreign_append_while_the_kernel_runs_stops_the_next_write(world, db_path):
     world.s1()
     _append(db_path, "mapping_revoked", {"actor": "intruder", "mapping_id": world.mapping_ids["s1"], "rationale": "x"})
-    with pytest.raises(LedgerTampered, match="changed under this kernel"):
+    with pytest.raises(LedgerTampered, match="another writer has appended"):
         world.s1()
 
 
@@ -243,3 +260,146 @@ def test_a_history_derived_under_a_different_skew_setting_reconciles(db_path, cl
     assert lenient_rebuild.events() == strict.events()
     row = lenient_rebuild._conn.execute("SELECT quality FROM observation WHERE property = ?", (ids.temperature,)).fetchone()
     assert row == ("invalid",)
+
+
+def test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries(history, db_path):
+    """A forged record that claims the adapter was not installed reproduces exactly (the gate quarantines), so reconciliation
+    accepts it, and the genuine reading is superseded.  It is at least not silent: the projection names the quarantined payload."""
+    world, adapters, now = history
+    conn = sqlite3.connect(db_path)
+    raw_seq = conn.execute("SELECT seq FROM ledger WHERE kind = 'raw' ORDER BY seq LIMIT 1").fetchone()[0]
+    genuine = json.loads(conn.execute("SELECT body FROM ledger WHERE seq = ?", (raw_seq + 1,)).fetchone()[0])
+    conn.close()
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw_seq]})
+    absent = {ref: None for ref in genuine["entries"][0]["fingerprints"]}
+    forged = {"raw_seq": raw_seq, "fingerprints": absent,
+              "interpretation": [event, raw_seq, None, None, "quarantined", '["adapter_unavailable"]', None, "{}"], "observations": []}
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": genuine["skew_us"], "entries": [forged]})
+    k = EvidenceKernel(db_path, world.clock, adapters)
+    k.rebuild_into(":memory:")                                                                  # accepted: the forgery reproduces
+    setpoint = k.project(world.ids.zone, world.ids.setpoint, now=now)
+    assert setpoint.status is Status.UNKNOWN and setpoint.quarantined_raw_seqs == (raw_seq,)
+
+
+# ------------------------------------------------------------------ several connections on one ledger: one writer, readers follow it
+
+def test_a_second_kernel_follows_what_the_writer_derived_and_does_not_write(history, db_path):
+    """Derived state is per connection, so a reader must catch up with the writer's records before answering - never answer
+    from state frozen at open while claiming the newer horizon - and, having seen another writer, it must not write."""
+    world, adapters, now = history
+    writer = EvidenceKernel(db_path, world.clock, adapters)
+    reader = EvidenceKernel(db_path, world.clock, adapters)
+    now = world.clock.advance(seconds=10)
+    writer.ingest(world.ids.s1, thermostat_payload(now, temp_c=30.0, setpoint_c=21))
+    p = reader.project(world.ids.zone, world.ids.setpoint, now=now)
+    assert (p.status, p.estimate, p.upto_seq, p.quarantined_raw_seqs) == (Status.KNOWN, 21, writer.last_seq, ())
+    assert reader.quarantine_inspect() == writer.quarantine_inspect() == []
+    with pytest.raises(LedgerTampered, match="another writer"):
+        reader.ingest(world.ids.s1, thermostat_payload(now))
+
+
+def test_a_reader_refuses_to_follow_a_row_that_does_not_verify(history, db_path):
+    world, adapters, now = history
+    reader = EvidenceKernel(db_path, world.clock, adapters)
+    conn = sqlite3.connect(db_path, isolation_level=None)
+    tail_seq, tail_hash = conn.execute("SELECT seq, row_hash FROM ledger ORDER BY seq DESC LIMIT 1").fetchone()
+    conn.execute("INSERT INTO ledger(seq, at_us, kind, source_id, body, body_sha256, prev_hash, row_hash) VALUES (?,?,?,?,?,?,?,?)",
+                 (tail_seq + 1, 0, "raw", world.ids.s1, b"x", "not the sha", tail_hash, "not the hash"))
+    conn.close()
+    with pytest.raises(LedgerTampered, match="fails verification"):
+        reader.project(world.ids.zone, world.ids.temperature, now=now)
+
+
+def test_raw_bytes_rewritten_with_their_own_hashes_recomputed_are_still_refused_when_read_back(world, db_path):
+    """The forger recomputes the row's own digests; its successor's link still names the old row."""
+    receipt = world.s1()
+    world.s2("75.2", "F")
+    forged = thermostat_payload(world.clock.now, temp_c=35.0)
+    attacker = raw_connection(db_path)
+    seq, at_us, kind, source_id, prev_hash = attacker.execute(
+        "SELECT seq, at_us, kind, source_id, prev_hash FROM ledger WHERE seq = ?", (receipt.raw_seq,)).fetchone()
+    trigger = attacker.execute("SELECT sql FROM sqlite_master WHERE name = 'ledger_no_update'").fetchone()[0]
+    attacker.execute("DROP TRIGGER ledger_no_update")
+    digest = store._sha256(forged)
+    attacker.execute("UPDATE ledger SET body = ?, body_sha256 = ?, row_hash = ? WHERE seq = ?",
+                     (forged, digest, store.row_hash(prev_hash, seq, at_us, kind, source_id, digest), seq))
+    attacker.execute(trigger)
+    attacker.close()
+    with pytest.raises(LedgerTampered, match="fails its hash"):
+        world.kernel.reinterpret([receipt.raw_seq], actor="operator")
+
+
+# ------------------------------------------------------------------ reconciliation with every adapter version that ran
+
+def test_reconciliation_accepts_older_adapter_versions_by_fingerprint(world, tmp_path):
+    """The prescribed path after ADAPTER_CODE_CHANGED: re-install with a new configuration, revoke, approve a new revision.  Two
+    configurations ran under one reference; a rebuild needs both, so the older one is supplied as an archived version."""
+    from dataclasses import replace
+    from guppi.sources.zone_sensor import ZoneSensorAdapter
+    from synthetic import zone_sensor_cases, zone_sensor_mapping
+    k, ids = world.kernel, world.ids
+    world.s2("75.2", "F")
+    old = k._adapters[ids.adapter2]
+    k.install_adapter(ids.adapter2, ZoneSensorAdapter(zones={"upstairs": ids.zone, "loft": ids.zone}, property=ids.temperature))
+    assert world.s2("75.2", "F").reasons[0].value == "adapter_code_changed"
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="adapter reconfigured")
+    revised = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    k.approve_mapping(revised, actor="operator", rationale="re-validated", cases=zone_sensor_cases(ids))
+    world.s2("75.2", "F")
+    with pytest.raises(DerivedStateMismatch, match="needs adapter"):
+        k.rebuild_into(tmp_path / "without.db")
+    rebuilt = k.rebuild_into(tmp_path / "with.db", archived_adapters=[old])
+    assert rebuilt.project_all(now=world.clock.now) == k.project_all(now=world.clock.now)
+
+
+# ------------------------------------------------------------------ what an adapter hands over cannot break derivation or reproducibility
+
+class _Opaque:
+    pass
+
+
+class OddAdapter:
+    """Approved, then misbehaves: an untyped object as a value, or text SQLite cannot store."""
+
+    def __init__(self, zone: str, prop: str, mode: str):
+        self.zone, self.prop, self.mode = zone, prop, mode
+
+    def declared_version(self, payload):
+        return "\ud800" if payload == b"bad-version" else "1"
+
+    def parse(self, payload):
+        from guppi.kernel import Claim, ParsedPayload
+        from synthetic import T0
+        if payload == b"opaque":
+            return ParsedPayload([Claim(self.zone, self.prop, _Opaque(), None, T0, "T0")])
+        if payload == b"bad-text":
+            return ParsedPayload([Claim(self.zone, self.prop, True, None, T0, "\ud800")])
+        return ParsedPayload([Claim(self.zone, self.prop, False, None, T0, "T0")])
+
+
+def _odd(world):
+    from guppi.kernel import ConformanceCase, ExpectedObservation, SourceMapping, TargetSpec
+    from synthetic import T0
+    k, ids = world.kernel, world.ids
+    k.install_adapter("odd@1", OddAdapter(ids.zone, ids.fan_on, "x"))
+    k.register_source("odd", "misbehaving adapter", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping("odd", "1", "odd@1", {(ids.zone, ids.fan_on): TargetSpec({})}), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[ConformanceCase(b"ok", T0, (ExpectedObservation(ids.zone, ids.fan_on, False, T0),),
+                                                                                       provenance="looked at the fan")])
+    return k
+
+
+def test_an_untyped_value_is_recorded_deterministically_so_reconciliation_reproduces_it(world):
+    k = _odd(world)
+    receipt = k.ingest("odd", b"opaque")
+    (value,) = k._conn.execute("SELECT value FROM observation WHERE obs_id = ?", receipt.observation_ids).fetchone()
+    assert "0x" not in value and "_Opaque" in value                                         # a type name, never an address
+    k.rebuild_into(":memory:")
+
+
+@pytest.mark.parametrize("payload", [b"bad-version", b"bad-text"])
+def test_text_sqlite_cannot_store_quarantines_instead_of_crashing_after_the_raw_commits(world, payload):
+    k = _odd(world)
+    receipt = k.ingest("odd", payload)
+    assert receipt.disposition.value == "quarantined" and k.quarantine_inspect()[-1].raw_seq == receipt.raw_seq
+    k.reinterpret([receipt.raw_seq], actor="operator")                                       # a repair batch is not poisoned either

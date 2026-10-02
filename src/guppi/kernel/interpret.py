@@ -202,9 +202,20 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
     )
 
 
+def _storable(text: str) -> bool:
+    """Text SQLite can store (no lone surrogates): anything else from an adapter is misbehaviour, never a crash after the raw commits."""
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
     for c in claims:
         if not isinstance(c, Claim):
+            return False
+        if not all(_storable(t) for t in (c.resource_id, c.property, c.unit, c.observed_at_raw) if isinstance(t, str)):
             return False
         if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
             return False
@@ -250,7 +261,7 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
             declared = adapter.declared_version(payload)
         except Exception:
             declared = None                                                      # a probe that raises matches nothing
-        if isinstance(declared, str):
+        if isinstance(declared, str) and _storable(declared):
             seen_version = seen_version or declared
             if declared == cand.mapping.schema_version:
                 matches.append((cand, adapter, sha))

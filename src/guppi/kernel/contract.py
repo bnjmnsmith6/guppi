@@ -407,11 +407,11 @@ def enc_value(v: Any) -> str:
         d = {"t": "n", "v": str(f)}
     elif isinstance(v, str):
         d = {"t": "s", "v": v}
-    else:
+    else:                                      # never repr(): addresses and hash order would make a record unreproducible
         try:
-            text = repr(v)[:200]
-        except Exception:                      # a hostile object's repr must not break ingestion
-            text = "<unrepresentable>"
+            text = canon_json(v).decode("ascii")[:200]
+        except Exception:                      # not JSON (or hostile): name its type, deterministically
+            text = f"<{type(v).__module__}.{type(v).__qualname__}>"
         d = {"t": "x", "v": text}
     return canon_json(d).decode("ascii")
 

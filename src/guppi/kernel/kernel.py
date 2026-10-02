@@ -5,7 +5,8 @@ each derivation is recorded in full in the ledger (a ``derivation`` record, in t
 tables live only in this connection's memory.  Opening a kernel verifies the ledger (integrity, schema, hash chain) and
 rebuilds every derived table from it, so derived state can never be more authoritative than the ledger it came from.
 ``rebuild_into`` goes further: it re-derives every recorded derivation from the raw evidence with the installed adapters
-and requires it to equal its record.  Projections are computed on demand and never stored.  The kernel never imports a
+and requires it to equal its record (given the gate inputs the record carries, which are not authenticated).  A running
+kernel catches up with rows another connection appended before it answers, and from then on only reads.  Projections are computed on demand and never stored.  The kernel never imports a
 source: adapters are injected by the caller.
 """
 from __future__ import annotations
@@ -26,7 +27,7 @@ from .contract import (
     QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
-from .interpret import Candidate, Verdict, adapter_fingerprints, interpret_payload, module_sha256, run_conformance
+from .interpret import UNFINGERPRINTABLE, Candidate, Verdict, adapter_fingerprints, interpret_payload, module_sha256, run_conformance
 from .project import load_resources, project as _project
 
 
@@ -58,6 +59,7 @@ class _Replay:
     """State while derived tables are rebuilt from the ledger.  ``rederive``: re-run each recorded derivation from the raw evidence
     and require equality (reconciliation); otherwise restore the recorded content (every open)."""
     rederive: bool
+    archive: dict[str, Adapter] = field(default_factory=dict)            # fingerprint -> adapter: older versions supplied for reconciliation
     problems: list[str] = field(default_factory=list)
     raws: set[int] = field(default_factory=set)
     reinterprets: dict[int, list[int]] = field(default_factory=dict)
@@ -91,7 +93,9 @@ class EvidenceKernel:
         except BaseException:
             self._conn.close()
             raise
+        self._replay = replay
         self._head = store.tail(self._conn)
+        self._read_only = False             # set once another writer is seen: the ledger has a single writer
 
     def close(self) -> None:
         self._conn.close()
@@ -108,13 +112,39 @@ class EvidenceKernel:
 
     @contextmanager
     def _writing(self) -> Iterator[None]:
-        """A write transaction that refuses to extend a ledger someone else has appended to since this kernel last wrote: the
-        derived state in memory would no longer be the ledger's."""
+        """A write transaction.  The ledger has a single writer: a kernel that finds rows it did not write (or has caught up with
+        them for a read) refuses to write, because interleaved writers would break the raw-then-record order the ledger relies on."""
         with store.transaction(self._conn):
-            if store.tail(self._conn) != self._head:
-                raise store.LedgerTampered("the ledger changed under this kernel (another writer?); refusing to write")
+            if self._read_only or store.tail(self._conn) != self._head:
+                self._read_only = True
+                raise store.LedgerTampered("another writer has appended to this ledger; this kernel no longer writes")
             yield
         self._head = store.tail(self._conn)
+
+    def _sync(self) -> None:
+        """Before answering: replay rows another connection appended since this kernel last read or wrote, verifying each, so an
+        answer never claims a ledger horizon its derived state does not reflect.  Having seen another writer, this kernel only reads."""
+        if store.tail(self._conn) == self._head:
+            return
+        seq0, prev = self._head
+        rows = self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger WHERE seq > ? ORDER BY seq", (seq0,)).fetchall()
+        before = set(self._replay.reinterprets)
+        self._conn.execute("BEGIN")                                       # derived (TEMP) tables only: all of it, or none of it
+        try:
+            for seq, at_us, kind, source_id, body, body_sha, prev_hash, rhash in rows:
+                if seq != seq0 + 1 or prev_hash != prev or hashlib.sha256(body).hexdigest() != body_sha or \
+                        store.row_hash(prev_hash, seq, at_us, kind, source_id, body_sha) != rhash:
+                    raise store.LedgerTampered(f"seq {seq}, appended by another writer, fails verification")
+                self._apply(seq, at_us, kind, source_id, body, replay=self._replay)
+                seq0, prev = seq, rhash
+            unrecorded = sorted(set(self._replay.reinterprets) - before - self._replay.recorded)
+            if unrecorded:
+                raise store.DerivedStateMismatch([f"reinterpret event {e} has no derivation record" for e in unrecorded])
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+        self._conn.execute("COMMIT")
+        self._head, self._read_only = (seq0, prev), True
 
     def _event(self, kind: str, body: Mapping[str, Any], *, source_id: str | None = None) -> tuple[int, int, bytes]:
         at_us, payload = self._now_us(), canon_json(body)
@@ -367,23 +397,33 @@ class EvidenceKernel:
                     raise store.DerivedStateMismatch([f"derivation record {seq}: content for raw {entry.get('raw_seq')} is malformed ({exc})"]) from exc
                 continue
             _, raw_at_us, _, raw_source, raw_body = store.read_verified(self._conn, entry["raw_seq"])
-            missing = self._unreproducible(raw_source, mapping_id, entry.get("fingerprints") or {})
+            adapters, missing = self._adapters_that_ran(raw_source, mapping_id, entry.get("fingerprints") or {}, replay.archive)
             if missing:
                 replay.problems.append(f"raw {entry['raw_seq']} (record {seq}): re-deriving it needs " + ", ".join(missing))
                 self._insert_entry(entry)
                 continue
             redone = self._derive_raw(entry["raw_seq"], event, raw_at_us, raw_source, raw_body, only_mapping=mapping_id,
-                                      fingerprints=entry.get("fingerprints") or {}, skew_us=data.get("skew_us"))[2]
+                                      fingerprints=entry.get("fingerprints") or {}, skew_us=data.get("skew_us"), adapters=adapters)[2]
             if canon_json(redone) != canon_json(entry):
                 replay.problems.append(f"raw {entry['raw_seq']} (record {seq}): re-deriving it from the evidence does not reproduce its record")
 
-    def _unreproducible(self, source_id: str, only_mapping: int | None, recorded: Mapping[str, Any]) -> list[str]:
-        """Adapters a re-derivation would have to RUN (recorded as installed and matching the pin) but that are not installed here
-        with that exact fingerprint.  Adapters recorded as absent or changed need no code: the gates reproduce that from the record."""
+    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, recorded: Mapping[str, Any],
+                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[str]]:
+        """The adapters a re-derivation must RUN (recorded as installed and matching the pin), found by fingerprint among those
+        installed here and the archived versions supplied; and those found nowhere.  Adapters recorded as absent or changed need
+        no code: the gates reproduce that from the record."""
         needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping)
                   if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
         installed = adapter_fingerprints(self._adapters, needed)
-        return [f"adapter {ref!r} with fingerprint {fp[:12]}" for ref, fp in sorted(needed.items()) if installed.get(ref) != fp]
+        adapters, missing = dict(self._adapters), []
+        for ref, fp in sorted(needed.items()):
+            if installed.get(ref) == fp:
+                continue
+            if fp in archive:
+                adapters[ref] = archive[fp]
+            else:
+                missing.append(f"adapter {ref!r} with fingerprint {fp[:12]}")
+        return adapters, missing
 
     def _candidates(self, source_id: str, only_mapping: int | None) -> list[Candidate]:
         candidates = self._approved_candidates(source_id)
@@ -397,14 +437,15 @@ class EvidenceKernel:
         return [self._conn.execute(_OBSERVATION_INSERT, (interp_id, *o)).lastrowid for o in observations]
 
     def _derive_raw(self, raw_seq: int, event_seq: int, received_us: int, source_id: str, payload: bytes, *, only_mapping: int | None,
-                    fingerprints: Mapping[str, Any] | None = None, skew_us: int | None = None) -> tuple[Verdict, list[int], dict]:
+                    fingerprints: Mapping[str, Any] | None = None, skew_us: int | None = None,
+                    adapters: Mapping[str, Adapter] | None = None) -> tuple[Verdict, list[int], dict]:
         """Interpret one raw, insert what was derived, and return it as a record entry (exactly the values inserted)."""
         candidates = self._candidates(source_id, only_mapping)
         if fingerprints is None:                                          # live: what is installed now, recorded so a replay can reproduce the gates
             fingerprints = adapter_fingerprints(self._adapters, {c.mapping.adapter_ref for c in candidates})
         verdict = interpret_payload(
             payload, source_registered=bool(self._conn.execute("SELECT 1 FROM source WHERE source_id = ?", (source_id,)).fetchone()),
-            candidates=candidates, adapters=self._adapters, fingerprints=fingerprints, resources=self._resources(),
+            candidates=candidates, adapters=self._adapters if adapters is None else adapters, fingerprints=fingerprints, resources=self._resources(),
             received_us=received_us, max_future_skew_us=self._skew_us if skew_us is None else skew_us,
         )
         entry = {
@@ -425,36 +466,41 @@ class EvidenceKernel:
 
     @property
     def last_seq(self) -> int:
-        return self._conn.execute("SELECT COALESCE(MAX(seq), 0) FROM ledger").fetchone()[0]
+        """The ledger horizon this kernel's derived state reflects (rows appended by another writer are caught up with first)."""
+        self._sync()
+        return self._head[0]
 
     def mapping_status(self, mapping_id: int) -> str | None:
         """'proposed' | 'approved' | 'revoked' (None if there is no such mapping)."""
+        self._sync()
         return self._status(mapping_id)
 
     def events(self, kind: str | None = None) -> list[dict]:
         """Read-only audit view of the ledger.  Raw payload bodies are returned as bytes; governance bodies as parsed JSON."""
-        sql, args = "SELECT seq, at_us, kind, source_id, body FROM ledger", ()
+        self._sync()
+        sql, args = "SELECT seq, at_us, kind, source_id, body FROM ledger WHERE seq <= ?", (self._head[0],)
         if kind is not None:
-            sql, args = sql + " WHERE kind = ?", (kind,)
+            sql, args = sql + " AND kind = ?", (*args, kind)
         return [{"seq": seq, "at": from_us(at_us), "kind": k, "source_id": sid, "body": body if k == "raw" else json.loads(body)}
                 for seq, at_us, k, sid, body in self._conn.execute(sql + " ORDER BY seq", args)]
 
     def project(self, resource_id: str, prop: str, *, now: datetime, upto_seq: int | None = None) -> StateProjection:
-        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else upto_seq)
+        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else min(upto_seq, self.last_seq))
 
     def project_all(self, *, now: datetime, upto_seq: int | None = None) -> list[StateProjection]:
-        upto = self.last_seq if upto_seq is None else upto_seq
+        upto = self.last_seq if upto_seq is None else min(upto_seq, self.last_seq)
         return [_project(self._conn, rid, prop, now=now, upto_seq=upto)
                 for rid, res in sorted(load_resources(self._conn, upto).items()) for prop in sorted(res.properties)]
 
     def quarantine_inspect(self, source_id: str | None = None) -> list[QuarantineEntry]:
         """Read-only view of everything not trusted: quarantined payloads and raws whose derivation has not run."""
+        self._sync()
         sql = ("SELECT l.seq, l.source_id, l.at_us, l.body, l.body_sha256, i.interp_id, i.reasons FROM ledger l "
                "LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(interp_id) FROM interpretation WHERE raw_seq = l.seq) "
-               "WHERE l.kind = 'raw' AND (i.interp_id IS NULL OR i.disposition = 'quarantined')")
-        args: tuple = ()
+               "WHERE l.kind = 'raw' AND l.seq <= ? AND (i.interp_id IS NULL OR i.disposition = 'quarantined')")
+        args: tuple = (self._head[0],)
         if source_id is not None:
-            sql, args = sql + " AND l.source_id = ?", (source_id,)
+            sql, args = sql + " AND l.source_id = ?", (*args, source_id)
         out = []
         for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
             codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
@@ -463,6 +509,7 @@ class EvidenceKernel:
 
     def explain(self, obs_id: int) -> ProvenanceChain:
         """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
+        self._sync()
         c = self._conn
         c.row_factory = sqlite3.Row
         try:
@@ -491,17 +538,23 @@ class EvidenceKernel:
     def diagnostics(self) -> dict:
         return store.diagnostics(self._conn)
 
-    def rebuild_into(self, db_path: str | Path) -> "EvidenceKernel":
+    def rebuild_into(self, db_path: str | Path, *, archived_adapters: Sequence[Adapter] = ()) -> "EvidenceKernel":
         """Reconcile with the evidence: copy ONLY the ledger into a fresh database and re-derive every recorded derivation from the raw
         payloads with the adapters installed here, requiring each to equal its record.  All or nothing: on any problem nothing is
         kept (a target file this call created is removed) and DerivedStateMismatch lists every problem.  ``rebuild_into(':memory:')``
-        is a dry run.  It needs, for every adapter that actually ran, the same code and configuration (same fingerprint)."""
+        is a dry run.  It needs, for every adapter that actually ran, the same code and configuration (same fingerprint): the
+        installed one, or an older version passed in ``archived_adapters`` (matched by fingerprint).
+
+        What it checks is that the evidence, under the gate inputs a record carries (which adapters were installed, the skew
+        setting), reproduces the record.  Those inputs are recorded by the kernel but, like every appended row, not authenticated:
+        a forger who appends a record claiming the adapter was absent is reproduced, not caught."""
         created = str(db_path) != ":memory:" and not Path(db_path).exists()
         other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000)
         try:
             if other.last_seq:
                 raise GovernanceError("rebuild target must be an empty database")
-            replay = _Replay(rederive=True)
+            replay = _Replay(rederive=True, archive={fp: a for a in archived_adapters
+                                                     if (fp := adapter_fingerprints({"a": a}, ["a"])["a"]) not in (None, UNFINGERPRINTABLE)})
             with store.transaction(other._conn):
                 for row in self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger ORDER BY seq").fetchall():
                     store.copy_row(other._conn, row)
@@ -509,7 +562,8 @@ class EvidenceKernel:
                 replay.finish()
                 if replay.problems:
                     raise store.DerivedStateMismatch(replay.problems)
-            other._head = store.tail(other._conn)
+            replay.rederive, replay.archive = False, {}
+            other._replay, other._head = replay, store.tail(other._conn)
             return other
         except BaseException:
             other.close()

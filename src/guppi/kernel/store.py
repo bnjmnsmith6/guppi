@@ -148,9 +148,13 @@ def _install(conn: sqlite3.Connection) -> None:
     conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
+_ANALYZE_TABLES = ("sqlite_stat1", "sqlite_stat2", "sqlite_stat3", "sqlite_stat4")
+
+
 def _schema(conn: sqlite3.Connection) -> set[tuple]:
-    """The persisted schema objects, as (type, name, table, sql).  sqlite_stat* (written by ANALYZE) is harmless and ignored."""
-    return {r for r in conn.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master WHERE name NOT LIKE 'sqlite_stat%'")}
+    """The persisted schema objects, as (type, name, table, sql).  Only the statistics TABLES that ANALYZE writes are ignored, by
+    exact name: a trigger, view or index is never exempt, whatever it is called."""
+    return {r for r in conn.execute("SELECT type, name, tbl_name, sql FROM main.sqlite_master") if not (r[0] == "table" and r[1] in _ANALYZE_TABLES)}
 
 
 def startup_problems(conn: sqlite3.Connection) -> list[str]:
@@ -269,7 +273,8 @@ def read_verified(conn: sqlite3.Connection, seq: int) -> tuple:
         raise LedgerTampered(f"seq {seq} is missing")
     seq, at_us, kind, source_id, body, body_sha, prev_hash, rhash = row
     before = conn.execute("SELECT row_hash FROM ledger WHERE seq = ?", (seq - 1,)).fetchone()
-    if (before[0] if before else GENESIS) != prev_hash or _sha256(body) != body_sha or \
+    after = conn.execute("SELECT prev_hash FROM ledger WHERE seq = ?", (seq + 1,)).fetchone()
+    if (before[0] if before else GENESIS) != prev_hash or (after is not None and after[0] != rhash) or _sha256(body) != body_sha or \
             row_hash(prev_hash, seq, at_us, kind, source_id, body_sha) != rhash:
         raise LedgerTampered(f"seq {seq} fails its hash")
     return seq, at_us, kind, source_id, body
