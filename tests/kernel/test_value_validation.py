@@ -304,3 +304,14 @@ def test_a_conformance_value_that_cannot_be_encoded_is_a_recorded_failure(k):
     with pytest.raises(ConformanceFailure, match="cannot judge"):
         k.approve_mapping(mapping_id, actor="op", rationale="x", cases=[case("cool", "cool")])
     assert k.events("mapping_approval_denied")[-1]["body"]["mapping_id"] == mapping_id
+
+
+def test_an_undefined_code_stops_blocking_other_sources_once_it_has_expired(k):
+    approve(k, [case(1, "cool"), case(2, "heat")], source="m1", codes={"1": "cool", "2": "heat"})
+    approve(k, [case("cool", "cool"), case("heat", "heat")], source="m2")
+    send(k, "m1", 3, 1)                                                   # undefined code; the property's TTL is 60 s
+    send(k, "m2", "cool", 30)
+    assert not mode(k).actionable
+    send(k, "m2", "cool", 100)                                            # the code has expired: it can no longer contradict
+    p = mode(k)
+    assert (p.estimate, p.actionable, p.uncertainties) == ("cool", True, ())

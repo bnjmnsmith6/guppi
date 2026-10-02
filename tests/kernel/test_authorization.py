@@ -410,6 +410,7 @@ def _row(at_s, *, until_s=None, verified=True, mapping_status="approved", reason
     (400, _row(250), 300, True),                 # within the skew allowance: the old payload could still be the newer report
     (400, _row(300), 300, True),                 # exactly at the bound: a hidden claim may be timed exactly there too
     (400, _row(250, until_s=400), 300, True),    # a receipt-bounded report that may have happened before the bound proves nothing
+    (400, _row(350, until_s=500), 300, True),    # one that may not have happened yet at now proves nothing either
     (400, _row(400), 7200, True),                # derived under a laxer allowance, the old payload could be timed up to 2 h after receipt
     (400, _row(400, verified=False), 300, True),                       # unverified evidence supersedes nothing
     (400, _row(400, mapping_status="revoked"), 300, True),             # nor does evidence the projection excludes
@@ -831,3 +832,101 @@ def test_a_forged_absence_record_cannot_resolve_an_ambiguity(db_path):
     _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": skew, "entries": [entry]})
     with pytest.raises(DerivedStateMismatch):
         EvidenceKernel(db_path, clock, {"mode@1": ModeAdapter(), "mode@2": FirmwareTwoModeAdapter()})
+
+
+def forge_unmapped_setpoint(world, db_path, setpoint_c):
+    """s3 is approved for temperature and fan only; its setpoint claim is stored unauthorised.  A forged reinterpretation
+    (unverified: s3's adapter is then retired) drops TARGET_NOT_AUTHORIZED from it.  Returns the adapters to reopen with."""
+    from synthetic import send
+    k, ids = world.kernel, world.ids
+    k.install_adapter("clone:s3", ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.register_source("s3", "thermostat approved for temperature and fan only", actor="operator")
+    targets = {t: spec for t, spec in thermostat_mapping(ids).targets.items() if t[1] != ids.setpoint}
+    mapping_id = k.propose_mapping(SourceMapping("s3", "1", "clone:s3", targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[replace(c, expect=tuple(e for e in c.expect if e.property != ids.setpoint))
+                                                                         for c in thermostat_cases(ids)])
+    raw = send(world, "s3", setpoint_c=setpoint_c).raw_seq
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != "clone:s3"}
+    k.close()
+    record = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]})
+    entry = record["entries"][0]
+    forged = [[event if i == 1 else ("valid" if i == 16 and o[5] == ids.setpoint else "[]" if i == 17 and o[5] == ids.setpoint else x)
+               for i, x in enumerate(o)] for o in entry["observations"]]
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": record["skew_us"], "entries": [
+        {"raw_seq": raw, "fingerprints": entry["fingerprints"], "observations": forged, "interpretation": [event, *entry["interpretation"][1:]]}]})
+    return adapters
+
+
+@pytest.mark.parametrize("genuine", ["uncorroborated", "verified and actionable"])
+def test_an_unverified_record_that_joins_an_answer_is_flagged(world, db_path, genuine):
+    """A forged agreeing claim joins the answer: it would make an uncorroborated reading look corroborated, or merely be listed
+    as evidence for an answer that needs none.  Either way the answer would differ without it, so it rests on it."""
+    from synthetic import send
+    k, ids = world.kernel, world.ids
+    if genuine == "uncorroborated":
+        k.install_adapter("clone:tA", ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+        k.register_source("tA", "thermostat whose setpoint meaning is not independently checked", actor="operator")
+        targets = dict(thermostat_mapping(ids).targets)
+        targets[(ids.zone, ids.setpoint)] = replace(targets[(ids.zone, ids.setpoint)], requires_corroboration=True)
+        mapping_id = k.propose_mapping(SourceMapping("tA", "1", "clone:tA", targets), actor="operator")
+        k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=thermostat_cases(ids))
+        send(world, "tA", setpoint_c=30)
+    else:
+        world.s1(setpoint_c=30)
+    before = k.project(ids.zone, ids.setpoint, now=world.clock.now)
+    assert before.actionable is (genuine != "uncorroborated")
+    adapters = forge_unmapped_setpoint(world, db_path, 30)
+    after = EvidenceKernel(db_path, world.clock, adapters).project(ids.zone, ids.setpoint, now=world.clock.now)
+    assert (after.estimate, after.agreeing_sources, after.actionable) == (30, 2, False) and Reason.DERIVATION_UNVERIFIED in after.uncertainties
+
+
+def test_a_record_made_under_a_stricter_allowance_is_bounded_by_this_kernels(db_path, clock, ids):
+    """A strict kernel (0 s) found a firmware-1 reading timed 200 s after its receipt invalid.  Under this kernel's 300 s it
+    says setpoint 30 at T0+200 - newer than the verified firmware-2 reading of 23 at T0+100.  The firmware-1 record cannot be
+    re-derived (its adapter is retired with its mapping), and its relevance is bounded by the larger allowance, so it blocks."""
+    from datetime import timedelta
+    from synthetic import build_world
+    world = build_world(db_path, clock, ids)
+    mapping_s1 = world.mapping_ids["s1"]
+    world.kernel.close()
+    strict = EvidenceKernel(db_path, clock, world_adapters(ids), max_future_skew_s=0)
+    strict.ingest(ids.s1, thermostat_payload(T0 + timedelta(seconds=200), setpoint_c=30))
+    strict.close()
+    k = EvidenceKernel(db_path, clock, {ids.adapter2: world_adapters(ids)[ids.adapter2]})
+    k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.revoke_mapping(mapping_s1, actor="operator", rationale="firmware 1 retired with its adapter")
+    v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
+                                                                          for c in thermostat_cases(ids)])
+    clock.set(T0 + timedelta(seconds=100))
+    k.ingest(ids.s1, thermostat_payload(clock.now, fw="2", setpoint_c=23))
+    p = k.project(ids.zone, ids.setpoint, now=T0 + timedelta(seconds=250))
+    assert (p.estimate, p.actionable) == (23, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
+
+
+def test_history_is_judged_by_what_was_readable_as_of_its_horizon(world, monkeypatch):
+    """As of the horizon at which the newest payload was not yet interpreted, the answer could not rest on it: not actionable.
+    Its later reinterpretation does not change that history."""
+    lost = crash_derivation(world, monkeypatch, setpoint_c=30)
+    world.kernel.reinterpret([lost], actor="operator")
+    then = world.kernel.project(world.ids.zone, world.ids.setpoint, now=world.clock.now, upto_seq=lost)
+    assert (then.actionable, then.quarantined_raw_seqs) == (False, (lost,))
+    assert at(world, world.ids.setpoint).actionable
+
+
+def test_an_unverified_record_whose_values_do_not_decode_is_refused_at_open(world, db_path):
+    """It would fail every projection, unrelated verified ones included: it is malformed, refused like any malformed record."""
+    from guppi.kernel.store import DerivedStateMismatch
+    k, ids = world.kernel, world.ids
+    raw = world.s1(setpoint_c=30).raw_seq
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != ids.adapter1}
+    k.close()
+    record = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]})
+    entry = record["entries"][0]
+    forged = [[event if i == 1 else ('"30"' if i == 6 else x) for i, x in enumerate(o)] for o in entry["observations"]]
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": record["skew_us"], "entries": [
+        {"raw_seq": raw, "fingerprints": entry["fingerprints"], "observations": forged, "interpretation": [event, *entry["interpretation"][1:]]}]})
+    with pytest.raises(DerivedStateMismatch, match="malformed"):
+        EvidenceKernel(db_path, world.clock, adapters)

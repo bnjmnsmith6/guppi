@@ -5,7 +5,8 @@ Python process killed by the operating system, with no cleanup, at a chosen poin
 rollback journal ("hot") behind when the kill lands inside a transaction.  The journal mode is the one the store always uses,
 DELETE.  Recovery must hold every time:
 
-* the file opens (integrity check, schema, hash chain, and reconciliation of every derivation), and the journal is gone;
+* the file opens (integrity check, schema, hash chain, and reconciliation of every derivation), and no hot journal remains
+  (a journal whose header was never synced can be left behind; SQLite ignores it);
 * nothing committed is lost, and nothing uncommitted half-exists: a transaction cut off is rolled back whole;
 * every raw payload either has its derivation or is visibly uninterpreted - and an uninterpreted payload blocks action on the
   targets its source is mapped to until an explicit reinterpret repairs it;

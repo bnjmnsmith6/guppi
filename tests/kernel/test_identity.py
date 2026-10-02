@@ -149,6 +149,7 @@ GENUINE = {
                                       "    else:\n        def f(self):\n            return 2\n",
     "a UTF-8 byte-order mark": "\ufeffclass A:\n    def f(self):\n        return 'é'\n",
     "a latin-1 coding cookie": "# -*- coding: latin-1 -*-\nclass A:\n    def f(self):\n        return 'é'\n",
+    "no final newline": "class A:\n    def f(self):\n        return 1",
 }
 
 

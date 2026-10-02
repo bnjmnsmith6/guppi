@@ -839,10 +839,10 @@ index 60e5a96..6f21b3b 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..fdeca94 100644
+index acd5a16..6f61f53 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
-@@ -1,17 +1,29 @@
+@@ -1,62 +1,250 @@
  """EvidenceKernel: the public face of the evidence contract.
  
 -Everything that happens is first an append to the ledger.  Interpretation rows and typed observations are
@@ -877,8 +877,10 @@ index acd5a16..fdeca94 100644
  
  from . import store
  from .contract import (
-@@ -19,44 +31,220 @@ from .contract import (
-     QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
+-    Adapter, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain,
+-    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
++    Adapter, Basis, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain, Quality,
++    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value,
      from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
  )
 -from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run_conformance
@@ -1296,13 +1298,13 @@ index acd5a16..fdeca94 100644
  
 -    # ------------------------------------------------------------------ derivation (a pure function of ledger events, in seq order)
 +    # ------------------------------------------------------------------ derivation, its records, and rebuilding from them
-+
+ 
+-    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
 +    def _record(self, event_seq: int, entries: list[dict]) -> None:
 +        """Append the full content of a derivation to the ledger (same transaction as the derivation itself)."""
 +        body = {"v": DERIVATION_VERSION, "event_seq": event_seq, "skew_us": self._skew_us, "entries": entries}
 +        store.append(self._conn, at_us=self._now_us(), kind="derivation", source_id=None, body=canon_json(body))
- 
--    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes) -> None:
++
 +    def _apply(self, seq: int, at_us: int, kind: str, source_id: str | None, body: bytes | None, *, replay: _Replay | None = None) -> None:
 +        """Derive the tables for one ledger event.  Live, only governance events come through here; during a replay every event
 +        does, and a derivation record restores its recorded content, unverified, for ``_reconcile`` to re-derive."""
@@ -1313,7 +1315,7 @@ index acd5a16..fdeca94 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -234,77 +476,194 @@ class EvidenceKernel:
+@@ -234,77 +476,198 @@ class EvidenceKernel:
          elif kind == "source_registered":
              self._conn.execute("INSERT INTO source(source_id, at_seq, description) VALUES (?,?,?)", (source_id, seq, data["description"]))
          elif kind == "mapping_proposed":
@@ -1353,7 +1355,8 @@ index acd5a16..fdeca94 100644
 +        """Restore one derivation record, unverified.  Everything that can be checked without adapter code is checked here: its
 +        place (directly after the payload or reinterpretation it derives), that it covers exactly that event's raws, its gate
 +        inputs' types, and that every restored row names the event, the raw, the raw's source and receipt time, and a mapping of
-+        that source that existed then.  Whether the content is TRUE is for ``_reconcile``: re-deriving it from the evidence."""
++        that source that existed then, and that every value in it decodes.  Whether the content is TRUE is for ``_reconcile``:
++        re-deriving it from the evidence."""
 +        def refuse(problem: str) -> None:
 +            raise store.DerivedStateMismatch([f"derivation record {seq}: {problem}"])
 +
@@ -1384,10 +1387,13 @@ index acd5a16..fdeca94 100644
 +            if interpretation[2] is not None and not self._conn.execute(
 +                    "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
 +                refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
-+            try:
++            try:                                         # every value a projection decodes must decode (or it would fail there)
++                for o in observations:
++                    dec_value(o[6]), dec_value(o[8]), Quality(o[16]), Basis(o[20])
++                    [Reason(x) for x in json.loads(o[17]) + json.loads(o[18])]
 +                self._insert_entry(entry, verified=False, skew_us=skew_us)
-+            except (sqlite3.Error, TypeError, ValueError) as exc:
-+                refuse(f"content for raw {raw_seq} is malformed ({exc})")
++            except (sqlite3.Error, TypeError, ValueError, KeyError) as exc:
++                refuse(f"content for raw {raw_seq} is malformed ({exc!r})")
 +            replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
 +        replay.recorded.add(event)
 +
@@ -1545,7 +1551,7 @@ index acd5a16..fdeca94 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +672,7 @@ class EvidenceKernel:
+@@ -313,6 +676,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1553,7 +1559,7 @@ index acd5a16..fdeca94 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +701,50 @@ class EvidenceKernel:
+@@ -341,14 +705,50 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
@@ -1615,10 +1621,10 @@ index acd5a16..fdeca94 100644
 +                        os.remove(leftover)
 +            raise
 diff --git a/src/guppi/kernel/project.py b/src/guppi/kernel/project.py
-index 84da276..468892e 100644
+index 84da276..7c4acd2 100644
 --- a/src/guppi/kernel/project.py
 +++ b/src/guppi/kernel/project.py
-@@ -1,24 +1,52 @@
+@@ -1,24 +1,54 @@
  """State projection: a pure, replaceable answer derived from the ledger-derived observations.
  
  ``project(resource, property, now, upto_seq)`` answers: "as of knowledge horizon ``upto_seq``, what can we say
@@ -1676,16 +1682,18 @@ index 84da276..468892e 100644
 +    "newer evidence not interpreted", not as a silent gap.
 + 9. ``uncertainties`` names what the answer rests on that is not fully established.  ``actionable`` is True only for
 +    a KNOWN answer free of uncertainty that blocks action.  A bounded event time alone does not block action once
-+    freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
-+    claim comes from a target whose mapping says its physical meaning is not independently checked, and no agreeing
-+    source without that mark supports the same answer.  The value is still reported; it just authorises nothing.
++    freshness is certain; uncertain order or freshness does, and so do MEANING_UNCORROBORATED (a supporting claim's
++    mapping says its physical meaning is not independently checked) and VALUE_NOT_VALIDATED (a supporting boolean or enum
++    value no passing conformance case validated), unless another agreeing source with neither mark supports the same
++    answer: two marked sources never vouch for each other, and no source vouches for itself.  The value is still reported;
++    it just authorises nothing.
 +    DERIVATION_UNVERIFIED blocks action too: an observation (or a quarantine) the answer could reflect was restored from a
 +    ledger record that this process has not yet re-derived from the raw evidence (e.g. its adapter is not installed), or
 +    the answer - including its uncertainties and whether it is actionable - would differ without such observations.
  
  Conservation: every observation considered lands in exactly one of supporting / conflicting / excluded.
  """
-@@ -27,10 +55,10 @@ from __future__ import annotations
+@@ -27,10 +57,10 @@ from __future__ import annotations
  import json
  import sqlite3
  from collections import defaultdict
@@ -1698,7 +1706,7 @@ index 84da276..468892e 100644
  
  from .contract import (
      Basis, Quality, Reason, ResourceSpec, StateProjection, Status, ValueType, dec_value, from_us, mapping_from_dict,
-@@ -38,47 +66,110 @@ from .contract import (
+@@ -38,47 +68,110 @@ from .contract import (
  )
  
  
@@ -1821,7 +1829,7 @@ index 84da276..468892e 100644
          )
          if out.bucket_ids() != sorted(r.obs_id for r in rows):          # conservation: never silently drop evidence
              raise RuntimeError("projection lost or duplicated an observation")
-@@ -98,8 +189,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -98,8 +191,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
              excluded[r.obs_id] = Reason.MAPPING_REVOKED
          elif Reason.TARGET_NOT_AUTHORIZED in r.reasons:
              excluded[r.obs_id] = Reason.TARGET_NOT_AUTHORIZED
@@ -1833,7 +1841,7 @@ index 84da276..468892e 100644
          else:
              live.append(r)
  
-@@ -109,57 +202,75 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -109,57 +204,75 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  
      claims: list[ObsRow] = []
      invalid_sources: list[str] = []
@@ -1938,7 +1946,7 @@ index 84da276..468892e 100644
      if invalid_sources:
          return result(Status.INVALID)
      return result(Status.UNKNOWN)
-@@ -168,11 +279,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -168,11 +281,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  # --------------------------------------------------------------------------- loading from the database
  
  _ROWS_SQL = """
@@ -1953,7 +1961,7 @@ index 84da276..468892e 100644
  WHERE o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
  ORDER BY o.obs_id
  """
-@@ -180,10 +291,14 @@ ORDER BY o.obs_id
+@@ -180,10 +293,14 @@ ORDER BY o.obs_id
  
  def load_rows(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> list[ObsRow]:
      out = []
@@ -1971,7 +1979,7 @@ index 84da276..468892e 100644
      return out
  
  
-@@ -197,36 +312,93 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+@@ -197,36 +314,93 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
              for rid, spec in conn.execute("SELECT resource_id, spec FROM resource WHERE at_seq <= ? ORDER BY resource_id", (upto_seq,))}
  
  

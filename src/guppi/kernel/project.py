@@ -41,9 +41,11 @@ Rules, in order:
     "newer evidence not interpreted", not as a silent gap.
  9. ``uncertainties`` names what the answer rests on that is not fully established.  ``actionable`` is True only for
     a KNOWN answer free of uncertainty that blocks action.  A bounded event time alone does not block action once
-    freshness is certain; uncertain order or freshness does, and so does MEANING_UNCORROBORATED: every supporting
-    claim comes from a target whose mapping says its physical meaning is not independently checked, and no agreeing
-    source without that mark supports the same answer.  The value is still reported; it just authorises nothing.
+    freshness is certain; uncertain order or freshness does, and so do MEANING_UNCORROBORATED (a supporting claim's
+    mapping says its physical meaning is not independently checked) and VALUE_NOT_VALIDATED (a supporting boolean or enum
+    value no passing conformance case validated), unless another agreeing source with neither mark supports the same
+    answer: two marked sources never vouch for each other, and no source vouches for itself.  The value is still reported;
+    it just authorises nothing.
     DERIVATION_UNVERIFIED blocks action too: an observation (or a quarantine) the answer could reflect was restored from a
     ledger record that this process has not yet re-derived from the raw evidence (e.g. its adapter is not installed), or
     the answer - including its uncertainties and whether it is actionable - would differ without such observations.

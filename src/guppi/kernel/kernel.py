@@ -27,8 +27,8 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from . import store
 from .contract import (
-    Adapter, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain,
-    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
+    Adapter, Basis, ConformanceCase, ConformanceFailure, GovernanceError, IngestReceipt, ProvenanceChain, Quality,
+    QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json, dec_value,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
 from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
@@ -500,7 +500,8 @@ class EvidenceKernel:
         """Restore one derivation record, unverified.  Everything that can be checked without adapter code is checked here: its
         place (directly after the payload or reinterpretation it derives), that it covers exactly that event's raws, its gate
         inputs' types, and that every restored row names the event, the raw, the raw's source and receipt time, and a mapping of
-        that source that existed then.  Whether the content is TRUE is for ``_reconcile``: re-deriving it from the evidence."""
+        that source that existed then, and that every value in it decodes.  Whether the content is TRUE is for ``_reconcile``:
+        re-deriving it from the evidence."""
         def refuse(problem: str) -> None:
             raise store.DerivedStateMismatch([f"derivation record {seq}: {problem}"])
 
@@ -531,10 +532,13 @@ class EvidenceKernel:
             if interpretation[2] is not None and not self._conn.execute(
                     "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
                 refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
-            try:
+            try:                                         # every value a projection decodes must decode (or it would fail there)
+                for o in observations:
+                    dec_value(o[6]), dec_value(o[8]), Quality(o[16]), Basis(o[20])
+                    [Reason(x) for x in json.loads(o[17]) + json.loads(o[18])]
                 self._insert_entry(entry, verified=False, skew_us=skew_us)
-            except (sqlite3.Error, TypeError, ValueError) as exc:
-                refuse(f"content for raw {raw_seq} is malformed ({exc})")
+            except (sqlite3.Error, TypeError, ValueError, KeyError) as exc:
+                refuse(f"content for raw {raw_seq} is malformed ({exc!r})")
             replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
         replay.recorded.add(event)
 
