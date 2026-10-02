@@ -356,6 +356,7 @@ def test_a_bare_lf_terminator_is_accepted_as_the_vendor_allows(ready):
 @pytest.mark.parametrize("label, frame", [
     ("wrong crc", S.cw3_frame(samples=[(1, sample())], crc=0x1234)),
     ("no terminator", S.cw3_frame(samples=[(1, sample())], terminator=b"")),
+    ("junk byte where the terminator belongs", S.cw3_frame(samples=[(1, sample())], terminator=b"X")),     # valid frame, wrong ending: only an explicit terminator check refuses it
     ("reserved frame type", S.cw3_frame(ftype="A", samples=[(1, sample())])),
     ("lower-case device id", S.cw3_frame(header=[("ID", "7c41d9"), ("SQ", "1"), ("FV", "10302"), ("TB", "1349145B")], samples=[(1, sample())])),
     ("non-ascii byte", S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", "1"), ("FV", "10302"), ("TB", "1349145B"), ("HW", "Bé")], samples=[(1, sample())])),

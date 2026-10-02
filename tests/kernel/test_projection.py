@@ -201,6 +201,7 @@ def test_a_value_invalid_late_arrival_is_placed_where_it_was_observed_not_where_
     (b"1790877540,upstairs,75.2,F\n,upstairs,75.2,F\n", Status.INVALID),                 # a sample with no usable time can only be placed at receipt
 ])
 def test_a_batch_is_judged_by_its_newest_sample_not_by_its_worst(world, lines, expected):
+    world.clock.advance(seconds=30)                                    # received strictly after its samples (equal times would hide the difference)
     world.kernel.ingest(world.ids.s2, lines)
     p = conserved(world, world.temp())
     assert p.status is expected
