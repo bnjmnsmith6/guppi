@@ -313,6 +313,9 @@ class EvidenceKernel:
         if adapter is None:
             raise GovernanceError(f"no adapter installed as {mapping.adapter_ref!r}")
         resources = self._resources()
+        joined = [f"{rid}.{prop}" for rid, prop in mapping.targets]
+        if len(set(joined)) != len(joined):                  # the approval's coverage map names each target this way
+            raise GovernanceError(f"targets whose names are ambiguous when joined: {sorted({j for j in joined if joined.count(j) > 1})}")
         for (rid, prop), target in mapping.targets.items():
             spec = resources.get(rid).properties.get(prop) if rid in resources else None
             if spec is None:

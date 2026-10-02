@@ -129,6 +129,7 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
     excluded: dict[int, Reason] = {}
     reasons: list[Reason] = []
     uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
+    undecodable = False                                                  # set by rule 3: some source's newest word is an undefined code
     if uninterpreted_relevant:
         uncertain.add(Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE)     # newer evidence that could change the answer is unreadable
     order_uncertain_sources: set[str] = set()
@@ -141,11 +142,13 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             uncertain.update(r.uncertainties)
             if r.source_id in order_uncertain_sources:
                 uncertain.add(Reason.ORDER_UNCERTAIN)
-        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning or value is not in question corroborates it
-            for mark in (Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED):
-                questioned = {r.source_id for r in basis_rows if mark in r.uncertainties}
-                if any(r.source_id not in questioned for r in basis_rows):
-                    uncertain.discard(mark)
+        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning and value are not in question corroborates
+            marks = {Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED}
+            questioned = {r.source_id for r in basis_rows if marks.intersection(r.uncertainties)}
+            if any(r.source_id not in questioned for r in basis_rows):    # one clean source; two marked ones never vouch for each other
+                uncertain.difference_update(marks)
+        if undecodable:
+            uncertain.add(Reason.VALUE_NOT_VALIDATED)                    # a source's newest word is a code nobody has given a meaning
         uncertainties = tuple(u for u in Reason if u in uncertain)           # stable order
         window = None
         if basis_rows:
@@ -201,6 +204,7 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
             if r.obs_id not in newest_ids:
                 excluded[r.obs_id] = Reason.SUPERSEDED
         valid_newest = [r for r in newest if r.quality is Quality.VALID]
+        undecodable = undecodable or any(Reason.CODE_NOT_IN_TABLE in r.reasons and now_us - r.hi < r.ttl_seconds * 1_000_000 for r in newest)
         if not valid_newest:
             for r in newest:
                 excluded[r.obs_id] = Reason.LATEST_INVALID
@@ -299,78 +303,94 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
             for rid, spec in conn.execute("SELECT resource_id, spec FROM resource WHERE at_seq <= ? ORDER BY resource_id", (upto_seq,))}
 
 
-_QUARANTINED_SQL = """
-SELECT raw_seq FROM (
-    SELECT i.raw_seq FROM interpretation i                                  -- quarantined
-    WHERE i.at_seq <= :upto AND i.disposition = 'quarantined'
-      AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
-      AND EXISTS (SELECT 1 FROM ledger l WHERE l.seq = i.raw_seq AND l.source_id = :sid)
-    UNION
-    SELECT l.seq FROM ledger l                                              -- received, but its derivation never committed
-    WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
-      AND NOT EXISTS (SELECT 1 FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto)
-)
-WHERE raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o                  -- observations still standing, not superseded ones
-                          WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
-                            AND o.interp_id = (SELECT MAX(i4.interp_id) FROM interpretation i4
-                                               WHERE i4.raw_seq = o.raw_seq AND i4.at_seq <= :upto)), 0)
-ORDER BY raw_seq
+_LATEST_STATUS = "(SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = i.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1)"
+_UNREADABLE_SQL = f"""
+SELECT l.seq, l.at_us, i.interp_id IS NULL OR i.disposition = 'quarantined' OR {_LATEST_STATUS} IS NOT 'approved',
+       COALESCE(i.verified, 1) = 0, MAX(:skew, COALESCE(i.skew_us, 0))
+FROM ledger l
+LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
+WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
+  AND l.at_us + MAX(:skew, COALESCE(i.skew_us, 0)) > :horizon
+  AND (i.interp_id IS NULL OR i.disposition = 'quarantined' OR i.verified = 0 OR {_LATEST_STATUS} IS NOT 'approved')
+ORDER BY l.seq
 """
 
 
-def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> tuple[int, ...]:
-    """Quarantined or never-interpreted raws from sources that have had an approved mapping for this target, newer than that
-    source's latest observation of it: evidence the answer cannot reflect."""
-    mapped: set[str] = set()
-    for mapping_id, spec in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
-        m = mapping_from_dict(json.loads(spec))
-        if (resource_id, prop) not in m.targets:
-            continue
-        ever_approved = conn.execute("SELECT 1 FROM mapping_status WHERE mapping_id = ? AND at_seq <= ? AND status = 'approved'",
-                                     (mapping_id, upto_seq)).fetchone()
-        if ever_approved:
-            mapped.add(m.source_id)
-    seqs: list[int] = []
-    for sid in sorted(mapped):
-        seqs.extend(r[0] for r in conn.execute(_QUARANTINED_SQL, {"upto": upto_seq, "sid": sid, "r": resource_id, "p": prop}))
-    return tuple(sorted(seqs))
-
-
-def _blocking(conn: sqlite3.Connection, spec: PropertySpec, rows: list[ObsRow], quarantined: tuple[int, ...], *, now: datetime,
-              upto_seq: int, max_future_skew_us: int) -> tuple[bool, bool]:
-    """(uninterpreted, unverified): whether evidence this process could not interpret, or restored but has not re-derived, could
-    materially affect this target's answer at ``now``.  Its content cannot be read, so relevance is judged only from what is
-    verified: the raw's receipt time (a claim cannot be timed later than receipt + the skew allowance it was derived under, or
-    this kernel's, whichever is larger) and the source.  Such
-    evidence is irrelevant only when that bound proves it either (a) superseded - the same source has verified evidence for this
-    target established to be newer - or (b) expired under this property's longest TTL.  Unrelated targets are never affected."""
-    now_us = to_us(now)
-    newest: dict[str, int] = {}                     # source -> latest "earliest possible time" of its verified evidence that exists at now
+def newest_verified(rows: list[ObsRow], now_us: int) -> dict[str, int]:
+    """Per source, the latest earliest-possible time of its verified evidence for this target that is live in the projection
+    (latest interpretation, mapping approved, authorised) and has already happened at ``now``."""
+    newest: dict[str, int] = {}
     for r in rows:
-        if r.verified and r.latest_interpretation and r.lo is not None and r.hi <= now_us:      # a report after ``now`` supersedes nothing
+        if r.verified and r.latest_interpretation and r.mapping_status == "approved" and Reason.TARGET_NOT_AUTHORIZED not in r.reasons \
+                and r.lo is not None and r.hi <= now_us:
             newest[r.source_id] = max(newest.get(r.source_id, r.lo), r.lo)
+    return newest
 
-    def relevant(source_id: str, received_us: int, skew_us: int = 0) -> bool:
-        bound = received_us + max(max_future_skew_us, skew_us)
-        return not (newest.get(source_id, -1) > bound or now_us - bound >= spec.max_ttl_seconds * 1_000_000)
 
-    unverified = any(not r.verified and r.latest_interpretation and relevant(r.source_id, r.received_at_us, r.skew_us) for r in rows)
-    uninterpreted = False
-    for seq in quarantined:
-        received_us, source_id = conn.execute("SELECT at_us, source_id FROM ledger WHERE seq = ?", (seq,)).fetchone()
-        if relevant(source_id, received_us):
-            uninterpreted = True
-            verified = conn.execute("SELECT verified FROM interpretation WHERE raw_seq = ? AND at_seq <= ? ORDER BY interp_id DESC LIMIT 1",
-                                    (seq, upto_seq)).fetchone()
-            unverified = unverified or (verified is not None and not verified[0])
-    return uninterpreted, unverified
+def could_still_matter(received_us: int, skew_us: int, newest_verified_us: int | None, now_us: int, max_ttl_us: int) -> bool:
+    """Could a payload received at ``received_us``, whose claims cannot be timed later than ``received_us + skew_us``, still
+    change the answer at ``now``?  Not if its source's verified evidence is established newer, nor if it has expired."""
+    bound = received_us + skew_us
+    return not (newest_verified_us is not None and newest_verified_us > bound) and now_us - bound < max_ttl_us
+
+
+def unreadable_evidence(conn: sqlite3.Connection, spec: PropertySpec, resource_id: str, prop: str, rows: list[ObsRow], *,
+                        now: datetime, upto_seq: int, max_future_skew_us: int) -> tuple[tuple[int, ...], bool]:
+    """Payloads whose evidence about this target this process cannot read or vouch for, and that could still change the answer
+    at ``now``: (uninterpreted raw seqs, whether any such payload's derivation is unverified).
+
+    Which payloads.  Those from a source that, as of ``upto_seq``, has an approved mapping for this target, whose latest
+    interpretation is missing (the derivation never committed), quarantined (including received outside every validity period:
+    no approved meaning yet, pending the operator), under a mapping no longer approved, or restored from the ledger but not
+    re-derived (DERIVATION_UNVERIFIED).  Nothing else is ever blocked: payloads of a source no approved mapping relates to this
+    target (never mapped, or revoked without replacement) can affect no answer about it.
+
+    Which could still matter.  Their content cannot be read, so it is judged only from what is verified: the payload's receipt
+    time and the skew allowance (no claim can be timed later than receipt plus the larger of this kernel's allowance and the one
+    it was derived under).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
+    verified evidence for this target, live in the projection (mapping approved, authorised, latest interpretation), already
+    happened at ``now`` and established newer - or (b) expired: even its latest possible time has outlived the longest TTL."""
+    now_us = to_us(now)
+    newest = newest_verified(rows, now_us)
+    readers: set[str] = set()                            # sources with a mapping approved now that targets this property
+    for mapping_id, spec_json in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
+        m = mapping_from_dict(json.loads(spec_json))
+        status = conn.execute("SELECT status FROM mapping_status WHERE mapping_id = ? AND at_seq <= ? ORDER BY at_seq DESC LIMIT 1",
+                              (mapping_id, upto_seq)).fetchone()
+        if (resource_id, prop) in m.targets and status and status[0] == "approved":
+            readers.add(m.source_id)
+    uninterpreted: list[int] = []
+    unverified = False
+    horizon = now_us - spec.max_ttl_seconds * 1_000_000
+    for sid in sorted(readers):
+        for seq, received_us, unread, not_verified, skew_us in conn.execute(
+                _UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us, "horizon": horizon}):
+            if not could_still_matter(received_us, skew_us, newest.get(sid), now_us, spec.max_ttl_seconds * 1_000_000):
+                continue
+            if unread:
+                uninterpreted.append(seq)
+            unverified = unverified or bool(not_verified)
+    return tuple(uninterpreted), unverified
+
+
+def _answer(p: StateProjection) -> tuple:
+    return p.status, p.estimate, p.value_range, p.supporting, p.conflicting, p.last_observed
 
 
 def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int, max_future_skew_us: int = 0) -> StateProjection:
+    """Rule 8 and 9's blocking: uninterpreted or unverified evidence that could change the answer (``unreadable_evidence``), and,
+    as a second line, an answer that would differ without the observations restored from unverified records: then it rests on
+    them (their recorded times cannot be trusted to place them, so they are checked by what they do, not by when they claim)."""
     spec = load_property(conn, resource_id, prop, upto_seq)
     rows = load_rows(conn, resource_id, prop, upto_seq)
-    quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
-    uninterpreted, unverified = (False, False) if spec is None else \
-        _blocking(conn, spec, rows, quarantined, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
-    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
-                              derivation_unverified=unverified, uninterpreted_relevant=uninterpreted)
+    quarantined, unverified = ((), False) if spec is None else \
+        unreadable_evidence(conn, spec, resource_id, prop, rows, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
+    answer = compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
+                                derivation_unverified=unverified, uninterpreted_relevant=bool(quarantined))
+    if not unverified and any(not r.verified and r.latest_interpretation for r in rows):
+        verified_only = compute_projection(resource_id, prop, spec, [r for r in rows if r.verified or not r.latest_interpretation], now=now,
+                                           upto_seq=upto_seq, quarantined_raw_seqs=quarantined, uninterpreted_relevant=bool(quarantined))
+        if _answer(verified_only) != _answer(answer):
+            answer = compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
+                                        derivation_unverified=True, uninterpreted_relevant=bool(quarantined))
+    return answer

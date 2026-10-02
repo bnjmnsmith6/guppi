@@ -291,7 +291,7 @@ index 2fcafe5..aac2a38 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..5aa13c2 100644
+index 60e5a96..edc11a2 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
 @@ -11,33 +11,103 @@ from __future__ import annotations
@@ -606,16 +606,19 @@ index 60e5a96..5aa13c2 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -220,7 +360,7 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -220,7 +360,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      except Exception:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
  
 -    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us) for c in claims)   # gate 6
-+    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us, cand.validated) for c in claims)   # gate 6
++    try:                                                                         # gate 6
++        drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us, cand.validated) for c in claims)
++    except Exception:
++        return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)    # e.g. a value too large to encode
      return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
  
  
-@@ -232,11 +372,28 @@ def _canonical_expected(value: Any) -> Any:
+@@ -232,11 +375,28 @@ def _canonical_expected(value: Any) -> Any:
  
  
  def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
@@ -646,8 +649,11 @@ index 60e5a96..5aa13c2 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -254,12 +411,58 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -252,14 +412,64 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+             continue
+         received_us = to_us(case.received_at)
          got: list[tuple] = []
++        seen: list[tuple] = []                                           # (target, unit, reported value, validated key, canonical)
          for claim in claims:
              draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
 +            if Reason.TARGET_NOT_AUTHORIZED in draft.reasons:
@@ -661,11 +667,7 @@ index 60e5a96..5aa13c2 100644
 +                canonical = dec_value(draft.value_text)
 +                got.append((draft.resource_id, draft.property, canonical, draft.time_basis.value, draft.observed_latest_us))
 +                key = (claim.resource_id, claim.property)
-+                exercised.setdefault(key, {}).setdefault(claim.unit or "", []).append(claim.value)
-+                used_by.setdefault(key, set()).add(n)
-+                if resources[claim.resource_id].properties[claim.property].value_type is not ValueType.NUMBER:
-+                    validated.setdefault(key, set()).add(validated_key(claim.value, canonical, mapping.targets[key]))
-+                    meanings.setdefault(key, set()).add(canonical)
++                seen.append((key, claim.unit or "", claim.value, validated_key(claim.value, canonical, mapping.targets[key]), canonical))
 +        want = [(e.resource_id, e.property, _canonical_expected(e.value),
 +                 TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
 +                 to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
@@ -674,6 +676,13 @@ index 60e5a96..5aa13c2 100644
          if sorted(got, key=key) != sorted(want, key=key):
              failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
 -    return failures
++            continue                                                     # a case that did not reproduce validates nothing
++        for target, unit, value, vkey, canonical in seen:
++            exercised.setdefault(target, {}).setdefault(unit, []).append(value)
++            used_by.setdefault(target, set()).add(n)
++            if resources[target[0]].properties[target[1]].value_type is not ValueType.NUMBER:
++                validated.setdefault(target, set()).add(vkey)
++                meanings.setdefault(target, set()).add(canonical)
 +    for (rid, prop), target in sorted(mapping.targets.items()):
 +        units = exercised.get((rid, prop))
 +        if units is None:
@@ -710,7 +719,7 @@ index 60e5a96..5aa13c2 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..a2868e7 100644
+index acd5a16..dd47dfc 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
 @@ -1,17 +1,29 @@
@@ -1022,7 +1031,17 @@ index acd5a16..a2868e7 100644
              seq, at_us, body = self._event("source_registered", {"actor": actor, "description": description}, source_id=source_id)
              self._apply(seq, at_us, "source_registered", source_id, body)
          return seq
-@@ -128,13 +323,23 @@ class EvidenceKernel:
+@@ -118,6 +313,9 @@ class EvidenceKernel:
+         if adapter is None:
+             raise GovernanceError(f"no adapter installed as {mapping.adapter_ref!r}")
+         resources = self._resources()
++        joined = [f"{rid}.{prop}" for rid, prop in mapping.targets]
++        if len(set(joined)) != len(joined):                  # the approval's coverage map names each target this way
++            raise GovernanceError(f"targets whose names are ambiguous when joined: {sorted({j for j in joined if joined.count(j) > 1})}")
+         for (rid, prop), target in mapping.targets.items():
+             spec = resources.get(rid).properties.get(prop) if rid in resources else None
+             if spec is None:
+@@ -128,13 +326,23 @@ class EvidenceKernel:
                  raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
              if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                  raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
@@ -1049,7 +1068,7 @@ index acd5a16..a2868e7 100644
              self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
          return seq
  
-@@ -144,6 +349,8 @@ class EvidenceKernel:
+@@ -144,6 +352,8 @@ class EvidenceKernel:
          cases = tuple(cases)
          if not cases:
              raise GovernanceError("approval requires at least one conformance case of independently known values")
@@ -1058,7 +1077,7 @@ index acd5a16..a2868e7 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -157,20 +364,30 @@ class EvidenceKernel:
+@@ -157,20 +367,30 @@ class EvidenceKernel:
                      failures.append("adapter code changed since the mapping was proposed")
              except Exception as exc:
                  failures.append(f"cannot fingerprint adapter: {exc}")
@@ -1098,7 +1117,7 @@ index acd5a16..a2868e7 100644
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -179,7 +396,7 @@ class EvidenceKernel:
+@@ -179,7 +399,7 @@ class EvidenceKernel:
          mapping, _ = self._mapping(mapping_id)
          if self._status(mapping_id) not in ("proposed", "approved"):
              raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
@@ -1107,7 +1126,7 @@ index acd5a16..a2868e7 100644
              seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
          return seq
-@@ -194,10 +411,13 @@ class EvidenceKernel:
+@@ -194,10 +414,13 @@ class EvidenceKernel:
              raise TypeError("payload must be bytes")
          payload = bytes(payload)
          at_us = self._now_us()
@@ -1124,7 +1143,7 @@ index acd5a16..a2868e7 100644
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
      def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
-@@ -207,7 +427,7 @@ class EvidenceKernel:
+@@ -207,7 +430,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -1133,7 +1152,7 @@ index acd5a16..a2868e7 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,16 +436,34 @@ class EvidenceKernel:
+@@ -216,16 +439,34 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -1173,7 +1192,7 @@ index acd5a16..a2868e7 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -238,73 +476,185 @@ class EvidenceKernel:
+@@ -238,73 +479,185 @@ class EvidenceKernel:
              self._conn.execute("INSERT INTO mapping(mapping_id, source_id, schema_version, adapter_ref, adapter_sha256, spec) VALUES (?,?,?,?,?,?)",
                                 (seq, m["source_id"], m["schema_version"], m["adapter_ref"], data["adapter_sha256"], canon_json(m).decode("ascii")))
              self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?, 'proposed')", (seq, seq))
@@ -1396,7 +1415,7 @@ index acd5a16..a2868e7 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +663,7 @@ class EvidenceKernel:
+@@ -313,6 +666,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1404,7 +1423,7 @@ index acd5a16..a2868e7 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +692,49 @@ class EvidenceKernel:
+@@ -341,14 +695,49 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
@@ -1465,7 +1484,7 @@ index acd5a16..a2868e7 100644
 +                        os.remove(leftover)
 +            raise
 diff --git a/src/guppi/kernel/project.py b/src/guppi/kernel/project.py
-index 84da276..5280a3f 100644
+index 84da276..ff395fc 100644
 --- a/src/guppi/kernel/project.py
 +++ b/src/guppi/kernel/project.py
 @@ -1,24 +1,45 @@
@@ -1541,7 +1560,7 @@ index 84da276..5280a3f 100644
  
  from .contract import (
      Basis, Quality, Reason, ResourceSpec, StateProjection, Status, ValueType, dec_value, from_us, mapping_from_dict,
-@@ -38,47 +59,106 @@ from .contract import (
+@@ -38,47 +59,109 @@ from .contract import (
  )
  
  
@@ -1574,11 +1593,8 @@ index 84da276..5280a3f 100644
 +    @property
 +    def time_defective(self) -> bool:
 +        return self.latest_us is None or bool(_TIME_DEFECTS.intersection(self.reasons))
- 
-     @property
--    def effective_us(self) -> int:
--        # an invalid row's own timestamp is not trusted: order it by when we received it
--        return self.observed_at_us if (self.quality is Quality.VALID and self.observed_at_us is not None) else self.received_at_us
++
++    @property
 +    def lo(self) -> int | None:
 +        """Earliest possible event time (None: unbounded).  A defective claimed time is replaced by the receipt instant."""
 +        return self.received_at_us if self.time_defective else self.earliest_us
@@ -1587,8 +1603,11 @@ index 84da276..5280a3f 100644
 +    def hi(self) -> int:
 +        """Latest possible event time."""
 +        return self.received_at_us if self.time_defective else self.latest_us
-+
-+    @property
+ 
+     @property
+-    def effective_us(self) -> int:
+-        # an invalid row's own timestamp is not trusted: order it by when we received it
+-        return self.observed_at_us if (self.quality is Quality.VALID and self.observed_at_us is not None) else self.received_at_us
 +    def bounded(self) -> bool:
 +        return self.lo != self.hi
 +
@@ -1619,12 +1638,14 @@ index 84da276..5280a3f 100644
      now_us = to_us(now)
      excluded: dict[int, Reason] = {}
      reasons: list[Reason] = []
+-
+-    def result(status: Status, **kw: Any) -> StateProjection:
 +    uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
++    undecodable = False                                                  # set by rule 3: some source's newest word is an undefined code
 +    if uninterpreted_relevant:
 +        uncertain.add(Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE)     # newer evidence that could change the answer is unreadable
 +    order_uncertain_sources: set[str] = set()
- 
--    def result(status: Status, **kw: Any) -> StateProjection:
++
 +    def result(status: Status, basis_rows: Iterable[ObsRow] = (), **kw: Any) -> StateProjection:
 +        basis_rows = list(basis_rows)
          if quarantined_raw_seqs:
@@ -1635,11 +1656,13 @@ index 84da276..5280a3f 100644
 +            uncertain.update(r.uncertainties)
 +            if r.source_id in order_uncertain_sources:
 +                uncertain.add(Reason.ORDER_UNCERTAIN)
-+        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning or value is not in question corroborates it
-+            for mark in (Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED):
-+                questioned = {r.source_id for r in basis_rows if mark in r.uncertainties}
-+                if any(r.source_id not in questioned for r in basis_rows):
-+                    uncertain.discard(mark)
++        if status in (Status.KNOWN, Status.ESTIMATED):                   # an agreeing source whose meaning and value are not in question corroborates
++            marks = {Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED}
++            questioned = {r.source_id for r in basis_rows if marks.intersection(r.uncertainties)}
++            if any(r.source_id not in questioned for r in basis_rows):    # one clean source; two marked ones never vouch for each other
++                uncertain.difference_update(marks)
++        if undecodable:
++            uncertain.add(Reason.VALUE_NOT_VALIDATED)                    # a source's newest word is a code nobody has given a meaning
 +        uncertainties = tuple(u for u in Reason if u in uncertain)           # stable order
 +        window = None
 +        if basis_rows:
@@ -1659,7 +1682,7 @@ index 84da276..5280a3f 100644
          )
          if out.bucket_ids() != sorted(r.obs_id for r in rows):          # conservation: never silently drop evidence
              raise RuntimeError("projection lost or duplicated an observation")
-@@ -98,8 +178,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -98,8 +181,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
              excluded[r.obs_id] = Reason.MAPPING_REVOKED
          elif Reason.TARGET_NOT_AUTHORIZED in r.reasons:
              excluded[r.obs_id] = Reason.TARGET_NOT_AUTHORIZED
@@ -1671,7 +1694,7 @@ index 84da276..5280a3f 100644
          else:
              live.append(r)
  
-@@ -109,57 +191,73 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -109,57 +194,74 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  
      claims: list[ObsRow] = []
      invalid_sources: list[str] = []
@@ -1693,6 +1716,7 @@ index 84da276..5280a3f 100644
 -        if not valid_latest:                                             # rule 3
 -            for r in latest:
 +        valid_newest = [r for r in newest if r.quality is Quality.VALID]
++        undecodable = undecodable or any(Reason.CODE_NOT_IN_TABLE in r.reasons and now_us - r.hi < r.ttl_seconds * 1_000_000 for r in newest)
 +        if not valid_newest:
 +            for r in newest:
                  excluded[r.obs_id] = Reason.LATEST_INVALID
@@ -1774,7 +1798,7 @@ index 84da276..5280a3f 100644
      if invalid_sources:
          return result(Status.INVALID)
      return result(Status.UNKNOWN)
-@@ -168,11 +266,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -168,11 +270,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  # --------------------------------------------------------------------------- loading from the database
  
  _ROWS_SQL = """
@@ -1789,7 +1813,7 @@ index 84da276..5280a3f 100644
  WHERE o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
  ORDER BY o.obs_id
  """
-@@ -180,10 +278,14 @@ ORDER BY o.obs_id
+@@ -180,10 +282,14 @@ ORDER BY o.obs_id
  
  def load_rows(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> list[ObsRow]:
      out = []
@@ -1807,10 +1831,11 @@ index 84da276..5280a3f 100644
      return out
  
  
-@@ -198,18 +300,27 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+@@ -197,36 +303,94 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+             for rid, spec in conn.execute("SELECT resource_id, spec FROM resource WHERE at_seq <= ? ORDER BY resource_id", (upto_seq,))}
  
  
- _QUARANTINED_SQL = """
+-_QUARANTINED_SQL = """
 -SELECT i.raw_seq FROM interpretation i
 -WHERE i.at_seq <= :upto AND i.disposition = 'quarantined'
 -  AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
@@ -1818,75 +1843,117 @@ index 84da276..5280a3f 100644
 -  AND i.raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o
 -                            WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto), 0)
 -ORDER BY i.raw_seq
-+SELECT raw_seq FROM (
-+    SELECT i.raw_seq FROM interpretation i                                  -- quarantined
-+    WHERE i.at_seq <= :upto AND i.disposition = 'quarantined'
-+      AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
-+      AND EXISTS (SELECT 1 FROM ledger l WHERE l.seq = i.raw_seq AND l.source_id = :sid)
-+    UNION
-+    SELECT l.seq FROM ledger l                                              -- received, but its derivation never committed
-+    WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
-+      AND NOT EXISTS (SELECT 1 FROM interpretation i3 WHERE i3.raw_seq = l.seq AND i3.at_seq <= :upto)
-+)
-+WHERE raw_seq > COALESCE((SELECT MAX(o.raw_seq) FROM observation o                  -- observations still standing, not superseded ones
-+                          WHERE o.source_id = :sid AND o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
-+                            AND o.interp_id = (SELECT MAX(i4.interp_id) FROM interpretation i4
-+                                               WHERE i4.raw_seq = o.raw_seq AND i4.at_seq <= :upto)), 0)
-+ORDER BY raw_seq
++_LATEST_STATUS = "(SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = i.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1)"
++_UNREADABLE_SQL = f"""
++SELECT l.seq, l.at_us, i.interp_id IS NULL OR i.disposition = 'quarantined' OR {_LATEST_STATUS} IS NOT 'approved',
++       COALESCE(i.verified, 1) = 0, MAX(:skew, COALESCE(i.skew_us, 0))
++FROM ledger l
++LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
++WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
++  AND l.at_us + MAX(:skew, COALESCE(i.skew_us, 0)) > :horizon
++  AND (i.interp_id IS NULL OR i.disposition = 'quarantined' OR i.verified = 0 OR {_LATEST_STATUS} IS NOT 'approved')
++ORDER BY l.seq
  """
  
  
- def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> tuple[int, ...]:
+-def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> tuple[int, ...]:
 -    """Quarantined raws from sources that have an approved mapping for this target and no observation since."""
-+    """Quarantined or never-interpreted raws from sources that have had an approved mapping for this target, newer than that
-+    source's latest observation of it: evidence the answer cannot reflect."""
-     mapped: set[str] = set()
-     for mapping_id, spec in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
-         m = mapping_from_dict(json.loads(spec))
-@@ -225,8 +336,41 @@ def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str,
-     return tuple(sorted(seqs))
- 
- 
+-    mapped: set[str] = set()
+-    for mapping_id, spec in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
+-        m = mapping_from_dict(json.loads(spec))
+-        if (resource_id, prop) not in m.targets:
+-            continue
+-        ever_approved = conn.execute("SELECT 1 FROM mapping_status WHERE mapping_id = ? AND at_seq <= ? AND status = 'approved'",
+-                                     (mapping_id, upto_seq)).fetchone()
+-        if ever_approved:
+-            mapped.add(m.source_id)
+-    seqs: list[int] = []
+-    for sid in sorted(mapped):
+-        seqs.extend(r[0] for r in conn.execute(_QUARANTINED_SQL, {"upto": upto_seq, "sid": sid, "r": resource_id, "p": prop}))
+-    return tuple(sorted(seqs))
+-
+-
 -def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> StateProjection:
-+def _blocking(conn: sqlite3.Connection, spec: PropertySpec, rows: list[ObsRow], quarantined: tuple[int, ...], *, now: datetime,
-+              upto_seq: int, max_future_skew_us: int) -> tuple[bool, bool]:
-+    """(uninterpreted, unverified): whether evidence this process could not interpret, or restored but has not re-derived, could
-+    materially affect this target's answer at ``now``.  Its content cannot be read, so relevance is judged only from what is
-+    verified: the raw's receipt time (a claim cannot be timed later than receipt + the skew allowance it was derived under, or
-+    this kernel's, whichever is larger) and the source.  Such
-+    evidence is irrelevant only when that bound proves it either (a) superseded - the same source has verified evidence for this
-+    target established to be newer - or (b) expired under this property's longest TTL.  Unrelated targets are never affected."""
-+    now_us = to_us(now)
-+    newest: dict[str, int] = {}                     # source -> latest "earliest possible time" of its verified evidence that exists at now
++def newest_verified(rows: list[ObsRow], now_us: int) -> dict[str, int]:
++    """Per source, the latest earliest-possible time of its verified evidence for this target that is live in the projection
++    (latest interpretation, mapping approved, authorised) and has already happened at ``now``."""
++    newest: dict[str, int] = {}
 +    for r in rows:
-+        if r.verified and r.latest_interpretation and r.lo is not None and r.hi <= now_us:      # a report after ``now`` supersedes nothing
++        if r.verified and r.latest_interpretation and r.mapping_status == "approved" and Reason.TARGET_NOT_AUTHORIZED not in r.reasons \
++                and r.lo is not None and r.hi <= now_us:
 +            newest[r.source_id] = max(newest.get(r.source_id, r.lo), r.lo)
++    return newest
 +
-+    def relevant(source_id: str, received_us: int, skew_us: int = 0) -> bool:
-+        bound = received_us + max(max_future_skew_us, skew_us)
-+        return not (newest.get(source_id, -1) > bound or now_us - bound >= spec.max_ttl_seconds * 1_000_000)
 +
-+    unverified = any(not r.verified and r.latest_interpretation and relevant(r.source_id, r.received_at_us, r.skew_us) for r in rows)
-+    uninterpreted = False
-+    for seq in quarantined:
-+        received_us, source_id = conn.execute("SELECT at_us, source_id FROM ledger WHERE seq = ?", (seq,)).fetchone()
-+        if relevant(source_id, received_us):
-+            uninterpreted = True
-+            verified = conn.execute("SELECT verified FROM interpretation WHERE raw_seq = ? AND at_seq <= ? ORDER BY interp_id DESC LIMIT 1",
-+                                    (seq, upto_seq)).fetchone()
-+            unverified = unverified or (verified is not None and not verified[0])
-+    return uninterpreted, unverified
++def could_still_matter(received_us: int, skew_us: int, newest_verified_us: int | None, now_us: int, max_ttl_us: int) -> bool:
++    """Could a payload received at ``received_us``, whose claims cannot be timed later than ``received_us + skew_us``, still
++    change the answer at ``now``?  Not if its source's verified evidence is established newer, nor if it has expired."""
++    bound = received_us + skew_us
++    return not (newest_verified_us is not None and newest_verified_us > bound) and now_us - bound < max_ttl_us
++
++
++def unreadable_evidence(conn: sqlite3.Connection, spec: PropertySpec, resource_id: str, prop: str, rows: list[ObsRow], *,
++                        now: datetime, upto_seq: int, max_future_skew_us: int) -> tuple[tuple[int, ...], bool]:
++    """Payloads whose evidence about this target this process cannot read or vouch for, and that could still change the answer
++    at ``now``: (uninterpreted raw seqs, whether any such payload's derivation is unverified).
++
++    Which payloads.  Those from a source that, as of ``upto_seq``, has an approved mapping for this target, whose latest
++    interpretation is missing (the derivation never committed), quarantined (including received outside every validity period:
++    no approved meaning yet, pending the operator), under a mapping no longer approved, or restored from the ledger but not
++    re-derived (DERIVATION_UNVERIFIED).  Nothing else is ever blocked: payloads of a source no approved mapping relates to this
++    target (never mapped, or revoked without replacement) can affect no answer about it.
++
++    Which could still matter.  Their content cannot be read, so it is judged only from what is verified: the payload's receipt
++    time and the skew allowance (no claim can be timed later than receipt plus the larger of this kernel's allowance and the one
++    it was derived under).  Such a payload stops mattering only when that bound proves it (a) superseded - the same source has
++    verified evidence for this target, live in the projection (mapping approved, authorised, latest interpretation), already
++    happened at ``now`` and established newer - or (b) expired: even its latest possible time has outlived the longest TTL."""
++    now_us = to_us(now)
++    newest = newest_verified(rows, now_us)
++    readers: set[str] = set()                            # sources with a mapping approved now that targets this property
++    for mapping_id, spec_json in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
++        m = mapping_from_dict(json.loads(spec_json))
++        status = conn.execute("SELECT status FROM mapping_status WHERE mapping_id = ? AND at_seq <= ? ORDER BY at_seq DESC LIMIT 1",
++                              (mapping_id, upto_seq)).fetchone()
++        if (resource_id, prop) in m.targets and status and status[0] == "approved":
++            readers.add(m.source_id)
++    uninterpreted: list[int] = []
++    unverified = False
++    horizon = now_us - spec.max_ttl_seconds * 1_000_000
++    for sid in sorted(readers):
++        for seq, received_us, unread, not_verified, skew_us in conn.execute(
++                _UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us, "horizon": horizon}):
++            if not could_still_matter(received_us, skew_us, newest.get(sid), now_us, spec.max_ttl_seconds * 1_000_000):
++                continue
++            if unread:
++                uninterpreted.append(seq)
++            unverified = unverified or bool(not_verified)
++    return tuple(uninterpreted), unverified
++
++
++def _answer(p: StateProjection) -> tuple:
++    return p.status, p.estimate, p.value_range, p.supporting, p.conflicting, p.last_observed
 +
 +
 +def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int, max_future_skew_us: int = 0) -> StateProjection:
++    """Rule 8 and 9's blocking: uninterpreted or unverified evidence that could change the answer (``unreadable_evidence``), and,
++    as a second line, an answer that would differ without the observations restored from unverified records: then it rests on
++    them (their recorded times cannot be trusted to place them, so they are checked by what they do, not by when they claim)."""
      spec = load_property(conn, resource_id, prop, upto_seq)
      rows = load_rows(conn, resource_id, prop, upto_seq)
-     quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
+-    quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
 -    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined)
-+    uninterpreted, unverified = (False, False) if spec is None else \
-+        _blocking(conn, spec, rows, quarantined, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
-+    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
-+                              derivation_unverified=unverified, uninterpreted_relevant=uninterpreted)
++    quarantined, unverified = ((), False) if spec is None else \
++        unreadable_evidence(conn, spec, resource_id, prop, rows, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
++    answer = compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
++                                derivation_unverified=unverified, uninterpreted_relevant=bool(quarantined))
++    if not unverified and any(not r.verified and r.latest_interpretation for r in rows):
++        verified_only = compute_projection(resource_id, prop, spec, [r for r in rows if r.verified or not r.latest_interpretation], now=now,
++                                           upto_seq=upto_seq, quarantined_raw_seqs=quarantined, uninterpreted_relevant=bool(quarantined))
++        if _answer(verified_only) != _answer(answer):
++            answer = compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
++                                        derivation_unverified=True, uninterpreted_relevant=bool(quarantined))
++    return answer
 diff --git a/src/guppi/kernel/store.py b/src/guppi/kernel/store.py
 index 3c1c774..d0ffd9d 100644
 --- a/src/guppi/kernel/store.py

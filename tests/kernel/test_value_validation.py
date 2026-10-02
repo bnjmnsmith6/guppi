@@ -168,3 +168,53 @@ def test_what_was_validated_is_rebuilt_from_the_ledger(k, db_path):
     reopened = EvidenceKernel(db_path, clock, adapters)
     assert reopened.unverified_derivations() == [] and mode(reopened) == before
     assert mode(reopened.rebuild_into(":memory:")) == before
+
+
+# ------------------------------------------------------------------ regressions found by the independent review of round 4
+
+def test_an_unvalidated_value_and_an_uncorroborated_meaning_do_not_vouch_for_each_other(k):
+    approve(k, [case("cool", "cool"), case("heat", "heat")], source="m1")                    # 'off' never validated for m1
+    approve(k, [case("cool", "cool"), case("heat", "heat"), case("off", "off")], source="m2", requires_corroboration=True)
+    send(k, "m1", "off", 1)
+    send(k, "m2", "off", 2)
+    p = mode(k)
+    assert (p.estimate, p.agreeing_sources, p.actionable) == ("off", 2, False)
+
+
+def test_a_newest_code_nobody_gave_a_meaning_blocks_an_agreeing_answer_from_another_source(k):
+    approve(k, [case(1, "cool"), case(2, "heat")], source="m1", codes={"1": "cool", "2": "heat"})
+    approve(k, [case("cool", "cool"), case("heat", "heat")], source="m2")
+    send(k, "m2", "cool", 1)
+    send(k, "m1", 3, 2)                                                                       # e.g. a documented fault code nobody measured
+    p = mode(k)
+    assert (p.estimate, p.actionable) == ("cool", False) and Reason.VALUE_NOT_VALIDATED in p.uncertainties
+    send(k, "m1", 1, 3)
+    assert mode(k).actionable
+
+
+def test_target_names_must_stay_unambiguous_when_joined(k):
+    k.register_resource(ResourceSpec("dev", "hvac", "HVAC", {"hvac.mode": PropertySpec("enum", enum_values=MODES, max_ttl_seconds=60)}), actor="op")
+    with pytest.raises(GovernanceError, match="ambiguous when joined"):
+        k.propose_mapping(SourceMapping("m1", "1", "mode@1", {("dev.hvac", "mode"): TargetSpec({}), ("dev", "hvac.mode"): TargetSpec({})}), actor="op")
+
+
+def test_a_case_that_did_not_reproduce_validates_nothing(k):
+    with pytest.raises(ConformanceFailure):
+        approve(k, [case(1, "cool"), case(2, "heat")], codes={"1": "heat", "2": "heat"})       # code 1 decoded wrongly
+    coverage = k.events("mapping_approval_denied")[-1]["body"]["coverage"]["dev.hvac.mode"]
+    assert coverage["validated"] == ["2"] and coverage["cases"] == [1]
+
+
+class BigCodeAdapter(ModeAdapter):
+    def parse(self, payload):
+        return ParsedPayload([Claim("dev.hvac", "mode", 10 ** 5000, None, T0, "T0")])
+
+
+def test_a_value_too_large_to_encode_quarantines_the_payload_instead_of_failing_the_ingest(k):
+    """An adapter's value that cannot even be turned into text (a 5000-digit integer) is adapter misbehaviour: the payload is
+    quarantined, not left uninterpreted by an exception after its raw committed."""
+    from guppi.kernel.interpret import Candidate, interpret_payload
+    mapping = SourceMapping("m1", "1", "big@1", {("dev.hvac", "mode"): TargetSpec({}, codes={"1": "cool"})})
+    verdict = interpret_payload(b"x", source_registered=True, candidates=[Candidate(1, mapping, "pinned")], adapters={"big@1": BigCodeAdapter()},
+                                fingerprints={"big@1": "pinned"}, resources=k._resources(), received_us=0, max_future_skew_us=0)
+    assert verdict.reasons == (Reason.ADAPTER_ERROR,) and verdict.observations == ()

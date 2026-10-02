@@ -360,7 +360,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
     except Exception:
         return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
 
-    drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us, cand.validated) for c in claims)   # gate 6
+    try:                                                                         # gate 6
+        drafts = tuple(validate_claim(c, cand.mapping, resources, received_us, max_future_skew_us, cand.validated) for c in claims)
+    except Exception:
+        return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)    # e.g. a value too large to encode
     return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
 
 
@@ -409,6 +412,7 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
             continue
         received_us = to_us(case.received_at)
         got: list[tuple] = []
+        seen: list[tuple] = []                                           # (target, unit, reported value, validated key, canonical)
         for claim in claims:
             draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
             if Reason.TARGET_NOT_AUTHORIZED in draft.reasons:
@@ -419,11 +423,7 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
                 canonical = dec_value(draft.value_text)
                 got.append((draft.resource_id, draft.property, canonical, draft.time_basis.value, draft.observed_latest_us))
                 key = (claim.resource_id, claim.property)
-                exercised.setdefault(key, {}).setdefault(claim.unit or "", []).append(claim.value)
-                used_by.setdefault(key, set()).add(n)
-                if resources[claim.resource_id].properties[claim.property].value_type is not ValueType.NUMBER:
-                    validated.setdefault(key, set()).add(validated_key(claim.value, canonical, mapping.targets[key]))
-                    meanings.setdefault(key, set()).add(canonical)
+                seen.append((key, claim.unit or "", claim.value, validated_key(claim.value, canonical, mapping.targets[key]), canonical))
         want = [(e.resource_id, e.property, _canonical_expected(e.value),
                  TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
                  to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
@@ -431,6 +431,13 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
         key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
         if sorted(got, key=key) != sorted(want, key=key):
             failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
+            continue                                                     # a case that did not reproduce validates nothing
+        for target, unit, value, vkey, canonical in seen:
+            exercised.setdefault(target, {}).setdefault(unit, []).append(value)
+            used_by.setdefault(target, set()).add(n)
+            if resources[target[0]].properties[target[1]].value_type is not ValueType.NUMBER:
+                validated.setdefault(target, set()).add(vkey)
+                meanings.setdefault(target, set()).add(canonical)
     for (rid, prop), target in sorted(mapping.targets.items()):
         units = exercised.get((rid, prop))
         if units is None:
