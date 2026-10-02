@@ -79,23 +79,55 @@ def _configuration(adapter: Any) -> dict:
     return state
 
 
+_SOURCE_CHECKED: dict[tuple[type, str], bool] = {}        # (class, sha256 of a source text) -> that text is the class's loaded code
+
+
 def _defining_source(cls: type) -> str:
-    """The source text of the module that actually defined ``cls``: found through its own functions' globals, not by module
-    name, so that an older version loaded beside the current one (e.g. restored from retained source to verify history) is
-    identified by its own code rather than by whatever module now holds that name."""
-    namespace = next((getattr(v, "__func__", v).__globals__ for v in vars(cls).values()
-                      if isinstance(getattr(v, "__func__", v), types.FunctionType)), None)
+    """The source text of the module that actually defined ``cls``, checked against the code that is loaded.
+
+    The module is found through the class's own functions' globals, not by module name, so that an older version loaded beside
+    the current one (e.g. restored from retained source to verify history) is identified by its own code; a class without
+    functions of its own is identified by name only if that module holds this very class (else it raises).  The text is then
+    compiled (never executed) and every function the class defines must equal its loaded code: if the file was replaced after
+    the class was loaded, the instance cannot be identified (raises) and so is never run or used to verify anything.  Compared:
+    every function on the class that the module itself compiled from its file.  Not compared: methods generated without a file
+    (dataclass ``__init__``, ``__eq__`` ...), which derive from the class body, and functions of other modules attached to the
+    class (library helpers, or the runtime mutation ``adapter_identity`` already does not cover)."""
+    functions = [getattr(v, "__func__", v) for v in vars(cls).values() if isinstance(getattr(v, "__func__", v), types.FunctionType)]
+    namespace = next((f.__globals__ for f in functions if f.__code__.co_filename == f.__globals__.get("__file__")), None)
     module = sys.modules.get(cls.__module__)
+    if namespace is None:                                # no function of its own: only its module's name leads to its source,
+        held = module                                    # so that module must hold this very class (not a namesake version)
+        for part in cls.__qualname__.split("."):
+            held = getattr(held, part, None)
+        if held is not cls:
+            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
     if module is not None and (namespace is None or vars(module) is namespace):
-        return inspect.getsource(module)
-    path = namespace.get("__file__") if namespace is not None else None
-    if not path:
-        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-    with open(path, encoding="utf-8") as source:
-        lines = source.readlines()
-    if lines and not lines[-1].endswith("\n"):
-        lines[-1] += "\n"                                  # exactly as inspect.getsource reads a module's file
-    return "".join(lines)
+        source, path = inspect.getsource(module), getattr(module, "__file__", None)
+    else:
+        path = namespace.get("__file__") if namespace is not None else None
+        if not path:
+            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
+        with open(path, encoding="utf-8") as text:
+            lines = text.readlines()
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"                              # exactly as inspect.getsource reads a module's file
+        source = "".join(lines)
+    key = (cls, hashlib.sha256(source.encode("utf-8")).hexdigest())
+    if key not in _SOURCE_CHECKED:
+        own = vars(module) if namespace is None else namespace
+        loaded = [f.__code__ for f in functions if f.__globals__ is own and not f.__code__.co_filename.startswith("<")]
+        compiled: dict[str, types.CodeType] = {}
+        pending = [compile(source, path or "", "exec", dont_inherit=True)]          # as the import system compiles it
+        while pending:
+            for const in pending.pop().co_consts:
+                if isinstance(const, types.CodeType):
+                    compiled[const.co_qualname] = const
+                    pending.append(const)
+        _SOURCE_CHECKED[key] = all(compiled.get(code.co_qualname) == code for code in loaded)   # equality includes the file
+    if not _SOURCE_CHECKED[key]:
+        raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
+    return source
 
 
 def adapter_identity(adapter: Any) -> dict:

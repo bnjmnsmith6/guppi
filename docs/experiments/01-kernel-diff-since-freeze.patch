@@ -291,10 +291,10 @@ index 2fcafe5..aac2a38 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..f88cbb5 100644
+index 60e5a96..562ac24 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
-@@ -11,33 +11,123 @@ from __future__ import annotations
+@@ -11,33 +11,155 @@ from __future__ import annotations
  
  import hashlib
  import inspect
@@ -368,23 +368,55 @@ index 60e5a96..f88cbb5 100644
 +    return state
 +
 +
++_SOURCE_CHECKED: dict[tuple[type, str], bool] = {}        # (class, sha256 of a source text) -> that text is the class's loaded code
++
++
 +def _defining_source(cls: type) -> str:
-+    """The source text of the module that actually defined ``cls``: found through its own functions' globals, not by module
-+    name, so that an older version loaded beside the current one (e.g. restored from retained source to verify history) is
-+    identified by its own code rather than by whatever module now holds that name."""
-+    namespace = next((getattr(v, "__func__", v).__globals__ for v in vars(cls).values()
-+                      if isinstance(getattr(v, "__func__", v), types.FunctionType)), None)
++    """The source text of the module that actually defined ``cls``, checked against the code that is loaded.
++
++    The module is found through the class's own functions' globals, not by module name, so that an older version loaded beside
++    the current one (e.g. restored from retained source to verify history) is identified by its own code; a class without
++    functions of its own is identified by name only if that module holds this very class (else it raises).  The text is then
++    compiled (never executed) and every function the class defines must equal its loaded code: if the file was replaced after
++    the class was loaded, the instance cannot be identified (raises) and so is never run or used to verify anything.  Compared:
++    every function on the class that the module itself compiled from its file.  Not compared: methods generated without a file
++    (dataclass ``__init__``, ``__eq__`` ...), which derive from the class body, and functions of other modules attached to the
++    class (library helpers, or the runtime mutation ``adapter_identity`` already does not cover)."""
++    functions = [getattr(v, "__func__", v) for v in vars(cls).values() if isinstance(getattr(v, "__func__", v), types.FunctionType)]
++    namespace = next((f.__globals__ for f in functions if f.__code__.co_filename == f.__globals__.get("__file__")), None)
 +    module = sys.modules.get(cls.__module__)
++    if namespace is None:                                # no function of its own: only its module's name leads to its source,
++        held = module                                    # so that module must hold this very class (not a namesake version)
++        for part in cls.__qualname__.split("."):
++            held = getattr(held, part, None)
++        if held is not cls:
++            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
 +    if module is not None and (namespace is None or vars(module) is namespace):
-+        return inspect.getsource(module)
-+    path = namespace.get("__file__") if namespace is not None else None
-+    if not path:
-+        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
-+    with open(path, encoding="utf-8") as source:
-+        lines = source.readlines()
-+    if lines and not lines[-1].endswith("\n"):
-+        lines[-1] += "\n"                                  # exactly as inspect.getsource reads a module's file
-+    return "".join(lines)
++        source, path = inspect.getsource(module), getattr(module, "__file__", None)
++    else:
++        path = namespace.get("__file__") if namespace is not None else None
++        if not path:
++            raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
++        with open(path, encoding="utf-8") as text:
++            lines = text.readlines()
++        if lines and not lines[-1].endswith("\n"):
++            lines[-1] += "\n"                              # exactly as inspect.getsource reads a module's file
++        source = "".join(lines)
++    key = (cls, hashlib.sha256(source.encode("utf-8")).hexdigest())
++    if key not in _SOURCE_CHECKED:
++        own = vars(module) if namespace is None else namespace
++        loaded = [f.__code__ for f in functions if f.__globals__ is own and not f.__code__.co_filename.startswith("<")]
++        compiled: dict[str, types.CodeType] = {}
++        pending = [compile(source, path or "", "exec", dont_inherit=True)]          # as the import system compiles it
++        while pending:
++            for const in pending.pop().co_consts:
++                if isinstance(const, types.CodeType):
++                    compiled[const.co_qualname] = const
++                    pending.append(const)
++        _SOURCE_CHECKED[key] = all(compiled.get(code.co_qualname) == code for code in loaded)   # equality includes the file
++    if not _SOURCE_CHECKED[key]:
++        raise TypeError(f"the source of {cls.__module__} no longer matches the loaded code of {cls.__qualname__}")
++    return source
 +
 +
 +def adapter_identity(adapter: Any) -> dict:
@@ -424,7 +456,7 @@ index 60e5a96..f88cbb5 100644
  
  
  @dataclass(frozen=True)
-@@ -52,6 +142,12 @@ class ObservationDraft:
+@@ -52,6 +174,12 @@ class ObservationDraft:
      reasons: tuple[Reason, ...]
      ttl_seconds: int
      basis: Basis
@@ -437,7 +469,7 @@ index 60e5a96..f88cbb5 100644
  
  
  @dataclass(frozen=True)
-@@ -96,6 +192,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -96,6 +224,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
              reasons.append(Reason.VALUE_TYPE_MISMATCH)
              return reasons, None
          return reasons, value
@@ -453,7 +485,7 @@ index 60e5a96..f88cbb5 100644
      if not isinstance(value, str):
          reasons.append(Reason.VALUE_TYPE_MISMATCH)
          return reasons, None
-@@ -105,9 +210,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -105,9 +242,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
      return reasons, value
  
  
@@ -483,7 +515,7 @@ index 60e5a96..f88cbb5 100644
      reasons: list[Reason] = []
      target = mapping.targets.get((claim.resource_id, claim.property))
      resource = resources.get(claim.resource_id)
-@@ -116,18 +239,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -116,18 +271,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          reasons.append(Reason.TARGET_NOT_AUTHORIZED)
          target = spec = None
  
@@ -528,7 +560,7 @@ index 60e5a96..f88cbb5 100644
  
      canonical = None
      if spec is not None and target is not None:
-@@ -138,6 +279,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -138,6 +311,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
      if valid:
          value_text = enc_value(canonical)
          unit_out = spec.canonical_unit
@@ -540,7 +572,7 @@ index 60e5a96..f88cbb5 100644
      else:
          value_text = enc_value(claim.value)
          unit_out = claim.unit
-@@ -147,13 +293,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -147,13 +325,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          observed_at_us=observed_at_us, observed_at_raw=raw_time,
          quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
          ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
@@ -567,7 +599,7 @@ index 60e5a96..f88cbb5 100644
          if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
              return False
          if c.unit is not None and not isinstance(c.unit, str):
-@@ -162,13 +321,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+@@ -162,13 +353,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
              return False
          if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
              return False
@@ -584,7 +616,7 @@ index 60e5a96..f88cbb5 100644
                        received_us: int, max_future_skew_us: int) -> Verdict:
      """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
      if not source_registered:                                                    # gate 1
-@@ -176,20 +337,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -176,20 +369,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      if not candidates:                                                           # gate 2
          return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
  
@@ -609,7 +641,7 @@ index 60e5a96..f88cbb5 100644
      if not runnable:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
  
-@@ -200,12 +357,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -200,12 +389,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
              declared = adapter.declared_version(payload)
          except Exception:
              declared = None                                                      # a probe that raises matches nothing
@@ -626,7 +658,7 @@ index 60e5a96..f88cbb5 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -220,7 +380,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -220,7 +412,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      except Exception:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
  
@@ -638,7 +670,7 @@ index 60e5a96..f88cbb5 100644
      return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
  
  
-@@ -232,11 +395,28 @@ def _canonical_expected(value: Any) -> Any:
+@@ -232,11 +427,28 @@ def _canonical_expected(value: Any) -> Any:
  
  
  def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
@@ -669,7 +701,7 @@ index 60e5a96..f88cbb5 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -252,14 +432,64 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -252,14 +464,64 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
              continue
          received_us = to_us(case.received_at)
          got: list[tuple] = []

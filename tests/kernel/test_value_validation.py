@@ -33,6 +33,8 @@ class ModeAdapter:
     def parse(self, payload):
         kv = dict(part.split("=", 1) for part in payload.decode().split(";"))
         value = int(kv["mode"]) if kv["mode"].isdigit() else kv["mode"]
+        if "ago" in kv:                                       # no clock: "this happened <ago> seconds before you received it"
+            return ParsedPayload([Claim("dev.hvac", "mode", value, None, None, None, before_receipt=timedelta(seconds=int(kv["ago"])))])
         return ParsedPayload([Claim("dev.hvac", "mode", value, None, datetime.fromtimestamp(int(kv["t"]), tz=timezone.utc), kv["t"])])
 
 
@@ -218,3 +220,48 @@ def test_a_value_too_large_to_encode_quarantines_the_payload_instead_of_failing_
     verdict = interpret_payload(b"x", source_registered=True, candidates=[Candidate(1, mapping, "pinned")], adapters={"big@1": BigCodeAdapter()},
                                 fingerprints={"big@1": "pinned"}, resources=k._resources(), received_us=0, max_future_skew_us=0)
     assert verdict.reasons == (Reason.ADAPTER_ERROR,) and verdict.observations == ()
+
+
+def test_a_source_never_corroborates_itself(k):
+    """One device reports 'off' twice at overlapping (receipt-bounded) times: once as code 0, which the approval validated, and
+    once as code 9, which it did not.  The answer rests on that one source, and its own validated code does not vouch for its
+    unvalidated one: only another source can."""
+    mapping_id = k.propose_mapping(SourceMapping("m1", "1", "mode@1", {("dev.hvac", "mode"): TargetSpec({}, codes={"0": "off", "1": "cool", "2": "heat", "9": "off"})},
+                                                 max_delivery_delay_seconds=30), actor="op")
+    k.approve_mapping(mapping_id, actor="op", rationale="reference observations reproduced", cases=[case(1, "cool"), case(2, "heat"), case(0, "off")])
+    for code, seconds in ((0, 10), (9, 12)):
+        k._clock.set(T0 + timedelta(seconds=seconds))
+        k.ingest("m1", f"mode={code};ago=0".encode())
+    p = mode(k)
+    assert (p.status, p.estimate, len(p.supporting), p.agreeing_sources) == (Status.KNOWN, "off", 2, 1)
+    assert Reason.VALUE_NOT_VALIDATED in p.uncertainties and not p.actionable
+
+
+class PairAdapter:
+    """``a=<label>;b=<label>;t=<epoch seconds>``: two enum properties in one frame."""
+
+    def declared_version(self, payload):
+        return "1"
+
+    def parse(self, payload):
+        kv = dict(part.split("=", 1) for part in payload.decode().split(";"))
+        at = datetime.fromtimestamp(int(kv["t"]), tz=timezone.utc)
+        return ParsedPayload([Claim("dev.pair", p, kv[p], None, at, kv["t"]) for p in ("a", "b")])
+
+
+def test_what_was_validated_is_recorded_per_target(db_path):
+    """The cases validated 'x' and 'y' for target a, but only 'x' for target b: 'y' on b authorises nothing."""
+    kernel = EvidenceKernel(db_path, FakeClock(T0), {"pair@1": PairAdapter()})
+    kernel.register_resource(ResourceSpec("dev.pair", "pair", "pair", {
+        p: PropertySpec("enum", enum_values=("x", "y", "z"), consequential_values=("x",), max_ttl_seconds=60) for p in ("a", "b")}), actor="op")
+    kernel.register_source("p1", "pair source", actor="op")
+    cases = [ConformanceCase(f"a={a};b=x;t={int(T0.timestamp())}".encode(), T0, (ExpectedObservation("dev.pair", "a", a, T0),
+                                                                                ExpectedObservation("dev.pair", "b", "x", T0)), provenance="synthetic")
+             for a in ("x", "y")]
+    mapping_id = kernel.propose_mapping(SourceMapping("p1", "1", "pair@1", {("dev.pair", p): TargetSpec({}) for p in ("a", "b")}), actor="op")
+    kernel.approve_mapping(mapping_id, actor="op", rationale="reproduced", cases=cases)
+    kernel._clock.set(T0 + timedelta(seconds=1))
+    kernel.ingest("p1", f"a=y;b=y;t={int(kernel._clock.now.timestamp())}".encode())
+    a, b = (kernel.project("dev.pair", p, now=kernel._clock.now) for p in ("a", "b"))
+    assert (a.estimate, a.actionable, a.uncertainties) == ("y", True, ())
+    assert (b.estimate, b.actionable, b.uncertainties) == ("y", False, (Reason.VALUE_NOT_VALIDATED,))

@@ -305,6 +305,8 @@ def test_restoring_the_archived_version_verifies_its_history(upgraded, db_path, 
         assert k.install_archived_adapter(old) == next(v["fingerprint"] for v in k.adapter_versions() if v["identity"] == adapter_identity(old))
     assert k.unverified_derivations() == []
     assert all(v["waiting_derivations"] == 0 for v in k.adapter_versions())
+    entry = next(v for v in k.adapter_versions() if v["identity"] == adapter_identity(old))
+    assert (entry["installed"], entry["archived"]) == (False, True)
     before_revocation = next(e["seq"] for e in k.events("mapping_revoked")) - 1
     assert k.project(world.ids.zone, world.ids.temperature, now=T0, upto_seq=before_revocation).actionable   # verified history
     assert k.rebuild_into(":memory:").unverified_derivations() == []          # the rebuilt kernel keeps the archive
@@ -359,11 +361,12 @@ def test_a_version_that_still_probes_every_payload_is_needed_to_verify_new_histo
     assert (p.estimate, p.actionable) == (23, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
 
 
-def _row(at_s, *, verified=True, mapping_status="approved", reasons=(), latest=True):
+def _row(at_s, *, until_s=None, verified=True, mapping_status="approved", reasons=(), latest=True):
     from guppi.kernel.contract import Basis, Quality
     from guppi.kernel.project import ObsRow
     at_us = int(T0.timestamp() + at_s) * 1_000_000
-    return ObsRow(obs_id=1, source_id="s", value=22, quality=Quality.VALID, earliest_us=at_us, latest_us=at_us, received_at_us=at_us,
+    until_us = at_us if until_s is None else int(T0.timestamp() + until_s) * 1_000_000
+    return ObsRow(obs_id=1, source_id="s", value=22, quality=Quality.VALID, earliest_us=at_us, latest_us=until_us, received_at_us=until_us,
                   ttl_seconds=3600, basis=Basis.MEASURED, latest_interpretation=latest, mapping_status=mapping_status, verified=verified,
                   reasons=tuple(reasons))
 
@@ -372,6 +375,8 @@ def _row(at_s, *, verified=True, mapping_status="approved", reasons=(), latest=T
     (10, _row(400), 300, True),                  # the newer verified report has not happened yet at now: the unreadable one may be the answer
     (400, _row(400), 300, False),                # it has, and it is established newer than anything the old payload could say (T0 + 300 s)
     (400, _row(250), 300, True),                 # within the skew allowance: the old payload could still be the newer report
+    (400, _row(300), 300, True),                 # exactly at the bound: a hidden claim may be timed exactly there too
+    (400, _row(250, until_s=400), 300, True),    # a receipt-bounded report that may have happened before the bound proves nothing
     (400, _row(400), 7200, True),                # derived under a laxer allowance, the old payload could be timed up to 2 h after receipt
     (400, _row(400, verified=False), 300, True),                       # unverified evidence supersedes nothing
     (400, _row(400, mapping_status="revoked"), 300, True),             # nor does evidence the projection excludes
@@ -578,3 +583,121 @@ def test_an_unverified_derivation_made_under_a_laxer_allowance_matters_for_that_
     k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
     p = k.project(ids.zone, ids.setpoint, now=world.clock.now + timedelta(seconds=100))
     assert (p.estimate, p.actionable) == (23, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
+
+
+# ------------------------------------------------------------------ gaps found by the independent review of round 4
+
+def test_an_unverified_interpretation_superseded_by_a_verified_reinterpretation_blocks_nothing(world, db_path):
+    """The old zone-sensor version is missing, so its derivation is unverified, and it blocks while it is the latest word on its
+    payload.  Once the payload is explicitly reinterpreted under the current, installed version, the unverified record is
+    superseded history and blocks nothing."""
+    k, ids = world.kernel, world.ids
+    raw = world.s2("75.2", "F").raw_seq
+    k.install_adapter(ids.adapter2, ZoneSensorAdapter(zones={"upstairs": ids.zone, "loft": ids.zone}, property=ids.temperature))
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="adapter reconfigured")
+    revised = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    k.approve_mapping(revised, actor="operator", rationale="re-validated", cases=zone_sensor_cases(ids))
+    adapters = dict(k._adapters)
+    k.close()
+    k = EvidenceKernel(db_path, world.clock, adapters)
+    assert k.unverified_derivations() and not k.project(ids.zone, ids.temperature, now=world.clock.now).actionable
+    k.reinterpret([raw], actor="operator")
+    t = k.project(ids.zone, ids.temperature, now=world.clock.now)
+    assert (t.estimate, t.actionable, t.uncertainties) == (24, True, ())
+    assert k.unverified_derivations()                                           # still unverified, and still listed
+
+
+def test_a_source_whose_mapping_was_only_proposed_blocks_nothing(world):
+    """Its payloads are quarantined (no approved mapping), but no approved meaning ever related it to the target."""
+    k, ids = world.kernel, world.ids
+    world.s1()
+    k.register_source("tstat-new", "a thermostat being commissioned", actor="operator")
+    k.propose_mapping(SourceMapping("tstat-new", "1", ids.adapter1, thermostat_mapping(ids).targets), actor="operator")
+    assert k.ingest("tstat-new", thermostat_payload(world.clock.now, setpoint_c=30)).reasons == (Reason.NO_APPROVED_MAPPING,)
+    p = at(world, ids.setpoint)
+    assert (p.estimate, p.actionable, p.uncertainties, p.quarantined_raw_seqs) == (22, True, (), ())
+
+
+def _load_module(path, name, text):
+    import importlib.util
+    path.write_text(text)
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_identity_names_each_class_and_the_sha256_of_each_defining_modules_source(tmp_path):
+    import hashlib
+    import inspect
+    import sys
+    from guppi.kernel.interpret import module_sha256
+    import guppi.sources.zone_sensor as zone_sensor
+    plain = ZoneSensorAdapter(zones={"upstairs": "r1"})
+    text = inspect.getsource(zone_sensor)
+    assert adapter_identity(plain) == {"classes": [["guppi.sources.zone_sensor", "ZoneSensorAdapter"]],
+                                       "module_source_sha256": {"guppi.sources.zone_sensor": hashlib.sha256(text.encode()).hexdigest()},
+                                       "configuration": adapter_identity(plain)["configuration"]}
+    try:                                                    # the same classes and configuration, a different base-class module
+        sys.modules["guppi_test_base"] = _load_module(tmp_path / "b1.py", "guppi_test_base", CODE_BASE)
+        sys.modules["guppi_test_sub"] = _load_module(tmp_path / "s1.py", "guppi_test_sub", CODE_SUB)
+        first = sys.modules["guppi_test_sub"].Sub(zones={"upstairs": "r1"})
+        identity = adapter_identity(first)
+        sys.modules["guppi_test_base"] = _load_module(tmp_path / "b2.py", "guppi_test_base", CODE_BASE.replace("# v1", "# v2"))
+        sys.modules["guppi_test_sub"] = _load_module(tmp_path / "s2.py", "guppi_test_sub", CODE_SUB)
+        second = sys.modules["guppi_test_sub"].Sub(zones={"upstairs": "r1"})
+        assert identity["classes"] == adapter_identity(second)["classes"] == \
+            [["guppi_test_sub", "Sub"], ["guppi_test_base", "Base"], ["guppi.sources.zone_sensor", "ZoneSensorAdapter"]]
+        assert identity["module_source_sha256"]["guppi_test_sub"] == adapter_identity(second)["module_source_sha256"]["guppi_test_sub"]
+        assert identity["module_source_sha256"]["guppi_test_base"] == hashlib.sha256(CODE_BASE.encode()).hexdigest()
+        assert module_sha256(second) != __import__("hashlib").sha256(canon_json(identity)).hexdigest()
+        with pytest.raises(TypeError, match="cannot identify"):     # its module now holds another Sub: by name it would borrow that text
+            adapter_identity(first)
+    finally:
+        sys.modules.pop("guppi_test_base", None)
+        sys.modules.pop("guppi_test_sub", None)
+
+
+def mapping_pin(k, mapping_id):
+    return next(e["body"]["adapter_sha256"] for e in k.events("mapping_proposed") if e["seq"] == mapping_id)
+
+
+CODE_BASE = """from guppi.sources.zone_sensor import ZoneSensorAdapter
+
+
+class Base(ZoneSensorAdapter):
+    def parse(self, payload):
+        return ZoneSensorAdapter.parse(self, payload)          # v1
+"""
+CODE_SUB = """from guppi_test_base import Base
+
+
+class Sub(Base):
+    pass
+"""
+
+
+def test_an_adapter_whose_source_file_changed_after_it_was_loaded_is_never_run(world, tmp_path):
+    """The file on disk is no longer the code that runs, so the instance's identity cannot be established: it is not run under
+    the approval its code earned (ADAPTER_CODE_CHANGED), and cannot be proposed or archived."""
+    from guppi.kernel import GovernanceError
+    from guppi.kernel.interpret import module_sha256
+    from synthetic import zone_sensor_mapping as zsm
+    k, ids, path = world.kernel, world.ids, tmp_path / "drifting.py"
+    adapter = _load_module(path, "guppi_test_drifting", CODE_V1).CodeVersionedAdapter(zones={"upstairs": ids.zone}, property=ids.temperature)
+    k.install_adapter("drifting", adapter)
+    k.register_source("s5", "a zone sensor", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping("s5", "1", "drifting", zsm(ids).targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="reproduced", cases=zone_sensor_cases(ids))
+    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == ()
+    path.write_text(CODE_V1.replace("# version 1", "# version 1, a comment edited in place"))
+    assert module_sha256(adapter) != mapping_pin(k, mapping_id)               # the same code, but not the text that was approved
+    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == (Reason.ADAPTER_CODE_CHANGED,)
+    path.write_text(CODE_V1.replace("ZoneSensorAdapter.parse(self, payload)", "ZoneSensorAdapter.parse(self, payload.upper())"))
+    with pytest.raises(TypeError, match="no longer matches the loaded code"):
+        module_sha256(adapter)
+    assert k.ingest("s5", zone_line(world.clock.now, "75.2", "F")).reasons == (Reason.ADAPTER_CODE_CHANGED,)
+    with pytest.raises(GovernanceError, match="cannot fingerprint"):
+        k.install_archived_adapter(adapter)
+    path.write_text(CODE_V1)
+    assert module_sha256(adapter) == mapping_pin(k, mapping_id)               # text and code agree again

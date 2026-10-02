@@ -98,7 +98,12 @@ def _kernel_trees():
 
 
 def test_the_kernel_imports_no_source_and_no_dynamic_code():
+    """No import of a source, no dynamic import, and nothing that runs code it built.  One exception, by name: adapter identity
+    (``interpret._defining_source``) compiles a module's text to compare it with the code that is loaded, and nothing in the
+    kernel can run a code object (no exec/eval, no function or code construction)."""
+    compiles = []
     for name, tree in _kernel_trees():
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 module = ("." * node.level) + (node.module or "")
@@ -107,9 +112,17 @@ def test_the_kernel_imports_no_source_and_no_dynamic_code():
             elif isinstance(node, ast.Import):
                 assert not any(a.name.split(".")[0] in ("importlib", "guppi") and "sources" in a.name or a.name == "importlib" for a in node.names), name
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                assert node.func.id not in ("__import__", "exec", "eval", "compile"), f"{name} calls {node.func.id}"
-            elif isinstance(node, ast.Attribute):
+                assert node.func.id not in ("__import__", "exec", "eval", "FunctionType", "CodeType"), f"{name} calls {node.func.id}"
+                if node.func.id == "compile":
+                    scope = node
+                    while not isinstance(scope, ast.FunctionDef):
+                        scope = parents[scope]
+                    compiles.append((name, scope.name))
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                assert node.func.attr not in ("FunctionType", "CodeType", "MethodType"), f"{name} calls .{node.func.attr}"
+            if isinstance(node, ast.Attribute):
                 assert node.attr != "import_module", name
+    assert compiles == [("interpret.py", "_defining_source")]
 
 
 def _source_tokens() -> set[str]:

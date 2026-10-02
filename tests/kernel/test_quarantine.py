@@ -431,9 +431,15 @@ def test_slotted_configuration_is_part_of_the_identity():
     assert module_sha256(FrozenZoneAdapter((("upstairs", "r1"),))) != module_sha256(FrozenZoneAdapter((("upstairs", "r2"),)))
 
 
+class PlainZoneAdapter(ZoneSensorAdapter):
+    pass
+
+
+class Tuned(ZoneSensorAdapter):
+    pass
+
+
 def test_a_different_class_from_the_same_module_is_a_different_adapter():
-    class PlainZoneAdapter(ZoneSensorAdapter):
-        pass
     assert module_sha256(PlainZoneAdapter(zones={"upstairs": "r1"})) != module_sha256(SwappedZoneAdapter(zones={"upstairs": "r1"}))
 
 
@@ -446,8 +452,6 @@ def test_the_order_and_types_of_configuration_matter():
 
 
 def test_exact_and_set_valued_configuration_can_be_fingerprinted_but_unknown_objects_cannot():
-    class Tuned(ZoneSensorAdapter):
-        pass
     exact = Tuned(zones={"upstairs": "r"})
     exact.scale, exact.ignored = Fraction(1, 2), {"attic", "loft"}
     assert module_sha256(exact)

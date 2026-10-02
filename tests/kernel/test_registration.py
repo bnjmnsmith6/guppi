@@ -312,3 +312,13 @@ def test_a_decoder_that_always_reports_one_boolean_state_is_refused(world):
     with pytest.raises(ConformanceFailure, match=f"coverage: {ids.zone}.{ids.fan_on} is boolean and state true is not exercised"):
         k.approve_mapping(mapping_id, actor="operator", rationale="only the fan-off case", cases=[thermostat_case(ids)])
     assert k.mapping_status(mapping_id) == "proposed"
+
+
+def test_the_false_state_of_a_boolean_needs_evidence_of_its_own(world):
+    """The mirror case: evidence only of the fan running does not validate 'not running'."""
+    k, ids = world.kernel, world.ids
+    k.register_source("tstat-2", "a second thermostat", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping("tstat-2", "1", ids.adapter1, thermostat_mapping(ids).targets), actor="operator")
+    with pytest.raises(ConformanceFailure, match=f"coverage: {ids.zone}.{ids.fan_on} is boolean and state false is not exercised"):
+        k.approve_mapping(mapping_id, actor="operator", rationale="only the fan-running case", cases=thermostat_cases(ids)[1:])
+    assert k.mapping_status(mapping_id) == "proposed"
