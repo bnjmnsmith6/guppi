@@ -4,8 +4,8 @@
 done. The central-change ledger below records every kernel change since the freeze:
 - #1 fixed a defect (F3);
 - #2 and #3 were the reviewer-approved F1 and F2 changes;
-- #4 and #5 are the two corrections an independent review required, with rows 6 and 7 for defects in them found by an
-  adversarial review of the implementation.
+- #4 and #5 are the two corrections an independent review required. Rows 6 to 8 record defects in them found by an
+  adversarial review of the implementation; row 8 completes #5 (reconciliation at every open).
 
 Each round has its own section below, newest first; earlier rounds are kept as written, with corrections marked.
 The sections up to and including "Environment" were committed at the kernel freeze, *before* any of the unfamiliar source's
@@ -77,10 +77,11 @@ Every change to `src/guppi/kernel/` after the freeze must appear here with its r
 | 1 | `3ca54e0` (`CENTRAL CHANGE #1`) | `src/guppi/kernel/project.py` | **Finding F3.** Batched payloads (one CW-3 frame carries up to 8 samples) exposed a defect in the projection rule: every invalid observation was ordered by *receipt* time, so one bad early sample in a batch outranked the valid samples taken after it and the target read INVALID until the next frame. Not detectable with single-claim payloads. No adapter-side workaround exists (an adapter must not make trust decisions or drop invalid evidence). Fix: an observation is placed at the instant it claims unless its *timestamp* is the defect (missing / zone-less / ahead of receipt). |
 | 2 | `293de46` (`CENTRAL CHANGE #2`, F1) | `src/guppi/kernel/__init__.py`, `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Finding F1, approved fix.** The frozen contract could express an event time only as an instant on the source's clock, so a clockless CW-3 frame was unusable. Added: a receipt-relative claim (`Claim.before_receipt`), a per-mapping `max_delivery_delay_seconds`, an event-time *interval* per observation with an explicit `time_basis` (device_clock / receipt_bounded / none), kept separate from `received_at_us`; the projection reasons over intervals (order only where established, freshness fresh / expired / uncertain, `uncertainties`, `observed_window`, `actionable`). Store schema version 1 -> 2. Not expressible outside the kernel: the receipt instant is kernel-trusted and adapters never see it. |
 | 3 | `a7fe532` (`CENTRAL CHANGE #3`, F2) | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Finding F2, approved first step.** The frozen contract could not say that a field's meaning is unconfirmed, could not hold two meanings for one schema version over different periods, did not record what an approval rested on, and kept only the interpreted value. Added: the value and unit as reported beside the interpretation; `SourceMapping.revision` (unique per source and schema version) and a receipt-time validity period (gate `OUTSIDE_MAPPING_VALIDITY`; approval refused only for *overlapping* periods; `reinterpret` refused outside the period); required per-case provenance, recorded in approval and denial events; `TargetSpec.requires_corroboration` -> `MEANING_UNCORROBORATED`, which blocks `actionable` unless an agreeing source without the mark supports the answer; conformance judges only what a mapping authorises and refuses a case that expects nothing. Store schema 2 -> 3. **None of this detects a silent change of meaning** (see F2). |
-| 4 | `CENTRAL CHANGE #4` (review finding 1) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py` | **Approval with partial evidence.** A three-target mapping was approved on evidence for one target: conformance checked each case, never that the cases cover the mapping. Now every allow-listed target, and every accepted unit of a numeric target, must be exercised by a reproduced independently known value (a numeric unit not only at zero); gaps are conformance failures, recorded in the denial. Approval and denial events carry a coverage map. An adapter's pinned identity now includes its configuration, so a re-routed instance cannot inherit an approval its evidence never covered. |
-| 5 | `CENTRAL CHANGE #5` (review finding 2) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Derived state authoritative after a restart.** An observation edited in the file was served as KNOWN and actionable after reopening, while the ledger verified. Now nothing derived is persisted: derived tables are per-connection (TEMP) and rebuilt at every open from `derivation` records (the full content of each derivation, appended in the same transaction). Opening refuses a file that fails `integrity_check`, whose schema differs from the installed one, or whose chain is broken, and refuses malformed or misplaced records. A running kernel refuses to write after a foreign append, and re-checks raw bytes it reads back. `rebuild_into` re-derives every record from the evidence (recorded adapter fingerprints and skew make it faithful) and is all-or-nothing. Projections surface received-but-uninterpreted payloads. Store schema 3 -> 4. |
-| 6 | `CENTRAL CHANGE #5, review fixes` | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Defects in #4/#5 found by the adversarial implementation review.** A second kernel on one file answered from derived state frozen at open while claiming the newer horizon (now: verified catch-up before every read, and a kernel that has seen another writer only reads); the schema check's ANALYZE exemption matched any object named like `sqlite_stat*` (now: the four statistics tables, by exact name); a raw rewritten with recomputed hashes passed read-back (now: the successor's link is checked); reconciliation could not use an older adapter version (now: `archived_adapters`, by fingerprint); `repr()` made untyped invalid values unreproducible (now: canonical JSON or a type name); text SQLite cannot store crashed derivation after the raw committed (now: ADAPTER_ERROR / no declared version); rule 8 counted superseded observations, hiding a payload reinterpreted into quarantine. |
-| 7 | `CENTRAL CHANGE #4, review fixes` | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py` | **Defects in #4 found by the implementation review.** A unit that converts with an offset was approved on one reading (a wrong Fahrenheit conversion passed), and the zero rule refused a valid 0 F reference (now: an offset unit needs two distinct values, a scaled unit one non-zero value). The adapter identity missed the class (a different class from the same module inherited the approval), inherited code, slot-held configuration and order (now: class, every module in the hierarchy, all instance attributes, typed and ordered; unencodable configuration is refused). An adapter that changed its own state while being exercised was approved and then quarantined everything (now: denied). |
+| 4 | `67107de` (`CENTRAL CHANGE #4`, review finding 1) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py` | **Approval with partial evidence.** A three-target mapping was approved on evidence for one target: conformance checked each case, never that the cases cover the mapping. Now every allow-listed target, and every accepted unit of a numeric target, must be exercised by a reproduced independently known value (a numeric unit not only at zero); gaps are conformance failures, recorded in the denial. Approval and denial events carry a coverage map. An adapter's pinned identity now includes its configuration, so a re-routed instance cannot inherit an approval its evidence never covered. |
+| 5 | `140bafe` (`CENTRAL CHANGE #5`, review finding 2) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Derived state authoritative after a restart.** An observation edited in the file was served as KNOWN and actionable after reopening, while the ledger verified. Now derived tables are per-connection (TEMP), never persisted as tables, and restored at every open from `derivation` records (the full content of each derivation, appended in the same transaction; these records are persisted derived content, see row 8). Opening refuses a file that fails `integrity_check`, whose schema differs from the installed one, or whose chain is broken, and refuses malformed or misplaced records. A running kernel refuses to write after a foreign append, and re-checks raw bytes it reads back. `rebuild_into` re-derives every record from the evidence (recorded adapter fingerprints and skew make it faithful) and is all-or-nothing. Projections surface received-but-uninterpreted payloads. Store schema 3 -> 4. *[Not sufficient on its own: see row 8.]* |
+| 6 | `1bd3176` (`CENTRAL CHANGE #5`, review fixes) | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Defects in #4/#5 found by the adversarial implementation review.** A second kernel on one file answered from derived state frozen at open while claiming the newer horizon (now: verified catch-up before every read, and a kernel that has seen another writer only reads); the schema check's ANALYZE exemption matched any object named like `sqlite_stat*` (now: the four statistics tables, by exact name); a raw rewritten with recomputed hashes passed read-back (now: the successor's link is checked *[bypassable; replaced in row 8]*); reconciliation could not use an older adapter version (now: `archived_adapters`, by fingerprint); `repr()` made untyped invalid values unreproducible (now: canonical JSON or a type name); text SQLite cannot store crashed derivation after the raw committed (now: ADAPTER_ERROR / no declared version); rule 8 counted superseded observations, hiding a payload reinterpreted into quarantine. |
+| 7 | `03d6d92` (`CENTRAL CHANGE #4`, review fixes) | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py` | **Defects in #4 found by the implementation review.** A unit that converts with an offset was approved on one reading (a wrong Fahrenheit conversion passed), and the zero rule refused a valid 0 F reference (now: an offset unit needs two distinct values, a scaled unit one non-zero value). The adapter identity missed the class (a different class from the same module inherited the approval), inherited code, slot-held configuration and order (now: class, every module in the hierarchy, all instance attributes, typed and ordered; unencodable configuration is refused). An adapter that changed its own state while being exercised was approved and then quarantined everything (now: denied). |
+| 8 | `3e6387c` (`CENTRAL CHANGE #5`, completed: reconciliation at open) | `src/guppi/kernel/contract.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **#5 did not meet finding 2.** Two reviewers reproduced the reviewer's attack one level down: edit the value inside its derivation record, recompute the unkeyed chain, reopen, and the false value was KNOWN and actionable again, because open restored records verbatim and only the opt-in `rebuild_into` re-derived them. Now every open re-derives each restored derivation from its raw payload, with the governance in force at its own event, and requires equality (a mismatch refuses the open). One whose adapter is not installed stays unverified, and projections resting on it carry the new uncertainty `DERIVATION_UNVERIFIED`, which blocks `actionable`; `install_adapter` reconciles it (a mismatch stops the kernel). Also: a derivation that reproduces only under its record's (unauthenticated) skew setting stays unverified; restored rows must name their event, raw, the raw's source and receipt time, and a mapping of that source (no backdating, no misattribution); read-back compares with the row hash verified at open; `store.append` checks the row is there afterwards. Not expressible outside the kernel: verification state is part of what a projection may claim. |
 
 
 ---
@@ -98,7 +99,18 @@ Before writing code, the design for both corrections went to an adversarial crit
 different lens. Several objections were reproduced in scratch experiments and changed the design (see correction 2).
 
 After implementation, a second panel reviewed the code and a skeptic tried to refute each finding. Its outcome is in "Review of
-the implementation" below.
+the implementation" below. Its most important result: correction 2 as first committed (`140bafe`) was not enough. The
+reviewer's attack still worked through the ledger's own derivation records, and `3e6387c` completes the correction by
+reconciling at every open.
+
+**In one paragraph.**
+- **Correction 1.** A mapping is approved only when independent evidence covers every target and every accepted unit it
+  authorises.
+- **Correction 2.** After a restart, a derived value is actionable only once this process has re-derived it from the raw
+  evidence. Until then it is shown but marked `DERIVATION_UNVERIFIED`, and a derivation that does not reproduce refuses the
+  open.
+- **Proposals.** Items 3 and 4 are proposals with acceptance tests; nothing was built for them.
+- **Further reading.** The focused test report and the remaining decisions close this round's section.
 
 ## Correction 1: approval requires conformance coverage of every target (CENTRAL CHANGE #4, `67107de`)
 
@@ -180,39 +192,70 @@ CW-3 tests check that nothing is lost and nothing is trusted. End to end, the 94
   Numeric units already need two distinct values when they convert with an offset; a purely scaled unit is validated at one
   non-zero point. That assumes the true relation has no offset; requiring two points everywhere is part of the same decision.
 
-## Correction 2: derived state cannot become authoritative after a restart (CENTRAL CHANGE #5, `140bafe`)
+## Correction 2: derived state cannot become authoritative after a restart (CENTRAL CHANGE #5, `140bafe`; completed in `3e6387c`)
+
+**The rule.** After a restart, a derived value is actionable only if this process has re-derived it from the raw evidence.
+Anything restored that has not been re-derived yet is shown, marked `DERIVATION_UNVERIFIED`, and authorises nothing. A restored
+derivation that does not reproduce refuses the open.
 
 **Mechanism.**
 - **Only the ledger is persisted.** Resources, sources, mappings and their status, interpretations and observations are
-  per-connection `TEMP` tables. They are never written to the file, other connections and processes cannot see them, and
-  every open rebuilds them.
+  per-connection `TEMP` tables. They are never written to the file as tables, and other connections and processes cannot see
+  them.
 - **Every derivation is recorded in the ledger.** An ingest or a reinterpret appends, in the same transaction, a `derivation`
   record with:
   - the full content of what was derived;
   - the adapter fingerprints the gates saw;
   - the skew setting.
 
-  Opening restores derived tables from these records, so it needs no adapter code. Observation ids are identical across
-  restarts.
+  These records *are* persisted derived content, protected only as well as the rest of the ledger. So they are not trusted as
+  restored.
 - **Opening refuses a file it cannot trust** (`LedgerTampered`, listing every problem). That covers a file:
   - that fails `PRAGMA integrity_check`, e.g. an index that disagrees with its table, which the critique reproduced;
   - whose schema differs from what the kernel installs, e.g. a dropped append-only trigger, or an extra trigger that would
-    fire on the kernel's own writes; `ANALYZE` statistics are ignored;
+    fire on the kernel's own writes; only `ANALYZE`'s statistics tables are ignored, by exact name;
   - whose hash chain is broken.
+- **Opening restores, then checks everything it can without adapter code** (`DerivedStateMismatch` otherwise). A record must:
+  - directly follow the payload or reinterpretation it derives;
+  - cover exactly that event's raws;
+  - be well formed, gate inputs included;
+  - name, in every restored row, its event, its raw, the raw's source and receipt time, and a mapping proposed for that
+    source before the event.
 
-  It also refuses (`DerivedStateMismatch`) a derivation record that does not directly follow the payload or reinterpretation
-  it derives, does not cover exactly its raws, is malformed, or is missing for a reinterpretation.
+  A forger therefore cannot backdate a derivation into an earlier knowledge horizon or attribute it to another source, even
+  where it cannot yet be re-derived.
+- **Opening reconciles.** Each restored derivation whose adapters are installed is re-derived from its raw payload and must
+  equal its record. Re-derivation uses:
+  - the governance in force at the derivation's own event: mappings, their status, resources and source registration are read
+    as of that ledger position, so a mapping revoked since is still applied to what it derived;
+  - the adapters that ran, matched by fingerprint;
+  - the record's gate inputs.
+
+  A mismatch refuses the open. A derivation whose adapter is not installed stays restored but unverified. Any projection
+  resting on it carries `DERIVATION_UNVERIFIED`, which blocks `actionable`. "Resting on it" means an observation of the target,
+  or a surfaced quarantine, since a false quarantine record could be hiding a reading. `unverified_derivations()` lists what is
+  pending.
+- **Installing an adapter reconciles** what it can now re-derive. A derivation that does not reproduce raises, and the kernel
+  then refuses to answer or write: its ledger holds a false record.
+- **Gate inputs are not trusted to admit anything.**
+  - A record's skew setting is unauthenticated. A derivation that reproduces only under the record's setting, and would be
+    decided differently under the kernel's own, stays unverified.
+  - A record claiming an adapter was absent or changed reproduces without running code. Such a forgery can suppress a reading,
+    never invent a value, and the suppressed payload is surfaced by rule 8 (pinned, see limits).
 - **While the kernel runs:**
   - it refuses to write if anyone else appended to the ledger since its last write;
-  - it re-checks the hash of raw bytes it reads back for reinterpretation;
+  - before every read it catches up with rows another connection appended, verifying and reconciling each, and from then on
+    only reads;
+  - raw bytes it reads back are compared with the row hash it verified when it opened the file or wrote the row, not with the
+    file's own digests, which a forger can recompute;
+  - an append that a trigger planted after open silently discards is noticed;
   - another process cannot reach the governance tables the kernel derives with, so it cannot launder a false derivation into
     a genuine record. The critique reproduced exactly that attack against the earlier digest design.
-- **`rebuild_into` reconciles.** It re-derives every recorded derivation from the raw evidence with the installed adapters and
-  requires each to equal its record.
-  - It reproduces gate decisions from the recorded fingerprints and skew. A history in which the kernel restarted before its
-    adapters were installed now reconciles; before, it could not be rebuilt faithfully.
+- **`rebuild_into` is the same reconciliation into a fresh database, with every derivation required to reproduce.**
+  - It copies only rows this kernel verified.
+  - It accepts older adapter versions by fingerprint (`archived_adapters`).
   - It is all-or-nothing: on any problem it lists every one, keeps nothing, and removes a target file it created.
-  - `rebuild_into(':memory:')` is a dry-run reconciliation.
+  - `rebuild_into(':memory:')` is a dry run.
 - **Projections surface payloads received but never interpreted** (a derivation that did not commit) under the existing
   quarantine reason, so the remaining older answer is not silently the newest word. Whether such payloads should also block
   `actionable` is **a decision for you**. Today only the reason is added.
@@ -220,52 +263,88 @@ CW-3 tests check that nothing is lost and nothing is trusted. End to end, the 94
   it shadowed the ledger's and silently disabled tail-truncation detection. It is now read as `main.sqlite_sequence`, and
   mutant M78 guards it.
 
-**Why this design and not the first one.** The first design kept derived tables on disk with digests in the ledger and
-verified them at open. The critique broke it, with reproductions, in four ways:
-- the kernel's own records could launder tampering done while it ran;
-- index corruption passed every table-level check;
-- autoincrement-id tricks made recovery impossible;
-- recovery needed every historical adapter version.
+**How the design got here.**
+- **Digests in the ledger, rejected.** The first design kept derived tables on disk, with digests in the ledger, and verified
+  them at open. The design critique broke it, with reproductions, in four ways:
+  - the kernel's own records could launder tampering done while it ran;
+  - index corruption passed every table-level check;
+  - autoincrement-id tricks made recovery impossible;
+  - recovery needed every historical adapter version.
+- **Records without reconciliation at open (`140bafe`), not enough.** The second design stored full derivation content and
+  restored it at open. The implementation review then showed that the reviewer's attack still worked one level down:
+  1. edit the value inside its derivation record;
+  2. recompute the unkeyed chain;
+  3. reopen.
 
-Storing the full derivation content and keeping derived state out of the file removes the first, third and fourth by
-construction. The integrity check covers the second for the one table still on disk, the ledger.
+  The false value came back KNOWN and actionable. Re-deriving was available only on request.
+- **Reconciliation at every open (`3e6387c`).** This closes that attack. Re-deriving needs the adapter, and adapters are often
+  installed after construction. "Unverified until re-derived" is what keeps a missing adapter from either refusing the file or
+  trusting it.
 
-**Tests** (`tests/kernel/test_startup_integrity.py`, 50 cases after the review fixes, plus changes in `test_replay`, `test_store`, `test_invariants`):
-- the reviewer's attack finds nothing to edit, and the truth survives a restart;
-- editing the recorded derivation instead is refused;
-- a dropped trigger, an extra trigger and an index corruption are each refused;
-- misplaced, missing and malformed records are refused;
-- `ANALYZE` is harmless;
-- other connections cannot see derived tables;
-- a foreign append stops the next write;
-- swapped raw bytes are refused on read-back;
-- the restart-before-install and changed-skew histories reconcile;
-- a rebuild with changed adapter code fails loudly and leaves no file;
-- derived state rebuilt at open equals what was derived, with no adapters installed;
-- a crashed derivation stays visible through a rebuild until an explicit reinterpret.
+**Tests** (`tests/kernel/test_startup_integrity.py`, 94 cases, plus changes in `test_replay`, `test_store`, `test_invariants`):
+- **The reviewer's attack.**
+  - Its literal form finds nothing to edit, and the truth survives a restart.
+  - Carried into the ledger with the chain recomputed, it is refused at open.
+  - Without the adapter it is served only as unverified, and installing the adapter stops the kernel.
+- **Forged records.**
+  - A forged appended derivation is refused at open.
+  - 11 kinds of record inconsistent with the evidence it names are refused with no adapter installed.
+- **Unverified state.**
+  - A genuine history reopened without adapters is not actionable, then is verified once they are installed.
+  - Derived state restored at open equals what was derived, actionability included, once reconciled; tested on a history with
+    every status, every quarantine, a supersession and a revocation.
+  - An unverified quarantine blocks action.
+  - A reading admitted only under a laxer skew setting is not actionable for a stricter kernel.
+- **The file itself.**
+  - A dropped trigger, an extra trigger (including the `sqlite_stat`-named ones) and an index corruption are each refused.
+  - `ANALYZE` is harmless.
+  - A trigger planted after open that swallows appends is caught.
+- **While the kernel runs.**
+  - Other connections cannot see derived tables.
+  - A foreign append stops the next write.
+  - A reader follows the writer, reconciles what it follows, and stops at a false record.
+  - A raw rewritten with its own hashes, its successor's link, or the whole chain to the tail recomputed is refused on
+    read-back.
+  - A rebuild copies only rows the kernel verified.
+- **Histories that must still reconcile.**
+  - A restart before the adapters were installed.
+  - A different skew setting.
+  - Older adapter versions supplied by fingerprint.
+  - Opaque adapter values, recorded deterministically.
+  - A rebuild with changed adapter code fails loudly and leaves no file.
+- **Crashes.** A crashed derivation stays visible through a rebuild until an explicit reinterpret.
 
-**Costs.**
-- **Ledger size.** Two ledger rows per ingest. Derivation records are about 91 % of the ledger's bytes in the CW-3 history
-  (288 KB of 316 KB). 5,000 thermostat ingests make a 10.6 MB file.
-- **Time and memory.** At 5,000 ingests, opening takes about 0.6 s and a full reconciliation about 4.3 s (measured under load).
-  All derived state is in memory.
+**Costs** (measured at 5,000 ingests = 10,007 ledger rows, 10.6 MB, on this 4-CPU container):
+
+| Operation | Time |
+|---|---:|
+| open without adapters (restore and structural checks; 5,000 derivations left unverified) | 0.8 s |
+| installing the two adapters (reconciles all 5,000) | 3.1 s |
+| open with adapters (restore + reconcile) | 3.4 s |
+| `rebuild_into(':memory:')` | 3.4 s |
+
+- **Ledger size.** Two rows per ingest. Derivation records are about 91 % of the ledger's bytes in the CW-3 history (288 KB of
+  316 KB).
+- **Memory.** All derived state is in memory, plus one remembered row hash per ledger row.
 - **Schema.** Schema version 3 -> 4; older files are refused, not migrated.
 
 **Limits that remain (finding 2).**
-- **The ledger is not authenticated.** Whoever can write the file can append rows that verify.
-  - A forged but well-formed appended derivation of a genuine payload passes open; only reconciliation catches it
-    (`test_LIMIT_a_forged_but_well_formed_appended_derivation_passes_open_and_is_caught_only_by_reconciliation`).
-  - A forged payload is caught by nothing in the file.
-  - Deleting the tail together with lowering `sqlite_sequence` is undetectable. Round 1's claim that the chain detects tail
+- **The ledger is not authenticated.** Whoever can write the file can:
+  - append a forged *payload* and derive it honestly, or rewrite a payload together with its record and recompute the chain.
+    That is forged evidence, and nothing in the file can tell
+    (`test_LIMIT_a_forged_payload_appended_with_write_access_is_evidence_like_any_other`);
+  - suppress a genuine reading with a record claiming its adapter was absent. It reproduces, and the projection surfaces the
+    payload as quarantined, but nothing blocks action (`test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries`);
+  - delete the tail together with lowering `sqlite_sequence`, undetectably. Round 1's claim that the chain detects tail
     deletion holds only against a naive delete.
-  - Closing these needs a key or a head hash anchored outside the file. **Decision for you**; not started.
-- **Reconciliation needs the same adapters that ran.** For every adapter that actually ran, it needs the same code and
-  configuration (the same fingerprint). An adapter upgraded in place under the same reference makes older records
-  unreproducible. They are reported, not hidden. Opening needs no adapters at all.
-- **One writer.** A kernel that finds rows it did not write refuses to write. Before every read, it catches up with them, verifying
-  each, so another kernel on the same file follows the writer. Two kernels writing in turn are not supported.
-- **Memory.** Derived state is bounded by memory. A persisted, verified snapshot (checkpoint) is the obvious next step at
-  scale.
+
+  Closing these needs a key or a head hash anchored outside the file. **Decision for you**; not started.
+- **Verification needs the adapters that ran.** Each one needs the same code and configuration (the same fingerprint). An
+  adapter upgraded in place under the same reference leaves older derivations unverified at open, and not actionable, until
+  the older version is supplied (`rebuild_into(..., archived_adapters=...)`). That is visible, never silent.
+- **One writer.** Readers each reconcile their own copy of the derived state.
+- **Cost.** Reconciliation at open is linear in the ledger. A persisted, authenticated checkpoint is the obvious next step at
+  scale; without authentication a checkpoint would reintroduce the problem this correction removes.
 
 ## Review of the implementation
 
@@ -277,25 +356,37 @@ Five reviewers each took a distinct lens and attacked commits `67107de` and `140
 - accuracy of the claims.
 
 They worked in scratch copies and reproduced what they reported. A skeptic per lens then tried to refute each finding.
-Everything confirmed is fixed in `1bd3176` and `03d6d92`, with a regression test per item, unless marked *decision*.
+Everything confirmed is fixed in `1bd3176`, `03d6d92` and `3e6387c`, with a regression test and a mutant per item, unless
+marked *decision*.
 
 | Finding | Severity | Outcome |
 |---|---|---|
+| **The reviewer's attack still worked one level down.** Edit the value inside its derivation record, recompute the unkeyed chain, reopen: KNOWN and actionable, `verify_chain()` clean. Open restored records verbatim; only the opt-in `rebuild_into` re-derived them. Two reviewers found it independently. | blocker (reviewers); confirmed. The claims skeptic graded it minor, since in-file checks cannot stop a forger who rewrites the payload too. | **Fixed in `3e6387c`: reconciliation at every open.** Unverified derivations block action. The payload-rewriting forger is pinned as a LIMIT (ledger authentication, *decision*). |
+| The open-time record check did not tie a record's content to its position. An appended record changed answers at *past* knowledge horizons and attributed claims to an unregistered source. | major | Fixed in `3e6387c`: every restored row must name its event, raw, the raw's source and receipt time, and a mapping of that source proposed before the event |
+| A `RAISE(IGNORE)` trigger (planted with the `sqlite_stat` loophole, or after open) silently discarded the kernel's appends. Receipts were issued for evidence never written, and a revocation vanished at restart. | major | Fixed: the exemption is exact (`1bd3176`), and `store.append` checks the row is there afterwards (`3e6387c`) |
 | A second kernel on one file answered from derived state frozen at open while stamping the file's newer horizon, and reported the writer's committed work as never interpreted (a regression introduced by #5) | major | Fixed: every read first catches up with rows another connection appended (each verified; all or nothing), and a kernel that has seen another writer refuses to write |
 | The schema check's `ANALYZE` exemption matched any object named like `sqlite_stat%` (`_` is a wildcard): a trigger `sqliteXstat_evil`, plain DDL, survived open and could stop derivation records being written | major | Fixed: only the four statistics *tables*, by exact name |
 | A unit that converts with an offset was approved on one reading: a wrong Fahrenheit conversion passed, and 32 F was then served as -19.2 C, actionable | major | Fixed: two distinct values for an offset unit, one non-zero value for a scaled unit (the zero rule had also wrongly refused a 0 F reference) |
 | Adapter identity was the module text plus `__dict__`. A different class from the same module, changed inherited code, slot-held configuration, or a reordered routing table all inherited the approval | major | Fixed: class, every module in the hierarchy, all instance attributes typed and ordered; unencodable configuration is refused |
-| Reconciliation takes the gate inputs (installed adapters, skew) from the record it checks, so a forged appended record claiming "adapter absent" reproduces and is accepted | major | Claim corrected and pinned (`test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries`); closing it needs ledger authentication (*decision*) |
+| Reconciliation takes the gate inputs (installed adapters, skew) from the record it checks. A forged skew admitted a reading 1 h ahead as KNOWN 35, actionable; a forged "adapter absent" suppressed a genuine reading. | major | Partly fixed in `3e6387c`: a skew setting can no longer admit anything (such a derivation stays unverified). A forged "adapter absent" can still *suppress* a reading, never invent one, and the payload is surfaced as quarantined; pinned (`test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries`). Closing it needs ledger authentication (*decision*) |
 | Enum and boolean targets are approved on one exercised label: on the CW-3's own measured frames, a decoder that reads a fault as "idle" is approved, and frame 21 projects KNOWN "idle", actionable | major | **Decision**, pinned (`test_LIMIT_an_enum_meaning_is_approved_on_the_labels_it_was_exercised_with`). Options: trust only exercised labels, or move code tables into mappings as data so each code is checked |
-| Conformance ignores the mapping's validity period | major | This is review item 4; deliberately a proposal (below), pinned since `ebdd6ae` |
-| `read_verified` did not check the successor's link: a raw rewritten with its own hashes recomputed was re-derived by a running kernel | minor | Fixed |
+| Conformance ignores the mapping's validity period | refuted by the skeptic as a defect of these commits | This is review item 4; deliberately a proposal (below), pinned since `ebdd6ae` |
+| `read_verified` did not check the successor's link: a raw rewritten with its own hashes recomputed was re-derived by a running kernel | minor | The first fix (check the successor's link) was shown bypassable by the claims skeptic. Fixed in `3e6387c`: read-back is compared with the row hash this kernel verified at open or append, and a rebuild copies only such rows |
 | Reconciliation could not use an older adapter version, so the prescribed path after `ADAPTER_CODE_CHANGED` made a ledger unreconcilable | minor | Fixed: `rebuild_into(..., archived_adapters=[...])`, matched by fingerprint |
 | Untyped invalid values were stored via `repr()` (memory addresses), making records unreproducible | minor | Fixed: canonical JSON, else the type name |
 | Text SQLite cannot store (a lone surrogate from a payload) crashed derivation after the raw committed and poisoned reinterpret batches | minor (pre-existing) | Fixed: malformed claim / no declared version (quarantine) |
 | Rule 8 counted observations of superseded interpretations, so a payload reinterpreted into quarantine silently emptied the answer | minor (pre-existing) | Fixed |
 | An adapter that mutates its own state was approved, then quarantined every payload | minor | Fixed: approval re-checks the fingerprint after the conformance run |
 | `Fraction` or set configuration could not be fingerprinted | minor | Fixed (typed encoding) |
-@@MORE_REVIEW@@
+| A record with malformed gate inputs (fingerprints not a mapping) opened, then crashed `rebuild_into` with a bare `AttributeError` | minor | Fixed: gate inputs are type-checked at open |
+| Two advertised record checks (version; "covers exactly its raws") had no test, and the placement check compared only labels | minor | Fixed: parametrised tests; mutants M101, M108 and M109 |
+| The scenario-1 regression tests were confounded by the overlap gate | refuted: the skeptic found the assertions still discriminate | Tightened anyway: the approved revision is revoked first, so only coverage can refuse |
+| Documentation and docstrings overclaimed. Examples: "there is nothing on disk to edit"; the store docstring had dropped the rechain disclosure; status, counts, diff and size figures were stale. | minor | Fixed in this report and the docstrings; round-2 statements carry *[Round 3]* marks |
+
+**Not fixed, by decision.**
+- Enum and boolean coverage (above): a decision for you.
+- The validity period: review item 4, proposed below.
+- Anything that needs ledger authentication: a decision for you.
 
 ## Proposal for review item 3: append-only resource-schema evolution (not implemented)
 
@@ -394,7 +485,155 @@ on no other proposal.
 
 ## Focused test report (round 3)
 
-@@TESTREPORT@@
+Environment: Python 3.11.15, SQLite 3.45.1, pytest 9.1.1, Linux, 4 CPUs. Every test is deterministic: fake clock, fixed
+fixtures, seeded randomness. Commands, run on the head of this branch:
+
+```
+python3 -m pyflakes src tests tools                                   # clean
+python3 -m pytest -q -p no:cacheprovider                              # 723 passed (0 skipped, 0 xfailed), ~60 s
+for s in 0 1 2; do PYTHONHASHSEED=$s python3 -m pytest -q -p no:cacheprovider; done   # 723 passed under each seed
+python3 tools/mutation_check.py --jobs 3                              # 107 mutants: 106 killed, 1 equivalent (M46), 0 unexpected (see below)
+git diff --stat 2c65b46 -- src/guppi/kernel                           # since the freeze (below)
+git diff --stat ddab454 -- src/guppi/kernel                           # since round 2 (below)
+```
+
+The 2 skipped tests in a mutation baseline are expected: the mutation tool copies the tree without `.git`, so the two
+Git-history checks skip there (as in the reviewer's ZIP).
+
+**Focused: finding 1 (coverage).** 17 tests, 28 cases with both identifier sets, all pass:
+
+| Test | What it shows |
+|---|---|
+| `test_a_mapping_cannot_be_approved_on_evidence_for_only_some_of_its_targets` | **The reviewer's case.** Three targets, evidence for one: refused, both gaps named, the denial recorded, nothing served |
+| `test_coverage_may_be_pooled_across_cases` | Partial cases that together cover the mapping are enough |
+| `test_every_accepted_unit_needs_its_own_evidence` | `C` accepted but only `F` exercised: refused |
+| `test_a_conversion_with_an_offset_needs_two_distinct_readings` | A wrong Fahrenheit conversion fitted to one reading is refused; the second reading exposes it |
+| `test_a_zero_reading_is_valid_evidence_for_a_conversion_with_an_offset` | 0 F counts for an offset unit |
+| `test_a_conversion_exercised_only_at_zero_is_not_covered` | Zero checks no scale |
+| `test_every_device_in_a_mapping_needs_its_own_evidence` | A second device needs its own evidence |
+| `test_a_unitless_reading_covers_its_unitless_conversion` | A missing unit counts as the unitless unit |
+| `test_reconfiguring_an_approved_adapter_is_a_change_of_code_identity` | Configuration is part of identity, so a re-routed adapter is not run |
+| `test_slotted_configuration_is_part_of_the_identity`, `test_a_different_class_from_the_same_module_is_a_different_adapter`, `test_the_order_and_types_of_configuration_matter`, `test_exact_and_set_valued_configuration_can_be_fingerprinted_but_unknown_objects_cannot`, `test_an_adapter_that_changes_its_own_state_while_being_exercised_is_not_approved` | Adapter identity cannot be sidestepped |
+| `test_the_hello_frame_after_the_firmware_update_keeps_the_nameplate_and_reset_reason_but_cannot_trust_them_yet` | CW-3: unevidenced targets are kept, unauthorised |
+| `test_LIMIT_one_exercised_value_does_not_validate_a_boolean_or_enum_meaning`, `test_LIMIT_an_enum_meaning_is_approved_on_the_labels_it_was_exercised_with` | Pinned limitation (decision) |
+
+**Focused: finding 2 (restart).** `tests/kernel/test_startup_integrity.py` (94 cases) and `tests/kernel/test_replay.py`
+(14), plus 4 store tests and a rule-8 test: 118 cases, all pass. The cases that matter most:
+
+| Test | What it shows |
+|---|---|
+| `test_the_reviewers_attack_finds_no_derived_state_on_disk_and_the_truth_survives_a_restart` | **The reviewer's attack as described**: no derived table in the file to edit |
+| `test_the_reviewers_attack_carried_into_the_ledger_with_the_chain_recomputed_is_refused_at_open` | **The same attack on the derivation record, chain recomputed**: refused at open |
+| `test_without_its_adapter_a_rechained_edit_is_served_only_as_unverified_and_installing_the_adapter_stops_the_kernel` | Without the adapter: KNOWN 35 but not actionable, `DERIVATION_UNVERIFIED`; installing the adapter raises and stops the kernel |
+| `test_derived_state_restored_at_open_is_unverified_until_re_derived_and_then_equals_what_was_derived` | **No answer is actionable until re-derived.** On a history with every status, with no adapters, the restored rows are identical but no answer is actionable; with adapters, everything equals what was derived |
+| `test_a_forged_but_well_formed_appended_derivation_is_refused_at_open` | Forged appended record: refused |
+| `test_a_record_inconsistent_with_the_evidence_it_names_is_refused_at_open_without_any_adapter` | 11 record forgeries refused with no adapter: wrong version, wrong coverage, gate-input types, backdating, another source, another receipt time, another mapping |
+| `test_a_reading_admitted_only_under_a_laxer_skew_setting_is_not_actionable_for_a_stricter_kernel` | Gate inputs cannot admit a reading |
+| `test_an_unverified_quarantine_blocks_action_too_because_it_may_hide_a_reading` | A quarantine that cannot be re-derived blocks action |
+| `test_a_reader_reconciles_what_it_follows_and_stops_at_a_false_record` | Readers reconcile what they follow |
+| `test_raw_bytes_rewritten_with_their_hashes_recomputed_are_still_refused_when_read_back` | Read-back is refused at three depths of recomputed chain |
+| `test_an_append_silently_discarded_by_a_trigger_planted_while_the_kernel_runs_is_refused` | Planted swallowing trigger |
+| `test_a_dropped_append_only_trigger_...`, `test_an_extra_trigger_...`, `test_a_trigger_named_like_the_statistics_tables_...`, `test_an_index_that_disagrees_with_its_table_...` | File-level refusals |
+| `test_LIMIT_a_forged_payload_appended_with_write_access_is_evidence_like_any_other`, `test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries` | Pinned limitations (ledger authentication, decision) |
+
+**Items 3 and 4 (proposals only).** `test_LIMIT_a_registered_resource_cannot_gain_a_property` and
+`test_LIMIT_a_meaning_can_be_approved_for_a_period_using_evidence_from_outside_it` pin today's behaviour (4 cases, pass).
+Nothing was implemented for either.
+
+**Tests per module** (723 in total):
+
+| Module | Tests | Module | Tests |
+|---|---:|---|---:|
+| kernel/test_contract | 51 | kernel/test_registration | 59 |
+| kernel/test_ingest | 76 | kernel/test_replay | 14 |
+| kernel/test_invariants (oracle) | 61 | kernel/test_startup_integrity | 94 |
+| kernel/test_meaning | 38 | kernel/test_store | 32 |
+| kernel/test_projection | 91 | kernel/test_time | 54 |
+| kernel/test_quarantine | 68 | test_contract_stability | 7 |
+| | | test_unfamiliar_source (CW-3) | 78 |
+
+**Mutation testing.** The catalogue is the round-2 catalogue plus every round-3 mutant (round-3 mutants are named
+M61-M110). Each round-3 mechanism has at least one mutant that disables it:
+- coverage of targets, units, offsets and zero;
+- each part of adapter identity;
+- each open-time check;
+- reconciliation at open, on install and on catch-up;
+- as-of governance;
+- the skew rule;
+- `DERIVATION_UNVERIFIED` blocking action;
+- read-back against the remembered hash;
+- the append check.
+
+Result, reported as run:
+
+1. **Full run** on the final kernel and tests: baseline 721 passed and 2 skipped; 98 mutants killed; tool exit 1. Nine
+   catalogue entries no longer matched the code, because of my own late kernel edits, and the tool refused them as stale
+   rather than counting them: M10, M11, M46, M47, M48, M79, M95, M104 and M105.
+2. **Rerun of those nine**, re-targeted with only the catalogue text changed: 8 killed, and M46 survived as its documented
+   equivalent. Exit 0.
+
+Together, 107 mutants: 106 killed, 1 equivalent, 0 unexpected. All 107 patterns now apply exactly once. A single
+uninterrupted full run takes about 80 minutes here and was not repeated after the re-targeting.
+
+Every round-3 mutant (M61-M110) is killed by a behavioural test. Most relevant to the two corrections:
+
+| Mutant | Killed by |
+|---|---|
+| M61-M64, M80 (coverage of targets, units, offsets, zero) | `test_registration` coverage tests |
+| M65, M81-M84 (adapter identity: configuration, class, slots, order, re-check after conformance) | `test_quarantine` identity tests, `test_ingest` reconfiguration |
+| M94 (restored derivations trusted without re-deriving) and M95 (no reconciliation at open) | the rechain and unverified-state tests |
+| M96-M98 (`DERIVATION_UNVERIFIED` ignored, not looked for, or quarantines not counted) | `test_replay`, `test_an_unverified_quarantine_blocks_action_too_because_it_may_hide_a_reading` |
+| M99 (governance read as of now) | `test_derived_state_restored_at_open_..._then_equals_what_was_derived` (a revoked mapping) |
+| M100 (a laxer skew setting verified) | `test_a_reading_admitted_only_under_a_laxer_skew_setting_...` |
+| M101-M103, M108, M109 (open-time record checks) | `test_a_record_inconsistent_with_the_evidence_it_names_...` |
+| M104 and M105 (install does not reconcile; the kernel keeps answering after a false record) | the install tests |
+| M90 and M110 (read-back and rebuild trust the file's own hashes) | the read-back and rebuild tests |
+| M107 (a discarded append not noticed) | the planted-trigger test |
+
+**The diff.** The full kernel diff since the freeze is `docs/experiments/01-kernel-diff-since-freeze.patch`, kept equal to
+`git diff 2c65b46 -- src/guppi/kernel` by a test.
+
+```
+since the freeze (2c65b46)                      since round 2 (ddab454)
+ src/guppi/kernel/__init__.py  |   4 +-
+ src/guppi/kernel/contract.py  |  90 ++++--      src/guppi/kernel/contract.py  |  13 +-
+ src/guppi/kernel/interpret.py | 199 ++++++---    src/guppi/kernel/interpret.py | 130 ++++--
+ src/guppi/kernel/kernel.py    | 477 ++++++----    src/guppi/kernel/kernel.py    | 447 ++++++----
+ src/guppi/kernel/project.py   | 263 ++++++---    src/guppi/kernel/project.py   |  58 ++-
+ src/guppi/kernel/store.py     | 162 +++++--     src/guppi/kernel/store.py     | 150 +++++--
+ 6 files, +958 -237                              5 files, +647 -151
+```
+
+| Round-3 commit | Kernel | Tests |
+|---|---|---|
+| `ebdd6ae` pin items 3 and 4 as LIMIT tests | none | 2 tests |
+| `67107de` CENTRAL CHANGE #4 (coverage) | +40 -9 | +205 -35 |
+| `140bafe` CENTRAL CHANGE #5 (records, TEMP tables, open checks) | +335 -109 | +309 -40 |
+| `1bd3176` review fixes to #4 and #5 (ledger row 6) | +108 -36 | +172 -3 |
+| `03d6d92` review fixes to #4 (ledger row 7) | +64 -15 | +150 -10 |
+| `3e6387c` reconciliation at open (ledger row 8) | +268 -150 | +285 -59 |
+
+Kernel size: 2,237 lines (1,664 code), up from 1,741 after round 2 and 1,516 at the freeze.
+
+**What was not independently verified here either.**
+- The genuine process-kill tests were run by the reviewer, not here: crash tests in this suite raise inside one process.
+- No SQLite build at or above 3.51.3 was available.
+- The mutation catalogue was chosen by the author of the code. It is evidence that the tests have teeth, not a proof of
+  coverage.
+
+## Remaining limitations and decisions (round 3)
+
+| # | Limitation | Pinned by | Decision needed |
+|---|---|---|---|
+| 1 | A boolean or enum target is approved on the labels it was exercised with. A decoder that reads a fault as "idle" passes on the CW-3's own measured frames. | `test_LIMIT_one_exercised_value_...`, `test_LIMIT_an_enum_meaning_...` | (a) trust only exercised labels, or (b) code tables as mapping data, each code checked |
+| 2 | One non-zero point validates a purely scaled unit (assumes no offset) | correction 1 text | Require two points for every numeric unit? (A second reference case for almost every synthetic approval) |
+| 3 | The ledger is not authenticated. A forged payload, appended or rewritten with the chain recomputed, is evidence like any other; a forged "adapter absent" record can suppress a reading (surfaced, not blocked); tail deletion with `sqlite_sequence` lowered is undetectable | `test_LIMIT_a_forged_payload_...`, `test_LIMIT_reconciliation_trusts_...` | A key (HMAC) or a head hash anchored outside the file |
+| 4 | Verification needs the adapter versions that ran; without them, derivations stay unverified (not actionable) | `test_reconciliation_accepts_older_adapter_versions_by_fingerprint` | Keep old adapter versions archived, or accept unverified history |
+| 5 | Payloads received but never interpreted are surfaced as a reason, but do not block action | correction 2 text | Should they block `actionable`? |
+| 6 | Widening a narrowed mapping means revoke, approve, reinterpret, with a gap in between | correction 1 text | Approve `approve_mapping(..., supersedes=)` as a follow-up? |
+| 7 | Resource schemas cannot evolve | `test_LIMIT_a_registered_resource_cannot_gain_a_property` | Item 3 proposal |
+| 8 | A validity period can be approved on evidence from outside it | `test_LIMIT_a_meaning_can_be_approved_for_a_period_...` | Item 4 proposal |
+| 9 | Reconciliation at open is linear in the ledger: 3.4 s at 10,000 rows | correction 2 costs | An authenticated checkpoint, if and when scale matters |
 
 ---
 
@@ -410,7 +649,7 @@ marked corrections.
 were approved extensions: the frozen contract could not express what the unfamiliar source needed. All three are separate commits
 with ledger rows. What survived: the envelope's shape (ledger, interpretation, observation, projection), the governance path, the
 quarantine gates, and source-blindness. The kernel still has no source-specific code (AST test). Schema version 1 -> 3, and every
-public type gained fields.
+public type gained fields. *[Round 3: five central changes, with ledger rows 6-8 for defects found in #4 and #5; schema 1 -> 4.]*
 
 ## F1: resolved by CENTRAL CHANGE #2 (`293de46`)
 
@@ -439,7 +678,9 @@ public type gained fields.
 - **Projections say what they rest on.** `uncertainties` is a subset of {`EVENT_TIME_BOUNDED`, `ORDER_UNCERTAIN`,
   `FRESHNESS_UNCERTAIN`, `MEANING_UNCORROBORATED`}. `observed_window` gives the event-time window the answer rests on.
   `actionable` is true only for KNOWN with no action-blocking uncertainty; a bounded time alone does not block.
-- **CW-3 frames 23 and 24 (no device clock).** The 20 claims that round 1 stored as invalid are now valid and bounded. Each window
+- **CW-3 frames 23 and 24 (no device clock).** The 20 claims that round 1 stored as invalid are now valid and bounded. *[Round 3:
+  19 of the 20. Frame 23's only claim, a reset reason, is now stored as unauthorised, because no independent evidence covers that
+  target (correction 1).]* Each window
   contains the ground truth's true sample time, and every value matches the ground truth. Device 2E90B4 reads KNOWN, actionable,
   with `EVENT_TIME_BOUNDED`. Without the declared bound the same frame cannot be ordered against frame 21's clocked readings: the
   target reads DISPUTED, not actionable.
@@ -613,6 +854,7 @@ Line counts: "code" means lines with executable tokens outside docstrings; DDL a
 | plan estimate | 700-900 | | | |
 | kernel at the freeze (`2c65b46`) | 1,516 | 1,143 | 123 | 242 |
 | kernel now (after F1, F2) | 1,741 | 1,315 | 146 | 259 |
+| *[Round 3]* kernel after #4, #5 and review fixes | 2,237 | 1,664 | 247 | 307 |
 | sources now (3 adapters + wire helper) | 413 | 284 | 63 | 69 |
 | tests now | 3,643 | 2,657 | 157 | 782 |
 
@@ -632,7 +874,8 @@ REPLACE guard, triggers on every table, adapter code pinning, allow-lists, the c
 declaration in the ledger as JSON, so the ledger alone can rebuild everything, costs about 60 more.
 
 **Unnecessary or doubtful complexity, ranked by how confidently I would cut it.** None of it is cut in this PR; it is listed for
-your decision.
+your decision. *[Round 3: item 2 is gone, as a consequence of correction 2, together with the derived tables' foreign keys to
+`ledger(seq)`. Restored rows are now tied to their ledger position by the open-time record checks instead.]*
 
 | # | Item | Size | Why it is doubtful |
 |---|---|---:|---|
@@ -664,6 +907,7 @@ triggers are dropped), `seq` as knowledge time, and the conservation check (it i
 
 `docs/experiments/01-kernel-diff-since-freeze.patch` is the exact output of `git diff 2c65b46 -- src/guppi/kernel`.
 `test_the_committed_kernel_diff_is_exactly_the_kernel_diff_since_the_freeze` keeps it honest: it must equal the working tree's diff.
+*[Round 3: the figures below are the round-2 state; the current diff is in the round-3 test report.]*
 
 ```
  src/guppi/kernel/__init__.py  |   4 +-
@@ -713,7 +957,7 @@ seeded randomness.
   that is wrong but within 300 s of receipt is still trusted as an instant.
 - **Corroboration is like-for-like only.** It needs a second source for the same (resource, property); no such source exists for
   compressor power.
-- **Store schema 3 cannot open older ledgers.** A version-1 or version-2 file is refused, not migrated. That is acceptable for an
+- **Store schema 3 cannot open older ledgers.** *[Round 3: schema 4; versions 1-3 are refused.]* A version-1 or version-2 file is refused, not migrated. That is acceptable for an
   experiment, not for a deployment.
 - **Unchanged from round 1:** one unfamiliar source (n = 1); the same author for kernel, tests and oracle; the same model family for
   the blind vendor; unauthenticated actors and source identities; single process; no performance or long-horizon data; a ledger that
@@ -742,7 +986,7 @@ seeded randomness.
 | The report's success criterion | Outcome |
 |---|---|
 | Raw evidence remains intact | **Met.** 35 vendor frames stored byte-exact, including the 2 unreadable ones; the hash chain verifies; the ledger rebuilds identically. |
-| Unknown semantics never become trusted state | **Met until meaning was explicitly approved; then see F2.** Before approval: 35/35 frames quarantined, 0 observations. A wrong reading of `PWR` was refused by independently measured values. |
+| Unknown semantics never become trusted state | **Met until meaning was explicitly approved; then see F2.** Before approval: 35/35 frames quarantined, 0 observations. A wrong reading of `PWR` was refused by independently measured values. *[Round 3: weaker than stated. The alarm cause, the reset reason, the firmware-2 nameplate, and firmware 2 for device 2E90B4 were approved with no independent evidence for them; correction 1 refuses that and narrows the mappings.]* |
 | Stale / conflicting states remain explicit | **Met.** Stale, disputed, invalid and unknown each carry their evidence and a reason code; nothing is overwritten (conservation is checked on every projection). |
 | New-source support requires adapter/schema code only | **Not met once** - F3 (below). Otherwise met: one new file under `sources/` plus tests; schema and public API untouched. |
 | Every derived state links back to evidence | **Met.** `explain()` walks observation, interpretation, raw bytes, source registration, mapping, approval. |
