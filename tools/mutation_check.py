@@ -478,6 +478,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
 EQUIVALENT = {
     "M46": "a KNOWN answer never carries FRESHNESS_UNCERTAIN (freshness-uncertain claims never support an answer), so removing it "
            "from the action-blocking set changes nothing; the entry is defence in depth",
+    "M165": "the per-module text cache (M183) yields the same text and the same check; the per-class entry only spares recompiling "
+            "a module's text at every fingerprint (one per derivation), a cost, not an outcome",
     "M178": "the canonical round trip (enc_value(dec_value(text)) == text) refuses every number text the kernel would not write, "
             "with or without the pattern; the pattern only spares the cost of parsing a huge exponent form before refusing it",
 }
