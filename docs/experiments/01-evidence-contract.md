@@ -1,6 +1,6 @@
 # Experiment 01 - the evidence contract
 
-**Status:** round 4 (final Milestone A verification) in progress (draft PR, not for merge without approval). Stage 1 (kernel) and stage 2 (unfamiliar source) are
+**Status:** round 4 (final Milestone A verification) complete (draft PR, not for merge without approval). Stage 1 (kernel) and stage 2 (unfamiliar source) are
 done. The central-change ledger below records every kernel change since the freeze:
 - #1 fixed a defect (F3);
 - #2 and #3 were the reviewer-approved F1 and F2 changes;
@@ -94,6 +94,438 @@ Every change to `src/guppi/kernel/` after the freeze must appear here with its r
 | 16 | `fde6f0a` (`CENTRAL CHANGES #7, #5`, final review fixes) | `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py` | **A restored record whose values do not decode** was accepted at open and then failed every projection, unrelated verified ones included: it is now refused as malformed. Also: the docstring's rule 9 states decision 1's source-level corroboration. The rest of the commit is tests for mechanisms the review found unpinned. |
 | 17 | `e306244` (`CENTRAL CHANGES #5, #7, #8`, last review fixes) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py` | **Defects found by the third review of round 4, in rows 15 and 16.** A later record (forged or not) could narrow the relevance window an earlier derivation of the same payload opened, making the answer actionable: the bound is now the largest skew allowance of any derivation of the payload. Restored records are checked by type, not only by parse (canonical value text, integer times and TTLs, known reasons, a valid value that fits its property), so no projection can fail on one. A value in an unaccepted unit blocks like the other values without a meaning; reports differing in TTL or basis are not repeats; a gate-3 quarantine is re-derived without adapter code. Adapter identity: container-held configuration is included; the cache is identity-keyed, weak, re-checked against the code a class reaches (reload), and one loaded module has one text. |
 
+
+---
+
+# Round 4 (final Milestone A verification): the approved decisions, and merge readiness
+
+The reviewer approved decisions on round 3's open questions and froze Milestone A's scope. This round implements only those
+decisions and the requested verification:
+- nothing unrelated was added;
+- Milestone B was not started;
+- no live system was connected.
+
+The two architecture proposals (items 3 and 4) were approved as separate, bounded follow-up work, so they are not in this PR.
+
+**Merge readiness at a glance.**
+
+| Item | State | Where |
+|---|---|---|
+| 1. Enum and boolean validation | **Done.** CENTRAL CHANGE #6, `b531b05`; review fixes `7f96d56`, `7901a7e` | "Decision 1" |
+| 2. Ledger authentication | **Threat model documented.** Focused tests added. No crypto subsystem. | "Decision 2" |
+| 3. Uninterpreted payloads | **Done.** CENTRAL CHANGE #7, `88f9d95`; rewritten after review, `7f96d56`; review fixes `7901a7e`, `fde6f0a`, `e306244` | "Decisions 3 and 4" |
+| 4. Adapter history | **Done.** CENTRAL CHANGE #8, `1521669`; review fixes `a820534`, `e9dc80f`, `7901a7e`, `e306244` | "Decisions 3 and 4" |
+| 5. Architecture proposals | **Approved, not implemented** (follow-up); behaviour pinned by LIMIT tests | "Decision 5" |
+| 6a. Complete test and mutation results | **902 passed**, 0 skipped (also under three hash seeds and SQLite 3.53.4). **Mutation: 183 mutants, 180 killed, 3 documented equivalents, 0 unexpected** | "Test and mutation results" |
+| 6b. Authorization of unknown or unverified evidence | Table below | "Decisions 3 and 4" |
+| 6c. Genuine restart and process termination | **Done.** 8 SIGKILL tests, hot rollback journals | "Restart and process termination" |
+| 6d. SQLite 3.51.3 or later, DELETE journal | **Compatible.** 902 passed on SQLite 3.53.4, DELETE journal | "SQLite" |
+| 6e. Startup performance and scaling | Measured; limits listed | "Startup performance" |
+| 6f. Outstanding F2 limitations | Listed | "F2" |
+| 6g. Independent review of the final changes | **Three reviews, 61 distinct findings.** All fixed, except three left for you (listed) | "Independent review" |
+
+## Decision 1: only explicitly validated boolean and enum values are trusted (CENTRAL CHANGE #6, `b531b05`)
+
+**Approval.** It needs independent evidence, per target, for each of the following:
+- both states of every boolean;
+- every enum meaning that can influence a consequential decision. `PropertySpec.consequential_values` declares them; by default
+  every meaning is consequential, and a domain may narrow the set.
+
+The approval event records exactly which values were validated, per target.
+
+**Code tables.** Finite, documented device codes are decoded by a code table in the mapping (`TargetSpec.codes`). The table is
+versioned with the mapping revision and checked at proposal. Each code is a meaning of its own, validated on its own. A code the
+table does not define is kept exactly as reported and stored as invalid (`CODE_NOT_IN_TABLE`); it is never guessed. While such
+a value - an undefined code, a label the property does not define, or a value of the wrong type or unit - is a source's newest word for a
+boolean or enum target and still within its TTL, the answer carries `VALUE_NOT_VALIDATED` even if another source agrees: it could be
+the contradiction nobody can read.
+
+**Ingest.** A value the approval's evidence never exercised is accepted but marked `VALUE_NOT_VALIDATED`. The mark blocks
+`actionable`, unless another *source* carrying neither this mark nor `MEANING_UNCORROBORATED` supports the same answer: two marked
+sources never vouch for each other, and a source never vouches for itself. Approval of a value is never inferred from a correctly
+decoded example. That includes another code with the same label (`test_approval_of_a_code_is_never_inferred_...`), even when both
+are reported for one instant (they are not exact repeats, so neither collapses into the other). Only cases that reproduced validate
+anything, and the validated values are recorded per target (target names that would collide when joined are refused at proposal).
+
+**What it did to existing approvals.**
+- **Thermostat (synthetic).** It gains a fan-running reference case.
+- **CW-3.** The adapter now reports the device's codes. The mappings carry the vendor's tables, narrowed per compressor to the codes
+  measured on it:
+  - 2E90B4: idle and running;
+  - 7C41D9: running only (no measured frame shows it idle).
+- **Not decoded.** Starting, lockout and fault are documented but were never measured, so they are not decoded. This is the
+  per-target rule round 3 already applied to devices. End to end, the 948 CW-3 observations are now **833 valid and 115 invalid**,
+  of which 29 are state codes kept as reported:
+  - 24 idle readings of 7C41D9;
+  - 2 faults;
+  - 2 lockouts;
+  - 1 start.
+- **Faults.** A faulted compressor no longer reads as a trusted state. Frame 21's fault is kept as code 7 and the state reads
+  INVALID, not actionable.
+- **Round-3 LIMIT tests.** The two tests that pinned the old behaviour are now regressions:
+  - the constant-fan decoder is refused;
+  - a table that decodes fault as "idle" is refused, by code.
+
+**Tests:** `tests/kernel/test_value_validation.py` (23), plus updated CW-3, registration and projection tests. Mutants
+M111, M113-M120, M133-M137, M143-M145, M156-M158, M172 and M184 disable each rule; all are killed.
+
+## Decision 2: the MVP threat model (documented, no cryptographic subsystem)
+
+**What the ledger protects against.** It is append-only (triggers), hash-chained, and checked at every open: SQLite
+`integrity_check`, the schema, the chain, and reconciliation of every derivation from its raw payload. That detects:
+- accidental corruption;
+- tooling mistakes;
+- naive tampering, such as a row edited without recomputing the chain, or a dropped or extra trigger;
+- any derived value that does not follow from the stored evidence.
+
+It is **consistency checking**.
+
+**What it does not protect against: an adversary able to rewrite the file.** The chain has no key, so such an adversary can:
+- append rows that verify;
+- rewrite a payload and recompute the chain after it;
+- delete the tail and lower `sqlite_sequence`;
+- append a record claiming an adapter was absent.
+
+None of this is detectable from inside the file. Re-deriving catches a forged *derivation* of a genuine payload; a forged *payload*
+derived honestly is indistinguishable from evidence (`test_LIMIT_a_forged_payload_appended_with_write_access_is_evidence_like_any_other`).
+
+**Ingestion is not authenticity.**
+- **Every payload is preserved.** An unregistered source, an unknown format or a forged payload is kept byte-exact, because
+  discarding evidence would be worse.
+- **Being in the ledger proves only receipt.** It proves that GUPPI received these bytes, claiming to come from this `source_id`,
+  at this receipt time. It does not prove who sent them, or that they are true. `source_id` is a claim (P2).
+- **The ledger is for records, not attestation.** Its integrity check says the record is self-consistent. It does not say the
+  record is genuine.
+
+**What the kernel guarantees anyway.** Forged records are not detected, but none of them can make an action permissible:
+- **A forged "adapter absent" record** can hide a genuine reading. The hidden payload is evidence the answer may be missing, so it
+  blocks action (`test_a_forged_adapter_absence_record_cannot_make_an_action_permissible`, with and without adapters installed;
+  `test_a_forged_adapter_absence_record_cannot_promote_a_delayed_older_sample`).
+- **A forged "adapter present, produced nothing" record** is unverified when the version that ran is missing, and an unverified
+  latest derivation blocks whatever it claims to contain (`test_an_unverified_record_blocks_even_if_it_says_nothing_about_the_target`).
+- **A forged record that times its own claim later, drops `TARGET_NOT_AUTHORIZED` from it, joins an answer, or lifts an
+  uncertainty that blocks action** is caught by the second line: an answer that would differ without the rows restored from
+  unverified records - in value, evidence, uncertainties or actionability - rests on them, and is flagged `DERIVATION_UNVERIFIED`
+  (`test_an_unverified_record_cannot_promote_itself_by_the_time_it_claims`,
+  `test_an_unverified_record_cannot_authorise_its_own_claim_for_a_target_its_source_was_never_mapped_to`,
+  `test_an_unverified_record_that_joins_an_answer_is_flagged`, `test_an_unverified_record_cannot_lift_an_uncertainty_that_blocks_action`).
+- **A forged record claiming an approved meaning's adapter was absent** can no longer resolve an ambiguity: whenever an approved
+  meaning valid for the payload cannot run, the payload is quarantined, honestly or not, so such a record does not reproduce
+  (`test_a_forged_absence_record_cannot_resolve_an_ambiguity`).
+- **A forged record that re-derives a payload under a narrower skew allowance** cannot narrow the window in which the payload
+  could matter (`test_a_later_record_can_never_narrow_the_window_an_earlier_derivation_opened`).
+- **A forged record whose values a projection could not use** (wrong type, non-canonical text, unknown reason) is refused at open
+  as malformed, instead of failing every projection.
+- **Unverified or unvalidated evidence never makes an answer actionable** (decisions 1, 3 and 4).
+- **A forged payload derived honestly** remains evidence like any other. Only authenticated ingestion can address that (below).
+
+**Required before any live consequential action** (not started, by decision). A separate design for:
+- authenticated ingestion (source authentication at the transport, so that `source_id` is no longer only a claim);
+- protected integrity anchors (a keyed MAC over the chain head, or a head hash held outside the file, checked at open);
+- key management (generation, storage, rotation, revocation);
+- recovery (what to do when an anchor does not match: keep the file as evidence, rebuild from a trusted copy, re-attest).
+
+## Decisions 3 and 4: authorization of unknown or unverified evidence (CENTRAL CHANGE #7, `88f9d95`, rewritten in `7f96d56`; #8, `1521669`)
+
+`actionable` is the permission a consequential action needs. **Revised behaviour, by kind of evidence:**
+
+| Evidence the answer could depend on | Effect on the answer | Effect on `actionable` |
+|---|---|---|
+| A boolean or enum value the approval's evidence never exercised | shown, `VALUE_NOT_VALIDATED` | blocked, unless another source with neither `VALUE_NOT_VALIDATED` nor `MEANING_UNCORROBORATED` agrees |
+| A device code the table does not define, or a label, type or unit nobody gave a meaning (boolean or enum target) | stored invalid (`CODE_NOT_IN_TABLE`, `ENUM_NOT_ALLOWED`, ...), as reported | that source contributes nothing (INVALID if it is alone); while the code is its newest word and within TTL, any answer is marked `VALUE_NOT_VALIDATED` (blocked) |
+| A meaning declared unverifiable (`requires_corroboration`) | shown, `MEANING_UNCORROBORATED` | blocked, unless another source with neither mark agrees |
+| A target the mapping does not authorise | stored invalid (`TARGET_NOT_AUTHORIZED`) | never contributes |
+| A payload from a source with a mapping approved for this target that is quarantined (including outside every validity period), never interpreted, or read only under a mapping no longer approved | answer from what can be read; the payload listed in `quarantined_raw_seqs` | **blocked** (`QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE`) until proven superseded or expired |
+| A payload from such a source whose latest derivation was restored but not re-derived (its adapter version is missing, or it reproduces only under its record's skew), whatever the record says it contains | shown as recorded | **blocked** (`DERIVATION_UNVERIFIED`) until proven superseded or expired |
+| Any answer that would differ without the rows restored from unverified records, from any source | shown | **blocked** (`DERIVATION_UNVERIFIED`) |
+| A payload from a source with no approved mapping for this target (never mapped, only proposed, or revoked without replacement) | none | none: unrelated verified operations are not blocked |
+| A payload of a source one of whose approved meanings, valid for it, cannot run here (adapter absent or changed) | quarantined (`ADAPTER_UNAVAILABLE` / `ADAPTER_CODE_CHANGED`): that meaning might also claim it, so the others do not guess. To retire or upgrade an adapter, the operator first ends its meaning's validity (or revokes it) | blocked, as above, while relevant |
+| An unregistered source, or one with no approved mapping at all | quarantined, never evidence | none |
+
+**Relevance.** The content of unreadable evidence cannot be read, so its relevance is judged only from what is verified: the
+payload's receipt time R, and the largest S of this kernel's skew allowance and those of every derivation of the payload so far.
+No claim it carries can be timed later than R + S, and a later record, forged or not, can never narrow that window. It stops blocking only when one of two things is proven:
+- **superseded:** the same source has evidence for this target that is verified, live in the projection (latest interpretation,
+  mapping approved, authorised), has already happened at the query instant, and whose *earliest* possible time is strictly after
+  R + S;
+- **expired:** even R + S has outlived the property's longest TTL.
+
+Otherwise, as decided, relevance cannot be established and the action is denied pending clarification: an operator reinterprets,
+or installs or restores the adapter version. `test_unreadable_evidence_stops_mattering_only_when_verified_bounds_prove_it` pins
+each bound (13 cases, including a report exactly at R + S, a receipt-bounded report straddling it, and one that may not have
+happened yet).
+
+**Second line: the counterfactual.** Rows restored from unverified records carry recorded times and reasons that are themselves
+unverified. So the answer is also computed without them; if it differs - in its value, its evidence, its uncertainties or whether it
+permits action - the answer rests on unverified content and is flagged `DERIVATION_UNVERIFIED`, whatever those rows claim.
+
+**Adapter versions: retention and restore** (decision 4, CENTRAL CHANGE #8).
+- **Identifier.** An adapter version's immutable identifier is the sha256 of its identity: its class hierarchy, the sha256 of the
+  source text of each module that defined one of those classes, and its full configuration, typed and ordered. Every
+  `mapping_proposed` event records the identity itself, checked at every open to hash to the recorded fingerprint, so the ledger
+  says exactly which version each approval pinned and how it was configured. `adapter_versions()` lists every pinned version,
+  whether it is installed or archived here, and how many derivations are waiting for it.
+- **The identity is that of the code that runs, as far as a static check can tell.** Each class's module is the one its
+  class-body functions were compiled in, not the module that holds its name now, so an older version loaded beside the current
+  one is identified by its own text. That text is compiled (never executed), and the loaded code of every method of every class
+  in the hierarchy - properties and decorated functions included - and of every module function they name must equal it;
+  otherwise the instance has no identity, so it is never run (`ADAPTER_CODE_CHANGED`), proposed or archived. One loaded module is
+  identified by one text, as soon as the kernel is given an adapter (open, install, archive): a later edit of the file changes
+  nothing, while a reload, which changes the code a class reaches, makes it identified again. Container-held configuration
+  (a NamedTuple, a dict subclass) is part of the identity.
+- **Not detected (documented, `tests/kernel/test_identity.py` pins what is):** between import and identification, an edit of
+  values (constants, class attributes, default arguments) or of code reached in other ways (a module function held as a method,
+  wrappers, nested or helper classes, dispatch tables, metaclasses). The check is a tripwire, not a proof: adapter code must not
+  change under a running process, and the proper control - adapters deployed from immutable, content-addressed artifacts - belongs
+  with the authenticated-ingestion design.
+- **Retention.** Keep every version an approved mapping pinned for as long as the history it derived is kept:
+  - the source text of each module named in its identity, keyed by the recorded sha256. The repository's history is such a store:
+    `git show <commit>:<path>`, then check the sha256;
+  - the configuration, which the ledger itself records.
+- **Restore.** Load each retained text as a module under its recorded name (it need not replace the current one in
+  `sys.modules`), construct the class with the recorded configuration, and supply the instance as `archived_adapters=[...]` at open,
+  or call `install_archived_adapter()`. The kernel accepts it only if its fingerprint matches a pinned one, re-checks it before every
+  use, and uses it only to re-derive history, never on new evidence. `rebuild_into` keeps the archive.
+  `test_an_older_code_version_restored_from_retained_source_verifies_its_history` does exactly this in one process.
+- **Missing versions.** A missing version leaves exactly its dependent derivations unverified, and they block only where they could
+  still affect an answer: an upgraded adapter's old history stops blocking once newer verified readings exist. One subtlety, pinned
+  by `test_a_version_that_still_probes_every_payload_...`: while an older mapping is still approved, its adapter probes every
+  payload of that source (which version does it declare?), so newer history depends on it too. Without it, gate 3 quarantines
+  that source's new payloads: an operator retiring a version first ends its meaning's validity (`bound_firmware_1` in the tests).
+
+## Decision 5: the architecture proposals (approved, follow-up work, not in this PR)
+
+- **Item 3, append-only resource revisions.** The proposal in round 3 stands as approved. `test_LIMIT_a_registered_resource_cannot_gain_a_property`
+  still pins today's behaviour.
+- **Item 4, measured, bracketed and asserted bases for validity bounds.** Approved, with asserted-only bounds insufficient for
+  consequential actions. `test_LIMIT_a_meaning_can_be_approved_for_a_period_using_evidence_from_outside_it` still pins today's
+  behaviour.
+
+Neither change was strictly necessary to prevent a defect in this prototype. `actionable` is its only path to consequence, and
+no action consumer exists yet.
+
+The gap stays open until item 4 lands. Observations interpreted under a bounded mapping (e.g. the F2 operator response's revisions)
+can be actionable today on bounds that rest only on the operator's assertion. Item 4 will change that, and it must land before
+live consequential use.
+
+## Restart and process termination (genuine)
+
+`tests/test_process_kill.py` (8 tests) runs the kernel in a separate Python process (`tests/kill_worker.py`) and kills it with
+SIGKILL: no cleanup, no exception handler. It kills it at four kinds of point:
+- after a raw payload committed;
+- inside the derivation transaction, after its record was written;
+- inside a revocation;
+- at five arbitrary moments of a continuous ingest loop.
+
+**Hot journals.** The worker shrinks SQLite's page cache to one page, so an open transaction writes into the database file before
+committing. The in-transaction kills are checked to leave a *hot* rollback journal: valid header, original pages recorded.
+
+**First attempt.** It killed transactions that were still entirely in cache, which left only stale, harmless journals. That was
+found by checking the journal header, and corrected.
+
+**Recovery, in a fresh process each time.**
+- The file opens: integrity, schema, chain, and reconciliation of every derivation.
+- The hot journal is rolled back, and no hot journal remains. A journal whose header was never synced can be left behind;
+  SQLite ignores it. Nothing committed is lost and nothing uncommitted half-exists (the cut-off derivation record and the cut-off
+  revocation are both gone).
+- Every raw payload is either derived or visibly uninterpreted, and the uninterpreted one blocks action on its source's targets
+  until an explicit reinterpret.
+- The whole history still reconciles (`rebuild_into`), and the kernel writes again.
+
+The journal mode is DELETE throughout, as before. These tests also pass against SQLite 3.53.4 (next section). The second
+review checked that the kills are genuine: an OS SIGKILL of a separate process, return code -9. It also checked that the
+mid-transaction kills leave a synced hot journal: opening the file without that journal shows a corrupt index, or the
+uncommitted revocation.
+
+**Not tested:**
+- power loss or OS crash, as opposed to process death;
+- storage that lies about `fsync`;
+- `synchronous` below FULL;
+- concurrent writers (a second writer is refused).
+
+## SQLite 3.51.3 or later, with the tested journal mode
+
+**Result: compatible.** The whole suite passes against **SQLite 3.53.4**, with the journal mode the store always uses: DELETE, which the store sets at
+every open (`test_wal_is_never_used_even_if_the_file_was_created_in_wal_mode`). That includes the genuine process-kill tests, the hot-journal recovery checks and
+the startup reconciliation. Result: 902 passed against 3.53.4, as against the system's 3.45.1.
+
+**How it was run.** The container's system library is SQLite 3.45.1, which Python's `sqlite3` module links by default. SQLite
+3.53.4 was built from the official amalgamation (`sqlite-amalgamation-3530400.zip`, sha256
+`1e71ddf93849c6a6ecf58b827c0692073d2dd7ee40196158068f7b29f422e87d`) as a shared library, with the Debian/Ubuntu-style compile
+options (`THREADSAFE=1`, `SECURE_DELETE`, FTS3/4/5, RTREE, `DBSTAT_VTAB` and so on; no journal-mode or synchronous changes:
+`DEFAULT_SYNCHRONOUS=2`, i.e. FULL). The suite was then run with `LD_LIBRARY_PATH` pointing at it. Inside the test process
+`sqlite3.sqlite_version` reports `3.53.4`.
+
+```
+gcc -O2 -fPIC -shared -Wl,-soname,libsqlite3.so.0 -DSQLITE_THREADSAFE=1 -DSQLITE_SECURE_DELETE -DSQLITE_ENABLE_COLUMN_METADATA \
+    -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS3_TOKENIZER -DSQLITE_ENABLE_FTS4 -DSQLITE_ENABLE_FTS5 \
+    -DSQLITE_ENABLE_RTREE -DSQLITE_SOUNDEX -DSQLITE_ENABLE_UNLOCK_NOTIFY -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_UPDATE_DELETE_LIMIT \
+    -DSQLITE_ENABLE_PREUPDATE_HOOK -DSQLITE_ENABLE_SESSION -DSQLITE_ENABLE_STMTVTAB -DSQLITE_ENABLE_MATH_FUNCTIONS \
+    -DSQLITE_LIKE_DOESNT_MATCH_BLOBS -DSQLITE_USE_URI=1 -DSQLITE_MAX_SCHEMA_RETRY=25 -DSQLITE_MAX_VARIABLE_NUMBER=250000 \
+    -DHAVE_USLEEP=1 -DHAVE_FDATASYNC=1 -DHAVE_LOCALTIME_R=1 -DHAVE_GMTIME_R=1 -DHAVE_ISNAN=1 \
+    -o lib/libsqlite3.so.0 sqlite-amalgamation-3530400/sqlite3.c -lpthread -ldl -lm
+LD_LIBRARY_PATH=$PWD/lib python3 -m pytest -q -p no:cacheprovider
+```
+
+**What this does and does not establish.**
+- The kernel's SQL (triggers with `recursive_triggers`, the `seq` guard, TEMP derived tables, `integrity_check`, the schema
+  check against `sqlite_master`) behaves identically on 3.45.1 and 3.53.4.
+- The WAL-reset defect fixed in 3.51.3 (round 2's precondition) does not apply to this store, which never uses WAL; it was not
+  reproduced here.
+- Not tested: other platforms' builds (macOS, Windows), a distribution package of 3.51.3 or later, or a different
+  `synchronous` setting. A deployment should pin its SQLite build and run this suite against it.
+
+## Startup performance and known scaling limits
+
+**Measured** on this container: 4-CPU Intel Xeon @ 2.80 GHz, Python 3.11.15, SQLite 3.45.1. The history is synthetic
+thermostat and zone-sensor readings, two ledger rows per ingest (`exp8.py` in the review scratch, reproduced in the commands below).
+
+| Ingests (ledger rows, file) | Open, no adapters | Install adapters (reconciles all) | Open with adapters | `rebuild_into` | Project one target | `project_all` |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 (2,007; 2.1 MB) | 0.24 s | 0.65 s | 0.70 s | 0.76 s | 25 ms | 50 ms |
+| 5,000 (10,007; 10.6 MB) | 1.23 s | 2.93 s | 3.39 s | 3.63 s | 121 ms | 236 ms |
+| 20,000 (40,007; 42.3 MB) | 5.90 s | 12.08 s | 14.12 s | 16.16 s | 532 ms | 961 ms |
+
+Every cost is linear in the size of the ledger. Against round 3 at 5,000 ingests (0.79 s, 3.1 s, 3.4 s, 3.4 s), opening without
+adapters is slower: 1.23 s. That is the open-time type check of every restored record (rows 16 and 17). Opening with adapters
+is unchanged.
+
+**Known scaling limits:**
+- **Startup re-derives everything.** Every derivation is re-derived at every open, about 0.7 ms per ingest here. A year of
+  one reading a minute from two sources (about 1 M ingests) would take on the order of 12 minutes to open. Bounding this needs a
+  verified checkpoint, and a checkpoint is only trustworthy with the integrity anchors of decision 2.
+- **Projections re-read their target's history.** A projection decodes every observation of its target, about 25 µs each:
+  0.5 s at 20,000 ingests. The relevance check of this round adds a scan of the mapped sources' payloads (about 36 ms of a
+  276 ms projection at 5,000). Fixing this needs incremental, per-target state, which is not part of Milestone A.
+- **Memory.** All derived state lives in memory (TEMP tables), plus one remembered row hash per ledger row.
+- **File size.** About 2.1 KB per ingest; derivation records dominate.
+- **One writer, one process.**
+
+## F2: outstanding semantic-drift limitations (unchanged by this round)
+
+- **Silent in-range changes are admitted.** A change of meaning that keeps values in range and leaves the version marker alone
+  cannot be detected from the payloads. The 7 wrong idle CW-3 power readings are still admitted. They are non-actionable only
+  because the operator declared PWR `requires_corroboration`. A field nobody marks has no protection: today the CW-3's current,
+  voltage and temperatures.
+- **Validity windows detect nothing.** They record a finding made by other means, and the gap between the last good and the first
+  bad measurement stays explicitly unknown. Item 4's approved follow-up records how each bound is established; it still detects
+  nothing.
+- **Corroboration is like-for-like only.** It needs a second source for the same (resource, property). Relating different
+  properties (% of nameplate × nameplate = W, or power ≤ V × I) is Milestone B: acceptance tests B-F2-1 to B-F2-6, round 2.
+- **Some changes need an independent instrument.** A change that alters all related fields consistently, or that lowers values
+  (W to kW), defeats cross-signal checks too.
+- **Decision 1 helps, but only for enums.** Code tables and per-value validation prevent an enum's *unmeasured* meanings from being
+  trusted. They do not detect a measured code silently changing meaning later.
+
+## Independent review of the final changes
+
+Three independent reviews ran, each by separate agents with one lens each. Every finding was re-run by a second agent told to
+refute it. A finding counts only if a script reproduced it against the code under review.
+
+| Review | Of | Lenses | Findings (distinct) | After the skeptics | Fixed in |
+|---|---|---|---|---|---|
+| 1 | #6 to #8 as first implemented (`b531b05`, `88f9d95`, `1521669`) | values, authorization, retention, tests and claims | 33 (24) | all confirmed: 6 blocker, 4 major, 14 minor | `7f96d56`, `a820534`, `e9dc80f`, `a1480e8` (rows 12 to 14) |
+| 2 | review 1's fixes | the same four | 28 (21) | all confirmed: 2 blocker, 4 major, 15 minor | `7901a7e`, `fde6f0a` (rows 15, 16) |
+| 3 | review 2's fixes | gates and authorization, adapter identity | 16 | 15 confirmed (4 major, 11 minor), 1 refuted as a documented limitation | `e306244` (row 17) |
+
+**The blockers, all fixed.** Each is a case where something unverified or unvalidated could become actionable:
+- an unvalidated value and an uncorroborated meaning vouched for each other;
+- lost payloads were dropped by ledger order;
+- excluded rows superseded unverified history;
+- a forged "interpreted, nothing for this target" record hid a reading;
+- an older adapter code version could not be told apart from the current one;
+- validated values leaked between targets whose names collide when joined;
+- the counterfactual check ignored uncertainties;
+- adapter identity hashed the module of a helper held first.
+
+**Not fixed, by decision or by nature (listed under remaining limitations):**
+- **Adapter identity is a static check.** Review 3 showed shapes of code it does not see: a module function held as a method,
+  wrappers, nested classes, dispatch tables, metaclasses. Values edited between import and identification are not seen either.
+  The docstring and tests now say exactly what is checked. The real control, immutable deployment of adapter code, belongs
+  with authenticated ingestion.
+- **Gate 3 is strict.** An approved meaning valid for a payload that cannot run quarantines the payload, so retiring or
+  upgrading an adapter requires ending its meaning's validity first. Review 3 called this over-blocking (verified as minor). The
+  alternative, letting an archived version's version probe decide ambiguity, needs its use recorded as a gate input; it is
+  left for your decision.
+- **An adapter with `assert`s, defined in a pytest-rewritten test module,** is refused (its loaded code is not its text).
+
+**The trend.** Each round found real defects in the previous round's fixes, with falling severity: 6 blockers, then 2, then
+none. They concentrate in two places, both resting on what the kernel cannot establish from inside the file and the process:
+- what a forged ledger record can do (the ledger is not authenticated);
+- whether the loaded adapter code is the approved code.
+
+A fourth review was not run. The trend suggests it would find further edge cases in those two areas, rather than in the
+evidence rules.
+
+## Test and mutation results
+
+```
+python3 -m pyflakes src tests tools                                   # clean
+python3 -m pytest -q -p no:cacheprovider                              # 902 passed, 0 skipped, 0 xfailed (about 53 s)
+for s in 0 1 2; do PYTHONHASHSEED=$s python3 -m pytest -q -p no:cacheprovider; done   # 902 passed under each seed
+LD_LIBRARY_PATH=<SQLite 3.53.4 lib> python3 -m pytest -q -p no:cacheprovider          # 902 passed
+python3 tools/mutation_check.py --jobs 3                              # 183 mutants: 180 killed, 3 equivalent (M46, M165, M178), 0 unexpected
+```
+
+| Focus | Tests | Result |
+|---|---|---|
+| Decision 1: `tests/kernel/test_value_validation.py` (plus CW-3, registration and projection updates) | 23 | pass |
+| Decisions 2 to 4: `tests/kernel/test_authorization.py` | 110 | pass |
+| Decision 4, adapter identity: `tests/kernel/test_identity.py` | 17 | pass |
+| Genuine process termination: `tests/test_process_kill.py` | 8 | pass |
+| Whole suite (723 at the end of round 3) | 902 | pass |
+
+**Mutation testing.** The whole catalogue (183 mutants, M01 to M186 with gaps) ran against the final commit `1367352`. A container restart interrupted the single run, so it ran again in six resumable chunks. Result: 180 killed, 0 unexpected, and 3 documented equivalents, each surviving as the tool requires. M46 (round 2): a KNOWN answer never carries `FRESHNESS_UNCERTAIN`. M165: once one loaded module has one text, the per-class identity cache only spares recompiling the module at every fingerprint. M178: the number-text pattern only spares the cost of parsing a huge exponent form; the canonical round trip refuses the same texts. This round added M111 to M186: each disables one mechanism of decisions 1 to 4, or of a
+review fix. Entries whose code was rewritten were re-targeted. Each entry must apply exactly once, or the tool refuses to run.
+The catalogue is still chosen by the code's author. The three reviews' skeptics ran their own mutants; every one that
+survived is now in the catalogue and killed.
+
+**Kernel size and diff.** The kernel is 2,663 lines, 1,870 of them code (excluding comments, docstrings and blank lines), up
+from 2,237 (1,664) after round 3.
+
+```
+since the freeze (2c65b46): 6 files, +1433 -286        since round 3 (8e62da5): 5 files, +598 -172
+ contract.py  121       interpret.py 436                 contract.py   35       interpret.py 301
+ kernel.py    631       project.py   361                 kernel.py    224       project.py   202
+ store.py     166       __init__.py    4                 store.py       8
+```
+
+The exact diff since the freeze is `docs/experiments/01-kernel-diff-since-freeze.patch`, which a test keeps equal to
+`git diff 2c65b46 -- src/guppi/kernel`.
+
+## Remaining blockers and limitations
+
+**No known blocker within Milestone A's frozen scope.** Every finding of the three reviews is fixed, except the three below,
+which are by design or for you to decide. This is not a claim that none remain: each review round found defects in the
+previous round's fixes, though with falling severity.
+
+**Before any live consequential use** (by the reviewer's own decisions, not started):
+1. **Authenticated ingestion, protected integrity anchors, key management and recovery** (decision 2), as a separate design.
+   Until then a forged ledger record cannot make an action permissible by any route the three reviews found, but forgery is
+   not detected, and a forged *payload* derived honestly is evidence like any other.
+2. **Immutable deployment of adapter code.** Adapter identity is a static check (above). It must be backed by adapters
+   deployed from content-addressed artifacts, never changed under a running process. This belongs with item 1.
+3. **Item 3 (resource revisions) and item 4 (validity-bound bases)**: approved, not implemented. Until item 4 lands,
+   observations interpreted under a bounded mapping can be actionable on bounds that rest only on the operator's assertion.
+
+**For your decision:**
+- **Gate 3's strictness.** An approved meaning that is valid for a payload but cannot run quarantines it, so retiring or
+  upgrading an adapter requires ending its meaning's validity first (or revoking it). The alternative is to let an archived
+  version's version probe rule out ambiguity, which would also need that use recorded as a gate input. Keep the strict rule, or
+  plan the alternative?
+- **Numeric targets.** A source whose newest numeric report is invalid (out of range, unaccepted unit) contributes nothing, and
+  another source's answer stays actionable (`LATEST_INVALID` is a reason, not an uncertainty). For boolean and enum targets this
+  round made such a report block. Should numeric targets follow?
+- **Atomic mapping supersession** (round 3, item 7) and **two points for every scaled numeric unit** (round 3, item 2) are
+  still open.
+
+**Still true:**
+- **Unauthenticated sources and actors.**
+- **One writer, one process.** Startup and projection costs are linear in the ledger (see "Startup performance").
+- **One unfamiliar source (n = 1).** One author wrote the kernel, tests, oracle and mutation catalogue; the reviews were
+  independent agents, not independent people.
+- **F2 (above).**
+- **Round 2's open decisions:** the cut list, the CW-3 delivery bound and the Milestone B acceptance tests.
 
 ---
 
