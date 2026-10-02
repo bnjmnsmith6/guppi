@@ -34,7 +34,7 @@ from .contract import (
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
 from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
-from .project import load_property, load_resources, project as _project
+from .project import load_resources, project as _project
 
 
 def _case_record(case: ConformanceCase) -> dict:
@@ -112,6 +112,7 @@ class EvidenceKernel:
         ``archived_adapters``: older adapter versions kept so that history derived with them can still be re-derived (see
         ``install_archived_adapter``).  They are matched by fingerprint and used only for that, never to interpret anything new."""
         self._archive: dict[str, Adapter] = {self._fingerprint(archived): archived for archived in archived_adapters}
+        self._registered: dict[str, tuple[int, Any]] = {}            # resource id -> (registered at, spec): immutable once registered
         self._conn = store.connect(db_path)
         self._clock = clock
         self._adapters: dict[str, Adapter] = dict(adapters or {})
@@ -573,7 +574,12 @@ class EvidenceKernel:
             if not (all(o[i] is None or type(o[i]) is int for i in (10, 12, 13)) and type(o[19]) is int and o[19] > 0):
                 raise ValueError("times and TTL must be integers")
             if o[16] == Quality.VALID.value:
-                spec = load_property(self._conn, o[4], o[5], event)
+                if o[4] not in self._registered:
+                    row = self._conn.execute("SELECT at_seq FROM resource WHERE resource_id = ?", (o[4],)).fetchone()
+                    if row is not None:
+                        self._registered[o[4]] = (row[0], load_resources(self._conn, row[0]).get(o[4]))
+                at_seq, resource = self._registered.get(o[4], (None, None))
+                spec = resource.properties.get(o[5]) if resource is not None and at_seq <= event else None
                 kind = None if spec is None else spec.value_type
                 ok = (kind is ValueType.NUMBER and type(values[0]) is Fraction or kind is ValueType.BOOLEAN and type(values[0]) is bool
                       or kind is ValueType.ENUM and type(values[0]) is str and values[0] in spec.enum_values)

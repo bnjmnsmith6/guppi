@@ -870,10 +870,10 @@ index 60e5a96..c00eafa 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..d6f39ab 100644
+index acd5a16..7f83f7a 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
-@@ -1,62 +1,268 @@
+@@ -1,62 +1,269 @@
  """EvidenceKernel: the public face of the evidence contract.
  
 -Everything that happens is first an append to the ledger.  Interpretation rows and typed observations are
@@ -917,17 +917,16 @@ index acd5a16..d6f39ab 100644
      from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
  )
 -from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run_conformance
--from .project import load_resources, project as _project
 +from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
-+from .project import load_property, load_resources, project as _project
-+
-+
+ from .project import load_resources, project as _project
+ 
+ 
 +def _case_record(case: ConformanceCase) -> dict:
 +    """What an approval rested on, kept in the ledger: where the independent values came from, and which payload they describe."""
 +    return {"provenance": case.provenance, "payload_sha256": hashlib.sha256(case.payload).hexdigest(),
 +            "received_at_us": to_us(case.received_at), "expected": len(case.expect)}
- 
- 
++
++
  def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
      h = hashlib.sha256()
      for c in cases:
@@ -1000,6 +999,7 @@ index acd5a16..d6f39ab 100644
 +        ``archived_adapters``: older adapter versions kept so that history derived with them can still be re-derived (see
 +        ``install_archived_adapter``).  They are matched by fingerprint and used only for that, never to interpret anything new."""
 +        self._archive: dict[str, Adapter] = {self._fingerprint(archived): archived for archived in archived_adapters}
++        self._registered: dict[str, tuple[int, Any]] = {}            # resource id -> (registered at, spec): immutable once registered
          self._conn = store.connect(db_path)
          self._clock = clock
          self._adapters: dict[str, Adapter] = dict(adapters or {})
@@ -1157,7 +1157,7 @@ index acd5a16..d6f39ab 100644
          return row[0] if row else None
  
      def _mapping(self, mapping_id: int) -> tuple[SourceMapping, str]:
-@@ -65,14 +271,22 @@ class EvidenceKernel:
+@@ -65,14 +272,22 @@ class EvidenceKernel:
              raise GovernanceError(f"no mapping {mapping_id}")
          return mapping_from_dict(json.loads(row[0])), row[1]
  
@@ -1186,7 +1186,7 @@ index acd5a16..d6f39ab 100644
          return out
  
      @staticmethod
-@@ -90,7 +304,7 @@ class EvidenceKernel:
+@@ -90,7 +305,7 @@ class EvidenceKernel:
              if existing[1] != encoded:
                  raise GovernanceError(f"resource {spec.resource_id!r} is already registered with a different spec (identity is immutable)")
              return existing[0]
@@ -1195,7 +1195,7 @@ index acd5a16..d6f39ab 100644
              seq, at_us, body = self._event("resource_registered", {"actor": actor, "spec": resource_to_dict(spec)})
              self._apply(seq, at_us, "resource_registered", None, body)
          return seq
-@@ -104,7 +318,7 @@ class EvidenceKernel:
+@@ -104,7 +319,7 @@ class EvidenceKernel:
              if existing[1] != description:
                  raise GovernanceError(f"source {source_id!r} is already registered with a different description")
              return existing[0]
@@ -1204,7 +1204,7 @@ index acd5a16..d6f39ab 100644
              seq, at_us, body = self._event("source_registered", {"actor": actor, "description": description}, source_id=source_id)
              self._apply(seq, at_us, "source_registered", source_id, body)
          return seq
-@@ -118,6 +332,9 @@ class EvidenceKernel:
+@@ -118,6 +333,9 @@ class EvidenceKernel:
          if adapter is None:
              raise GovernanceError(f"no adapter installed as {mapping.adapter_ref!r}")
          resources = self._resources()
@@ -1214,7 +1214,7 @@ index acd5a16..d6f39ab 100644
          for (rid, prop), target in mapping.targets.items():
              spec = resources.get(rid).properties.get(prop) if rid in resources else None
              if spec is None:
-@@ -128,13 +345,23 @@ class EvidenceKernel:
+@@ -128,13 +346,23 @@ class EvidenceKernel:
                  raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
              if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                  raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
@@ -1241,7 +1241,7 @@ index acd5a16..d6f39ab 100644
              self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
          return seq
  
-@@ -144,6 +371,8 @@ class EvidenceKernel:
+@@ -144,6 +372,8 @@ class EvidenceKernel:
          cases = tuple(cases)
          if not cases:
              raise GovernanceError("approval requires at least one conformance case of independently known values")
@@ -1250,7 +1250,7 @@ index acd5a16..d6f39ab 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -157,20 +386,30 @@ class EvidenceKernel:
+@@ -157,20 +387,30 @@ class EvidenceKernel:
                      failures.append("adapter code changed since the mapping was proposed")
              except Exception as exc:
                  failures.append(f"cannot fingerprint adapter: {exc}")
@@ -1290,7 +1290,7 @@ index acd5a16..d6f39ab 100644
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -179,7 +418,7 @@ class EvidenceKernel:
+@@ -179,7 +419,7 @@ class EvidenceKernel:
          mapping, _ = self._mapping(mapping_id)
          if self._status(mapping_id) not in ("proposed", "approved"):
              raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
@@ -1299,7 +1299,7 @@ index acd5a16..d6f39ab 100644
              seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
          return seq
-@@ -194,10 +433,13 @@ class EvidenceKernel:
+@@ -194,10 +434,13 @@ class EvidenceKernel:
              raise TypeError("payload must be bytes")
          payload = bytes(payload)
          at_us = self._now_us()
@@ -1316,7 +1316,7 @@ index acd5a16..d6f39ab 100644
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
      def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
-@@ -207,7 +449,7 @@ class EvidenceKernel:
+@@ -207,7 +450,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -1325,7 +1325,7 @@ index acd5a16..d6f39ab 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,16 +458,34 @@ class EvidenceKernel:
+@@ -216,16 +459,34 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -1365,7 +1365,7 @@ index acd5a16..d6f39ab 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -234,77 +494,223 @@ class EvidenceKernel:
+@@ -234,77 +495,228 @@ class EvidenceKernel:
          elif kind == "source_registered":
              self._conn.execute("INSERT INTO source(source_id, at_seq, description) VALUES (?,?,?)", (source_id, seq, data["description"]))
          elif kind == "mapping_proposed":
@@ -1460,7 +1460,12 @@ index acd5a16..d6f39ab 100644
 +            if not (all(o[i] is None or type(o[i]) is int for i in (10, 12, 13)) and type(o[19]) is int and o[19] > 0):
 +                raise ValueError("times and TTL must be integers")
 +            if o[16] == Quality.VALID.value:
-+                spec = load_property(self._conn, o[4], o[5], event)
++                if o[4] not in self._registered:
++                    row = self._conn.execute("SELECT at_seq FROM resource WHERE resource_id = ?", (o[4],)).fetchone()
++                    if row is not None:
++                        self._registered[o[4]] = (row[0], load_resources(self._conn, row[0]).get(o[4]))
++                at_seq, resource = self._registered.get(o[4], (None, None))
++                spec = resource.properties.get(o[5]) if resource is not None and at_seq <= event else None
 +                kind = None if spec is None else spec.value_type
 +                ok = (kind is ValueType.NUMBER and type(values[0]) is Fraction or kind is ValueType.BOOLEAN and type(values[0]) is bool
 +                      or kind is ValueType.ENUM and type(values[0]) is str and values[0] in spec.enum_values)
@@ -1626,7 +1631,7 @@ index acd5a16..d6f39ab 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +719,7 @@ class EvidenceKernel:
+@@ -313,6 +725,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1634,7 +1639,7 @@ index acd5a16..d6f39ab 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +748,50 @@ class EvidenceKernel:
+@@ -341,14 +754,50 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
