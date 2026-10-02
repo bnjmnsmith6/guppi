@@ -557,3 +557,24 @@ def test_an_unusable_archived_version_leaves_no_file_behind(world, tmp_path):
     with pytest.raises(GovernanceError, match="cannot fingerprint"):
         world.kernel.rebuild_into(tmp_path / "rebuilt.db", archived_adapters=[_Unfingerprintable()])
     assert not any((tmp_path / name).exists() for name in ("new.db", "new.db-journal", "rebuilt.db", "rebuilt.db-journal"))
+
+
+def test_an_unverified_derivation_made_under_a_laxer_allowance_matters_for_that_long(world, db_path):
+    """A lax kernel (2 h allowance) derived the firmware-1 reading; its adapter is now retired, so the record is unverified.  A
+    verified firmware-2 reading 600 s later does not prove it out of date: under the allowance it was derived with, the genuine
+    reading could be timed up to 2 h after its receipt.  The record's own (early) time cannot be trusted to say otherwise."""
+    from datetime import timedelta
+    ids = world.ids
+    world.kernel.close()
+    lax = EvidenceKernel(db_path, world.clock, world_adapters(ids), max_future_skew_s=7200)
+    lax.ingest(ids.s1, thermostat_payload(world.clock.now, setpoint_c=22))
+    lax.close()
+    k = EvidenceKernel(db_path, world.clock, {ids.adapter2: world_adapters(ids)[ids.adapter2]})
+    k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
+                                                                          for c in thermostat_cases(ids)])
+    world.clock.advance(seconds=600)
+    k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    p = k.project(ids.zone, ids.setpoint, now=world.clock.now + timedelta(seconds=100))
+    assert (p.estimate, p.actionable) == (23, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
