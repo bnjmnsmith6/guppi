@@ -205,6 +205,39 @@ def test_unverified_history_of_a_source_never_mapped_to_the_target_blocks_nothin
     assert (p.estimate, p.actionable, p.uncertainties) == (22, True, ())
 
 
+def test_an_unverified_record_cannot_authorise_its_own_claim_for_a_target_its_source_was_never_mapped_to(world, db_path):
+    """Whether a restored row is authorised is recorded content too.  A forged reinterpretation of the never-mapped source's
+    payload drops TARGET_NOT_AUTHORIZED from its setpoint claim, so rule 1 keeps that claim live.  The source reads nothing for
+    the target, so nothing blocks it as unreadable evidence - but the answer would differ without the unverified row, so it
+    rests on it, and is not actionable."""
+    from synthetic import send
+    k, ids = world.kernel, world.ids
+    k.install_adapter("clone:s3", ThermostatAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.register_source("s3", "thermostat approved for temperature and fan only", actor="operator")
+    targets = {t: spec for t, spec in thermostat_mapping(ids).targets.items() if t[1] != ids.setpoint}
+    mapping_id = k.propose_mapping(SourceMapping("s3", "1", "clone:s3", targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="x", cases=[replace(c, expect=tuple(e for e in c.expect if e.property != ids.setpoint))
+                                                                         for c in thermostat_cases(ids)])
+    raw = send(world, "s3", setpoint_c=30).raw_seq                              # the only setpoint evidence there is
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != "clone:s3"}
+    k.close()
+    record = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw]})
+    entry = record["entries"][0]
+    forged = []
+    for o in map(list, entry["observations"]):
+        o[1] = event
+        if o[5] == ids.setpoint:
+            assert (o[16], json.loads(o[17])) == ("invalid", ["target_not_authorized"])
+            o[16], o[17] = "valid", "[]"
+        forged.append(o)
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": record["skew_us"], "entries": [
+        {"raw_seq": raw, "fingerprints": entry["fingerprints"], "observations": forged, "interpretation": [event, *entry["interpretation"][1:]]}]})
+    reopened = EvidenceKernel(db_path, world.clock, adapters)
+    p = reopened.project(ids.zone, ids.setpoint, now=world.clock.now)
+    assert (p.status, p.estimate, p.actionable, p.uncertainties) == (Status.KNOWN, 30, False, (Reason.DERIVATION_UNVERIFIED,))
+
+
 def test_it_stops_blocking_once_its_receipt_time_proves_anything_it_could_say_has_expired(world, monkeypatch):
     """The temperature's longest TTL is 600 s and a claim cannot be timed more than 300 s after receipt: 900 s after the lost
     payload arrived, nothing in it could still be current, and the zone sensor's fresh reading is actionable again.  The
