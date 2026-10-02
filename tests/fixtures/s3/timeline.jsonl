@@ -1,0 +1,35 @@
+{"n": 1, "received_at": "2026-10-01T18:09:15Z", "payload_file": "payloads/p001", "note": "routine periodic report"}
+{"n": 2, "received_at": "2026-10-01T18:14:23Z", "payload_file": "payloads/p002", "note": "routine periodic report, second device"}
+{"n": 3, "received_at": "2026-10-01T18:19:13Z", "payload_file": "payloads/p003", "note": "routine periodic report"}
+{"n": 4, "received_at": "2026-10-01T18:29:17Z", "payload_file": "payloads/p004", "note": "routine periodic report, unit starting a cycle"}
+{"n": 5, "received_at": "2026-10-01T18:29:23Z", "payload_file": "payloads/p005", "note": "routine periodic report, second device"}
+{"n": 6, "received_at": "2026-10-01T18:39:15Z", "payload_file": "payloads/p006", "note": "routine periodic report"}
+{"n": 7, "received_at": "2026-10-01T18:39:49Z", "payload_file": "payloads/p007", "note": "retransmission, byte-identical to earlier frame"}
+{"n": 8, "received_at": "2026-10-01T18:44:23Z", "payload_file": "payloads/p008", "note": "routine periodic report, second device"}
+{"n": 9, "received_at": "2026-10-01T18:49:14Z", "payload_file": "payloads/p009", "note": "routine periodic report"}
+{"n": 10, "received_at": "2026-10-01T18:59:14Z", "payload_file": "payloads/p010", "note": "frame cut off mid-record"}
+{"n": 11, "received_at": "2026-10-01T18:59:23Z", "payload_file": "payloads/p011", "note": "routine periodic report, second device"}
+{"n": 12, "received_at": "2026-10-01T19:09:16Z", "payload_file": "payloads/p012", "note": "routine periodic report"}
+{"n": 13, "received_at": "2026-10-01T19:14:23Z", "payload_file": "payloads/p013", "note": "frame damaged in transit"}
+{"n": 14, "received_at": "2026-10-01T19:19:14Z", "payload_file": "payloads/p014", "note": "routine periodic report"}
+{"n": 15, "received_at": "2026-10-01T19:27:42Z", "payload_file": "payloads/p015", "note": "first frame after firmware update"}
+{"n": 16, "received_at": "2026-10-01T19:29:23Z", "payload_file": "payloads/p016", "note": "routine periodic report, second device"}
+{"n": 17, "received_at": "2026-10-01T19:37:53Z", "payload_file": "payloads/p017", "note": "report after update, short batch"}
+{"n": 18, "received_at": "2026-10-01T19:44:23Z", "payload_file": "payloads/p018", "note": "routine periodic report, second device"}
+{"n": 19, "received_at": "2026-10-01T19:47:52Z", "payload_file": "payloads/p019", "note": "report after update"}
+{"n": 20, "received_at": "2026-10-01T19:57:54Z", "payload_file": "payloads/p020", "note": "report after update"}
+{"n": 21, "received_at": "2026-10-01T19:59:23Z", "payload_file": "payloads/p021", "note": "report containing an alarm state"}
+{"n": 22, "received_at": "2026-10-01T20:07:53Z", "payload_file": "payloads/p022", "note": "device clock far ahead of receipt time"}
+{"n": 23, "received_at": "2026-10-01T20:10:43Z", "payload_file": "payloads/p023", "note": "frame after device restart, no timestamp"}
+{"n": 24, "received_at": "2026-10-01T20:17:23Z", "payload_file": "payloads/p024", "note": "report after restart, no timestamp"}
+{"n": 25, "received_at": "2026-10-01T20:17:53Z", "payload_file": "payloads/p025", "note": "device clock far ahead of receipt time"}
+{"n": 26, "received_at": "2026-10-01T20:27:53Z", "payload_file": "payloads/p026", "note": "report, clock plausible again"}
+{"n": 27, "received_at": "2026-10-01T20:32:22Z", "payload_file": "payloads/p027", "note": "report after restart, clock present"}
+{"n": 28, "received_at": "2026-10-01T20:37:53Z", "payload_file": "payloads/p028", "note": "report after update"}
+{"n": 29, "received_at": "2026-10-01T20:47:24Z", "payload_file": "payloads/p029", "note": "routine periodic report, second device"}
+{"n": 30, "received_at": "2026-10-01T20:47:53Z", "payload_file": "payloads/p030", "note": "later segment, firmware marker unchanged"}
+{"n": 31, "received_at": "2026-10-01T20:57:54Z", "payload_file": "payloads/p031", "note": "later segment, firmware marker unchanged"}
+{"n": 32, "received_at": "2026-10-01T21:07:52Z", "payload_file": "payloads/p032", "note": "later segment, firmware marker unchanged"}
+{"n": 33, "received_at": "2026-10-01T21:17:54Z", "payload_file": "payloads/p033", "note": "later segment, firmware marker unchanged"}
+{"n": 34, "received_at": "2026-10-01T21:27:52Z", "payload_file": "payloads/p034", "note": "later segment, firmware marker unchanged"}
+{"n": 35, "received_at": "2026-10-01T21:37:54Z", "payload_file": "payloads/p035", "note": "later segment, firmware marker unchanged"}

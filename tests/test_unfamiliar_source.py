@@ -1,0 +1,375 @@
+"""Stage 2 - the unfamiliar source (requirement 6): a CompWatch CW-3 compressor monitor, invented blind by a separate agent.
+
+Everything here was written against the *frozen* kernel.  Expected values come from the vendor's ground truth and the
+vendor's spec, never from the adapter's own output.  Three tests document findings that the experiment surfaced rather
+than behaviour that was designed (marked FINDING): a limit, a gap, and a vendor-materials discrepancy.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import re
+from datetime import timedelta
+from fractions import Fraction
+from types import SimpleNamespace
+
+import pytest
+
+import s3_support as S
+from guppi.kernel import ConformanceFailure, Disposition, Reason, Status
+from guppi.kernel import contract as c
+from guppi.sources import compressor_monitor as cw3
+from synthetic import T0, FakeClock
+
+D1, D2 = (cw3.resource_id(d) for d in S.DEVICES)          # 7C41D9 (firmware 1.x then 2.0.0), 2E90B4 (firmware 1.4.1)
+
+
+def zone_snapshot(world):
+    now = T0 + timedelta(seconds=120)
+    return [dataclasses.replace(world.kernel.project(world.ids.zone, p, now=now), upto_seq=0)
+            for p in (world.ids.temperature, world.ids.setpoint, world.ids.fan_on)]
+
+
+def valid_rows(kernel, raw_seq):
+    return sorted((r["resource_id"], r["property"], c.dec_value(r["value"]), r["observed_at_us"])
+                  for r in S.rows_for(kernel, raw_seq) if r["quality"] == "valid")
+
+
+def wanted(n, version):
+    key = lambda v: c.to_fraction(v) if c.to_fraction(v) is not None else v      # noqa: E731
+    return sorted((e.resource_id, e.property, key(e.value), c.to_us(e.observed_at)) for e in S.expected_observations(n, version))
+
+
+def reasons_in(kernel, raw_seq):
+    return {tuple(json.loads(r["reasons"])) for r in S.rows_for(kernel, raw_seq)}
+
+
+def unmapped(kernel, raw_seq):
+    row = kernel._conn.execute("SELECT unmapped FROM interpretation WHERE raw_seq = ? ORDER BY interp_id DESC LIMIT 1", (raw_seq,)).fetchone()
+    return json.loads(row[0])
+
+
+@pytest.fixture(scope="module")
+def s3():
+    """The whole story once: known sources hold some state, the unfamiliar traffic arrives first, understanding is then established
+    explicitly, and the quarantined traffic is released.  Tests read from it; none mutate it."""
+    def prelude(world):
+        world.s1()
+        world.s2("75.2")
+
+    world, receipts = S.onboarded_world(prelude)
+    kernel = world.kernel
+    before = SimpleNamespace(
+        zone=zone_snapshot(world), observations=kernel._conn.execute("SELECT COUNT(*) FROM observation WHERE resource_id NOT LIKE 'hvac.zone%' AND resource_id NOT LIKE 'q9%'").fetchone()[0],
+        quarantined=kernel.quarantine_inspect(cw3.SOURCE_ID), raw={e["seq"]: e["body"] for e in kernel.events("raw") if e["source_id"] == cw3.SOURCE_ID})
+    mapping_ids = S.release(world, receipts)
+    return SimpleNamespace(world=world, kernel=kernel, receipts=receipts, raw={n: r.raw_seq for n, r in receipts.items()}, before=before, mapping_ids=mapping_ids)
+
+
+# ------------------------------------------------------------------ before anyone understands it
+
+def test_unfamiliar_traffic_is_quarantined_with_nothing_lost_and_nothing_trusted(s3):
+    assert len(s3.receipts) == 35
+    assert {r.disposition for r in s3.receipts.values()} == {Disposition.QUARANTINED}
+    assert {r.reasons for r in s3.receipts.values()} == {(Reason.UNREGISTERED_SOURCE,)}
+    assert all(r.observation_ids == () for r in s3.receipts.values()) and s3.before.observations == 0
+    assert [s3.before.raw[r.raw_seq] for r in s3.receipts.values()] == [S.PAYLOAD[n] for n in sorted(s3.receipts)]     # byte-exact, in order
+    assert len(s3.before.quarantined) == 35 and all(e.reasons == (Reason.UNREGISTERED_SOURCE,) for e in s3.before.quarantined)
+
+
+def test_pwr_75_alone_is_ambiguous_and_stays_unknown_until_someone_establishes_what_it_means():
+    """The report's own example.  Frame 1 says PWR=75; whether that is 75 W, 75 % or 1875 W depends on a firmware-versioned definition."""
+    clock = FakeClock(S.RECEIVED[1])
+    kernel = S.new_kernel(clock)
+    receipt = kernel.ingest(cw3.SOURCE_ID, S.PAYLOAD[1])
+    assert "PWR=75" in S.text(1) and receipt.reasons == (Reason.UNREGISTERED_SOURCE,)
+    S.register_everything(kernel)
+    assert kernel.ingest(cw3.SOURCE_ID, S.PAYLOAD[1]).reasons == (Reason.NO_APPROVED_MAPPING,)           # identity is not meaning
+    kernel.propose_mapping(cw3.mapping("1", S.DEVICES), actor="operator")
+    assert kernel.ingest(cw3.SOURCE_ID, S.PAYLOAD[1]).reasons == (Reason.NO_APPROVED_MAPPING,)           # a proposal is not approval
+    assert all(p.status is Status.UNKNOWN for p in kernel.project_all(now=S.RECEIVED[1]))
+
+
+def test_a_wrong_reading_of_pwr_is_refused_by_independently_measured_values():
+    clock = FakeClock(S.RECEIVED[6])
+    kernel = S.new_kernel(clock)
+    S.register_everything(kernel)
+    one_watt_per_count = kernel.propose_mapping(cw3.mapping("1", S.DEVICES, power_w_per_count=1), actor="operator")     # the naive "PWR is watts" reading
+    with pytest.raises(ConformanceFailure) as refused:
+        kernel.approve_mapping(one_watt_per_count, actor="operator", rationale="PWR looks like watts", cases=[S.conformance_case(6, "1")])
+    assert "power_w" in str(refused.value) and kernel.mapping_status(one_watt_per_count) == "proposed"
+    assert kernel.events("mapping_approval_denied")[-1]["body"]["failures"]
+    assert kernel.ingest(cw3.SOURCE_ID, S.PAYLOAD[6]).reasons == (Reason.NO_APPROVED_MAPPING,)
+
+
+def test_a_mapping_cannot_be_approved_using_frames_from_the_silent_change():
+    """Frame 31 was independently measured too: its PWR is in watts under an unchanged firmware marker.  Offered as proof for the
+    percent-of-nameplate meaning, it contradicts it - so approval is refused."""
+    kernel = S.new_kernel(FakeClock(S.RECEIVED[31]))
+    S.register_everything(kernel)
+    v2 = kernel.propose_mapping(cw3.mapping("2", S.DEVICES), actor="operator")
+    with pytest.raises(ConformanceFailure):
+        kernel.approve_mapping(v2, actor="operator", rationale="x", cases=[S.conformance_case(31, "2")])
+
+
+# ------------------------------------------------------------------ after explicit approval: the traffic matches the vendor's ground truth
+
+def test_approval_is_recorded_with_the_evidence_it_rested_on(s3):
+    k = s3.kernel
+    approvals = [e["body"] for e in k.events("mapping_approved") if e["source_id"] == cw3.SOURCE_ID]
+    assert [a["mapping_id"] for a in approvals] == [s3.mapping_ids["1"], s3.mapping_ids["2"]]
+    assert [a["case_count"] for a in approvals] == [4, 1] and all(a["cases_sha256"] and "independently measured" in a["rationale"] for a in approvals)
+    assert k.events("reinterpret")[-1]["body"]["raw_seqs"] == sorted(s3.raw.values())                    # the release is an explicit, recorded act
+
+
+@pytest.mark.parametrize("n, version", [(n, "1") for n in S.GOOD_V1] + [(n, "2") for n in S.GOOD_V2], ids=lambda v: str(v))
+def test_every_intelligible_frame_yields_exactly_what_the_vendors_ground_truth_says(s3, n, version):
+    rows = S.rows_for(s3.kernel, s3.raw[n])
+    assert rows and all(r["quality"] == "valid" for r in rows), f"frame {n} produced invalid observations"
+    assert valid_rows(s3.kernel, s3.raw[n]) == wanted(n, version)
+
+
+def test_the_hello_frame_after_the_firmware_update_gives_the_nameplate_and_the_reset_reason(s3):
+    when = c.to_us(S.device_time(15, 0))
+    assert valid_rows(s3.kernel, s3.raw[15]) == [(D1, "nameplate_input_w", Fraction(S.GT[15]["nameplate_input_power_w"]), when),
+                                                   (D1, "reset_reason", "firmware_update", when)]
+    assert unmapped(s3.kernel, s3.raw[15]) == {"HW": "B3"}                                                  # documented but meaningless to the household model: kept, not promoted
+
+
+def test_undocumented_fields_are_kept_and_never_become_properties(s3):
+    carrying_x7 = [n for n in range(1, 36) if "X7=" in S.text(n) and n not in S.UNREADABLE]
+    assert len(carrying_x7) >= 10
+    for n in carrying_x7:
+        assert unmapped(s3.kernel, s3.raw[n]) == {"X7": re.findall(r"X7=(\d+)", S.text(n))}, n
+    properties = {r[0] for r in s3.kernel._conn.execute("SELECT DISTINCT property FROM observation WHERE resource_id LIKE 'hvac.compressor.%'")}
+    assert properties == {"state", "alarm_cause", "power_w", "power_pct_of_nameplate", "current_a", "line_voltage_v", "discharge_temp_c",
+                          "suction_temp_c", "starts_total", "nameplate_input_w", "reset_reason"}
+
+
+def test_an_alarm_frame_carries_the_cause_and_the_voltage_that_explains_it(s3):
+    rows = {(r["property"], r["observed_at_us"]): c.dec_value(r["value"]) for r in S.rows_for(s3.kernel, s3.raw[21])}
+    last = c.to_us(S.device_time(21, 1))
+    assert rows[("state", last)] == "alarm" and rows[("alarm_cause", last)] == "low_line_voltage" and rows[("line_voltage_v", last)] == Fraction(2001, 10)
+
+
+def test_a_retransmission_is_kept_as_raw_evidence_but_counted_once(s3):
+    assert S.PAYLOAD[6] == S.PAYLOAD[7] and s3.raw[6] != s3.raw[7]
+    assert valid_rows(s3.kernel, s3.raw[6]) == valid_rows(s3.kernel, s3.raw[7]) != []
+    now = S.device_time(6, 1) + timedelta(seconds=30)
+    p = s3.kernel.project(D1, "current_a", now=now, upto_seq=s3.kernel.last_seq)
+    assert p.status is Status.KNOWN and p.agreeing_sources == 1
+    assert [r for _, r in p.excluded].count(Reason.DUPLICATE) == 1                                           # the repeat of the newest sample; older ones are simply superseded
+
+
+@pytest.mark.parametrize("n", S.UNREADABLE)
+def test_frames_that_cannot_be_trusted_as_frames_stay_quarantined_even_after_release(s3, n):
+    entry = next(e for e in s3.kernel.quarantine_inspect(cw3.SOURCE_ID) if e.raw_seq == s3.raw[n])
+    assert entry.reasons == (Reason.ADAPTER_ERROR,) and entry.payload == S.PAYLOAD[n]                       # truncated / failing its CRC: refused, kept
+    assert S.rows_for(s3.kernel, s3.raw[n]) == [] and not S.GT[n]["intelligible"]
+
+
+# ------------------------------------------------------------------ clocks: far ahead, and absent
+
+@pytest.mark.parametrize("n", S.CLOCK_FAR_AHEAD)
+def test_a_device_clock_months_ahead_is_stored_as_invalid_evidence_not_as_the_future(s3, n):
+    assert reasons_in(s3.kernel, s3.raw[n]) == {(Reason.TIMESTAMP_AHEAD_OF_RECEIPT.value,)}
+    assert device_gap(n) > timedelta(days=100)
+
+
+def device_gap(n):
+    return S.device_time(n, 0) - S.RECEIVED[n]
+
+
+def test_while_a_device_clock_is_wrong_its_state_is_invalid_not_quietly_the_last_good_reading(s3):
+    """Frame 22 (clock far ahead) is the newest thing 7C41D9 said.  Its older readings are still inside their validity window, but
+    a device that is currently emitting untrustworthy data must not look healthy."""
+    during = s3.kernel.project(D1, "current_a", now=S.RECEIVED[22] + timedelta(seconds=10))
+    assert during.status is Status.INVALID and Reason.LATEST_INVALID in during.reasons
+    after = s3.kernel.project(D1, "current_a", now=S.RECEIVED[26] + timedelta(seconds=60))
+    assert after.status is Status.KNOWN
+    other_device = s3.kernel.project(D2, "current_a", now=S.RECEIVED[22] + timedelta(seconds=10))
+    assert other_device.status is Status.KNOWN                                                              # 2E90B4 is unaffected
+
+
+@pytest.mark.parametrize("n", S.NO_CLOCK)
+def test_frames_from_a_device_whose_clock_is_not_set_are_kept_but_carry_no_usable_time(s3, n):
+    """FINDING F1 (documented limit, pre-registered as P4).  The vendor says to anchor such samples to the receiver's own time of
+    receipt.  An adapter is a pure function of the payload and the contract never invents a time, so the evidence is preserved
+    but unusable.  Safe; but it is data the vendor says is good."""
+    assert reasons_in(s3.kernel, s3.raw[n]) == {(Reason.MISSING_TIMESTAMP.value,)}
+    assert S.rows_for(s3.kernel, s3.raw[n]), "the claims were stored, just not as admissible evidence"
+
+
+@pytest.mark.xfail(strict=True, reason="FINDING F1: receipt-anchored relative time is not expressible in the frozen contract "
+                                       "(Adapter.parse sees only the payload; the contract never substitutes 'now'). A central change would be needed.")
+def test_vendor_sanctioned_receipt_anchoring_would_make_the_clockless_frame_usable(s3):
+    rows = S.rows_for(s3.kernel, s3.raw[24])
+    assert rows and all(r["quality"] == "valid" for r in rows)
+
+
+# ------------------------------------------------------------------ the silent change: what the kernel can and cannot catch
+
+def _silent_samples():
+    """Per-sample facts for frames 30-35, read straight from the frame text and the ground truth (independent of the kernel)."""
+    out = []
+    for n in S.SILENT_CHANGE:
+        items = re.findall(r"@(\d+):([^|]*)", S.text(n))
+        for (age, body), truth in zip(items, S.GT[n]["samples"]):
+            pwr = int(re.search(r"PWR=(\d+)", body).group(1))
+            out.append(SimpleNamespace(n=n, age=int(age), count=pwr, state=truth["compressor_state"], true_watts=truth["compressor_power_w"],
+                                       true_pct=Fraction(round(Fraction(truth["compressor_power_w"] * 100, S.NAMEPLATE_W)))))
+    return out
+
+
+def test_the_silent_change_is_caught_where_values_leave_the_plausible_range(s3):
+    caught = [s for s in _silent_samples() if s.count > 255]
+    assert caught and all(s.state == "running" for s in caught)                                               # the 1779..1912 W readings
+    for s in caught:
+        row = next(r for r in S.rows_for(s3.kernel, s3.raw[s.n]) if r["property"] == "power_pct_of_nameplate" and r["observed_at_us"] == c.to_us(S.device_time(s.n, s.age)))
+        assert row["quality"] == "invalid" and json.loads(row["reasons"]) == ["value_out_of_range"]
+
+
+def test_FINDING_F2_the_silent_change_is_NOT_caught_where_values_stay_in_range(s3):
+    """Pre-registered as P1.  The report's defence against a firmware change of meaning is schema versioning.  This vendor changed
+    the meaning of PWR (25 W counts -> percent of nameplate -> watts) *without* changing the firmware marker the second time, so
+    versioning has nothing to key on.  Idle readings of 40-46 (really watts) are valid percentages, and the kernel admits them."""
+    admitted_wrong = []
+    for s in _silent_samples():
+        if s.count > 255:
+            continue
+        row = next(r for r in S.rows_for(s3.kernel, s3.raw[s.n]) if r["property"] == "power_pct_of_nameplate" and r["observed_at_us"] == c.to_us(S.device_time(s.n, s.age)))
+        assert row["quality"] == "valid"                                                                    # the kernel believes it
+        if c.dec_value(row["value"]) != s.true_pct:
+            admitted_wrong.append((s.n, s.age, c.dec_value(row["value"]), s.true_pct))
+    idle = [s for s in _silent_samples() if s.state == "idle"]
+    assert len(admitted_wrong) == len(idle) == 7, admitted_wrong
+    # ...and for a while it is the *current state*: right after frame 32's idle samples the compressor "draws 42 % of nameplate"
+    now = S.device_time(32, 1) + timedelta(seconds=1)
+    p = s3.kernel.project(D1, "power_pct_of_nameplate", now=now)
+    assert p.status is Status.KNOWN and p.estimate == Fraction(42) and p.estimate != next(s.true_pct for s in idle if (s.n, s.age) == (32, 1))
+
+
+def test_by_the_end_of_the_silent_segment_the_state_is_invalid_again(s3):
+    p = s3.kernel.project(D1, "power_pct_of_nameplate", now=S.RECEIVED[35] + timedelta(seconds=1))
+    assert p.status is Status.INVALID and Reason.LATEST_INVALID in p.reasons
+
+
+def test_every_other_property_survived_the_silent_change_untouched(s3):
+    for n in S.SILENT_CHANGE:
+        other = [r for r in S.rows_for(s3.kernel, s3.raw[n]) if r["property"] not in ("power_pct_of_nameplate",)]
+        assert other and all(r["quality"] == "valid" for r in other)                                         # one bad claim did not poison its siblings
+
+
+# ------------------------------------------------------------------ FINDING F3: a defect in the frozen kernel that only batched payloads expose
+
+@pytest.mark.xfail(strict=True, reason="FINDING F3: the frozen projection orders every invalid observation by receipt time, so one bad early sample in a batch hides its valid newer samples. Fixed by CENTRAL CHANGE #1; this marker is removed in that commit.")
+def test_FINDING_F3_one_bad_early_sample_in_a_batch_must_not_hide_its_valid_newer_samples(ready):
+    """Single-claim payloads (the two known sources) cannot show this.  A CW-3 frame carries up to eight samples.  Here the OLDEST
+    sample's voltage is out of range and the two NEWER ones are fine.  The freshest report is valid, so the state should be
+    known.  The frozen projection orders every invalid observation by *receipt* time, so the bad oldest sample outranks the good
+    newer ones and the target reads INVALID until the next frame.  Fixed in CENTRAL CHANGE #1."""
+    frame = S.cw3_frame(samples=[(9, sample(VL="9999")), (5, sample(VL="2390")), (1, sample(VL="2391"))])
+    receipt = ready.ingest(cw3.SOURCE_ID, frame)
+    p = ready.project(D1, "line_voltage_v", now=S.RECEIVED[29] + timedelta(seconds=1))
+    assert p.status is Status.KNOWN and p.estimate == Fraction(2391, 10)
+    assert [r for _, r in p.excluded].count(Reason.INVALID) + [r for _, r in p.excluded].count(Reason.SUPERSEDED) == 2
+    assert Reason.LATEST_INVALID not in p.reasons and receipt.disposition is Disposition.INTERPRETED
+
+
+# ------------------------------------------------------------------ what S3 must not have disturbed, and what must still hold
+
+def test_onboarding_the_unfamiliar_source_left_the_known_sources_state_byte_identical(s3):
+    assert zone_snapshot(s3.world) == s3.before.zone
+
+
+def test_the_ledger_is_intact_and_everything_derived_rebuilds_from_it(s3, tmp_path):
+    assert s3.kernel.verify_chain() is None
+    rebuilt = s3.kernel.rebuild_into(tmp_path / "rebuilt.db")
+    for now in (S.RECEIVED[20], S.RECEIVED[26], S.RECEIVED[35] + timedelta(minutes=45)):
+        assert rebuilt.project_all(now=now) == s3.kernel.project_all(now=now)
+    assert [e.raw_seq for e in rebuilt.quarantine_inspect()] == [e.raw_seq for e in s3.kernel.quarantine_inspect()]
+
+
+def test_every_state_cites_evidence_that_walks_back_to_the_vendors_bytes(s3):
+    p = s3.kernel.project(D2, "discharge_temp_c", now=S.RECEIVED[29] + timedelta(seconds=30))
+    assert p.status is Status.KNOWN and p.supporting
+    chain = s3.kernel.explain(p.supporting[0])
+    assert chain.raw["source_id"] == cw3.SOURCE_ID and chain.mapping["body"]["mapping"]["schema_version"] == "1"
+    raw = next(e["body"] for e in s3.kernel.events("raw") if e["seq"] == chain.raw["seq"])
+    assert raw == S.PAYLOAD[29] and chain.approvals[0]["body"]["actor"] == "operator"
+
+
+# ------------------------------------------------------------------ hand-built frames: edge cases the vendor's traffic did not include
+
+@pytest.fixture
+def ready():
+    clock = FakeClock(S.RECEIVED[29])
+    kernel = S.new_kernel(clock)
+    S.register_everything(kernel)
+    S.approve_both_versions(kernel)
+    return kernel
+
+
+def sample(**kw):
+    base = [("RS", "2"), ("PWR", "75"), ("IC", "900"), ("VL", "2390"), ("TD", "170"), ("TS", "70")]
+    return [(k, kw.get(k, v)) for k, v in base]
+
+
+def test_a_future_firmware_generation_is_quarantined_until_someone_defines_it(ready):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", "1"), ("FV", "30000"), ("TB", "1349145B"), ("CY", "5000")], samples=[(1, sample())]))
+    assert receipt.reasons == (Reason.SCHEMA_VERSION_UNKNOWN,) and receipt.observation_ids == ()
+
+
+def test_a_saturated_pwr_is_a_lower_bound_so_it_is_withheld_not_guessed(ready):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(samples=[(5, sample(PWR="255")), (1, sample())]))
+    properties = [r["property"] for r in S.rows_for(ready, receipt.raw_seq)]
+    assert properties.count("power_w") == 1 and properties.count("current_a") == 2
+    assert unmapped(ready, receipt.raw_seq) == {"PWR_saturated_at_age": [5]}
+
+
+def test_tb_of_zero_means_the_clock_was_never_set_not_the_year_2016(ready):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", "1"), ("FV", "10001"), ("TB", "00000000"), ("CY", "5000")], samples=[(1, sample())]))
+    assert reasons_in(ready, receipt.raw_seq) == {(Reason.MISSING_TIMESTAMP.value,)}
+
+
+def test_a_device_nobody_onboarded_cannot_write_to_anything(ready):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(header=[("ID", "ABCDEF"), ("SQ", "1"), ("FV", "10302"), ("TB", "1349145B"), ("CY", "5000")], samples=[(1, sample())]))
+    assert receipt.disposition is Disposition.INTERPRETED
+    assert reasons_in(ready, receipt.raw_seq) == {(Reason.TARGET_NOT_AUTHORIZED.value,)}
+    assert ready.project("hvac.compressor.abcdef", "current_a", now=S.RECEIVED[29]).status is Status.UNKNOWN
+
+
+@pytest.mark.parametrize("code, valid", [("0", True), ("1", True), ("2", True), ("3", True), ("7", True), ("4", False), ("5", False), ("8", False), ("9", False)])
+def test_unassigned_and_reserved_state_codes_are_not_silently_given_a_meaning(ready, code, valid):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(samples=[(1, sample(RS=code))]))
+    state = next(r for r in S.rows_for(ready, receipt.raw_seq) if r["property"] == "state")
+    assert (state["quality"] == "valid") is valid
+    if not valid:
+        assert json.loads(state["reasons"]) == ["enum_not_allowed"]
+
+
+def test_a_bare_lf_terminator_is_accepted_as_the_vendor_allows(ready):
+    receipt = ready.ingest(cw3.SOURCE_ID, S.cw3_frame(samples=[(1, sample())], terminator=b"\n"))
+    assert receipt.disposition is Disposition.INTERPRETED and all(r["quality"] == "valid" for r in S.rows_for(ready, receipt.raw_seq))
+
+
+@pytest.mark.parametrize("label, frame", [
+    ("wrong crc", S.cw3_frame(samples=[(1, sample())], crc=0x1234)),
+    ("no terminator", S.cw3_frame(samples=[(1, sample())], terminator=b"")),
+    ("reserved frame type", S.cw3_frame(ftype="A", samples=[(1, sample())])),
+    ("lower-case device id", S.cw3_frame(header=[("ID", "7c41d9"), ("SQ", "1"), ("FV", "10302"), ("TB", "1349145B")], samples=[(1, sample())])),
+    ("non-ascii byte", S.cw3_frame(header=[("ID", "7C41D9"), ("SQ", "1"), ("FV", "10302"), ("TB", "1349145B"), ("HW", "Bé")], samples=[(1, sample())])),
+    ("duplicate sample key", S.cw3_frame(samples=[(1, sample() + [("IC", "901")])])),
+    ("malformed sample item", S.cw3_frame(samples=[(1, ["RS=2", "PWR75"])])),
+])
+def test_malformed_frames_are_quarantined_with_their_bytes_intact(ready, label, frame):
+    receipt = ready.ingest(cw3.SOURCE_ID, frame)
+    assert receipt.disposition is Disposition.QUARANTINED and receipt.reasons == (Reason.ADAPTER_ERROR,), label
+    assert ready.events("raw")[-1]["body"] == frame
+
+
+def test_the_adapter_itself_is_a_pure_function_of_the_frame(ready):
+    adapter = cw3.CompressorMonitorAdapter()
+    for n in S.GOOD_V1 + S.GOOD_V2:
+        assert adapter.parse(S.PAYLOAD[n]) == adapter.parse(S.PAYLOAD[n])
+        assert adapter.declared_version(S.PAYLOAD[n]) == adapter.declared_version(S.PAYLOAD[n])
