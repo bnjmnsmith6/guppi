@@ -291,16 +291,17 @@ index 2fcafe5..aac2a38 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..edc11a2 100644
+index 60e5a96..f88cbb5 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
-@@ -11,33 +11,103 @@ from __future__ import annotations
+@@ -11,33 +11,123 @@ from __future__ import annotations
  
  import hashlib
  import inspect
 +import json
  import math
  import sys
++import types
  from dataclasses import dataclass, field
 -from datetime import datetime
 +from datetime import datetime, timedelta
@@ -367,6 +368,25 @@ index 60e5a96..edc11a2 100644
 +    return state
 +
 +
++def _defining_source(cls: type) -> str:
++    """The source text of the module that actually defined ``cls``: found through its own functions' globals, not by module
++    name, so that an older version loaded beside the current one (e.g. restored from retained source to verify history) is
++    identified by its own code rather than by whatever module now holds that name."""
++    namespace = next((getattr(v, "__func__", v).__globals__ for v in vars(cls).values()
++                      if isinstance(getattr(v, "__func__", v), types.FunctionType)), None)
++    module = sys.modules.get(cls.__module__)
++    if module is not None and (namespace is None or vars(module) is namespace):
++        return inspect.getsource(module)
++    path = namespace.get("__file__") if namespace is not None else None
++    if not path:
++        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
++    with open(path, encoding="utf-8") as source:
++        lines = source.readlines()
++    if lines and not lines[-1].endswith("\n"):
++        lines[-1] += "\n"                                  # exactly as inspect.getsource reads a module's file
++    return "".join(lines)
++
++
 +def adapter_identity(adapter: Any) -> dict:
 +    """What identifies an adapter version, as data the ledger records with every proposal: its class (module and qualified name)
 +    and every class in its hierarchy, the sha256 of the source text of each module defining one, and its configuration (every
@@ -379,7 +399,7 @@ index 60e5a96..edc11a2 100644
 +            continue
 +        classes.append([cls.__module__, cls.__qualname__])
 +        if cls.__module__ not in sources:
-+            sources[cls.__module__] = hashlib.sha256(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8")).hexdigest()
++            sources[cls.__module__] = hashlib.sha256(_defining_source(cls).encode("utf-8")).hexdigest()
 +    return {"classes": classes, "module_source_sha256": sources, "configuration": _identity_value(_configuration(adapter))}
 +
 +
@@ -404,7 +424,7 @@ index 60e5a96..edc11a2 100644
  
  
  @dataclass(frozen=True)
-@@ -52,6 +122,12 @@ class ObservationDraft:
+@@ -52,6 +142,12 @@ class ObservationDraft:
      reasons: tuple[Reason, ...]
      ttl_seconds: int
      basis: Basis
@@ -417,7 +437,7 @@ index 60e5a96..edc11a2 100644
  
  
  @dataclass(frozen=True)
-@@ -96,6 +172,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -96,6 +192,15 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
              reasons.append(Reason.VALUE_TYPE_MISMATCH)
              return reasons, None
          return reasons, value
@@ -433,7 +453,7 @@ index 60e5a96..edc11a2 100644
      if not isinstance(value, str):
          reasons.append(Reason.VALUE_TYPE_MISMATCH)
          return reasons, None
-@@ -105,9 +190,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
+@@ -105,9 +210,27 @@ def _check_value(claim: Claim, target, spec: PropertySpec) -> tuple[list[Reason]
      return reasons, value
  
  
@@ -463,7 +483,7 @@ index 60e5a96..edc11a2 100644
      reasons: list[Reason] = []
      target = mapping.targets.get((claim.resource_id, claim.property))
      resource = resources.get(claim.resource_id)
-@@ -116,18 +219,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -116,18 +239,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          reasons.append(Reason.TARGET_NOT_AUTHORIZED)
          target = spec = None
  
@@ -508,7 +528,7 @@ index 60e5a96..edc11a2 100644
  
      canonical = None
      if spec is not None and target is not None:
-@@ -138,6 +259,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -138,6 +279,11 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
      if valid:
          value_text = enc_value(canonical)
          unit_out = spec.canonical_unit
@@ -520,7 +540,7 @@ index 60e5a96..edc11a2 100644
      else:
          value_text = enc_value(claim.value)
          unit_out = claim.unit
-@@ -147,13 +273,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -147,13 +293,26 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          observed_at_us=observed_at_us, observed_at_raw=raw_time,
          quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
          ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
@@ -547,7 +567,7 @@ index 60e5a96..edc11a2 100644
          if not (isinstance(c.resource_id, str) and isinstance(c.property, str)):
              return False
          if c.unit is not None and not isinstance(c.unit, str):
-@@ -162,13 +301,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+@@ -162,13 +321,15 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
              return False
          if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
              return False
@@ -564,7 +584,7 @@ index 60e5a96..edc11a2 100644
                        received_us: int, max_future_skew_us: int) -> Verdict:
      """Apply the gates in order; the first that fails quarantines the payload (raw kept, zero observations)."""
      if not source_registered:                                                    # gate 1
-@@ -176,20 +317,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -176,20 +337,16 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      if not candidates:                                                           # gate 2
          return Verdict(Disposition.QUARANTINED, (Reason.NO_APPROVED_MAPPING,))
  
@@ -589,7 +609,7 @@ index 60e5a96..edc11a2 100644
      if not runnable:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_CODE_CHANGED if changed else Reason.ADAPTER_UNAVAILABLE,))
  
-@@ -200,12 +337,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -200,12 +357,15 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
              declared = adapter.declared_version(payload)
          except Exception:
              declared = None                                                      # a probe that raises matches nothing
@@ -606,7 +626,7 @@ index 60e5a96..edc11a2 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -220,7 +360,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -220,7 +380,10 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
      except Exception:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), cand.mapping_id, sha, seen_version)
  
@@ -618,7 +638,7 @@ index 60e5a96..edc11a2 100644
      return Verdict(Disposition.INTERPRETED, (), cand.mapping_id, sha, seen_version, unmapped, drafts)
  
  
-@@ -232,11 +375,28 @@ def _canonical_expected(value: Any) -> Any:
+@@ -232,11 +395,28 @@ def _canonical_expected(value: Any) -> Any:
  
  
  def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
@@ -649,7 +669,7 @@ index 60e5a96..edc11a2 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -252,14 +412,64 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -252,14 +432,64 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
              continue
          received_us = to_us(case.received_at)
          got: list[tuple] = []
@@ -719,7 +739,7 @@ index 60e5a96..edc11a2 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..dd47dfc 100644
+index acd5a16..6fe2966 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
 @@ -1,17 +1,29 @@
@@ -757,12 +777,12 @@ index acd5a16..dd47dfc 100644
  
  from . import store
  from .contract import (
-@@ -19,44 +31,219 @@ from .contract import (
+@@ -19,44 +31,217 @@ from .contract import (
      QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
      from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
  )
 -from .interpret import Candidate, Verdict, interpret_payload, module_sha256, run_conformance
-+from .interpret import UNFINGERPRINTABLE, Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
++from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
  from .project import load_resources, project as _project
  
  
@@ -799,6 +819,7 @@ index acd5a16..dd47dfc 100644
 +    skew_us: int
 +    mapping_id: int | None                  # the reinterpretation's mapping, if it named one
 +    entry: dict
++    missing: list = field(default_factory=list)      # (adapter ref, fingerprint) it is waiting for, as of the last reconciliation
 +
 +
 +@dataclass
@@ -826,14 +847,12 @@ index acd5a16..dd47dfc 100644
 +
 +        ``archived_adapters``: older adapter versions kept so that history derived with them can still be re-derived (see
 +        ``install_archived_adapter``).  They are matched by fingerprint and used only for that, never to interpret anything new."""
++        self._archive: dict[str, Adapter] = {self._fingerprint(archived): archived for archived in archived_adapters}
          self._conn = store.connect(db_path)
          self._clock = clock
          self._adapters: dict[str, Adapter] = dict(adapters or {})
          self._skew_us = max_future_skew_s * 1_000_000
 +        self._replay = _Replay()
-+        self._archive: dict[str, Adapter] = {}
-+        for archived in archived_adapters:
-+            self._archive[self._fingerprint(archived)] = archived
 +        self._seen: dict[int, str] = {}              # seq -> row hash as verified when this process first read or wrote the row
 +        self._failed: Exception | None = None         # set when the ledger is found inconsistent while running: answer nothing more
 +        try:
@@ -907,9 +926,8 @@ index acd5a16..dd47dfc 100644
 +        self._sync()
 +        waiting: dict[tuple[str, str], int] = {}
 +        for pending in self._replay.pending.values():
-+            for ref, fp in pending.entry["fingerprints"].items():
-+                if fp is not None:
-+                    waiting[(ref, fp)] = waiting.get((ref, fp), 0) + 1
++            for ref, fp in pending.missing:
++                waiting[(ref, fp)] = waiting.get((ref, fp), 0) + 1
 +        installed = adapter_fingerprints(self._adapters, [r[0] for r in self._conn.execute("SELECT DISTINCT adapter_ref FROM mapping")])
 +        out: dict[tuple[str, str], dict] = {}
 +        for mapping_id, ref, sha in self._conn.execute("SELECT mapping_id, adapter_ref, adapter_sha256 FROM mapping ORDER BY mapping_id"):
@@ -984,7 +1002,7 @@ index acd5a16..dd47dfc 100644
          return row[0] if row else None
  
      def _mapping(self, mapping_id: int) -> tuple[SourceMapping, str]:
-@@ -65,14 +252,22 @@ class EvidenceKernel:
+@@ -65,14 +250,22 @@ class EvidenceKernel:
              raise GovernanceError(f"no mapping {mapping_id}")
          return mapping_from_dict(json.loads(row[0])), row[1]
  
@@ -1013,7 +1031,7 @@ index acd5a16..dd47dfc 100644
          return out
  
      @staticmethod
-@@ -90,7 +285,7 @@ class EvidenceKernel:
+@@ -90,7 +283,7 @@ class EvidenceKernel:
              if existing[1] != encoded:
                  raise GovernanceError(f"resource {spec.resource_id!r} is already registered with a different spec (identity is immutable)")
              return existing[0]
@@ -1022,7 +1040,7 @@ index acd5a16..dd47dfc 100644
              seq, at_us, body = self._event("resource_registered", {"actor": actor, "spec": resource_to_dict(spec)})
              self._apply(seq, at_us, "resource_registered", None, body)
          return seq
-@@ -104,7 +299,7 @@ class EvidenceKernel:
+@@ -104,7 +297,7 @@ class EvidenceKernel:
              if existing[1] != description:
                  raise GovernanceError(f"source {source_id!r} is already registered with a different description")
              return existing[0]
@@ -1031,7 +1049,7 @@ index acd5a16..dd47dfc 100644
              seq, at_us, body = self._event("source_registered", {"actor": actor, "description": description}, source_id=source_id)
              self._apply(seq, at_us, "source_registered", source_id, body)
          return seq
-@@ -118,6 +313,9 @@ class EvidenceKernel:
+@@ -118,6 +311,9 @@ class EvidenceKernel:
          if adapter is None:
              raise GovernanceError(f"no adapter installed as {mapping.adapter_ref!r}")
          resources = self._resources()
@@ -1041,7 +1059,7 @@ index acd5a16..dd47dfc 100644
          for (rid, prop), target in mapping.targets.items():
              spec = resources.get(rid).properties.get(prop) if rid in resources else None
              if spec is None:
-@@ -128,13 +326,23 @@ class EvidenceKernel:
+@@ -128,13 +324,23 @@ class EvidenceKernel:
                  raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
              if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                  raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
@@ -1068,7 +1086,7 @@ index acd5a16..dd47dfc 100644
              self._apply(seq, at_us, "mapping_proposed", mapping.source_id, body)
          return seq
  
-@@ -144,6 +352,8 @@ class EvidenceKernel:
+@@ -144,6 +350,8 @@ class EvidenceKernel:
          cases = tuple(cases)
          if not cases:
              raise GovernanceError("approval requires at least one conformance case of independently known values")
@@ -1077,7 +1095,7 @@ index acd5a16..dd47dfc 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -157,20 +367,30 @@ class EvidenceKernel:
+@@ -157,20 +365,30 @@ class EvidenceKernel:
                      failures.append("adapter code changed since the mapping was proposed")
              except Exception as exc:
                  failures.append(f"cannot fingerprint adapter: {exc}")
@@ -1117,7 +1135,7 @@ index acd5a16..dd47dfc 100644
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -179,7 +399,7 @@ class EvidenceKernel:
+@@ -179,7 +397,7 @@ class EvidenceKernel:
          mapping, _ = self._mapping(mapping_id)
          if self._status(mapping_id) not in ("proposed", "approved"):
              raise GovernanceError(f"mapping {mapping_id} is already {self._status(mapping_id)!r}")
@@ -1126,7 +1144,7 @@ index acd5a16..dd47dfc 100644
              seq, at_us, body = self._event("mapping_revoked", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_revoked", mapping.source_id, body)
          return seq
-@@ -194,10 +414,13 @@ class EvidenceKernel:
+@@ -194,10 +412,13 @@ class EvidenceKernel:
              raise TypeError("payload must be bytes")
          payload = bytes(payload)
          at_us = self._now_us()
@@ -1143,7 +1161,7 @@ index acd5a16..dd47dfc 100644
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
      def reinterpret(self, raw_seqs: Sequence[int], *, actor: str, mapping_id: int | None = None) -> int:
-@@ -207,7 +430,7 @@ class EvidenceKernel:
+@@ -207,7 +428,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -1152,7 +1170,7 @@ index acd5a16..dd47dfc 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,16 +439,34 @@ class EvidenceKernel:
+@@ -216,16 +437,34 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -1192,7 +1210,13 @@ index acd5a16..dd47dfc 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -238,73 +479,185 @@ class EvidenceKernel:
+@@ -234,77 +473,194 @@ class EvidenceKernel:
+         elif kind == "source_registered":
+             self._conn.execute("INSERT INTO source(source_id, at_seq, description) VALUES (?,?,?)", (source_id, seq, data["description"]))
+         elif kind == "mapping_proposed":
++            if hashlib.sha256(canon_json(data.get("adapter_identity"))).hexdigest() != data["adapter_sha256"]:
++                raise store.DerivedStateMismatch([f"mapping proposal {seq}: its recorded adapter identity does not hash to its fingerprint"])
+             m = data["mapping"]
              self._conn.execute("INSERT INTO mapping(mapping_id, source_id, schema_version, adapter_ref, adapter_sha256, spec) VALUES (?,?,?,?,?,?)",
                                 (seq, m["source_id"], m["schema_version"], m["adapter_ref"], data["adapter_sha256"], canon_json(m).decode("ascii")))
              self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?, 'proposed')", (seq, seq))
@@ -1276,9 +1300,11 @@ index acd5a16..dd47dfc 100644
 +            fingerprints = pending.entry["fingerprints"]
 +            source_id = self._conn.execute("SELECT source_id FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
 +            adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, {**self._archive, **(archive or {})})
++            pending.missing = missing
 +            if missing:
 +                if strict:
-+                    problems.append(f"raw {raw_seq} (record {pending.record_seq}): re-deriving it needs " + ", ".join(missing))
++                    problems.append(f"raw {raw_seq} (record {pending.record_seq}): re-deriving it needs "
++                                    + ", ".join(f"adapter {ref!r} with fingerprint {fp[:12]}" for ref, fp in missing))
 +                continue
 +            _, received_us, _, source_id, payload = store.read_verified(self._conn, raw_seq, self._seen.get(raw_seq))
 +            derive = lambda skew_us: canon_json(self._derive_entry(                                               # noqa: E731
@@ -1294,10 +1320,11 @@ index acd5a16..dd47dfc 100644
 +        return problems
 +
 +    def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, recorded: Mapping[str, Any],
-+                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[str]]:
++                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[tuple[str, str]]]:
 +        """The adapters a re-derivation must RUN (recorded as installed and matching the pin), found by fingerprint among those
-+        installed here and the archived versions supplied; and those found nowhere.  Adapters recorded as absent or changed need
-+        no code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
++        installed here and the archived versions supplied - each re-fingerprinted now, so a version changed since it was supplied
++        is never used - and the (reference, fingerprint) of those found nowhere.  Adapters recorded as absent or changed need no
++        code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
 +        needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping, upto)
 +                  if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
 +        installed = adapter_fingerprints(self._adapters, needed)
@@ -1305,10 +1332,10 @@ index acd5a16..dd47dfc 100644
 +        for ref, fp in sorted(needed.items()):
 +            if installed.get(ref) == fp:
 +                continue
-+            if fp in archive:
++            if fp in archive and adapter_fingerprints({ref: archive[fp]}, [ref])[ref] == fp:
 +                adapters[ref] = archive[fp]
 +            else:
-+                missing.append(f"adapter {ref!r} with fingerprint {fp[:12]}")
++                missing.append((ref, fp))
 +        return adapters, missing
 +
 +    def _candidates(self, source_id: str, only_mapping: int | None, upto: int = _NOW) -> list[Candidate]:
@@ -1415,7 +1442,7 @@ index acd5a16..dd47dfc 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +666,7 @@ class EvidenceKernel:
+@@ -313,6 +669,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1423,7 +1450,7 @@ index acd5a16..dd47dfc 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +695,49 @@ class EvidenceKernel:
+@@ -341,14 +698,50 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
@@ -1453,14 +1480,14 @@ index acd5a16..dd47dfc 100644
 +        authenticated.  A record claiming an adapter was absent reproduces (a forged one can suppress a reading, not invent one);
 +        one made under another skew setting reproduces but stays unverified if this kernel's setting would decide otherwise."""
 +        self._sync()
++        archive = {self._fingerprint(a): a for a in archived_adapters}
 +        created = str(db_path) != ":memory:" and not Path(db_path).exists()
-+        other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000,
-+                               archived_adapters=list(self._archive.values()))
++        other = None
 +        try:
++            other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000,
++                                   archived_adapters=[*self._archive.values(), *archive.values()])   # the rebuilt kernel keeps them
 +            if other.last_seq:
 +                raise GovernanceError("rebuild target must be an empty database")
-+            archive = {fp: a for a in archived_adapters if (fp := adapter_fingerprints({"a": a}, ["a"])["a"]) not in (None, UNFINGERPRINTABLE)}
-+            other._archive.update(archive)                                    # the rebuilt kernel keeps every version it was given
              with store.transaction(other._conn):
 -                store.copy_row(other._conn, row)
 -                other._apply(seq, at_us, kind, source_id, body)
@@ -1477,14 +1504,15 @@ index acd5a16..dd47dfc 100644
 +            other._head = store.tail(other._conn)
 +            return other
 +        except BaseException:
-+            other.close()
++            if other is not None:
++                other.close()
 +            if created:
 +                for leftover in (Path(db_path), Path(f"{db_path}-journal")):
 +                    if leftover.exists():
 +                        os.remove(leftover)
 +            raise
 diff --git a/src/guppi/kernel/project.py b/src/guppi/kernel/project.py
-index 84da276..ff395fc 100644
+index 84da276..fc16bda 100644
 --- a/src/guppi/kernel/project.py
 +++ b/src/guppi/kernel/project.py
 @@ -1,24 +1,45 @@
@@ -1831,7 +1859,7 @@ index 84da276..ff395fc 100644
      return out
  
  
-@@ -197,36 +303,94 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+@@ -197,36 +303,91 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
              for rid, spec in conn.execute("SELECT resource_id, spec FROM resource WHERE at_seq <= ? ORDER BY resource_id", (upto_seq,))}
  
  
@@ -1850,7 +1878,6 @@ index 84da276..ff395fc 100644
 +FROM ledger l
 +LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
 +WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
-+  AND l.at_us + MAX(:skew, COALESCE(i.skew_us, 0)) > :horizon
 +  AND (i.interp_id IS NULL OR i.disposition = 'quarantined' OR i.verified = 0 OR {_LATEST_STATUS} IS NOT 'approved')
 +ORDER BY l.seq
  """
@@ -1919,10 +1946,8 @@ index 84da276..ff395fc 100644
 +            readers.add(m.source_id)
 +    uninterpreted: list[int] = []
 +    unverified = False
-+    horizon = now_us - spec.max_ttl_seconds * 1_000_000
 +    for sid in sorted(readers):
-+        for seq, received_us, unread, not_verified, skew_us in conn.execute(
-+                _UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us, "horizon": horizon}):
++        for seq, received_us, unread, not_verified, skew_us in conn.execute(_UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us}):
 +            if not could_still_matter(received_us, skew_us, newest.get(sid), now_us, spec.max_ttl_seconds * 1_000_000):
 +                continue
 +            if unread:

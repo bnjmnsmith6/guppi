@@ -310,7 +310,6 @@ SELECT l.seq, l.at_us, i.interp_id IS NULL OR i.disposition = 'quarantined' OR {
 FROM ledger l
 LEFT JOIN interpretation i ON i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = l.seq AND i2.at_seq <= :upto)
 WHERE l.kind = 'raw' AND l.source_id = :sid AND l.seq <= :upto
-  AND l.at_us + MAX(:skew, COALESCE(i.skew_us, 0)) > :horizon
   AND (i.interp_id IS NULL OR i.disposition = 'quarantined' OR i.verified = 0 OR {_LATEST_STATUS} IS NOT 'approved')
 ORDER BY l.seq
 """
@@ -361,10 +360,8 @@ def unreadable_evidence(conn: sqlite3.Connection, spec: PropertySpec, resource_i
             readers.add(m.source_id)
     uninterpreted: list[int] = []
     unverified = False
-    horizon = now_us - spec.max_ttl_seconds * 1_000_000
     for sid in sorted(readers):
-        for seq, received_us, unread, not_verified, skew_us in conn.execute(
-                _UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us, "horizon": horizon}):
+        for seq, received_us, unread, not_verified, skew_us in conn.execute(_UNREADABLE_SQL, {"upto": upto_seq, "sid": sid, "skew": max_future_skew_us}):
             if not could_still_matter(received_us, skew_us, newest.get(sid), now_us, spec.max_ttl_seconds * 1_000_000):
                 continue
             if unread:

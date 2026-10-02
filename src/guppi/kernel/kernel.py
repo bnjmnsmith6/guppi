@@ -31,7 +31,7 @@ from .contract import (
     QuarantineEntry, Reason, ResourceSpec, SourceMapping, StateProjection, ValueType, canon_json,
     from_us, mapping_from_dict, mapping_to_dict, resource_to_dict, to_us,
 )
-from .interpret import UNFINGERPRINTABLE, Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
+from .interpret import Candidate, Verdict, adapter_fingerprints, adapter_identity, interpret_payload, module_sha256, run_conformance
 from .project import load_resources, project as _project
 
 
@@ -66,6 +66,7 @@ class _Pending:
     skew_us: int
     mapping_id: int | None                  # the reinterpretation's mapping, if it named one
     entry: dict
+    missing: list = field(default_factory=list)      # (adapter ref, fingerprint) it is waiting for, as of the last reconciliation
 
 
 @dataclass
@@ -92,14 +93,12 @@ class EvidenceKernel:
 
         ``archived_adapters``: older adapter versions kept so that history derived with them can still be re-derived (see
         ``install_archived_adapter``).  They are matched by fingerprint and used only for that, never to interpret anything new."""
+        self._archive: dict[str, Adapter] = {self._fingerprint(archived): archived for archived in archived_adapters}
         self._conn = store.connect(db_path)
         self._clock = clock
         self._adapters: dict[str, Adapter] = dict(adapters or {})
         self._skew_us = max_future_skew_s * 1_000_000
         self._replay = _Replay()
-        self._archive: dict[str, Adapter] = {}
-        for archived in archived_adapters:
-            self._archive[self._fingerprint(archived)] = archived
         self._seen: dict[int, str] = {}              # seq -> row hash as verified when this process first read or wrote the row
         self._failed: Exception | None = None         # set when the ledger is found inconsistent while running: answer nothing more
         try:
@@ -172,9 +171,8 @@ class EvidenceKernel:
         self._sync()
         waiting: dict[tuple[str, str], int] = {}
         for pending in self._replay.pending.values():
-            for ref, fp in pending.entry["fingerprints"].items():
-                if fp is not None:
-                    waiting[(ref, fp)] = waiting.get((ref, fp), 0) + 1
+            for ref, fp in pending.missing:
+                waiting[(ref, fp)] = waiting.get((ref, fp), 0) + 1
         installed = adapter_fingerprints(self._adapters, [r[0] for r in self._conn.execute("SELECT DISTINCT adapter_ref FROM mapping")])
         out: dict[tuple[str, str], dict] = {}
         for mapping_id, ref, sha in self._conn.execute("SELECT mapping_id, adapter_ref, adapter_sha256 FROM mapping ORDER BY mapping_id"):
@@ -475,6 +473,8 @@ class EvidenceKernel:
         elif kind == "source_registered":
             self._conn.execute("INSERT INTO source(source_id, at_seq, description) VALUES (?,?,?)", (source_id, seq, data["description"]))
         elif kind == "mapping_proposed":
+            if hashlib.sha256(canon_json(data.get("adapter_identity"))).hexdigest() != data["adapter_sha256"]:
+                raise store.DerivedStateMismatch([f"mapping proposal {seq}: its recorded adapter identity does not hash to its fingerprint"])
             m = data["mapping"]
             self._conn.execute("INSERT INTO mapping(mapping_id, source_id, schema_version, adapter_ref, adapter_sha256, spec) VALUES (?,?,?,?,?,?)",
                                (seq, m["source_id"], m["schema_version"], m["adapter_ref"], data["adapter_sha256"], canon_json(m).decode("ascii")))
@@ -547,9 +547,11 @@ class EvidenceKernel:
             fingerprints = pending.entry["fingerprints"]
             source_id = self._conn.execute("SELECT source_id FROM ledger WHERE seq = ?", (raw_seq,)).fetchone()[0]
             adapters, missing = self._adapters_that_ran(source_id, pending.mapping_id, event, fingerprints, {**self._archive, **(archive or {})})
+            pending.missing = missing
             if missing:
                 if strict:
-                    problems.append(f"raw {raw_seq} (record {pending.record_seq}): re-deriving it needs " + ", ".join(missing))
+                    problems.append(f"raw {raw_seq} (record {pending.record_seq}): re-deriving it needs "
+                                    + ", ".join(f"adapter {ref!r} with fingerprint {fp[:12]}" for ref, fp in missing))
                 continue
             _, received_us, _, source_id, payload = store.read_verified(self._conn, raw_seq, self._seen.get(raw_seq))
             derive = lambda skew_us: canon_json(self._derive_entry(                                               # noqa: E731
@@ -565,10 +567,11 @@ class EvidenceKernel:
         return problems
 
     def _adapters_that_ran(self, source_id: str, only_mapping: int | None, upto: int, recorded: Mapping[str, Any],
-                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[str]]:
+                           archive: Mapping[str, Adapter]) -> tuple[dict[str, Adapter], list[tuple[str, str]]]:
         """The adapters a re-derivation must RUN (recorded as installed and matching the pin), found by fingerprint among those
-        installed here and the archived versions supplied; and those found nowhere.  Adapters recorded as absent or changed need
-        no code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
+        installed here and the archived versions supplied - each re-fingerprinted now, so a version changed since it was supplied
+        is never used - and the (reference, fingerprint) of those found nowhere.  Adapters recorded as absent or changed need no
+        code: the gates reproduce that from the record (so a forged "absent" can suppress a reading, never invent one)."""
         needed = {c.mapping.adapter_ref: c.pinned_sha256 for c in self._candidates(source_id, only_mapping, upto)
                   if recorded.get(c.mapping.adapter_ref) == c.pinned_sha256}
         installed = adapter_fingerprints(self._adapters, needed)
@@ -576,10 +579,10 @@ class EvidenceKernel:
         for ref, fp in sorted(needed.items()):
             if installed.get(ref) == fp:
                 continue
-            if fp in archive:
+            if fp in archive and adapter_fingerprints({ref: archive[fp]}, [ref])[ref] == fp:
                 adapters[ref] = archive[fp]
             else:
-                missing.append(f"adapter {ref!r} with fingerprint {fp[:12]}")
+                missing.append((ref, fp))
         return adapters, missing
 
     def _candidates(self, source_id: str, only_mapping: int | None, upto: int = _NOW) -> list[Candidate]:
@@ -714,14 +717,14 @@ class EvidenceKernel:
         authenticated.  A record claiming an adapter was absent reproduces (a forged one can suppress a reading, not invent one);
         one made under another skew setting reproduces but stays unverified if this kernel's setting would decide otherwise."""
         self._sync()
+        archive = {self._fingerprint(a): a for a in archived_adapters}
         created = str(db_path) != ":memory:" and not Path(db_path).exists()
-        other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000,
-                               archived_adapters=list(self._archive.values()))
+        other = None
         try:
+            other = EvidenceKernel(db_path, self._clock, self._adapters, max_future_skew_s=self._skew_us // 1_000_000,
+                                   archived_adapters=[*self._archive.values(), *archive.values()])   # the rebuilt kernel keeps them
             if other.last_seq:
                 raise GovernanceError("rebuild target must be an empty database")
-            archive = {fp: a for a in archived_adapters if (fp := adapter_fingerprints({"a": a}, ["a"])["a"]) not in (None, UNFINGERPRINTABLE)}
-            other._archive.update(archive)                                    # the rebuilt kernel keeps every version it was given
             with store.transaction(other._conn):
                 for row in self._conn.execute(f"SELECT {store.LEDGER_COLUMNS} FROM ledger WHERE seq <= ? ORDER BY seq", (self._head[0],)).fetchall():
                     if self._seen.get(row[0]) != row[7]:
@@ -735,7 +738,8 @@ class EvidenceKernel:
             other._head = store.tail(other._conn)
             return other
         except BaseException:
-            other.close()
+            if other is not None:
+                other.close()
             if created:
                 for leftover in (Path(db_path), Path(f"{db_path}-journal")):
                     if leftover.exists():

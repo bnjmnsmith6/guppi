@@ -14,6 +14,7 @@ import inspect
 import json
 import math
 import sys
+import types
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -78,6 +79,25 @@ def _configuration(adapter: Any) -> dict:
     return state
 
 
+def _defining_source(cls: type) -> str:
+    """The source text of the module that actually defined ``cls``: found through its own functions' globals, not by module
+    name, so that an older version loaded beside the current one (e.g. restored from retained source to verify history) is
+    identified by its own code rather than by whatever module now holds that name."""
+    namespace = next((getattr(v, "__func__", v).__globals__ for v in vars(cls).values()
+                      if isinstance(getattr(v, "__func__", v), types.FunctionType)), None)
+    module = sys.modules.get(cls.__module__)
+    if module is not None and (namespace is None or vars(module) is namespace):
+        return inspect.getsource(module)
+    path = namespace.get("__file__") if namespace is not None else None
+    if not path:
+        raise TypeError(f"cannot identify the source of the module that defined {cls.__qualname__}")
+    with open(path, encoding="utf-8") as source:
+        lines = source.readlines()
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"                                  # exactly as inspect.getsource reads a module's file
+    return "".join(lines)
+
+
 def adapter_identity(adapter: Any) -> dict:
     """What identifies an adapter version, as data the ledger records with every proposal: its class (module and qualified name)
     and every class in its hierarchy, the sha256 of the source text of each module defining one, and its configuration (every
@@ -90,7 +110,7 @@ def adapter_identity(adapter: Any) -> dict:
             continue
         classes.append([cls.__module__, cls.__qualname__])
         if cls.__module__ not in sources:
-            sources[cls.__module__] = hashlib.sha256(inspect.getsource(sys.modules[cls.__module__]).encode("utf-8")).hexdigest()
+            sources[cls.__module__] = hashlib.sha256(_defining_source(cls).encode("utf-8")).hexdigest()
     return {"classes": classes, "module_source_sha256": sources, "configuration": _identity_value(_configuration(adapter))}
 
 

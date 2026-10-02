@@ -22,13 +22,13 @@ from fractions import Fraction
 
 import pytest
 
-from guppi.kernel import EvidenceKernel, Reason, Status
 from guppi.kernel.contract import canon_json
+from guppi.kernel import EvidenceKernel, Reason, Status
 from guppi.kernel.interpret import adapter_identity
 from guppi.sources.zone_sensor import ZoneSensorAdapter
 from guppi.kernel import SourceMapping
 from guppi.sources.thermostat import ThermostatAdapter
-from synthetic import T0, thermostat_cases, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping
+from synthetic import T0, world_adapters, thermostat_cases, thermostat_mapping, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping
 from test_startup_integrity import _append
 
 UNREADABLE = Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE
@@ -405,3 +405,155 @@ def test_a_restored_derivation_is_bounded_by_the_skew_allowance_it_was_made_unde
     strict.ingest(ids.s1, thermostat_payload(clock.now, setpoint_c=22))
     p = strict.project(ids.zone, ids.setpoint, now=first + timedelta(hours=1, minutes=1))
     assert (p.estimate, p.actionable) == (30, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
+
+
+def test_an_unverified_record_cannot_promote_itself_by_the_time_it_claims(world, db_path):
+    """The firmware-1 adapter is retired, so a forged record of the firmware-1 reading cannot be re-derived.  It claims 35, timed
+    1000 s after the payload's receipt - impossible for a genuine claim (more than 300 s ahead), and later than the verified
+    firmware-2 reading (23, at T0+400) that proves the payload itself out of date.  The answer would be 35 only because of the
+    unverified record, so it authorises nothing."""
+    from datetime import timedelta
+    k, ids = world.kernel, world.ids
+    genuine = world.s1()                                                        # firmware 1, 22, at T0
+    k.close()
+    body = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (genuine.raw_seq + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [genuine.raw_seq]})
+    entry = body["entries"][0]
+    entry["interpretation"][0] = event
+    later = int((T0 + timedelta(seconds=1000)).timestamp()) * 1_000_000
+    for o in entry["observations"]:
+        o[1] = event
+        if o[5] == ids.setpoint:
+            o[6] = o[8] = '{"t":"n","v":"35"}'
+            o[10] = o[12] = o[13] = later
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": body["skew_us"], "entries": [entry]})
+    k = EvidenceKernel(db_path, world.clock, {ids.adapter2: world_adapters(ids)[ids.adapter2]})
+    k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
+                                                                          for c in thermostat_cases(ids)])
+    world.clock.set(T0 + timedelta(seconds=400))
+    k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    p = k.project(ids.zone, ids.setpoint, now=T0 + timedelta(seconds=1100))
+    assert (p.estimate, p.actionable) == (35, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
+
+
+
+# ------------------------------------------------------------------ retention: a genuine code change, and versions that must never be used
+
+CODE_V1 = """from guppi.sources.zone_sensor import ZoneSensorAdapter
+
+
+class CodeVersionedAdapter(ZoneSensorAdapter):
+    def parse(self, payload):
+        return ZoneSensorAdapter.parse(self, payload)          # version 1
+"""
+CODE_V2 = CODE_V1.replace("# version 1", "# version 2: same behaviour, different code")
+
+
+def _load(path, name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_an_older_code_version_restored_from_retained_source_verifies_its_history(world, db_path, tmp_path):
+    """Version 1 of an adapter's module is replaced by version 2 in the running code base.  Retained as source, version 1 can be
+    loaded beside it - not under the module name version 2 now holds - and is identified by its own code, not by that name."""
+    import sys
+    from guppi.kernel import SourceMapping as SM
+    k, ids, name = world.kernel, world.ids, "guppi_test_code_versioned_adapter"
+    (tmp_path / "v1.py").write_text(CODE_V1)
+    (tmp_path / "v2.py").write_text(CODE_V2)
+    try:
+        sys.modules[name] = v1 = _load(tmp_path / "v1.py", name)
+        k.install_adapter("cv", v1.CodeVersionedAdapter(zones={"upstairs": ids.zone}, property=ids.temperature))
+        k.register_source("s4", "a zone sensor whose adapter code is upgraded", actor="operator")
+        first = k.propose_mapping(SM("s4", "1", "cv", zone_sensor_mapping(ids).targets), actor="operator")
+        k.approve_mapping(first, actor="operator", rationale="v1", cases=zone_sensor_cases(ids))
+        k.ingest("s4", zone_line(world.clock.now, "75.2", "F"))
+        sys.modules[name] = v2 = _load(tmp_path / "v2.py", name)                   # the upgrade
+        k.install_adapter("cv", v2.CodeVersionedAdapter(zones={"upstairs": ids.zone}, property=ids.temperature))
+        k.revoke_mapping(first, actor="operator", rationale="code upgraded")
+        second = k.propose_mapping(SM("s4", "1", "cv", zone_sensor_mapping(ids).targets, revision=2), actor="operator")
+        k.approve_mapping(second, actor="operator", rationale="v2", cases=zone_sensor_cases(ids))
+        world.clock.advance(seconds=400)
+        k.ingest("s4", zone_line(world.clock.now, "77", "F"))
+        current = {**world_adapters(ids), "cv": k._adapters["cv"]}
+        k.close()
+        retained = _load(tmp_path / "v1.py", name).CodeVersionedAdapter(zones={"upstairs": ids.zone}, property=ids.temperature)
+        assert sys.modules[name] is v2                                                # version 1 is NOT what the name resolves to
+        without = EvidenceKernel(db_path, world.clock, current)
+        assert without.unverified_derivations()
+        restored = EvidenceKernel(db_path, world.clock, current, archived_adapters=[retained])
+        assert restored.unverified_derivations() == []
+    finally:
+        sys.modules.pop(name, None)
+
+
+def test_an_archived_version_pinned_by_a_still_approved_mapping_is_never_run_on_new_evidence(world, db_path):
+    k, ids = world.kernel, world.ids
+    raw = world.s2("75.2", "F").raw_seq
+    old = k._adapters[ids.adapter2]
+    k.close()
+    reopened = EvidenceKernel(db_path, world.clock, {ids.adapter1: world_adapters(ids)[ids.adapter1]}, archived_adapters=[old])
+    assert reopened.unverified_derivations() == []                                # it verifies history ...
+    assert reopened.ingest(ids.s2, zone_line(world.clock.now, "77", "F")).reasons == (Reason.ADAPTER_UNAVAILABLE,)   # ... and nothing else
+    reopened.reinterpret([raw], actor="operator")
+    assert reopened.events("derivation")[-1]["body"]["entries"][0]["interpretation"][5] == '["adapter_unavailable"]'
+
+
+def test_a_version_changed_after_it_was_archived_is_never_used(world, db_path):
+    import copy
+    k, ids = world.kernel, world.ids
+    reader = EvidenceKernel(db_path, world.clock, {ids.adapter1: world_adapters(ids)[ids.adapter1]},
+                            archived_adapters=[archived := copy.deepcopy(k._adapters[ids.adapter2])])
+    archived.zones = {"upstairs": "hvac.zone.elsewhere"}                         # reconfigured after it was archived
+    world.s2("75.2", "F")                                                         # the writer derives with the genuine version
+    p = reader.project(ids.zone, ids.temperature, now=world.clock.now)          # catching up: the changed copy is not used ...
+    assert not p.actionable and Reason.DERIVATION_UNVERIFIED in p.uncertainties  # ... so it is not verified, and nothing stops
+
+
+def test_versions_waiting_are_only_those_actually_missing(world, db_path):
+    k, ids = world.kernel, world.ids
+    world.s1()
+    k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(v2, actor="operator", rationale="firmware 2", cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload))
+                                                                          for c in thermostat_cases(ids)])
+    world.clock.advance(seconds=400)
+    k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != ids.adapter1}
+    k.close()
+    versions = {v["adapter_ref"]: v for v in EvidenceKernel(db_path, world.clock, adapters).adapter_versions()}
+    assert versions[ids.adapter1]["waiting_derivations"] == 2 and not versions[ids.adapter1]["installed"]
+    assert versions["tstat@2"]["waiting_derivations"] == 0 and versions["tstat@2"]["installed"]
+
+
+def test_a_recorded_identity_that_does_not_hash_to_its_fingerprint_is_refused_at_open(world, db_path):
+    from guppi.kernel.store import DerivedStateMismatch
+    from test_startup_integrity import rewrite_and_rechain
+    k, ids = world.kernel, world.ids
+    proposal = world.mapping_ids["s2"]
+    k.close()
+    body = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (proposal,)).fetchone()[0])
+    body["adapter_identity"]["configuration"] = ["dict", []]
+    rewrite_and_rechain(db_path, proposal, canon_json(body))
+    with pytest.raises(DerivedStateMismatch, match="does not hash to its fingerprint"):
+        EvidenceKernel(db_path, world.clock, world_adapters(ids))
+
+
+class _Unfingerprintable(ZoneSensorAdapter):
+    def __init__(self):
+        self.opaque = object()
+
+
+def test_an_unusable_archived_version_leaves_no_file_behind(world, tmp_path):
+    from guppi.kernel import GovernanceError
+    with pytest.raises(GovernanceError, match="cannot fingerprint"):
+        EvidenceKernel(tmp_path / "new.db", world.clock, {}, archived_adapters=[_Unfingerprintable()])
+    with pytest.raises(GovernanceError, match="cannot fingerprint"):
+        world.kernel.rebuild_into(tmp_path / "rebuilt.db", archived_adapters=[_Unfingerprintable()])
+    assert not any((tmp_path / name).exists() for name in ("new.db", "new.db-journal", "rebuilt.db", "rebuilt.db-journal"))
