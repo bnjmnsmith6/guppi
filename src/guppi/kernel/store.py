@@ -100,7 +100,8 @@ CREATE TEMP TABLE interpretation(            -- the derivation "activity" (PROV-
     reasons          TEXT NOT NULL,
     declared_version TEXT,
     unmapped         TEXT NOT NULL,
-    verified         INTEGER NOT NULL CHECK (verified IN (0, 1))   -- 1: derived, or re-derived from the evidence, by this process
+    verified         INTEGER NOT NULL CHECK (verified IN (0, 1)),  -- 1: derived, or re-derived from the evidence, by this process
+    skew_us          INTEGER NOT NULL          -- the future-skew allowance it was derived under (bounds how late its claims can be timed)
 );
 CREATE INDEX interpretation_raw ON interpretation(raw_seq);
 CREATE TEMP TABLE observation(               -- typed claims; quality is judged by the kernel, never by the source

@@ -706,7 +706,7 @@ index 60e5a96..c09434b 100644
 +            coverage[f"{rid}.{prop}"]["validated"] = sorted(validated.get((rid, prop), ()))
 +    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..c2d765c 100644
+index acd5a16..9fc5572 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
 @@ -1,17 +1,29 @@
@@ -773,7 +773,7 @@ index acd5a16..c2d765c 100644
 +DERIVATION_VERSION = 1
 +_NOW = 1 << 62                              # "as of now": a ledger position beyond any real one
 +_INTERPRETATION_INSERT = ("INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped, "
-+                          "verified) VALUES (?,?,?,?,?,?,?,?,?)")
++                          "verified, skew_us) VALUES (?,?,?,?,?,?,?,?,?,?)")
 +_OBSERVATION_INSERT = ("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, "
 +                       "reported_unit, observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, "
 +                       "reasons, uncertainties, ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -1058,7 +1058,7 @@ index acd5a16..c2d765c 100644
 +        self._replay.raws.add(seq)
 +        with self._writing():
 +            verdict, entry = self._derive_entry(seq, seq, at_us, source_id, payload, only_mapping=None)
-+            obs_ids = self._insert_entry(entry, verified=True)
++            obs_ids = self._insert_entry(entry, verified=True, skew_us=self._skew_us)
 +            self._record(seq, [entry])
          return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
  
@@ -1086,7 +1086,7 @@ index acd5a16..c2d765c 100644
 +            for raw_seq in seqs:
 +                _, raw_at_us, _, raw_source, raw_body = store.read_verified(self._conn, raw_seq, self._seen.get(raw_seq))
 +                entry = self._derive_entry(raw_seq, seq, raw_at_us, raw_source, raw_body, only_mapping=mapping_id)[1]
-+                self._insert_entry(entry, verified=True)
++                self._insert_entry(entry, verified=True, skew_us=self._skew_us)
 +                entries.append(entry)
 +            self._record(seq, entries)
 +        self._replay.reinterprets[seq] = (seqs, mapping_id)
@@ -1112,7 +1112,7 @@ index acd5a16..c2d765c 100644
              return
          data = json.loads(body)
          if kind == "resource_registered":
-@@ -238,73 +424,184 @@ class EvidenceKernel:
+@@ -238,73 +424,185 @@ class EvidenceKernel:
              self._conn.execute("INSERT INTO mapping(mapping_id, source_id, schema_version, adapter_ref, adapter_sha256, spec) VALUES (?,?,?,?,?,?)",
                                 (seq, m["source_id"], m["schema_version"], m["adapter_ref"], data["adapter_sha256"], canon_json(m).decode("ascii")))
              self._conn.execute("INSERT INTO mapping_status(mapping_id, at_seq, status) VALUES (?,?, 'proposed')", (seq, seq))
@@ -1178,7 +1178,7 @@ index acd5a16..c2d765c 100644
 +                    "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
 +                refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
 +            try:
-+                self._insert_entry(entry, verified=False)
++                self._insert_entry(entry, verified=False, skew_us=skew_us)
 +            except (sqlite3.Error, TypeError, ValueError) as exc:
 +                refuse(f"content for raw {raw_seq} is malformed ({exc})")
 +            replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
@@ -1235,8 +1235,8 @@ index acd5a16..c2d765c 100644
 +        candidates = self._approved_candidates(source_id, upto)
 +        return candidates if only_mapping is None else [c for c in candidates if c.mapping_id == only_mapping]
 +
-+    def _insert_entry(self, entry: Mapping[str, Any], *, verified: bool) -> list[int]:
-+        interp_id = self._conn.execute(_INTERPRETATION_INSERT, (*entry["interpretation"], int(verified))).lastrowid
++    def _insert_entry(self, entry: Mapping[str, Any], *, verified: bool, skew_us: int) -> list[int]:
++        interp_id = self._conn.execute(_INTERPRETATION_INSERT, (*entry["interpretation"], int(verified), skew_us)).lastrowid
 +        return [self._conn.execute(_OBSERVATION_INSERT, (interp_id, *o)).lastrowid for o in entry["observations"]]
 +
 +    def _derive_entry(self, raw_seq: int, event_seq: int, received_us: int, source_id: str, payload: bytes, *, only_mapping: int | None,
@@ -1310,12 +1310,14 @@ index acd5a16..c2d765c 100644
  
      def project(self, resource_id: str, prop: str, *, now: datetime, upto_seq: int | None = None) -> StateProjection:
 -        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else upto_seq)
-+        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else min(upto_seq, self.last_seq))
++        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else min(upto_seq, self.last_seq),
++                        max_future_skew_us=self._skew_us)
  
      def project_all(self, *, now: datetime, upto_seq: int | None = None) -> list[StateProjection]:
 -        upto = self.last_seq if upto_seq is None else upto_seq
+-        return [_project(self._conn, rid, prop, now=now, upto_seq=upto)
 +        upto = self.last_seq if upto_seq is None else min(upto_seq, self.last_seq)
-         return [_project(self._conn, rid, prop, now=now, upto_seq=upto)
++        return [_project(self._conn, rid, prop, now=now, upto_seq=upto, max_future_skew_us=self._skew_us)
                  for rid, res in sorted(load_resources(self._conn, upto).items()) for prop in sorted(res.properties)]
  
      def quarantine_inspect(self, source_id: str | None = None) -> list[QuarantineEntry]:
@@ -1333,7 +1335,7 @@ index acd5a16..c2d765c 100644
          out = []
          for seq, sid, at_us, body, sha, interp_id, reasons in self._conn.execute(sql + " ORDER BY l.seq", args):
              codes = (Reason.UNINTERPRETED,) if interp_id is None else tuple(Reason(r) for r in json.loads(reasons))
-@@ -313,6 +610,7 @@ class EvidenceKernel:
+@@ -313,6 +611,7 @@ class EvidenceKernel:
  
      def explain(self, obs_id: int) -> ProvenanceChain:
          """Walk observation -> interpretation -> raw -> source registration -> mapping -> approvals."""
@@ -1341,7 +1343,7 @@ index acd5a16..c2d765c 100644
          c = self._conn
          c.row_factory = sqlite3.Row
          try:
-@@ -341,14 +639,47 @@ class EvidenceKernel:
+@@ -341,14 +640,47 @@ class EvidenceKernel:
      def diagnostics(self) -> dict:
          return store.diagnostics(self._conn)
  
@@ -1399,7 +1401,7 @@ index acd5a16..c2d765c 100644
 +                        os.remove(leftover)
 +            raise
 diff --git a/src/guppi/kernel/project.py b/src/guppi/kernel/project.py
-index 84da276..ce8886d 100644
+index 84da276..5280a3f 100644
 --- a/src/guppi/kernel/project.py
 +++ b/src/guppi/kernel/project.py
 @@ -1,24 +1,45 @@
@@ -1475,13 +1477,13 @@ index 84da276..ce8886d 100644
  
  from .contract import (
      Basis, Quality, Reason, ResourceSpec, StateProjection, Status, ValueType, dec_value, from_us, mapping_from_dict,
-@@ -38,47 +59,102 @@ from .contract import (
+@@ -38,47 +59,106 @@ from .contract import (
  )
  
  
 +_TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
 +_BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
-+                            Reason.VALUE_NOT_VALIDATED})
++                            Reason.VALUE_NOT_VALIDATED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE})
 +
 +
  @dataclass(frozen=True)
@@ -1502,15 +1504,17 @@ index 84da276..ce8886d 100644
 +    raw_seq: int = 0
 +    uncertainties: tuple[Reason, ...] = ()
 +    may_postdate_now: bool = False          # set by the projection: the interval straddles ``now``; latest_us is clipped to it
++    verified: bool = True                   # False: restored from a ledger record this process has not re-derived
++    skew_us: int = 0                        # the future-skew allowance it was derived under
++
++    @property
++    def time_defective(self) -> bool:
++        return self.latest_us is None or bool(_TIME_DEFECTS.intersection(self.reasons))
  
      @property
 -    def effective_us(self) -> int:
 -        # an invalid row's own timestamp is not trusted: order it by when we received it
 -        return self.observed_at_us if (self.quality is Quality.VALID and self.observed_at_us is not None) else self.received_at_us
-+    def time_defective(self) -> bool:
-+        return self.latest_us is None or bool(_TIME_DEFECTS.intersection(self.reasons))
-+
-+    @property
 +    def lo(self) -> int | None:
 +        """Earliest possible event time (None: unbounded).  A defective claimed time is replaced by the receipt instant."""
 +        return self.received_at_us if self.time_defective else self.earliest_us
@@ -1547,11 +1551,13 @@ index 84da276..ce8886d 100644
  def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, rows: list[ObsRow], *,
 -                       now: datetime, upto_seq: int, quarantined_raw_seqs: tuple[int, ...]) -> StateProjection:
 +                       now: datetime, upto_seq: int, quarantined_raw_seqs: tuple[int, ...],
-+                       derivation_unverified: bool = False) -> StateProjection:
++                       derivation_unverified: bool = False, uninterpreted_relevant: bool = False) -> StateProjection:
      now_us = to_us(now)
      excluded: dict[int, Reason] = {}
      reasons: list[Reason] = []
 +    uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
++    if uninterpreted_relevant:
++        uncertain.add(Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE)     # newer evidence that could change the answer is unreadable
 +    order_uncertain_sources: set[str] = set()
  
 -    def result(status: Status, **kw: Any) -> StateProjection:
@@ -1589,7 +1595,7 @@ index 84da276..ce8886d 100644
          )
          if out.bucket_ids() != sorted(r.obs_id for r in rows):          # conservation: never silently drop evidence
              raise RuntimeError("projection lost or duplicated an observation")
-@@ -98,8 +174,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -98,8 +178,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
              excluded[r.obs_id] = Reason.MAPPING_REVOKED
          elif Reason.TARGET_NOT_AUTHORIZED in r.reasons:
              excluded[r.obs_id] = Reason.TARGET_NOT_AUTHORIZED
@@ -1601,7 +1607,7 @@ index 84da276..ce8886d 100644
          else:
              live.append(r)
  
-@@ -109,57 +187,73 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -109,57 +191,73 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  
      claims: list[ObsRow] = []
      invalid_sources: list[str] = []
@@ -1704,7 +1710,7 @@ index 84da276..ce8886d 100644
      if invalid_sources:
          return result(Status.INVALID)
      return result(Status.UNKNOWN)
-@@ -168,10 +262,10 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
+@@ -168,11 +266,11 @@ def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, r
  # --------------------------------------------------------------------------- loading from the database
  
  _ROWS_SQL = """
@@ -1713,16 +1719,19 @@ index 84da276..ce8886d 100644
         o.interp_id = (SELECT MAX(i.interp_id) FROM interpretation i WHERE i.raw_seq = o.raw_seq AND i.at_seq <= :upto),
         (SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = o.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1),
 -       o.reasons
-+       o.reasons, o.raw_seq, o.uncertainties
- FROM observation o
+-FROM observation o
++       o.reasons, o.raw_seq, o.uncertainties, i.verified, i.skew_us
++FROM observation o JOIN interpretation i ON i.interp_id = o.interp_id
  WHERE o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
  ORDER BY o.obs_id
-@@ -180,10 +274,13 @@ ORDER BY o.obs_id
+ """
+@@ -180,10 +278,14 @@ ORDER BY o.obs_id
  
  def load_rows(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> list[ObsRow]:
      out = []
 -    for (obs_id, sid, value, quality, obs_us, rec_us, ttl, basis, latest, status, reasons) in conn.execute(
-+    for (obs_id, sid, value, quality, earliest, latest, rec_us, ttl, basis, latest_interp, status, reasons, raw_seq, uncertainties) in conn.execute(
++    for (obs_id, sid, value, quality, earliest, latest, rec_us, ttl, basis, latest_interp, status, reasons, raw_seq, uncertainties,
++         verified, skew_us) in conn.execute(
              _ROWS_SQL, {"r": resource_id, "p": prop, "upto": upto_seq}):
 -        out.append(ObsRow(obs_id, sid, dec_value(value), Quality(quality), obs_us, rec_us, ttl, Basis(basis), bool(latest), status,
 -                          tuple(Reason(x) for x in json.loads(reasons))))
@@ -1730,11 +1739,11 @@ index 84da276..ce8886d 100644
 +                          latest_us=latest, received_at_us=rec_us, ttl_seconds=ttl, basis=Basis(basis),
 +                          latest_interpretation=bool(latest_interp), mapping_status=status,
 +                          reasons=tuple(Reason(x) for x in json.loads(reasons)), raw_seq=raw_seq,
-+                          uncertainties=tuple(Reason(x) for x in json.loads(uncertainties))))
++                          uncertainties=tuple(Reason(x) for x in json.loads(uncertainties)), verified=bool(verified), skew_us=skew_us))
      return out
  
  
-@@ -198,18 +295,27 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
+@@ -198,18 +300,27 @@ def load_resources(conn: sqlite3.Connection, upto_seq: int) -> dict[str, Resourc
  
  
  _QUARANTINED_SQL = """
@@ -1770,35 +1779,52 @@ index 84da276..ce8886d 100644
      mapped: set[str] = set()
      for mapping_id, spec in conn.execute("SELECT mapping_id, spec FROM mapping WHERE mapping_id <= ?", (upto_seq,)):
          m = mapping_from_dict(json.loads(spec))
-@@ -225,8 +331,25 @@ def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str,
+@@ -225,8 +336,41 @@ def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str,
      return tuple(sorted(seqs))
  
  
-+_UNVERIFIED_SQL = """
-+SELECT 1 FROM interpretation i
-+WHERE i.verified = 0 AND i.at_seq <= :upto
-+  AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
-+  AND (EXISTS (SELECT 1 FROM observation o WHERE o.interp_id = i.interp_id AND o.resource_id = :r AND o.property = :p)
-+       OR i.raw_seq IN (SELECT value FROM json_each(:quarantined)))
-+LIMIT 1
-+"""
+-def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> StateProjection:
++def _blocking(conn: sqlite3.Connection, spec: PropertySpec, rows: list[ObsRow], quarantined: tuple[int, ...], *, now: datetime,
++              upto_seq: int, max_future_skew_us: int) -> tuple[bool, bool]:
++    """(uninterpreted, unverified): whether evidence this process could not interpret, or restored but has not re-derived, could
++    materially affect this target's answer at ``now``.  Its content cannot be read, so relevance is judged only from what is
++    verified: the raw's receipt time (a claim cannot be timed later than receipt + the skew allowance it was derived under, or
++    this kernel's, whichever is larger) and the source.  Such
++    evidence is irrelevant only when that bound proves it either (a) superseded - the same source has verified evidence for this
++    target established to be newer - or (b) expired under this property's longest TTL.  Unrelated targets are never affected."""
++    now_us = to_us(now)
++    newest: dict[str, int] = {}                     # source -> latest "earliest possible time" of its verified evidence that exists at now
++    for r in rows:
++        if r.verified and r.latest_interpretation and r.lo is not None and r.hi <= now_us:      # a report after ``now`` supersedes nothing
++            newest[r.source_id] = max(newest.get(r.source_id, r.lo), r.lo)
++
++    def relevant(source_id: str, received_us: int, skew_us: int = 0) -> bool:
++        bound = received_us + max(max_future_skew_us, skew_us)
++        return not (newest.get(source_id, -1) > bound or now_us - bound >= spec.max_ttl_seconds * 1_000_000)
++
++    unverified = any(not r.verified and r.latest_interpretation and relevant(r.source_id, r.received_at_us, r.skew_us) for r in rows)
++    uninterpreted = False
++    for seq in quarantined:
++        received_us, source_id = conn.execute("SELECT at_us, source_id FROM ledger WHERE seq = ?", (seq,)).fetchone()
++        if relevant(source_id, received_us):
++            uninterpreted = True
++            verified = conn.execute("SELECT verified FROM interpretation WHERE raw_seq = ? AND at_seq <= ? ORDER BY interp_id DESC LIMIT 1",
++                                    (seq, upto_seq)).fetchone()
++            unverified = unverified or (verified is not None and not verified[0])
++    return uninterpreted, unverified
 +
 +
-+def derivation_unverified(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int, quarantined: tuple[int, ...]) -> bool:
-+    """Does the answer rest on a derivation restored from the ledger but not re-derived from the evidence by this process: an
-+    observation of this target, or a surfaced quarantine, whose latest interpretation is unverified?"""
-+    return conn.execute(_UNVERIFIED_SQL, {"upto": upto_seq, "r": resource_id, "p": prop, "quarantined": json.dumps(list(quarantined))}).fetchone() is not None
-+
-+
- def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> StateProjection:
++def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int, max_future_skew_us: int = 0) -> StateProjection:
      spec = load_property(conn, resource_id, prop, upto_seq)
      rows = load_rows(conn, resource_id, prop, upto_seq)
      quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
 -    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined)
++    uninterpreted, unverified = (False, False) if spec is None else \
++        _blocking(conn, spec, rows, quarantined, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
 +    return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
-+                              derivation_unverified=derivation_unverified(conn, resource_id, prop, upto_seq, quarantined))
++                              derivation_unverified=unverified, uninterpreted_relevant=uninterpreted)
 diff --git a/src/guppi/kernel/store.py b/src/guppi/kernel/store.py
-index 3c1c774..0dd8c3c 100644
+index 3c1c774..d0ffd9d 100644
 --- a/src/guppi/kernel/store.py
 +++ b/src/guppi/kernel/store.py
 @@ -1,15 +1,26 @@
@@ -1857,7 +1883,7 @@ index 3c1c774..0dd8c3c 100644
  CREATE TABLE ledger(
      seq         INTEGER PRIMARY KEY AUTOINCREMENT,
      at_us       INTEGER NOT NULL,
-@@ -47,67 +59,79 @@ CREATE TRIGGER ledger_seq_increases BEFORE INSERT ON ledger
+@@ -47,67 +59,80 @@ CREATE TRIGGER ledger_seq_increases BEFORE INSERT ON ledger
      WHEN NEW.seq > 0 AND NEW.seq <= COALESCE((SELECT MAX(seq) FROM ledger), 0)
      BEGIN SELECT RAISE(ABORT, 'ledger seq must strictly increase'); END;
  
@@ -1915,7 +1941,8 @@ index 3c1c774..0dd8c3c 100644
      declared_version TEXT,
 -    unmapped         TEXT NOT NULL
 +    unmapped         TEXT NOT NULL,
-+    verified         INTEGER NOT NULL CHECK (verified IN (0, 1))   -- 1: derived, or re-derived from the evidence, by this process
++    verified         INTEGER NOT NULL CHECK (verified IN (0, 1)),  -- 1: derived, or re-derived from the evidence, by this process
++    skew_us          INTEGER NOT NULL          -- the future-skew allowance it was derived under (bounds how late its claims can be timed)
  );
  CREATE INDEX interpretation_raw ON interpretation(raw_seq);
 -CREATE TABLE observation(               -- typed claims; quality is judged by the kernel, never by the source
@@ -1958,7 +1985,7 @@ index 3c1c774..0dd8c3c 100644
  
  
  class StoreError(Exception):
-@@ -118,29 +142,65 @@ class LedgerTampered(StoreError):
+@@ -118,29 +143,65 @@ class LedgerTampered(StoreError):
      pass
  
  
@@ -2030,7 +2057,7 @@ index 3c1c774..0dd8c3c 100644
      return conn
  
  
-@@ -166,13 +226,18 @@ def row_hash(prev_hash: str, seq: int, at_us: int, kind: str, source_id: str | N
+@@ -166,13 +227,18 @@ def row_hash(prev_hash: str, seq: int, at_us: int, kind: str, source_id: str | N
      return _sha256(canon_json([prev_hash, seq, at_us, kind, source_id, body_sha256]))
  
  
@@ -2050,7 +2077,7 @@ index 3c1c774..0dd8c3c 100644
      return row[0] if row else 0
  
  
-@@ -186,10 +251,12 @@ def append(conn: sqlite3.Connection, *, at_us: int, kind: str, source_id: str |
+@@ -186,10 +252,12 @@ def append(conn: sqlite3.Connection, *, at_us: int, kind: str, source_id: str |
      seq = tail_seq + 1
      body = bytes(body)
      body_sha = _sha256(body)
@@ -2065,7 +2092,7 @@ index 3c1c774..0dd8c3c 100644
      return seq
  
  
-@@ -207,6 +274,19 @@ def copy_row(conn: sqlite3.Connection, row: tuple) -> None:
+@@ -207,6 +275,19 @@ def copy_row(conn: sqlite3.Connection, row: tuple) -> None:
  LEDGER_COLUMNS = "seq, at_us, kind, source_id, body, body_sha256, prev_hash, row_hash"
  
  

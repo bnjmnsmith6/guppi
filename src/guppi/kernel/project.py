@@ -61,7 +61,7 @@ from .contract import (
 
 _TIME_DEFECTS = frozenset({Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE, Reason.TIMESTAMP_AHEAD_OF_RECEIPT})
 _BLOCKS_ACTION = frozenset({Reason.ORDER_UNCERTAIN, Reason.FRESHNESS_UNCERTAIN, Reason.MEANING_UNCORROBORATED, Reason.DERIVATION_UNVERIFIED,
-                            Reason.VALUE_NOT_VALIDATED})
+                            Reason.VALUE_NOT_VALIDATED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE})
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,8 @@ class ObsRow:
     raw_seq: int = 0
     uncertainties: tuple[Reason, ...] = ()
     may_postdate_now: bool = False          # set by the projection: the interval straddles ``now``; latest_us is clipped to it
+    verified: bool = True                   # False: restored from a ledger record this process has not re-derived
+    skew_us: int = 0                        # the future-skew allowance it was derived under
 
     @property
     def time_defective(self) -> bool:
@@ -122,11 +124,13 @@ def _disagree(values: list[Any], spec: PropertySpec) -> bool:
 
 def compute_projection(resource_id: str, prop: str, spec: PropertySpec | None, rows: list[ObsRow], *,
                        now: datetime, upto_seq: int, quarantined_raw_seqs: tuple[int, ...],
-                       derivation_unverified: bool = False) -> StateProjection:
+                       derivation_unverified: bool = False, uninterpreted_relevant: bool = False) -> StateProjection:
     now_us = to_us(now)
     excluded: dict[int, Reason] = {}
     reasons: list[Reason] = []
     uncertain: set[Reason] = {Reason.DERIVATION_UNVERIFIED} if derivation_unverified else set()
+    if uninterpreted_relevant:
+        uncertain.add(Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE)     # newer evidence that could change the answer is unreadable
     order_uncertain_sources: set[str] = set()
 
     def result(status: Status, basis_rows: Iterable[ObsRow] = (), **kw: Any) -> StateProjection:
@@ -265,8 +269,8 @@ _ROWS_SQL = """
 SELECT o.obs_id, o.source_id, o.value, o.quality, o.observed_earliest_us, o.observed_latest_us, o.received_at_us, o.ttl_seconds, o.basis,
        o.interp_id = (SELECT MAX(i.interp_id) FROM interpretation i WHERE i.raw_seq = o.raw_seq AND i.at_seq <= :upto),
        (SELECT ms.status FROM mapping_status ms WHERE ms.mapping_id = o.mapping_id AND ms.at_seq <= :upto ORDER BY ms.at_seq DESC LIMIT 1),
-       o.reasons, o.raw_seq, o.uncertainties
-FROM observation o
+       o.reasons, o.raw_seq, o.uncertainties, i.verified, i.skew_us
+FROM observation o JOIN interpretation i ON i.interp_id = o.interp_id
 WHERE o.resource_id = :r AND o.property = :p AND o.at_seq <= :upto
 ORDER BY o.obs_id
 """
@@ -274,13 +278,14 @@ ORDER BY o.obs_id
 
 def load_rows(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int) -> list[ObsRow]:
     out = []
-    for (obs_id, sid, value, quality, earliest, latest, rec_us, ttl, basis, latest_interp, status, reasons, raw_seq, uncertainties) in conn.execute(
+    for (obs_id, sid, value, quality, earliest, latest, rec_us, ttl, basis, latest_interp, status, reasons, raw_seq, uncertainties,
+         verified, skew_us) in conn.execute(
             _ROWS_SQL, {"r": resource_id, "p": prop, "upto": upto_seq}):
         out.append(ObsRow(obs_id=obs_id, source_id=sid, value=dec_value(value), quality=Quality(quality), earliest_us=earliest,
                           latest_us=latest, received_at_us=rec_us, ttl_seconds=ttl, basis=Basis(basis),
                           latest_interpretation=bool(latest_interp), mapping_status=status,
                           reasons=tuple(Reason(x) for x in json.loads(reasons)), raw_seq=raw_seq,
-                          uncertainties=tuple(Reason(x) for x in json.loads(uncertainties))))
+                          uncertainties=tuple(Reason(x) for x in json.loads(uncertainties)), verified=bool(verified), skew_us=skew_us))
     return out
 
 
@@ -331,25 +336,41 @@ def quarantined_from_mapped_sources(conn: sqlite3.Connection, resource_id: str, 
     return tuple(sorted(seqs))
 
 
-_UNVERIFIED_SQL = """
-SELECT 1 FROM interpretation i
-WHERE i.verified = 0 AND i.at_seq <= :upto
-  AND i.interp_id = (SELECT MAX(i2.interp_id) FROM interpretation i2 WHERE i2.raw_seq = i.raw_seq AND i2.at_seq <= :upto)
-  AND (EXISTS (SELECT 1 FROM observation o WHERE o.interp_id = i.interp_id AND o.resource_id = :r AND o.property = :p)
-       OR i.raw_seq IN (SELECT value FROM json_each(:quarantined)))
-LIMIT 1
-"""
+def _blocking(conn: sqlite3.Connection, spec: PropertySpec, rows: list[ObsRow], quarantined: tuple[int, ...], *, now: datetime,
+              upto_seq: int, max_future_skew_us: int) -> tuple[bool, bool]:
+    """(uninterpreted, unverified): whether evidence this process could not interpret, or restored but has not re-derived, could
+    materially affect this target's answer at ``now``.  Its content cannot be read, so relevance is judged only from what is
+    verified: the raw's receipt time (a claim cannot be timed later than receipt + the skew allowance it was derived under, or
+    this kernel's, whichever is larger) and the source.  Such
+    evidence is irrelevant only when that bound proves it either (a) superseded - the same source has verified evidence for this
+    target established to be newer - or (b) expired under this property's longest TTL.  Unrelated targets are never affected."""
+    now_us = to_us(now)
+    newest: dict[str, int] = {}                     # source -> latest "earliest possible time" of its verified evidence that exists at now
+    for r in rows:
+        if r.verified and r.latest_interpretation and r.lo is not None and r.hi <= now_us:      # a report after ``now`` supersedes nothing
+            newest[r.source_id] = max(newest.get(r.source_id, r.lo), r.lo)
+
+    def relevant(source_id: str, received_us: int, skew_us: int = 0) -> bool:
+        bound = received_us + max(max_future_skew_us, skew_us)
+        return not (newest.get(source_id, -1) > bound or now_us - bound >= spec.max_ttl_seconds * 1_000_000)
+
+    unverified = any(not r.verified and r.latest_interpretation and relevant(r.source_id, r.received_at_us, r.skew_us) for r in rows)
+    uninterpreted = False
+    for seq in quarantined:
+        received_us, source_id = conn.execute("SELECT at_us, source_id FROM ledger WHERE seq = ?", (seq,)).fetchone()
+        if relevant(source_id, received_us):
+            uninterpreted = True
+            verified = conn.execute("SELECT verified FROM interpretation WHERE raw_seq = ? AND at_seq <= ? ORDER BY interp_id DESC LIMIT 1",
+                                    (seq, upto_seq)).fetchone()
+            unverified = unverified or (verified is not None and not verified[0])
+    return uninterpreted, unverified
 
 
-def derivation_unverified(conn: sqlite3.Connection, resource_id: str, prop: str, upto_seq: int, quarantined: tuple[int, ...]) -> bool:
-    """Does the answer rest on a derivation restored from the ledger but not re-derived from the evidence by this process: an
-    observation of this target, or a surfaced quarantine, whose latest interpretation is unverified?"""
-    return conn.execute(_UNVERIFIED_SQL, {"upto": upto_seq, "r": resource_id, "p": prop, "quarantined": json.dumps(list(quarantined))}).fetchone() is not None
-
-
-def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> StateProjection:
+def project(conn: sqlite3.Connection, resource_id: str, prop: str, *, now: datetime, upto_seq: int, max_future_skew_us: int = 0) -> StateProjection:
     spec = load_property(conn, resource_id, prop, upto_seq)
     rows = load_rows(conn, resource_id, prop, upto_seq)
     quarantined = quarantined_from_mapped_sources(conn, resource_id, prop, upto_seq) if spec is not None else ()
+    uninterpreted, unverified = (False, False) if spec is None else \
+        _blocking(conn, spec, rows, quarantined, now=now, upto_seq=upto_seq, max_future_skew_us=max_future_skew_us)
     return compute_projection(resource_id, prop, spec, rows, now=now, upto_seq=upto_seq, quarantined_raw_seqs=quarantined,
-                              derivation_unverified=derivation_unverified(conn, resource_id, prop, upto_seq, quarantined))
+                              derivation_unverified=unverified, uninterpreted_relevant=uninterpreted)

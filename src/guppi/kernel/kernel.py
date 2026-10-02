@@ -53,7 +53,7 @@ def _cases_sha256(cases: Sequence[ConformanceCase]) -> str:
 DERIVATION_VERSION = 1
 _NOW = 1 << 62                              # "as of now": a ledger position beyond any real one
 _INTERPRETATION_INSERT = ("INSERT INTO interpretation(at_seq, raw_seq, mapping_id, adapter_sha256, disposition, reasons, declared_version, unmapped, "
-                          "verified) VALUES (?,?,?,?,?,?,?,?,?)")
+                          "verified, skew_us) VALUES (?,?,?,?,?,?,?,?,?,?)")
 _OBSERVATION_INSERT = ("INSERT INTO observation(interp_id, raw_seq, at_seq, source_id, mapping_id, resource_id, property, value, unit, reported_value, "
                        "reported_unit, observed_at_us, observed_at_raw, observed_earliest_us, observed_latest_us, time_basis, received_at_us, quality, "
                        "reasons, uncertainties, ttl_seconds, basis) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -364,7 +364,7 @@ class EvidenceKernel:
         self._replay.raws.add(seq)
         with self._writing():
             verdict, entry = self._derive_entry(seq, seq, at_us, source_id, payload, only_mapping=None)
-            obs_ids = self._insert_entry(entry, verified=True)
+            obs_ids = self._insert_entry(entry, verified=True, skew_us=self._skew_us)
             self._record(seq, [entry])
         return IngestReceipt(seq, verdict.disposition, verdict.reasons, tuple(obs_ids))
 
@@ -392,7 +392,7 @@ class EvidenceKernel:
             for raw_seq in seqs:
                 _, raw_at_us, _, raw_source, raw_body = store.read_verified(self._conn, raw_seq, self._seen.get(raw_seq))
                 entry = self._derive_entry(raw_seq, seq, raw_at_us, raw_source, raw_body, only_mapping=mapping_id)[1]
-                self._insert_entry(entry, verified=True)
+                self._insert_entry(entry, verified=True, skew_us=self._skew_us)
                 entries.append(entry)
             self._record(seq, entries)
         self._replay.reinterprets[seq] = (seqs, mapping_id)
@@ -474,7 +474,7 @@ class EvidenceKernel:
                     "SELECT 1 FROM mapping WHERE mapping_id = ? AND source_id = ? AND mapping_id < ?", (interpretation[2], raw[1], event)).fetchone():
                 refuse(f"content for raw {raw_seq} names mapping {interpretation[2]!r}, which was not proposed for its source before event {event}")
             try:
-                self._insert_entry(entry, verified=False)
+                self._insert_entry(entry, verified=False, skew_us=skew_us)
             except (sqlite3.Error, TypeError, ValueError) as exc:
                 refuse(f"content for raw {raw_seq} is malformed ({exc})")
             replay.pending[(event, raw_seq)] = _Pending(seq, skew_us, mapping_id, entry)
@@ -531,8 +531,8 @@ class EvidenceKernel:
         candidates = self._approved_candidates(source_id, upto)
         return candidates if only_mapping is None else [c for c in candidates if c.mapping_id == only_mapping]
 
-    def _insert_entry(self, entry: Mapping[str, Any], *, verified: bool) -> list[int]:
-        interp_id = self._conn.execute(_INTERPRETATION_INSERT, (*entry["interpretation"], int(verified))).lastrowid
+    def _insert_entry(self, entry: Mapping[str, Any], *, verified: bool, skew_us: int) -> list[int]:
+        interp_id = self._conn.execute(_INTERPRETATION_INSERT, (*entry["interpretation"], int(verified), skew_us)).lastrowid
         return [self._conn.execute(_OBSERVATION_INSERT, (interp_id, *o)).lastrowid for o in entry["observations"]]
 
     def _derive_entry(self, raw_seq: int, event_seq: int, received_us: int, source_id: str, payload: bytes, *, only_mapping: int | None,
@@ -586,11 +586,12 @@ class EvidenceKernel:
                 for seq, at_us, k, sid, body in self._conn.execute(sql + " ORDER BY seq", args)]
 
     def project(self, resource_id: str, prop: str, *, now: datetime, upto_seq: int | None = None) -> StateProjection:
-        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else min(upto_seq, self.last_seq))
+        return _project(self._conn, resource_id, prop, now=now, upto_seq=self.last_seq if upto_seq is None else min(upto_seq, self.last_seq),
+                        max_future_skew_us=self._skew_us)
 
     def project_all(self, *, now: datetime, upto_seq: int | None = None) -> list[StateProjection]:
         upto = self.last_seq if upto_seq is None else min(upto_seq, self.last_seq)
-        return [_project(self._conn, rid, prop, now=now, upto_seq=upto)
+        return [_project(self._conn, rid, prop, now=now, upto_seq=upto, max_future_skew_us=self._skew_us)
                 for rid, res in sorted(load_resources(self._conn, upto).items()) for prop in sorted(res.properties)]
 
     def quarantine_inspect(self, source_id: str | None = None) -> list[QuarantineEntry]:

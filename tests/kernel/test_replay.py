@@ -121,8 +121,8 @@ def test_derived_state_restored_at_open_is_unverified_until_re_derived_and_then_
     cold = EvidenceKernel(db_path, world.clock, {})
     restored = {t: dump(cold, t) for t in DERIVED}
     assert restored["interpretation"] != tables["interpretation"]                               # the verified flag differs ...
-    assert {t: rows if t != "interpretation" else [r[:-1] for r in rows] for t, rows in restored.items()} == \
-        {t: rows if t != "interpretation" else [r[:-1] for r in rows] for t, rows in tables.items()}      # ... nothing else does
+    unflagged = lambda dumped: {t: rows if t != "interpretation" else [r[:-2] + r[-1:] for r in rows] for t, rows in dumped.items()}  # noqa: E731
+    assert unflagged(restored) == unflagged(tables)                                              # ... nothing else does
     assert 0 < len(cold.unverified_derivations()) < len(tables["interpretation"])
     was_actionable = 0
     for (_, _, was), (_, _, now) in zip(honest, answers(cold), strict=True):

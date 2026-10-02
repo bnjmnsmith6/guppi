@@ -263,9 +263,10 @@ def test_an_unverified_quarantine_blocks_action_too_because_it_may_hide_a_readin
     k = EvidenceKernel(db_path, clock, {ids.adapter2: adapters[ids.adapter2]})
     p = k.project(ids.zone, ids.temperature, now=clock.now)
     assert (p.status, p.estimate, p.quarantined_raw_seqs, p.actionable) == (Status.KNOWN, 24, (quarantined.raw_seq,), False)
-    assert p.uncertainties == (Reason.DERIVATION_UNVERIFIED,)
-    k.install_adapter(ids.adapter1, adapters[ids.adapter1])
-    assert k.project(ids.zone, ids.temperature, now=clock.now).actionable
+    assert set(p.uncertainties) == {Reason.DERIVATION_UNVERIFIED, Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE}
+    k.install_adapter(ids.adapter1, adapters[ids.adapter1])                             # the quarantine is now verified ...
+    p = k.project(ids.zone, ids.temperature, now=clock.now)                             # ... but the payload is still unreadable
+    assert p.uncertainties == (Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE,) and not p.actionable
 
 
 def forged_reinterpretation(db_path, world, edit):

@@ -1,0 +1,232 @@
+"""Decisions 2-4 of the round-3 review: when evidence that could not be interpreted or verified may stand in the way of an action.
+
+``actionable`` is the permission a consequential action needs.  These tests pin how it treats evidence the kernel cannot read
+or vouch for:
+
+* Decision 3 - a payload from a source mapped to a target that the kernel could not interpret (quarantined, or a derivation
+  that never committed) blocks action on that target, because it could carry newer evidence that changes the answer
+  (QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE).  Its relevance cannot be read from its content, so it is judged from what is
+  verified: it stops blocking only once the same source has newer verified evidence for the target, or once its receipt time
+  proves anything it could say has expired.  Unrelated targets are never affected.
+* Decision 2 - a forged record claiming an adapter was absent turns a genuine reading into such a payload.  It is not detected
+  (the ledger is not authenticated), but it can never make an action permissible.
+* Decision 4 - a missing adapter version leaves the history derived with it unverified, and blocks only where that history
+  could still affect the answer.  The version's identity is in the ledger, and restoring it verifies that history.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import replace
+
+import pytest
+
+from guppi.kernel import EvidenceKernel, Reason, Status
+from guppi.sources.zone_sensor import ZoneSensorAdapter
+from guppi.kernel import SourceMapping
+from guppi.sources.thermostat import ThermostatAdapter
+from synthetic import T0, thermostat_cases, thermostat_mapping, thermostat_payload, zone_sensor_cases, zone_sensor_mapping
+from test_startup_integrity import _append
+
+UNREADABLE = Reason.QUARANTINED_PAYLOADS_FROM_MAPPED_SOURCE
+
+
+def crash_derivation(world, monkeypatch, **payload):
+    """A payload whose raw commits but whose derivation never does (e.g. a power cut between the two)."""
+    real = world.kernel._derive_entry
+    monkeypatch.setattr(world.kernel, "_derive_entry", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("power cut")))
+    with pytest.raises(RuntimeError):
+        world.kernel.ingest(world.ids.s1, thermostat_payload(world.clock.now, **payload))
+    monkeypatch.setattr(world.kernel, "_derive_entry", real)
+    return world.kernel.last_seq
+
+
+def at(world, prop, seconds=None):
+    now = world.clock.now if seconds is None else T0 + __import__("datetime").timedelta(seconds=seconds)
+    return world.kernel.project(world.ids.zone, prop, now=now)
+
+
+# ------------------------------------------------------------------ decision 3: uninterpreted evidence that could matter blocks action
+
+def test_an_uninterpreted_payload_from_a_mapped_source_blocks_action_until_it_is_interpreted(world, monkeypatch):
+    world.s1()
+    assert at(world, world.ids.setpoint).actionable
+    world.clock.advance(seconds=10)
+    raw_seq = crash_derivation(world, monkeypatch, setpoint_c=30)
+    p = at(world, world.ids.setpoint)
+    assert (p.status, p.estimate, p.quarantined_raw_seqs, p.actionable) == (Status.KNOWN, 22, (raw_seq,), False)
+    assert UNREADABLE in p.uncertainties                                    # the newer payload may say something else entirely
+    world.kernel.reinterpret([raw_seq], actor="operator")
+    p = at(world, world.ids.setpoint)
+    assert (p.estimate, p.actionable, p.uncertainties) == (30, True, ())
+
+
+def test_it_never_blocks_a_target_its_source_was_never_mapped_to(world, monkeypatch):
+    from test_value_validation import ModeAdapter, case
+    from guppi.kernel import PropertySpec, ResourceSpec, SourceMapping, TargetSpec
+    k = world.kernel
+    k.install_adapter("mode@1", ModeAdapter())
+    k.register_resource(ResourceSpec("dev.hvac", "hvac", "HVAC", {"mode": PropertySpec("enum", enum_values=("off", "cool"), max_ttl_seconds=600)}), actor="op")
+    k.register_source("m1", "mode source", actor="op")
+    mapping_id = k.propose_mapping(SourceMapping("m1", "1", "mode@1", {("dev.hvac", "mode"): TargetSpec({})}), actor="op")
+    k.approve_mapping(mapping_id, actor="op", rationale="x", cases=[case("off", "off"), case("cool", "cool")])
+    k.ingest("m1", f"mode=cool;t={int(T0.timestamp())}".encode())
+    crash_derivation(world, monkeypatch)
+    assert not at(world, world.ids.setpoint).actionable
+    assert k.project("dev.hvac", "mode", now=world.clock.now).actionable   # the thermostat has nothing to say about this
+
+
+def test_it_stops_blocking_once_the_same_source_has_newer_interpreted_evidence(world, monkeypatch):
+    world.s1()
+    world.clock.advance(seconds=10)
+    crash_derivation(world, monkeypatch)
+    world.clock.advance(seconds=10)
+    world.s1(setpoint_c=23)
+    p = at(world, world.ids.setpoint)
+    assert (p.estimate, p.actionable, p.quarantined_raw_seqs) == (23, True, ())
+
+
+def test_it_stops_blocking_once_its_receipt_time_proves_anything_it_could_say_has_expired(world, monkeypatch):
+    """The temperature's longest TTL is 600 s and a claim cannot be timed more than 300 s after receipt: 900 s after the lost
+    payload arrived, nothing in it could still be current, and the zone sensor's fresh reading is actionable again.  The
+    setpoint's TTL is 3600 s, so for the setpoint the same payload still blocks."""
+    crash_derivation(world, monkeypatch)
+    world.clock.advance(seconds=899)
+    world.s2("75.2", "F")
+    assert UNREADABLE in at(world, world.ids.temperature).uncertainties
+    world.clock.advance(seconds=1)
+    world.s2("75.2", "F")
+    t = at(world, world.ids.temperature)
+    assert (t.status, t.estimate, t.actionable) == (Status.KNOWN, 24, True) and t.quarantined_raw_seqs   # still reported, no longer blocking
+    assert UNREADABLE in at(world, world.ids.setpoint).uncertainties
+
+
+# ------------------------------------------------------------------ decision 2: a forged "adapter absent" record cannot permit an action
+
+def forge_adapter_absence(db_path, raw_seq):
+    """Append a reinterpretation of a genuine payload with a record claiming its adapter was not installed: the gate quarantines it."""
+    genuine = json.loads(sqlite3.connect(db_path).execute("SELECT body FROM ledger WHERE seq = ?", (raw_seq + 1,)).fetchone()[0])
+    event = _append(db_path, "reinterpret", {"actor": "operator", "mapping_id": None, "raw_seqs": [raw_seq]})
+    absent = {ref: None for ref in genuine["entries"][0]["fingerprints"]}
+    _append(db_path, "derivation", {"v": 1, "event_seq": event, "skew_us": genuine["skew_us"], "entries": [
+        {"raw_seq": raw_seq, "fingerprints": absent, "observations": [],
+         "interpretation": [event, raw_seq, None, None, "quarantined", '["adapter_unavailable"]', None, "{}"]}]})
+
+
+@pytest.mark.parametrize("with_adapters", [True, False], ids=["adapters-installed", "no-adapters"])
+def test_a_forged_adapter_absence_record_cannot_make_an_action_permissible(world, db_path, with_adapters):
+    """The forgery hides the newer setpoint (30) behind a quarantine, leaving the older 22 as the only interpreted reading.  The
+    record reproduces (the ledger is not authenticated, so it is not detected), but the hidden payload is evidence the answer
+    may be missing: the answer is shown, and no action may rest on it."""
+    world.s1()
+    world.clock.advance(seconds=10)
+    newer = world.s1(setpoint_c=30)
+    adapters, clock = dict(world.kernel._adapters), world.clock
+    world.kernel.close()
+    forge_adapter_absence(db_path, newer.raw_seq)
+    k = EvidenceKernel(db_path, clock, adapters if with_adapters else {})
+    p = k.project(world.ids.zone, world.ids.setpoint, now=clock.now)
+    assert (p.status, p.estimate, p.quarantined_raw_seqs, p.actionable) == (Status.KNOWN, 22, (newer.raw_seq,), False)
+    assert UNREADABLE in p.uncertainties
+
+
+# ------------------------------------------------------------------ decision 4: adapter versions are retained, restorable, and only block what they could affect
+
+@pytest.fixture
+def upgraded(world, db_path):
+    """The zone sensor's adapter is reconfigured: the old version is revoked and a new revision approved, then the sensor reports
+    again 400 s later (more than the 300 s skew allowance, so that reading is established to be newer).  The kernel is closed."""
+    k, ids = world.kernel, world.ids
+    world.s1()
+    world.s2("75.2", "F")
+    old = k._adapters[ids.adapter2]
+    new = ZoneSensorAdapter(zones={"upstairs": ids.zone, "loft": ids.zone}, property=ids.temperature)
+    k.install_adapter(ids.adapter2, new)
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="adapter reconfigured")
+    revised = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    k.approve_mapping(revised, actor="operator", rationale="re-validated", cases=zone_sensor_cases(ids))
+    world.clock.advance(seconds=400)
+    world.s2("77", "F")
+    adapters = dict(k._adapters)
+    k.close()
+    return world, adapters, old
+
+
+def test_a_missing_version_leaves_only_its_own_history_unverified_and_blocks_only_where_it_could_matter(upgraded, db_path):
+    world, adapters, old = upgraded
+    k = EvidenceKernel(db_path, world.clock, adapters)
+    assert k.unverified_derivations()                                         # the old zone-sensor history
+    t = k.project(world.ids.zone, world.ids.temperature, now=world.clock.now)
+    assert (t.estimate, t.actionable, t.uncertainties) == (25, True, ())      # superseded by the newer, verified reading
+    assert k.project(world.ids.zone, world.ids.setpoint, now=world.clock.now).uncertainties == ()   # the thermostat is unrelated
+    before_revocation = next(e["seq"] for e in k.events("mapping_revoked")) - 1
+    then = k.project(world.ids.zone, world.ids.temperature, now=T0, upto_seq=before_revocation)    # then, that history WAS the answer
+    assert Reason.DERIVATION_UNVERIFIED in then.uncertainties and not then.actionable
+
+
+def test_without_an_established_newer_reading_the_unverified_history_still_blocks(world, db_path):
+    """Same upgrade, but the new reading comes only 100 s later: within the 300 s skew allowance, the old (unverifiable) reading
+    could be the newer one, so it still blocks."""
+    k, ids = world.kernel, world.ids
+    world.s2("75.2", "F")
+    k.install_adapter(ids.adapter2, ZoneSensorAdapter(zones={"upstairs": ids.zone, "loft": ids.zone}, property=ids.temperature))
+    k.revoke_mapping(world.mapping_ids["s2"], actor="operator", rationale="adapter reconfigured")
+    k.approve_mapping(k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator"), actor="operator", rationale="x",
+                      cases=zone_sensor_cases(ids))
+    world.clock.advance(seconds=100)
+    world.s2("77", "F")
+    adapters = dict(k._adapters)
+    k.close()
+    reopened = EvidenceKernel(db_path, world.clock, adapters)
+    t = reopened.project(ids.zone, ids.temperature, now=world.clock.now)
+    assert t.estimate == 25 and Reason.DERIVATION_UNVERIFIED in t.uncertainties and not t.actionable
+
+
+class ThermostatV2(ThermostatAdapter):
+    """Firmware 2 of the same thermostat, decoded by its own adapter version."""
+
+
+def test_a_version_that_still_probes_every_payload_is_needed_to_verify_new_history_too(world, db_path):
+    """Two firmware generations of one thermostat, each with its own approved mapping and adapter.  Every payload is probed by
+    both adapters (which version does it declare?), so the firmware-2 reading depends on the firmware-1 adapter as well.
+    Without that version, both readings stay unverified, and nothing about the setpoint is actionable."""
+    k, ids = world.kernel, world.ids
+    world.s1()                                                                 # firmware 1, setpoint 22, at T0
+    k.install_adapter("tstat@2", ThermostatV2(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint, fan_on=ids.fan_on, unit=ids.canonical_unit))
+    v2 = k.propose_mapping(SourceMapping(ids.s1, "2", "tstat@2", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(v2, actor="operator", rationale="firmware 2 reproduces the reference readings",
+                      cases=[replace(c, payload=thermostat_payload(T0, fw="2", fan_on=b'"fan_on": true' in c.payload)) for c in thermostat_cases(ids)])
+    world.clock.advance(seconds=400)
+    newer = k.ingest(ids.s1, thermostat_payload(world.clock.now, fw="2", setpoint_c=23))
+    adapters = {ref: a for ref, a in k._adapters.items() if ref != ids.adapter1}
+    k.close()
+    reopened = EvidenceKernel(db_path, world.clock, adapters)
+    assert (newer.raw_seq, newer.raw_seq) in reopened.unverified_derivations()
+    p = reopened.project(ids.zone, ids.setpoint, now=world.clock.now)
+    assert (p.estimate, p.actionable) == (23, False) and Reason.DERIVATION_UNVERIFIED in p.uncertainties
+
+
+def _row(obs_id, at_s, *, verified, skew_s=300, source="s"):
+    from guppi.kernel.contract import Basis, Quality
+    from guppi.kernel.project import ObsRow
+    at_us = int(T0.timestamp() + at_s) * 1_000_000
+    return ObsRow(obs_id=obs_id, source_id=source, value=22, quality=Quality.VALID, earliest_us=at_us, latest_us=at_us, received_at_us=at_us,
+                  ttl_seconds=3600, basis=Basis.MEASURED, latest_interpretation=True, mapping_status="approved", verified=verified,
+                  skew_us=skew_s * 1_000_000)
+
+
+@pytest.mark.parametrize("now_s, newer_s, old_skew_s, blocks", [
+    (10, 400, 300, True),            # the newer verified report has not happened yet at now: the unverified one may be the answer
+    (400, 400, 300, False),          # it has, and it is established newer than anything the old payload could say (T0 + 300 s)
+    (400, 250, 300, True),           # within the skew allowance: the old payload could still be the newer report
+    (400, 400, 7200, True),          # derived under a laxer allowance, the old payload could be timed up to 2 h after receipt
+    (3899, 99999, 300, True),        # with no newer report, it blocks until even its latest possible time (T0 + 300 s) ...
+    (3901, 99999, 300, False),       # ... has outlived the property's longest TTL (3600 s)
+])
+def test_unverified_evidence_stops_blocking_only_when_its_verified_bounds_prove_it_cannot_matter(now_s, newer_s, old_skew_s, blocks):
+    from guppi.kernel.contract import PropertySpec
+    from guppi.kernel.project import _blocking
+    spec = PropertySpec("number", "Cel", lo=0, hi=50, max_ttl_seconds=3600)
+    rows = [_row(1, 0, verified=False, skew_s=old_skew_s), _row(2, newer_s, verified=True)]
+    now = T0 + __import__("datetime").timedelta(seconds=now_s)
+    assert _blocking(None, spec, rows, (), now=now, upto_seq=99, max_future_skew_us=300_000_000) == (False, blocks)
