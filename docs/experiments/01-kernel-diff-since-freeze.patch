@@ -197,10 +197,10 @@ index 2fcafe5..5d6f9c4 100644
 +                         max_delivery_delay_seconds=d.get("max_delivery_delay_seconds"), revision=d.get("revision", 1),
 +                         valid_from=bound("valid_from_us"), valid_until=bound("valid_until_us"))
 diff --git a/src/guppi/kernel/interpret.py b/src/guppi/kernel/interpret.py
-index 60e5a96..77a26ef 100644
+index 60e5a96..15ccf00 100644
 --- a/src/guppi/kernel/interpret.py
 +++ b/src/guppi/kernel/interpret.py
-@@ -14,15 +14,17 @@ import inspect
+@@ -14,22 +14,27 @@ import inspect
  import math
  import sys
  from dataclasses import dataclass, field
@@ -220,7 +220,19 @@ index 60e5a96..77a26ef 100644
  MAX_CLAIMS_PER_PAYLOAD = 256
  
  
-@@ -52,6 +54,12 @@ class ObservationDraft:
+ def module_sha256(adapter: Any) -> str:
+-    """sha256 of the source text of the module that defines the adapter: its code identity."""
++    """An adapter's identity: sha256 of its module's source text AND of its configuration (instance attributes, as canonical
++    JSON).  The same code configured differently - e.g. routing a zone to another resource - is a different adapter, so it
++    cannot inherit an approval it did not earn.  Configuration that is not canonical JSON cannot be fingerprinted (raises)."""
+     module = sys.modules[type(adapter).__module__]
+-    return hashlib.sha256(inspect.getsource(module).encode("utf-8")).hexdigest()
++    config = canon_json(dict(vars(adapter)) if hasattr(adapter, "__dict__") else {})
++    return hashlib.sha256(inspect.getsource(module).encode("utf-8") + b"\n" + config).hexdigest()
+ 
+ 
+ @dataclass(frozen=True)
+@@ -52,6 +57,12 @@ class ObservationDraft:
      reasons: tuple[Reason, ...]
      ttl_seconds: int
      basis: Basis
@@ -233,7 +245,7 @@ index 60e5a96..77a26ef 100644
  
  
  @dataclass(frozen=True)
-@@ -116,18 +124,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -116,18 +127,36 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          reasons.append(Reason.TARGET_NOT_AUTHORIZED)
          target = spec = None
  
@@ -278,7 +290,7 @@ index 60e5a96..77a26ef 100644
  
      canonical = None
      if spec is not None and target is not None:
-@@ -138,6 +164,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -138,6 +167,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
      if valid:
          value_text = enc_value(canonical)
          unit_out = spec.canonical_unit
@@ -287,7 +299,7 @@ index 60e5a96..77a26ef 100644
      else:
          value_text = enc_value(claim.value)
          unit_out = claim.unit
-@@ -147,6 +175,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
+@@ -147,6 +178,8 @@ def validate_claim(claim: Claim, mapping: SourceMapping, resources: Mapping[str,
          observed_at_us=observed_at_us, observed_at_raw=raw_time,
          quality=Quality.VALID if valid else Quality.INVALID, reasons=tuple(dict.fromkeys(reasons)),
          ttl_seconds=ttl, basis=Basis.MEASURED if target is None else target.basis,
@@ -296,7 +308,7 @@ index 60e5a96..77a26ef 100644
      )
  
  
-@@ -162,6 +192,8 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
+@@ -162,6 +195,8 @@ def _claims_are_well_typed(claims: Sequence[Any]) -> bool:
              return False
          if c.observed_at_raw is not None and not isinstance(c.observed_at_raw, str):
              return False
@@ -305,7 +317,7 @@ index 60e5a96..77a26ef 100644
      return True
  
  
-@@ -206,6 +238,9 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
+@@ -206,6 +241,9 @@ def interpret_payload(payload: bytes, *, source_registered: bool, candidates: Se
                  matches.append((cand, adapter, sha))
      if not matches:
          return Verdict(Disposition.QUARANTINED, (Reason.SCHEMA_VERSION_UNKNOWN,), declared_version=seen_version)
@@ -315,8 +327,23 @@ index 60e5a96..77a26ef 100644
      if len(matches) > 1:
          return Verdict(Disposition.QUARANTINED, (Reason.ADAPTER_ERROR,), declared_version=seen_version)   # ambiguous: refuse to guess
  
-@@ -237,6 +272,9 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -232,11 +270,22 @@ def _canonical_expected(value: Any) -> Any:
+ 
+ 
+ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
+-                    resources: Mapping[str, ResourceSpec], max_future_skew_us: int) -> list[str]:
+-    """Run a proposed mapping against independently known values.  Returns human-readable failures (empty = pass)."""
++                    resources: Mapping[str, ResourceSpec], max_future_skew_us: int) -> tuple[list[str], dict]:
++    """Run a proposed mapping against independently known values.  Returns (human-readable failures, empty = pass; coverage).
++
++    Each case must reproduce exactly its expected observations, and together the cases must COVER the mapping: every target
++    in the allow-list, and every accepted unit of a numeric target, must be exercised by at least one reproduced value (for
++    a numeric unit, at least one non-zero value: a zero reading checks no scale).  Approving a target nothing exercised
++    would establish a meaning nothing checked.
++    """
      failures: list[str] = []
++    exercised: dict[tuple[str, str], dict[str, list[Any]]] = {}          # target -> unit -> reported values reproduced
++    used_by: dict[tuple[str, str], set[int]] = {}                        # target -> indices of the cases that exercised it
      for n, case in enumerate(cases):
          tag = f"case {n}"
 +        if not case.expect:
@@ -325,7 +352,7 @@ index 60e5a96..77a26ef 100644
          try:
              declared = adapter.declared_version(case.payload)
              if declared != mapping.schema_version:
-@@ -254,12 +292,17 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
+@@ -254,12 +303,34 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
          got: list[tuple] = []
          for claim in claims:
              draft = validate_claim(claim, mapping, resources, received_us, max_future_skew_us)
@@ -338,6 +365,8 @@ index 60e5a96..77a26ef 100644
 -        want = [(e.resource_id, e.property, _canonical_expected(e.value), to_us(e.observed_at)) for e in case.expect]
 -        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3])            # noqa: E731
 +                got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.time_basis.value, draft.observed_latest_us))
++                exercised.setdefault((claim.resource_id, claim.property), {}).setdefault(claim.unit or "", []).append(claim.value)
++                used_by.setdefault((claim.resource_id, claim.property), set()).add(n)
 +        want = [(e.resource_id, e.property, _canonical_expected(e.value),
 +                 TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
 +                 to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
@@ -345,9 +374,25 @@ index 60e5a96..77a26ef 100644
 +        key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
          if sorted(got, key=key) != sorted(want, key=key):
              failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
-     return failures
+-    return failures
++    for (rid, prop), target in sorted(mapping.targets.items()):
++        units = exercised.get((rid, prop))
++        if units is None:
++            failures.append(f"coverage: {rid}.{prop} is not exercised by any case; approving it would establish a meaning nothing checked")
++            continue
++        for unit in sorted(target.accepted_units):
++            values = units.get(unit, [])
++            if not values:
++                failures.append(f"coverage: {rid}.{prop} accepts unit {unit!r} but no case exercises it")
++            elif all(to_fraction(v) == 0 for v in values):
++                failures.append(f"coverage: {rid}.{prop} unit {unit!r} is exercised only at zero, which checks no scale")
++    coverage = {f"{rid}.{prop}": {"cases": sorted(used_by.get((rid, prop), ())),
++                                   "values": {unit: sorted({enc_value(v) for v in vals})
++                                              for unit, vals in sorted(exercised.get((rid, prop), {}).items())}}
++                for (rid, prop) in sorted(mapping.targets)}
++    return failures, coverage
 diff --git a/src/guppi/kernel/kernel.py b/src/guppi/kernel/kernel.py
-index acd5a16..5655908 100644
+index acd5a16..65e3540 100644
 --- a/src/guppi/kernel/kernel.py
 +++ b/src/guppi/kernel/kernel.py
 @@ -9,7 +9,7 @@ from __future__ import annotations
@@ -380,7 +425,17 @@ index acd5a16..5655908 100644
      return h.hexdigest()
  
  
-@@ -128,6 +135,10 @@ class EvidenceKernel:
+@@ -43,7 +50,8 @@ class EvidenceKernel:
+         self._conn.close()
+ 
+     def install_adapter(self, adapter_ref: str, adapter: Adapter) -> None:
+-        """Make operator-installed adapter code available at runtime.  Installing grants nothing: a mapping must still be approved."""
++        """Make operator-installed adapter code available at runtime.  Installing grants nothing: a mapping must still be approved,
++        and an instance whose code or configuration differs from the one pinned at proposal is never run (ADAPTER_CODE_CHANGED)."""
+         self._adapters[adapter_ref] = adapter
+ 
+     # ------------------------------------------------------------------ small helpers
+@@ -128,6 +136,10 @@ class EvidenceKernel:
                  raise GovernanceError(f"target {rid}.{prop}: a numeric target must declare its accepted units")
              if spec.value_type is not ValueType.NUMBER and target.accepted_units:
                  raise GovernanceError(f"target {rid}.{prop}: only numeric targets carry units")
@@ -391,7 +446,7 @@ index acd5a16..5655908 100644
          try:
              sha = module_sha256(adapter)
          except Exception as exc:
-@@ -144,6 +155,8 @@ class EvidenceKernel:
+@@ -144,6 +156,8 @@ class EvidenceKernel:
          cases = tuple(cases)
          if not cases:
              raise GovernanceError("approval requires at least one conformance case of independently known values")
@@ -400,14 +455,22 @@ index acd5a16..5655908 100644
          mapping, pinned = self._mapping(mapping_id)
          if self._status(mapping_id) != "proposed":
              raise GovernanceError(f"mapping {mapping_id} is {self._status(mapping_id)!r}, not 'proposed'")
-@@ -162,15 +175,18 @@ class EvidenceKernel:
+@@ -157,20 +171,25 @@ class EvidenceKernel:
+                     failures.append("adapter code changed since the mapping was proposed")
+             except Exception as exc:
+                 failures.append(f"cannot fingerprint adapter: {exc}")
++        coverage: dict = {}
+         if not failures:
+-            failures = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
++            failures, coverage = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
          cases_sha = _cases_sha256(cases)
          if failures:
              with store.transaction(self._conn):
 -                self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale,
 -                                                        "cases_sha256": cases_sha, "failures": failures}, source_id=mapping.source_id)
 +                self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "cases_sha256": cases_sha,
-+                                                        "cases": [_case_record(c) for c in cases], "failures": failures}, source_id=mapping.source_id)
++                                                        "cases": [_case_record(c) for c in cases], "coverage": coverage, "failures": failures},
++                            source_id=mapping.source_id)
              raise ConformanceFailure(failures)
          for other_id, other_spec in self._conn.execute("SELECT mapping_id, spec FROM mapping WHERE source_id = ? AND mapping_id != ?", (mapping.source_id, mapping_id)):
 -            if mapping_from_dict(json.loads(other_spec)).schema_version == mapping.schema_version and self._status(other_id) == "approved":
@@ -421,11 +484,11 @@ index acd5a16..5655908 100644
 -                                                                "cases_sha256": cases_sha, "case_count": len(cases)}, source_id=mapping.source_id)
 +            seq, at_us, body = self._event("mapping_approved", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "revision": mapping.revision,
 +                                                                "cases_sha256": cases_sha, "case_count": len(cases),
-+                                                                "cases": [_case_record(c) for c in cases]}, source_id=mapping.source_id)
++                                                                "cases": [_case_record(c) for c in cases], "coverage": coverage}, source_id=mapping.source_id)
              self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
          return seq
  
-@@ -207,7 +223,7 @@ class EvidenceKernel:
+@@ -207,7 +226,7 @@ class EvidenceKernel:
          if not seqs:
              raise GovernanceError("no raw sequence numbers given")
          for s in seqs:
@@ -434,7 +497,7 @@ index acd5a16..5655908 100644
              if not row or row[0] != "raw":
                  raise GovernanceError(f"seq {s} is not a raw payload")
              if mapping_id is not None:
-@@ -216,6 +232,8 @@ class EvidenceKernel:
+@@ -216,6 +235,8 @@ class EvidenceKernel:
                      raise GovernanceError(f"mapping {mapping_id} is not approved")
                  if row[1] != mapping.source_id:
                      raise GovernanceError(f"seq {s} came from {row[1]!r}, mapping {mapping_id} is for {mapping.source_id!r}")
@@ -443,7 +506,7 @@ index acd5a16..5655908 100644
          with store.transaction(self._conn):
              seq, at_us, body = self._event("reinterpret", {"actor": actor, "mapping_id": mapping_id, "raw_seqs": seqs})
              self._apply(seq, at_us, "reinterpret", None, body)
-@@ -264,10 +282,14 @@ class EvidenceKernel:
+@@ -264,10 +285,14 @@ class EvidenceKernel:
          interp_id, obs_ids = cur.lastrowid, []
          for d in verdict.observations:
              obs = self._conn.execute(

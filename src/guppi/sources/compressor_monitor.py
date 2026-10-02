@@ -234,12 +234,14 @@ def resource_spec(device_id: str) -> ResourceSpec:
 def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str = ADAPTER_REF, source_id: str = SOURCE_ID,
             power_w_per_count: Fraction | int = 25, max_delivery_delay_seconds: int | None = MAX_DELIVERY_DELAY_SECONDS,
             pwr: str = "as_documented", revision: int = 1, valid_from: datetime | None = None,
-            valid_until: datetime | None = None) -> SourceMapping:
+            valid_until: datetime | None = None, omit: Iterable[str] = ()) -> SourceMapping:
     """What the fields of one firmware generation mean, for the named devices only (the allow-list).
 
     ``pwr``: "as_documented" (25 W per count for 1.x, 1 % of nameplate per count for 2.x), "watts" (2.x only: 1 W per count,
     the meaning found after the silent change; pair it with an adapter built with ``v2_power_property="power_w"``), or
     "unknown" (PWR is left out of the allow-list, so its claims are kept but authorise nothing).
+    ``omit``: properties left out of the allow-list, e.g. because no independently measured frame can validate them yet
+    (approval requires every target to be exercised); their claims are kept, stored as unauthorised.
     """
     if schema_version not in ("1", "2"):
         raise ValueError("this vendor document defines firmware generations 1 and 2")
@@ -262,6 +264,9 @@ def mapping(schema_version: str, device_ids: Iterable[str], *, adapter_ref: str 
         per_device["power_w"] = TargetSpec({"PWR_count": (1, 0)}, **uncorroborated)                     # 1 W per count
     if schema_version == "2":
         per_device["nameplate_input_w"] = TargetSpec({"W": (1, 0)})
-    targets = {(resource_id(device), prop): target for device in device_ids for prop, target in per_device.items()}
+    omit = set(omit)
+    if not omit <= set(per_device):
+        raise ValueError(f"cannot omit properties this generation does not define: {sorted(omit - set(per_device))}")
+    targets = {(resource_id(device), prop): target for device in device_ids for prop, target in per_device.items() if prop not in omit}
     return SourceMapping(source_id, schema_version, adapter_ref, targets, max_delivery_delay_seconds=max_delivery_delay_seconds,
                          revision=revision, valid_from=valid_from, valid_until=valid_until)

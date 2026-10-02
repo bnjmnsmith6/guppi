@@ -18,17 +18,17 @@ import pytest
 
 from guppi.kernel import ConformanceCase, ConformanceFailure, Disposition, GovernanceError, Reason, Status, TargetSpec
 from guppi.kernel.contract import dec_value
-from synthetic import T0, thermostat_case, thermostat_mapping, zone_line, zone_sensor_case, zone_sensor_mapping
+from synthetic import T0, thermostat_case, thermostat_mapping, zone_line, zone_sensor_case, zone_sensor_cases, zone_sensor_mapping
 
 
 def remap(world, key, **changes):
     """Replace an approved mapping with its next revision (revoke, propose, approve): the only way meaning changes."""
     k = world.kernel
     mapping = {"s1": thermostat_mapping, "s2": zone_sensor_mapping}[key](world.ids)
-    case = changes.pop("case", None) or {"s1": thermostat_case, "s2": zone_sensor_case}[key](world.ids)
+    cases = changes.pop("cases", None) or {"s1": lambda i: [thermostat_case(i)], "s2": zone_sensor_cases}[key](world.ids)
     k.revoke_mapping(world.mapping_ids[key], actor="operator", rationale="superseded by a new revision")
     mapping_id = k.propose_mapping(replace(mapping, revision=changes.pop("revision", 2), **changes), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="re-validated", cases=[case])
+    k.approve_mapping(mapping_id, actor="operator", rationale="re-validated", cases=cases)
     world.mapping_ids[key] = mapping_id
     return mapping_id
 
@@ -89,14 +89,17 @@ def test_an_approval_records_what_it_rested_on(world):
     k = world.kernel
     mapping_id = remap(world, "s2")
     (approval,) = [e["body"] for e in k.events("mapping_approved") if e["body"]["mapping_id"] == mapping_id]
-    (case,) = approval["cases"]
-    assert approval["revision"] == 2 and approval["case_count"] == 1
-    assert case["provenance"] == zone_sensor_case(world.ids).provenance and case["expected"] == 1
-    assert case["received_at_us"] == 1790877600 * 1_000_000 and len(case["payload_sha256"]) == 64
+    fahrenheit, celsius = approval["cases"]
+    assert approval["revision"] == 2 and approval["case_count"] == 2
+    assert [c["provenance"] for c in approval["cases"]] == [c.provenance for c in zone_sensor_cases(world.ids)]
+    assert fahrenheit["expected"] == celsius["expected"] == 1
+    assert fahrenheit["received_at_us"] == 1790877600 * 1_000_000 and len(fahrenheit["payload_sha256"]) == 64
+    target = f"{world.ids.zone}.{world.ids.temperature}"
+    assert approval["coverage"] == {target: {"cases": [0, 1], "values": {"C": ['{"t":"n","v":"43/2"}'], "F": ['{"t":"n","v":"376/5"}']}}}
     (obs,) = world.s2("75.2", "F").observation_ids
     chain = k.explain(obs)
     assert chain.mapping["body"]["mapping"]["revision"] == 2
-    assert [a["body"]["cases"][0]["provenance"] for a in chain.approvals if a["kind"] == "mapping_approved"] == [case["provenance"]]
+    assert [a["body"]["cases"][0]["provenance"] for a in chain.approvals if a["kind"] == "mapping_approved"] == [fahrenheit["provenance"]]
 
 
 def test_a_denied_approval_records_the_cases_it_was_offered(world):
@@ -121,7 +124,7 @@ def test_conformance_judges_only_what_the_mapping_authorises(world):
     k, ids = world.kernel, world.ids
     narrow = {t: s for t, s in thermostat_mapping(ids).targets.items() if t != (ids.zone, ids.fan_on)}
     full = thermostat_case(ids)
-    mapping_id = remap(world, "s1", targets=narrow, case=replace(full, expect=tuple(e for e in full.expect if e.property != ids.fan_on)))
+    mapping_id = remap(world, "s1", targets=narrow, cases=[replace(full, expect=tuple(e for e in full.expect if e.property != ids.fan_on))])
     assert k.mapping_status(mapping_id) == "approved"
     receipt = world.s1()
     rows = [row(world, o) for o in receipt.observation_ids]
@@ -145,10 +148,10 @@ def test_two_meanings_for_one_schema_version_coexist_only_over_disjoint_periods(
     k, cut = world.kernel, T0 + timedelta(minutes=10)
     before = remap(world, "s2", valid_until=cut)
     after = k.propose_mapping(replace(zone_sensor_mapping(world.ids), revision=3, valid_from=cut), actor="operator")
-    k.approve_mapping(after, actor="operator", rationale="meaning changed at the cut", cases=[zone_sensor_case(world.ids)])
+    k.approve_mapping(after, actor="operator", rationale="meaning changed at the cut", cases=zone_sensor_cases(world.ids))
     overlapping = k.propose_mapping(replace(zone_sensor_mapping(world.ids), revision=4, valid_from=cut - timedelta(seconds=1)), actor="operator")
     with pytest.raises(GovernanceError, match="overlapping"):
-        k.approve_mapping(overlapping, actor="operator", rationale="x", cases=[zone_sensor_case(world.ids)])
+        k.approve_mapping(overlapping, actor="operator", rationale="x", cases=zone_sensor_cases(world.ids))
     world.clock.set(cut - timedelta(microseconds=1))
     (early,) = world.s2("75.2", "F").observation_ids
     world.clock.set(cut)

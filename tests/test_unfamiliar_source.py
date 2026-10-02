@@ -35,9 +35,15 @@ def valid_rows(kernel, raw_seq):
                   for r in S.rows_for(kernel, raw_seq) if r["quality"] == "valid")
 
 
-def wanted(n, version):
+def wanted(n, version, approved_only=True):
     key = lambda v: c.to_fraction(v) if c.to_fraction(v) is not None else v      # noqa: E731
-    return sorted((e.resource_id, e.property, key(e.value), c.to_us(e.observed_at)) for e in S.expected_observations(n, version))
+    return sorted((e.resource_id, e.property, key(e.value), c.to_us(e.observed_at)) for e in S.expected_observations(n, version)
+                  if not approved_only or e.property not in S.UNVALIDATED[version])
+
+
+def unapproved_rows(kernel, raw_seq, version):
+    """Claims for properties no independent measurement has validated: kept exactly as reported, but unauthorised."""
+    return [r for r in S.rows_for(kernel, raw_seq) if r["property"] in S.UNVALIDATED[version]]
 
 
 def reasons_in(kernel, raw_seq):
@@ -124,15 +130,24 @@ def test_approval_is_recorded_with_the_evidence_it_rested_on(s3):
 
 @pytest.mark.parametrize("n, version", [(n, "1") for n in S.GOOD_V1] + [(n, "2") for n in S.GOOD_V2], ids=lambda v: str(v))
 def test_every_intelligible_frame_yields_exactly_what_the_vendors_ground_truth_says(s3, n, version):
-    rows = S.rows_for(s3.kernel, s3.raw[n])
+    rows = [r for r in S.rows_for(s3.kernel, s3.raw[n]) if r["property"] not in S.UNVALIDATED[version]]
     assert rows and all(r["quality"] == "valid" for r in rows), f"frame {n} produced invalid observations"
     assert valid_rows(s3.kernel, s3.raw[n]) == wanted(n, version)
+    kept = unapproved_rows(s3.kernel, s3.raw[n], version)
+    assert all(json.loads(r["reasons"]) == ["target_not_authorized"] for r in kept)
+    assert sorted((r["resource_id"], r["property"], c.dec_value(r["value"]), r["observed_at_us"]) for r in kept) == \
+        [w for w in wanted(n, version, approved_only=False) if w[1] in S.UNVALIDATED[version]]          # nothing lost, nothing trusted
 
 
-def test_the_hello_frame_after_the_firmware_update_gives_the_nameplate_and_the_reset_reason(s3):
+def test_the_hello_frame_after_the_firmware_update_keeps_the_nameplate_and_reset_reason_but_cannot_trust_them_yet(s3):
+    """No independently measured frame validates either meaning (frame 19, the only measured firmware-2 frame, carries neither),
+    so approval could not cover them: they are kept exactly as reported, as unauthorised claims, until evidence exists."""
     when = c.to_us(S.device_time(15, 0))
-    assert valid_rows(s3.kernel, s3.raw[15]) == [(D1, "nameplate_input_w", Fraction(S.GT[15]["nameplate_input_power_w"]), when),
-                                                   (D1, "reset_reason", "firmware_update", when)]
+    assert valid_rows(s3.kernel, s3.raw[15]) == []
+    kept = sorted((r["resource_id"], r["property"], c.dec_value(r["value"]), r["observed_at_us"], tuple(json.loads(r["reasons"])))
+                  for r in S.rows_for(s3.kernel, s3.raw[15]))
+    assert kept == [(D1, "nameplate_input_w", S.GT[15]["nameplate_input_power_w"], when, ("target_not_authorized",)),
+                    (D1, "reset_reason", "firmware_update", when, ("target_not_authorized",))]
     assert unmapped(s3.kernel, s3.raw[15]) == {"HW": "B3"}                                                  # documented but meaningless to the household model: kept, not promoted
 
 
@@ -211,7 +226,8 @@ def test_F1_clockless_frames_are_usable_with_a_bounded_time_never_an_invented_in
     retransmission rules, declared in the mapping) no more than 120 s earlier."""
     rows = _time_rows(s3.kernel, s3.raw[n])
     received = c.to_us(S.RECEIVED[n])
-    assert rows and all(r["quality"] == "valid" and r["time_basis"] == "receipt_bounded" for r in rows)
+    assert rows and all(r["time_basis"] == "receipt_bounded" for r in rows)
+    assert all(r["quality"] == ("invalid" if r["property"] in S.UNVALIDATED["1"] else "valid") for r in rows)   # frame 23 is a reset report
     assert all(r["observed_at_us"] is None for r in rows), "no physical event instant may be invented"
     assert all(r["received"] == received for r in rows)
     assert {r["latest"] for r in rows} <= {received - 5 * age * 1_000_000 for age in S.ages(n) + [0]}
@@ -353,10 +369,10 @@ def test_F2_once_found_by_independent_measurement_the_history_is_split_and_reder
     k.revoke_mapping(ids["2"], actor="operator", rationale="frame 31 measured independently: PWR is watts under FV 2.0.0")
     k.install_adapter("cw3@watts", cw3.CompressorMonitorAdapter(v2_power_property="power_w"))
     revisions = [
-        (cw3.mapping("2", S.DEVICES, revision=2, valid_until=last_pct), [S.conformance_case(19, "2")]),
-        (cw3.mapping("2", S.DEVICES, pwr="unknown", revision=3, valid_from=last_pct, valid_until=first_watts),
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], omit=S.UNVALIDATED["2"], revision=2, valid_until=last_pct), [S.conformance_case(19, "2")]),
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], omit=S.UNVALIDATED["2"], pwr="unknown", revision=3, valid_from=last_pct, valid_until=first_watts),
          [S.conformance_case(19, "2", only=non_power), S.conformance_case(31, "2", only=non_power)]),
-        (cw3.mapping("2", S.DEVICES, pwr="watts", adapter_ref="cw3@watts", revision=4, valid_from=first_watts), [S.conformance_case(31, "2", pwr="watts")]),
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], omit=S.UNVALIDATED["2"], pwr="watts", adapter_ref="cw3@watts", revision=4, valid_from=first_watts), [S.conformance_case(31, "2", pwr="watts")]),
     ]
     for mapping, cases in revisions:
         mapping_id = k.propose_mapping(mapping, actor="operator")

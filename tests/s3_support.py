@@ -108,10 +108,17 @@ def register_everything(kernel: EvidenceKernel) -> None:
         kernel.register_resource(cw3.resource_spec(device), actor="operator")
 
 
+# Approval needs every target exercised by independently measured values.  No measured frame (6, 7, 8, 12, 19, 27, 31) contains
+# an alarm or a reset reason, and the only measured firmware-2 frame (19) carries no nameplate, so those meanings cannot be
+# approved yet: their claims are kept, as unauthorised.  Only 7C41D9 ever ran firmware 2, so that meaning is approved for it alone.
+UNVALIDATED = {"1": ("alarm_cause", "reset_reason"), "2": ("alarm_cause", "reset_reason", "nameplate_input_w")}
+DEVICES_BY_VERSION = {"1": DEVICES, "2": ("7C41D9",)}
+
+
 def approve_both_versions(kernel: EvidenceKernel, **mapping_options: Any) -> dict[str, int]:
     ids = {}
     for version, cases in (("1", (6, 8, 12, 27)), ("2", (19,))):
-        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES, **mapping_options), actor="operator")
+        mapping_id = kernel.propose_mapping(cw3.mapping(version, DEVICES_BY_VERSION[version], omit=UNVALIDATED[version], **mapping_options), actor="operator")
         kernel.approve_mapping(mapping_id, actor="operator",
                                rationale=f"firmware generation {version} reproduces independently measured values (frames {list(cases)})",
                                cases=[conformance_case(n, version) for n in cases])

@@ -120,6 +120,13 @@ def zone_sensor_case(ids: Ids, at: datetime = T0) -> ConformanceCase:
     return ConformanceCase(zone_line(at, "75.2", "F"), at, (ExpectedObservation(ids.zone, ids.temperature, 24, at),), provenance="reference thermometer beside the zone sensor (synthetic)")
 
 
+def zone_sensor_cases(ids: Ids, at: datetime = T0) -> list[ConformanceCase]:
+    """The sensor reports in either unit, so each unit's conversion needs its own independently known value."""
+    celsius = ConformanceCase(zone_line(at, "21.5", "C"), at, (ExpectedObservation(ids.zone, ids.temperature, Fraction(43, 2), at),),
+                              provenance="reference thermometer beside the zone sensor, sensor set to Celsius (synthetic)")
+    return [zone_sensor_case(ids, at), celsius]
+
+
 @dataclass
 class World:
     kernel: EvidenceKernel
@@ -156,7 +163,7 @@ def add_estimate_source(world: World, source_id: str) -> int:
     k.register_source(source_id, "synthetic temperature estimator", actor="operator")
     targets = {(ids.zone, ids.temperature): TargetSpec({"F": (Fraction(5, 9), Fraction(-160, 9)), "C": (1, 0)}, ttl_seconds=600, basis="estimated")}
     mapping_id = k.propose_mapping(SourceMapping(source_id, "1", ref, targets), actor="operator")
-    k.approve_mapping(mapping_id, actor="operator", rationale="estimator reproduces the reference reading", cases=[zone_sensor_case(ids)])
+    k.approve_mapping(mapping_id, actor="operator", rationale="estimator reproduces the reference readings", cases=zone_sensor_cases(ids))
     return mapping_id
 
 
@@ -181,8 +188,8 @@ def build_world(db_path: str | Path, clock: FakeClock | None = None, ids: Ids = 
     kernel.register_resource(zone_spec(ids), actor="operator")
     for source_id, description in ((ids.s1, "synthetic thermostat"), (ids.s2, "synthetic zone sensor")):
         kernel.register_source(source_id, description, actor="operator")
-    for key, mapping, case in (("s1", thermostat_mapping(ids), thermostat_case(ids)), ("s2", zone_sensor_mapping(ids), zone_sensor_case(ids))):
+    for key, mapping, cases in (("s1", thermostat_mapping(ids), [thermostat_case(ids)]), ("s2", zone_sensor_mapping(ids), zone_sensor_cases(ids))):
         mapping_id = kernel.propose_mapping(mapping, actor="operator")
-        kernel.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=[case])
+        kernel.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=cases)
         world.mapping_ids[key] = mapping_id
     return world

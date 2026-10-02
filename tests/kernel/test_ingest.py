@@ -7,8 +7,9 @@ from fractions import Fraction
 
 import pytest
 
-from guppi.kernel import Disposition, EvidenceKernel, Reason, Status
-from synthetic import T0, build_world, iso, thermostat_payload
+from guppi.kernel import Disposition, EvidenceKernel, Reason, SourceMapping, Status
+from guppi.sources.zone_sensor import ZoneSensorAdapter
+from synthetic import T0, build_world, iso, thermostat_payload, zone_line, zone_sensor_cases, zone_sensor_mapping
 
 
 def _rows(kernel, resource_id=None):
@@ -147,13 +148,25 @@ def test_one_bad_claim_does_not_poison_its_siblings(world):
 
 
 def test_a_claim_outside_the_mappings_allow_list_is_invalid(world):
-    """The zone sensor's mapping authorises only the upstairs zone; the adapter can emit an attic claim but the kernel refuses it."""
-    kernel = world.kernel
-    kernel._adapters[world.ids.adapter2].zones["attic"] = "hvac.zone.attic"
-    world.s2("70", "F", zone="attic")
+    """A two-zone sensor whose mapping authorises only the upstairs zone: the adapter emits an attic claim, the kernel refuses it."""
+    kernel, ids = world.kernel, world.ids
+    kernel.install_adapter("zs@two-zones", ZoneSensorAdapter(zones={"upstairs": ids.zone, "attic": "hvac.zone.attic"}, property=ids.temperature))
+    kernel.register_source("zs-two", "two-zone sensor", actor="operator")
+    mapping_id = kernel.propose_mapping(SourceMapping("zs-two", "1", "zs@two-zones", zone_sensor_mapping(ids).targets), actor="operator")
+    kernel.approve_mapping(mapping_id, actor="operator", rationale="upstairs readings reproduced", cases=zone_sensor_cases(ids))
+    kernel.ingest("zs-two", zone_line(world.clock.now, "70", "F", zone="attic"))
     (row,) = _rows(kernel)
     assert row["resource_id"] == "hvac.zone.attic" and row["quality"] == "invalid" and json.loads(row["reasons"]) == ["target_not_authorized"]
     assert kernel.project("hvac.zone.attic", "temperature", now=world.clock.now).status is Status.UNKNOWN
+
+
+def test_reconfiguring_an_approved_adapter_is_a_change_of_code_identity(world):
+    """Same module, different configuration (the zone routed to another resource): the approval does not carry over, because the
+    coverage it rested on exercised the old routing.  The re-routed instance is never run."""
+    kernel, ids = world.kernel, world.ids
+    kernel._adapters[ids.adapter2].zones["upstairs"] = "hvac.zone.elsewhere"
+    receipt = world.s2("75.2", "F")
+    assert receipt.disposition is Disposition.QUARANTINED and receipt.reasons == (Reason.ADAPTER_CODE_CHANGED,)
 
 
 # ------------------------------------------------------------------ repeats, ordering and clocks

@@ -50,7 +50,8 @@ class EvidenceKernel:
         self._conn.close()
 
     def install_adapter(self, adapter_ref: str, adapter: Adapter) -> None:
-        """Make operator-installed adapter code available at runtime.  Installing grants nothing: a mapping must still be approved."""
+        """Make operator-installed adapter code available at runtime.  Installing grants nothing: a mapping must still be approved,
+        and an instance whose code or configuration differs from the one pinned at proposal is never run (ADAPTER_CODE_CHANGED)."""
         self._adapters[adapter_ref] = adapter
 
     # ------------------------------------------------------------------ small helpers
@@ -170,13 +171,15 @@ class EvidenceKernel:
                     failures.append("adapter code changed since the mapping was proposed")
             except Exception as exc:
                 failures.append(f"cannot fingerprint adapter: {exc}")
+        coverage: dict = {}
         if not failures:
-            failures = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
+            failures, coverage = run_conformance(mapping, adapter, cases, self._resources(), self._skew_us)
         cases_sha = _cases_sha256(cases)
         if failures:
             with store.transaction(self._conn):
                 self._event("mapping_approval_denied", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "cases_sha256": cases_sha,
-                                                        "cases": [_case_record(c) for c in cases], "failures": failures}, source_id=mapping.source_id)
+                                                        "cases": [_case_record(c) for c in cases], "coverage": coverage, "failures": failures},
+                            source_id=mapping.source_id)
             raise ConformanceFailure(failures)
         for other_id, other_spec in self._conn.execute("SELECT mapping_id, spec FROM mapping WHERE source_id = ? AND mapping_id != ?", (mapping.source_id, mapping_id)):
             other = mapping_from_dict(json.loads(other_spec))
@@ -186,7 +189,7 @@ class EvidenceKernel:
         with store.transaction(self._conn):
             seq, at_us, body = self._event("mapping_approved", {"mapping_id": mapping_id, "actor": actor, "rationale": rationale, "revision": mapping.revision,
                                                                 "cases_sha256": cases_sha, "case_count": len(cases),
-                                                                "cases": [_case_record(c) for c in cases]}, source_id=mapping.source_id)
+                                                                "cases": [_case_record(c) for c in cases], "coverage": coverage}, source_id=mapping.source_id)
             self._apply(seq, at_us, "mapping_approved", mapping.source_id, body)
         return seq
 

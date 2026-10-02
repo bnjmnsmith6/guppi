@@ -7,10 +7,12 @@ from fractions import Fraction
 import pytest
 
 from guppi.kernel import (
-    ConformanceCase, ConformanceFailure, EvidenceKernel, ExpectedObservation, GovernanceError, PropertySpec, ResourceSpec,
-    SourceMapping, TargetSpec,
+    Claim, ConformanceCase, ConformanceFailure, EvidenceKernel, ExpectedObservation, GovernanceError, ParsedPayload, PropertySpec,
+    ResourceSpec, SourceMapping, TargetSpec,
 )
-from synthetic import T0, thermostat_case, thermostat_mapping, thermostat_payload, zone_spec
+from guppi.sources.thermostat import ThermostatAdapter
+from guppi.sources.zone_sensor import ZoneSensorAdapter
+from synthetic import T0, thermostat_case, thermostat_mapping, thermostat_payload, zone_sensor_cases, zone_sensor_mapping, zone_spec
 
 
 def test_both_known_sources_are_approved_through_the_generic_path(world):
@@ -30,7 +32,8 @@ def test_every_governance_event_records_who_and_why(world):
             continue
         assert event["body"].get("actor") == "operator"
     approvals = world.kernel.events("mapping_approved")
-    assert all(a["body"]["rationale"] and a["body"]["cases_sha256"] and a["body"]["case_count"] == 1 for a in approvals)
+    assert all(a["body"]["rationale"] and a["body"]["cases_sha256"] and a["body"]["case_count"] == len(a["body"]["cases"]) >= 1 for a in approvals)
+    assert all(set(a["body"]["coverage"]) and all(entry["cases"] for entry in a["body"]["coverage"].values()) for a in approvals)
 
 
 def test_identity_comes_before_meaning(db_path, clock, ids):
@@ -154,3 +157,124 @@ def test_LIMIT_a_registered_resource_cannot_gain_a_property(world):
     with pytest.raises(GovernanceError, match="immutable"):
         k.register_resource(grown, actor="operator")
     assert len(k.events("resource_registered")) == 1
+
+
+# ------------------------------------------------------------------ approval must be covered by evidence (review finding 1)
+
+def _gaps(failure):
+    return [f for f in failure.value.failures if f.startswith("coverage:")]
+
+
+def test_a_mapping_cannot_be_approved_on_evidence_for_only_some_of_its_targets(world):
+    """The reviewer's case: three authorised properties, independent evidence for one.  Refused, and the refusal says which."""
+    k, ids = world.kernel, world.ids
+    mapping_id = k.propose_mapping(replace(thermostat_mapping(ids), revision=2), actor="operator")
+    only_temperature = ConformanceCase(thermostat_payload(T0, omit=("setpoint_c", "fan_on")), T0,
+                                       (ExpectedObservation(ids.zone, ids.temperature, Fraction(49, 2), T0),), provenance="reference thermometer")
+    with pytest.raises(ConformanceFailure) as refused:
+        k.approve_mapping(mapping_id, actor="operator", rationale="only the temperature was checked", cases=[only_temperature])
+    assert sorted(_gaps(refused)) == sorted(f"coverage: {ids.zone}.{p} is not exercised by any case; approving it would establish a meaning nothing checked"
+                                            for p in (ids.setpoint, ids.fan_on))
+    assert k.mapping_status(mapping_id) == "proposed"
+    denial = k.events("mapping_approval_denied")[-1]["body"]
+    assert denial["mapping_id"] == mapping_id and _gaps(refused) == [f for f in denial["failures"] if f.startswith("coverage:")]
+    assert denial["coverage"][f"{ids.zone}.{ids.setpoint}"] == {"cases": [], "values": {}}
+
+
+def test_coverage_may_be_pooled_across_cases(world):
+    k, ids = world.kernel, world.ids
+    mapping_id = k.propose_mapping(replace(thermostat_mapping(ids), revision=2), actor="operator")
+    full = thermostat_case(ids)
+    climate = replace(full, payload=thermostat_payload(T0, omit=("fan_on",)), expect=tuple(e for e in full.expect if e.property != ids.fan_on))
+    fan = replace(full, payload=thermostat_payload(T0, omit=("temp_c", "setpoint_c")), expect=tuple(e for e in full.expect if e.property == ids.fan_on))
+    k.revoke_mapping(world.mapping_ids["s1"], actor="operator", rationale="replaced")
+    k.approve_mapping(mapping_id, actor="operator", rationale="two partial cases, together complete", cases=[climate, fan])
+    assert k.mapping_status(mapping_id) == "approved"
+
+
+def test_every_accepted_unit_needs_its_own_evidence(world):
+    """Each accepted unit is its own declared conversion; approving 'C' on evidence that only ever used 'F' checks nothing about 'C'."""
+    k, ids = world.kernel, world.ids
+    mapping_id = k.propose_mapping(replace(zone_sensor_mapping(ids), revision=2), actor="operator")
+    with pytest.raises(ConformanceFailure) as refused:
+        k.approve_mapping(mapping_id, actor="operator", rationale="Fahrenheit only", cases=zone_sensor_cases(ids)[:1])
+    assert _gaps(refused) == [f"coverage: {ids.zone}.{ids.temperature} accepts unit 'C' but no case exercises it"]
+
+
+def test_every_device_in_a_mapping_needs_its_own_evidence(world):
+    """Targets are (resource, property): evidence for the upstairs zone says nothing about the attic, even through the same adapter."""
+    k, ids = world.kernel, world.ids
+    attic = ResourceSpec("hvac.zone.attic", ids.resource_type, "Attic", {ids.temperature: zone_spec(ids).properties[ids.temperature]})
+    k.register_resource(attic, actor="operator")
+    k.install_adapter("zs@two-zones", ZoneSensorAdapter(zones={"upstairs": ids.zone, "attic": attic.resource_id}, property=ids.temperature))
+    k.register_source("zs-two", "two-zone sensor", actor="operator")
+    targets = {**zone_sensor_mapping(ids).targets, (attic.resource_id, ids.temperature): zone_sensor_mapping(ids).targets[(ids.zone, ids.temperature)]}
+    mapping_id = k.propose_mapping(SourceMapping("zs-two", "1", "zs@two-zones", targets), actor="operator")
+    with pytest.raises(ConformanceFailure) as refused:
+        k.approve_mapping(mapping_id, actor="operator", rationale="upstairs checked", cases=zone_sensor_cases(ids))
+    assert _gaps(refused) == [f"coverage: hvac.zone.attic.{ids.temperature} is not exercised by any case; approving it would establish a meaning nothing checked"]
+
+
+class CounterAdapter:
+    """A unitless numeric reading ('n=5'), with no unit on the wire."""
+
+    def __init__(self, resource_id: str):
+        self.resource_id = resource_id
+
+    def declared_version(self, payload):
+        return "1"
+
+    def parse(self, payload):
+        return ParsedPayload([Claim(self.resource_id, "cycles", int(payload.decode().split("=")[1]), None, T0, "T0")])
+
+
+def _counter(world, scale=1):
+    k = world.kernel
+    k.register_resource(ResourceSpec("dev.counter", "counter", "Counter", {"cycles": PropertySpec("number", None, lo=0, max_ttl_seconds=600)}),
+                        actor="operator")
+    k.install_adapter("counter@1", CounterAdapter("dev.counter"))
+    k.register_source("counter", "a counter", actor="operator")
+    return k.propose_mapping(SourceMapping("counter", "1", "counter@1", {("dev.counter", "cycles"): TargetSpec({"": (scale, 0)})}), actor="operator")
+
+
+def _count_case(n, expect):
+    return ConformanceCase(f"n={n}".encode(), T0, (ExpectedObservation("dev.counter", "cycles", expect, T0),), provenance="counted by hand")
+
+
+def test_a_unitless_reading_covers_its_unitless_conversion(world):
+    mapping_id = _counter(world)
+    world.kernel.approve_mapping(mapping_id, actor="operator", rationale="hand count", cases=[_count_case(5, 5)])
+    assert world.kernel.mapping_status(mapping_id) == "approved"
+
+
+def test_a_conversion_exercised_only_at_zero_is_not_covered(world):
+    """Zero maps to the offset whatever the scale is, so a zero reading checks nothing about the scale.  Here the declared scale is
+    wrong by a factor of ten and the zero case cannot tell."""
+    mapping_id = _counter(world, scale=10)
+    with pytest.raises(ConformanceFailure) as refused:
+        world.kernel.approve_mapping(mapping_id, actor="operator", rationale="idle device", cases=[_count_case(0, 0)])
+    assert _gaps(refused) == ["coverage: dev.counter.cycles unit '' is exercised only at zero, which checks no scale"]
+
+
+class ConstantFanAdapter(ThermostatAdapter):
+    """A broken decoder: the fan always reads off."""
+
+    def parse(self, payload):
+        parsed = ThermostatAdapter.parse(self, payload)
+        return ParsedPayload([Claim(c.resource_id, c.property, False, c.unit, c.observed_at, c.observed_at_raw) if c.property == self.fan_on else c
+                              for c in parsed.claims], parsed.unmapped)
+
+
+def test_LIMIT_one_exercised_value_does_not_validate_a_boolean_or_enum_meaning(world):
+    """Coverage means at least one independently known value per target (and per unit, and not only zero).  For a boolean or an
+    enumeration that is one value: a decoder that always says 'off' passes a case where the fan was off.  Pinned until the reviewer
+    decides whether to require both boolean values / several labels (and two distinct values per numeric unit)."""
+    k, ids = world.kernel, world.ids
+    k.install_adapter("constant-fan", ConstantFanAdapter(resource_id=ids.zone, temperature=ids.temperature, setpoint=ids.setpoint,
+                                                         fan_on=ids.fan_on, unit=ids.canonical_unit))
+    k.register_source("tstat-broken", "thermostat with a broken fan decoder", actor="operator")
+    mapping_id = k.propose_mapping(SourceMapping("tstat-broken", "1", "constant-fan", thermostat_mapping(ids).targets), actor="operator")
+    k.approve_mapping(mapping_id, actor="operator", rationale="reference readings reproduced", cases=[thermostat_case(ids)])
+    k.ingest("tstat-broken", thermostat_payload(T0, fan_on=True))
+    p = k.project(ids.zone, ids.fan_on, now=T0)
+    assert k.mapping_status(mapping_id) == "approved" and p.estimate is False       # wrong, and approved

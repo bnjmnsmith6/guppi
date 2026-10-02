@@ -29,9 +29,12 @@ MAX_CLAIMS_PER_PAYLOAD = 256
 
 
 def module_sha256(adapter: Any) -> str:
-    """sha256 of the source text of the module that defines the adapter: its code identity."""
+    """An adapter's identity: sha256 of its module's source text AND of its configuration (instance attributes, as canonical
+    JSON).  The same code configured differently - e.g. routing a zone to another resource - is a different adapter, so it
+    cannot inherit an approval it did not earn.  Configuration that is not canonical JSON cannot be fingerprinted (raises)."""
     module = sys.modules[type(adapter).__module__]
-    return hashlib.sha256(inspect.getsource(module).encode("utf-8")).hexdigest()
+    config = canon_json(dict(vars(adapter)) if hasattr(adapter, "__dict__") else {})
+    return hashlib.sha256(inspect.getsource(module).encode("utf-8") + b"\n" + config).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -267,9 +270,17 @@ def _canonical_expected(value: Any) -> Any:
 
 
 def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[ConformanceCase],
-                    resources: Mapping[str, ResourceSpec], max_future_skew_us: int) -> list[str]:
-    """Run a proposed mapping against independently known values.  Returns human-readable failures (empty = pass)."""
+                    resources: Mapping[str, ResourceSpec], max_future_skew_us: int) -> tuple[list[str], dict]:
+    """Run a proposed mapping against independently known values.  Returns (human-readable failures, empty = pass; coverage).
+
+    Each case must reproduce exactly its expected observations, and together the cases must COVER the mapping: every target
+    in the allow-list, and every accepted unit of a numeric target, must be exercised by at least one reproduced value (for
+    a numeric unit, at least one non-zero value: a zero reading checks no scale).  Approving a target nothing exercised
+    would establish a meaning nothing checked.
+    """
     failures: list[str] = []
+    exercised: dict[tuple[str, str], dict[str, list[Any]]] = {}          # target -> unit -> reported values reproduced
+    used_by: dict[tuple[str, str], set[int]] = {}                        # target -> indices of the cases that exercised it
     for n, case in enumerate(cases):
         tag = f"case {n}"
         if not case.expect:
@@ -298,6 +309,8 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
                 failures.append(f"{tag}: claim {claim.resource_id}.{claim.property} is invalid: {[r.value for r in draft.reasons]}")
             else:
                 got.append((draft.resource_id, draft.property, dec_value(draft.value_text), draft.time_basis.value, draft.observed_latest_us))
+                exercised.setdefault((claim.resource_id, claim.property), {}).setdefault(claim.unit or "", []).append(claim.value)
+                used_by.setdefault((claim.resource_id, claim.property), set()).add(n)
         want = [(e.resource_id, e.property, _canonical_expected(e.value),
                  TimeBasis.DEVICE_CLOCK.value if e.observed_at is not None else TimeBasis.RECEIPT_BOUNDED.value,
                  to_us(e.observed_at) if e.observed_at is not None else received_us - (e.before_receipt or timedelta(0)) // _ONE_US)
@@ -305,4 +318,19 @@ def run_conformance(mapping: SourceMapping, adapter: Adapter, cases: Sequence[Co
         key = lambda t: (t[0], t[1], enc_value(t[2]), t[3], t[4])      # noqa: E731
         if sorted(got, key=key) != sorted(want, key=key):
             failures.append(f"{tag}: expected {sorted(want, key=key)} but the mapping produced {sorted(got, key=key)}")
-    return failures
+    for (rid, prop), target in sorted(mapping.targets.items()):
+        units = exercised.get((rid, prop))
+        if units is None:
+            failures.append(f"coverage: {rid}.{prop} is not exercised by any case; approving it would establish a meaning nothing checked")
+            continue
+        for unit in sorted(target.accepted_units):
+            values = units.get(unit, [])
+            if not values:
+                failures.append(f"coverage: {rid}.{prop} accepts unit {unit!r} but no case exercises it")
+            elif all(to_fraction(v) == 0 for v in values):
+                failures.append(f"coverage: {rid}.{prop} unit {unit!r} is exercised only at zero, which checks no scale")
+    coverage = {f"{rid}.{prop}": {"cases": sorted(used_by.get((rid, prop), ())),
+                                   "values": {unit: sorted({enc_value(v) for v in vals})
+                                              for unit, vals in sorted(exercised.get((rid, prop), {}).items())}}
+                for (rid, prop) in sorted(mapping.targets)}
+    return failures, coverage
