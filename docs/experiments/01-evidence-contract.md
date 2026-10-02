@@ -1,8 +1,13 @@
 # Experiment 01 - the evidence contract
 
-**Status:** round 2 complete (draft PR, awaiting review). Stage 1 (kernel) and stage 2 (unfamiliar source) are done. Three central
-changes were made, all in the ledger: #1 fixed a defect (F3); #2 and #3 were the reviewer-approved F1 and F2 changes. Round 2 is
-summarised in its own section below.
+**Status:** round 3 complete (draft PR, not for merge without approval). Stage 1 (kernel) and stage 2 (unfamiliar source) are
+done. The central-change ledger below records every kernel change since the freeze:
+- #1 fixed a defect (F3);
+- #2 and #3 were the reviewer-approved F1 and F2 changes;
+- #4 and #5 are the two corrections an independent review required, with rows 6 and 7 for defects in them found by an
+  adversarial review of the implementation.
+
+Each round has its own section below, newest first; earlier rounds are kept as written, with corrections marked.
 The sections up to and including "Environment" were committed at the kernel freeze, *before* any of the unfamiliar source's
 materials were read, so the expectations can be judged against what actually happened. "Results" onward was written afterwards.
 
@@ -77,6 +82,319 @@ Every change to `src/guppi/kernel/` after the freeze must appear here with its r
 | 6 | `CENTRAL CHANGE #5, review fixes` | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py`, `src/guppi/kernel/store.py` | **Defects in #4/#5 found by the adversarial implementation review.** A second kernel on one file answered from derived state frozen at open while claiming the newer horizon (now: verified catch-up before every read, and a kernel that has seen another writer only reads); the schema check's ANALYZE exemption matched any object named like `sqlite_stat*` (now: the four statistics tables, by exact name); a raw rewritten with recomputed hashes passed read-back (now: the successor's link is checked); reconciliation could not use an older adapter version (now: `archived_adapters`, by fingerprint); `repr()` made untyped invalid values unreproducible (now: canonical JSON or a type name); text SQLite cannot store crashed derivation after the raw committed (now: ADAPTER_ERROR / no declared version); rule 8 counted superseded observations, hiding a payload reinterpreted into quarantine. |
 | 7 | `CENTRAL CHANGE #4, review fixes` | `src/guppi/kernel/contract.py`, `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py` | **Defects in #4 found by the implementation review.** A unit that converts with an offset was approved on one reading (a wrong Fahrenheit conversion passed), and the zero rule refused a valid 0 F reference (now: an offset unit needs two distinct values, a scaled unit one non-zero value). The adapter identity missed the class (a different class from the same module inherited the approval), inherited code, slot-held configuration and order (now: class, every module in the hierarchy, all instance attributes, typed and ordered; unencodable configuration is refused). An adapter that changed its own state while being exercised was approved and then quarantined everything (now: denied). |
 
+
+---
+
+# Round 3 (independent review): two required corrections, two proposals
+
+An independent review of the repository ZIP reproduced the suite and found two defects that must be corrected before merge,
+plus two architectural questions to answer with proposals. Both defects were reproduced here first, exactly as described:
+
+- a three-target thermostat mapping was approved on a case that exercised only the temperature;
+- an observation edited in the file (`DROP TRIGGER observation_no_update; UPDATE observation ...`) came back after a reopen as
+  KNOWN and actionable while `verify_chain()` passed.
+
+Before writing code, the design for both corrections went to an adversarial critique by four independent critics, each with a
+different lens. Several objections were reproduced in scratch experiments and changed the design (see correction 2).
+
+After implementation, a second panel reviewed the code and a skeptic tried to refute each finding. Its outcome is in "Review of
+the implementation" below.
+
+## Correction 1: approval requires conformance coverage of every target (CENTRAL CHANGE #4, `67107de`)
+
+**The rule.** `run_conformance` still requires each case to reproduce exactly its expected observations. Together, the cases
+must now **cover** the mapping:
+
+- every `(resource, property)` in its allow-list must be exercised by at least one reproduced, independently known value;
+- every accepted unit of a numeric target must be exercised. Each unit is its own declared conversion; a missing unit on the
+  wire counts as the unitless unit, as validation treats it.
+- a unit that converts with an offset (Fahrenheit, the CW-3 temperatures) needs two distinct reported values, because one
+  reading cannot fix both scale and offset. A purely scaled unit needs one non-zero value, because zero checks no scale. The
+  first version of this rule had both halves wrong; the implementation review caught it.
+
+A gap is a conformance failure. Approval is refused, and the denial, listing every gap, is recorded in the ledger. Approval and
+denial events now carry a **coverage map**: for each target, the cases that exercised it and the distinct values seen per unit.
+
+**Adapter identity covers what decides its behaviour.** The critique found that coverage could be voided after approval.
+Re-installing the same adapter code configured differently (e.g. routing a zone to another resource) kept the same fingerprint,
+so it inherited an approval its evidence never covered.
+
+The pinned fingerprint now hashes:
+- the adapter's class (module and qualified name);
+- the source of every module defining a class in its hierarchy;
+- every instance attribute, including slots, encoded with types and in order.
+
+Configuration it cannot encode is refused, never skipped. A re-routed or swapped instance is never run
+(`ADAPTER_CODE_CHANGED`), and approval re-checks the fingerprint after the conformance run, so an adapter that changes its own
+state while being exercised is denied. Not covered: helper modules an adapter merely imports, and globals mutated at runtime.
+
+**What the rule did to existing approvals.** Measured before the change on all 3,465 approvals the suite performs:
+
+- **Target coverage.** Only the CW-3 failed it:
+  - no independently measured frame (6, 7, 8, 12, 19, 27, 31) contains an alarm or a reset reason;
+  - the only measured firmware-2 frame (19) carries no nameplate;
+  - the firmware-2 mapping listed device 2E90B4, which never ran firmware 2.
+- **Unit coverage.** The zone sensor's `C` unit was approved but never exercised. The synthetic onboarding now adds a Celsius
+  reference case, and a second Fahrenheit case, because Fahrenheit converts with an offset.
+- **The zero rule.** It affected no approval.
+
+The CW-3 mappings are now narrowed to what evidence covers. Firmware 2 is approved for 7C41D9 only, and the alarm cause, reset
+reason and firmware-2 nameplate are not approved. Their claims are kept exactly as reported, as unauthorised observations. The
+CW-3 tests check that nothing is lost and nothing is trusted. End to end, the 948 CW-3 observations are now 858 valid and
+90 invalid:
+- 62 claims with a clock months ahead;
+- 23 values out of range;
+- 5 unauthorised claims: 2 alarm causes, 2 reset reasons and 1 nameplate.
+
+**Tests** (`tests/kernel/test_registration.py`, `test_ingest.py`):
+- the reviewer's case, refused with both gaps named and recorded;
+- coverage pooled across partial cases;
+- an unexercised unit;
+- a second device in the same mapping;
+- a unitless reading;
+- a zero-only conversion with a wrong scale;
+- re-routing an approved adapter;
+- the coverage map in approval and denial events.
+
+**Not done, and why.**
+- **Explicit per-target approval.** The critique showed that the round-3 design note's rationale ("same downstream effect as
+  narrowing") was wrong. Widening a narrowed mapping later means revoke, then approve, then reinterpret. Between those steps,
+  observations under the old revision read `MAPPING_REVOKED` and live frames read `NO_APPROVED_MAPPING`.
+  - Strict refusal is still the smaller change.
+  - The outage is documented here.
+  - An atomic `approve_mapping(..., supersedes=old_id)` is a follow-up proposal.
+- **Enum and boolean meanings.** A boolean or enum target is approved on the values it was exercised with; values never seen
+  are trusted on the adapter's word. Two tests pin this:
+  - `test_LIMIT_one_exercised_value_does_not_validate_a_boolean_or_enum_meaning`: a decoder that always reports the fan off is
+    approved;
+  - `test_LIMIT_an_enum_meaning_is_approved_on_the_labels_it_was_exercised_with`: on the CW-3's own measured frames, which
+    show the compressors running and idle but never faulted, a decoder that reads a fault as "idle" is approved, and frame
+    21's faulted compressor projects KNOWN "idle", actionable.
+
+  **Decision for you**, between two options:
+  - (a) Trust only exercised labels. Any other label is stored as unauthorised. Cheap, but it cannot catch a wrong code that
+    maps onto an exercised label.
+  - (b) Move code tables (wire code to label) into the mapping as data, so each code is checked like a unit conversion, with
+    unexercised codes unauthorised. Principled, and a moderate change to the contract, the CW-3 adapter and the tests.
+
+  Numeric units already need two distinct values when they convert with an offset; a purely scaled unit is validated at one
+  non-zero point. That assumes the true relation has no offset; requiring two points everywhere is part of the same decision.
+
+## Correction 2: derived state cannot become authoritative after a restart (CENTRAL CHANGE #5, `140bafe`)
+
+**Mechanism.**
+- **Only the ledger is persisted.** Resources, sources, mappings and their status, interpretations and observations are
+  per-connection `TEMP` tables. They are never written to the file, other connections and processes cannot see them, and
+  every open rebuilds them.
+- **Every derivation is recorded in the ledger.** An ingest or a reinterpret appends, in the same transaction, a `derivation`
+  record with:
+  - the full content of what was derived;
+  - the adapter fingerprints the gates saw;
+  - the skew setting.
+
+  Opening restores derived tables from these records, so it needs no adapter code. Observation ids are identical across
+  restarts.
+- **Opening refuses a file it cannot trust** (`LedgerTampered`, listing every problem). That covers a file:
+  - that fails `PRAGMA integrity_check`, e.g. an index that disagrees with its table, which the critique reproduced;
+  - whose schema differs from what the kernel installs, e.g. a dropped append-only trigger, or an extra trigger that would
+    fire on the kernel's own writes; `ANALYZE` statistics are ignored;
+  - whose hash chain is broken.
+
+  It also refuses (`DerivedStateMismatch`) a derivation record that does not directly follow the payload or reinterpretation
+  it derives, does not cover exactly its raws, is malformed, or is missing for a reinterpretation.
+- **While the kernel runs:**
+  - it refuses to write if anyone else appended to the ledger since its last write;
+  - it re-checks the hash of raw bytes it reads back for reinterpretation;
+  - another process cannot reach the governance tables the kernel derives with, so it cannot launder a false derivation into
+    a genuine record. The critique reproduced exactly that attack against the earlier digest design.
+- **`rebuild_into` reconciles.** It re-derives every recorded derivation from the raw evidence with the installed adapters and
+  requires each to equal its record.
+  - It reproduces gate decisions from the recorded fingerprints and skew. A history in which the kernel restarted before its
+    adapters were installed now reconciles; before, it could not be rebuilt faithfully.
+  - It is all-or-nothing: on any problem it lists every one, keeps nothing, and removes a target file it created.
+  - `rebuild_into(':memory:')` is a dry-run reconciliation.
+- **Projections surface payloads received but never interpreted** (a derivation that did not commit) under the existing
+  quarantine reason, so the remaining older answer is not silently the newest word. Whether such payloads should also block
+  `actionable` is **a decision for you**. Today only the reason is added.
+- **A bug the existing tests caught while building this.** The TEMP schema has its own `sqlite_sequence`. Read unqualified,
+  it shadowed the ledger's and silently disabled tail-truncation detection. It is now read as `main.sqlite_sequence`, and
+  mutant M78 guards it.
+
+**Why this design and not the first one.** The first design kept derived tables on disk with digests in the ledger and
+verified them at open. The critique broke it, with reproductions, in four ways:
+- the kernel's own records could launder tampering done while it ran;
+- index corruption passed every table-level check;
+- autoincrement-id tricks made recovery impossible;
+- recovery needed every historical adapter version.
+
+Storing the full derivation content and keeping derived state out of the file removes the first, third and fourth by
+construction. The integrity check covers the second for the one table still on disk, the ledger.
+
+**Tests** (`tests/kernel/test_startup_integrity.py`, 50 cases after the review fixes, plus changes in `test_replay`, `test_store`, `test_invariants`):
+- the reviewer's attack finds nothing to edit, and the truth survives a restart;
+- editing the recorded derivation instead is refused;
+- a dropped trigger, an extra trigger and an index corruption are each refused;
+- misplaced, missing and malformed records are refused;
+- `ANALYZE` is harmless;
+- other connections cannot see derived tables;
+- a foreign append stops the next write;
+- swapped raw bytes are refused on read-back;
+- the restart-before-install and changed-skew histories reconcile;
+- a rebuild with changed adapter code fails loudly and leaves no file;
+- derived state rebuilt at open equals what was derived, with no adapters installed;
+- a crashed derivation stays visible through a rebuild until an explicit reinterpret.
+
+**Costs.**
+- **Ledger size.** Two ledger rows per ingest. Derivation records are about 91 % of the ledger's bytes in the CW-3 history
+  (288 KB of 316 KB). 5,000 thermostat ingests make a 10.6 MB file.
+- **Time and memory.** At 5,000 ingests, opening takes about 0.6 s and a full reconciliation about 4.3 s (measured under load).
+  All derived state is in memory.
+- **Schema.** Schema version 3 -> 4; older files are refused, not migrated.
+
+**Limits that remain (finding 2).**
+- **The ledger is not authenticated.** Whoever can write the file can append rows that verify.
+  - A forged but well-formed appended derivation of a genuine payload passes open; only reconciliation catches it
+    (`test_LIMIT_a_forged_but_well_formed_appended_derivation_passes_open_and_is_caught_only_by_reconciliation`).
+  - A forged payload is caught by nothing in the file.
+  - Deleting the tail together with lowering `sqlite_sequence` is undetectable. Round 1's claim that the chain detects tail
+    deletion holds only against a naive delete.
+  - Closing these needs a key or a head hash anchored outside the file. **Decision for you**; not started.
+- **Reconciliation needs the same adapters that ran.** For every adapter that actually ran, it needs the same code and
+  configuration (the same fingerprint). An adapter upgraded in place under the same reference makes older records
+  unreproducible. They are reported, not hidden. Opening needs no adapters at all.
+- **One writer.** A kernel that finds rows it did not write refuses to write. Before every read, it catches up with them, verifying
+  each, so another kernel on the same file follows the writer. Two kernels writing in turn are not supported.
+- **Memory.** Derived state is bounded by memory. A persisted, verified snapshot (checkpoint) is the obvious next step at
+  scale.
+
+## Review of the implementation
+
+Five reviewers each took a distinct lens and attacked commits `67107de` and `140bafe`:
+- bypassing the safeguard with file access;
+- replay determinism;
+- the coverage rule and adapter identity;
+- whether the tests have teeth;
+- accuracy of the claims.
+
+They worked in scratch copies and reproduced what they reported. A skeptic per lens then tried to refute each finding.
+Everything confirmed is fixed in `1bd3176` and `03d6d92`, with a regression test per item, unless marked *decision*.
+
+| Finding | Severity | Outcome |
+|---|---|---|
+| A second kernel on one file answered from derived state frozen at open while stamping the file's newer horizon, and reported the writer's committed work as never interpreted (a regression introduced by #5) | major | Fixed: every read first catches up with rows another connection appended (each verified; all or nothing), and a kernel that has seen another writer refuses to write |
+| The schema check's `ANALYZE` exemption matched any object named like `sqlite_stat%` (`_` is a wildcard): a trigger `sqliteXstat_evil`, plain DDL, survived open and could stop derivation records being written | major | Fixed: only the four statistics *tables*, by exact name |
+| A unit that converts with an offset was approved on one reading: a wrong Fahrenheit conversion passed, and 32 F was then served as -19.2 C, actionable | major | Fixed: two distinct values for an offset unit, one non-zero value for a scaled unit (the zero rule had also wrongly refused a 0 F reference) |
+| Adapter identity was the module text plus `__dict__`. A different class from the same module, changed inherited code, slot-held configuration, or a reordered routing table all inherited the approval | major | Fixed: class, every module in the hierarchy, all instance attributes typed and ordered; unencodable configuration is refused |
+| Reconciliation takes the gate inputs (installed adapters, skew) from the record it checks, so a forged appended record claiming "adapter absent" reproduces and is accepted | major | Claim corrected and pinned (`test_LIMIT_reconciliation_trusts_the_gate_inputs_a_record_carries`); closing it needs ledger authentication (*decision*) |
+| Enum and boolean targets are approved on one exercised label: on the CW-3's own measured frames, a decoder that reads a fault as "idle" is approved, and frame 21 projects KNOWN "idle", actionable | major | **Decision**, pinned (`test_LIMIT_an_enum_meaning_is_approved_on_the_labels_it_was_exercised_with`). Options: trust only exercised labels, or move code tables into mappings as data so each code is checked |
+| Conformance ignores the mapping's validity period | major | This is review item 4; deliberately a proposal (below), pinned since `ebdd6ae` |
+| `read_verified` did not check the successor's link: a raw rewritten with its own hashes recomputed was re-derived by a running kernel | minor | Fixed |
+| Reconciliation could not use an older adapter version, so the prescribed path after `ADAPTER_CODE_CHANGED` made a ledger unreconcilable | minor | Fixed: `rebuild_into(..., archived_adapters=[...])`, matched by fingerprint |
+| Untyped invalid values were stored via `repr()` (memory addresses), making records unreproducible | minor | Fixed: canonical JSON, else the type name |
+| Text SQLite cannot store (a lone surrogate from a payload) crashed derivation after the raw committed and poisoned reinterpret batches | minor (pre-existing) | Fixed: malformed claim / no declared version (quarantine) |
+| Rule 8 counted observations of superseded interpretations, so a payload reinterpreted into quarantine silently emptied the answer | minor (pre-existing) | Fixed |
+| An adapter that mutates its own state was approved, then quarantined every payload | minor | Fixed: approval re-checks the fingerprint after the conformance run |
+| `Fraction` or set configuration could not be fingerprinted | minor | Fixed (typed encoding) |
+@@MORE_REVIEW@@
+
+## Proposal for review item 3: append-only resource-schema evolution (not implemented)
+
+**Today.** `register_resource` refuses any spec that differs from the registered one ("identity is immutable"). A device that
+gains a sensor therefore needs a new resource identity, which breaks continuity of everything keyed by the old one.
+`test_LIMIT_a_registered_resource_cannot_gain_a_property` pins this.
+
+**Proposal.** A resource keeps one stable `resource_id`, and its schema evolves only by appending revisions.
+
+1. **New ledger event.** `resource_revised` carries `{resource_id, revision: n + 1, add: {property: PropertySpec}, rationale, actor}`.
+   - The first registration is revision 1.
+   - Revisions are append-only and numbered without gaps.
+   - The resource's identity never changes.
+2. **Only additions in this proposal.**
+   - An existing property's spec (type, unit, range, tolerance, TTL) is never edited in place.
+   - Changing a property's meaning means adding a new property name, and deprecating the old one in a separately approved
+     step.
+   - Removing a property is never allowed; deprecation stops new claims and keeps all history.
+   - Redefining a property in place is deliberately out of scope. It would silently re-judge history.
+3. **History keeps its interpretation, bitemporally.**
+   - The derived `resource` table keeps one row per revision, with `at_seq`.
+   - The spec in effect at knowledge horizon `upto_seq` is the latest revision whose `at_seq <= upto_seq`.
+   - A claim is validated against the spec in effect when it is *derived*, which is the event that derived it, ingest or
+     reinterpret. Old observations keep their original validation.
+   - Re-judging old payloads under a new revision is an explicit, recorded `reinterpret`. The derivation record shows
+     which revision was used.
+4. **Mappings and approvals.**
+   - A mapping may target a property only if it exists at proposal time.
+   - Approval needs coverage as today (correction 1). Adding a property to a resource never widens an existing mapping:
+     the mapping's allow-list is unchanged until a new revision of the mapping is approved.
+5. **Size estimate.** About 40 kernel lines (one event kind, a revision column, spec-at-horizon lookups in `project.py` and
+   `interpret.py`) and about 15 tests. It would be CENTRAL CHANGE #6.
+
+**Acceptance tests (proposed).**
+- **R-1 Identity and history unchanged.** Adding a property keeps the `resource_id`; every projection at an earlier horizon is
+  byte-identical before and after the revision.
+- **R-2 No retroactive widening.** A mapping proposed before the revision cannot target the new property; a new mapping
+  revision that does needs coverage for it.
+- **R-3 In-place edits refused.** Editing or removing an existing property is refused with a reason; deprecation is recorded
+  and keeps history.
+- **R-4 Reinterpretation is explicit.** A payload received before the revision but reinterpreted after it is judged by the
+  revision in effect at the reinterpret event, and its derivation record says so.
+- **R-5 Restart and reconciliation.** The revision survives a restart and `rebuild_into` reproduces it.
+
+## Proposal for review item 4: validating a meaning vs attesting when it held (not implemented)
+
+**Today.** Two questions are conflated:
+
+| Question | What answers it today |
+|---|---|
+| *What does this mapping mean?* (semantic validation) | Conformance cases: independently known values the mapping reproduces |
+| *When did that meaning hold?* (temporal validity) | The mapping's `valid_from` / `valid_until`: an operator assertion with no evidence requirement |
+
+As the review found, a period can be approved using only evidence from outside it.
+`test_LIMIT_a_meaning_can_be_approved_for_a_period_using_evidence_from_outside_it` pins that today.
+
+It also happens in the F2 operator-response test. The "PWR unknown" revision covering frames 20-30 is validated with frames 19
+and 31, both outside its period.
+
+**Proposal.** Keep semantic validation as it is. Add a separate, explicit **validity attestation** for each bound of a
+period, recorded in the approval event:
+
+1. **Record which cases fall inside the period.** For each conformance case, the approval event records whether its receipt
+   time falls inside the period. This is visible today in the per-case `received_at_us`, but not computed.
+2. **Require a basis for every finite bound.** Each `valid_from` and `valid_until` must carry one of three kinds of basis:
+
+   | Basis | What it is | What it needs |
+   |---|---|---|
+   | `measured` | An in-period conformance case close to the bound | A tolerance for "close", declared by the operator, e.g. the case lies within the period and within N hours of the bound |
+   | `bracketed` | A passing measurement on one side and a failing one on the other | The bound sits between them; the record names both cases (e.g. frame 19 passes and frame 31 fails under the old meaning) |
+   | `asserted` | An operator statement with provenance | e.g. a firmware rollout record |
+
+3. **Weak bounds are explicit.**
+   - An open bound (None) is allowed only with `asserted`.
+   - Observations derived under a bound whose basis is only `asserted` carry a new uncertainty, `VALIDITY_ASSERTED`, which
+     blocks `actionable`, like `MEANING_UNCORROBORATED`.
+   - A gap revision (meaning unknown) needs no attestation for the unknown field, because it authorises nothing for it. It
+     still needs one for the fields it does map.
+4. **Approval is refused when a period has no in-period evidence and no attestation.** The refusal says which bound lacks a
+   basis.
+
+**Acceptance tests (proposed).**
+- **V-1 No basis, no approval.** A bounded mapping with no in-period case and no attestation is refused. The denial names the
+  bound and the missing basis.
+- **V-2 Bracketed bounds are evidence.** The F2 operator response passes with `bracketed` bases: frame 19 measured-good,
+  frame 31 measured-bad. Its gap revision's non-PWR fields need an in-period case or an explicit attestation.
+- **V-3 Asserted bounds block action.** With only `asserted` bounds, observations in the period carry `VALIDITY_ASSERTED` and
+  are not actionable.
+- **V-4 The ledger records the basis.** Approval events record each case's in-period flag and each bound's basis. `explain()`
+  shows them.
+- **V-5 Nothing in the pinned behaviour changes unless it is approved.** The limitation test above is replaced, not deleted
+  silently.
+
+**Size estimate.** About 30 kernel lines and about 12 tests, with a new reason code. It would be CENTRAL CHANGE #7. It depends
+on no other proposal.
+
+## Focused test report (round 3)
+
+@@TESTREPORT@@
 
 ---
 
@@ -319,7 +637,7 @@ your decision.
 | # | Item | Size | Why it is doubtful |
 |---|---|---:|---|
 | 1 | The `estimated` status and `Basis` | about 15 kernel lines, about 10 tests | No source in the experiment produces estimates except one synthetic test source; it tests a rule nobody needs yet. |
-| 2 | Append-only triggers on the *derived* tables | small code, many test cases | The derived tables are rebuildable from the ledger by design. Protecting them adds triggers and test surface without protecting evidence. |
+| 2 | Append-only triggers on the *derived* tables | small code, many test cases | The derived tables are rebuildable from the ledger by design. Protecting them adds triggers and test surface without protecting evidence. *[Round 3: gone. Derived tables are no longer persisted.]* |
 | 3 | Adapter code pinning by module sha256 | about 25 lines, two gate reasons | It is refactor-brittle (P7), and it forced the F2 operator response to install a second adapter under a new reference. A declared adapter version string would be simpler; whether code identity is worth enforcing is a Milestone D question. |
 | 4 | `may_postdate_now` handling in the projection | about 10 lines and one subtle rule | It exists only for retrospective queries (query instant before a receipt). Forbidding those would remove it, at the cost of a less general `project()`. |
 | 5 | `SourceMapping.revision` | about 10 lines | It overlaps with `mapping_id`, which already identifies a meaning immutably. It earns its keep only as a human-readable name and through the never-reuse rule. |
@@ -456,7 +774,7 @@ undocumented extra fields, a firmware change that redefines `PWR`, and a *second
 | `PWR` read naively as watts | **refused** by the independently measured frame (frame 6) |
 | Approved against measured frames, per firmware generation | v1 on frames 6, 8, 12, 27; v2 on frame 19 |
 | The post-change frame (31) offered as proof for v2 | **refused** |
-| Explicit, recorded release of the 35 quarantined frames | 33 interpreted, 2 stay quarantined (`adapter_error`: frame 10 truncated, frame 13 fails its CRC); **948 observations: 843 valid, 105 invalid** |
+| Explicit, recorded release of the 35 quarantined frames | 33 interpreted, 2 stay quarantined (`adapter_error`: frame 10 truncated, frame 13 fails its CRC); **948 observations: 843 valid, 105 invalid** *[Round 3: 858 valid, 90 invalid; see round 3.]* |
 | The 23 intelligible frames | match the vendor's ground truth exactly, after quantising to the device's documented resolution |
 | Device clock months ahead (frames 22, 25) | 62 claims stored as invalid (`timestamp_ahead_of_receipt`); the device reads INVALID, not "last good reading" |
 | Device with no clock (frames 23, 24) | 20 claims stored as invalid (`missing_timestamp`) - see F1. *[Round 2: valid, with receipt-bounded time.]* |
@@ -529,6 +847,8 @@ ground truth also says `fault`/`lockout` where the spec says alarm/"call present
 - **Glimpse disclosure.** The returned file list revealed that two payloads share bytes (the retransmission) before I read anything.
 - **Unmeasured:** performance, concurrency (single process, single writer), disk growth, long-horizon behaviour, hostile transport.
 - **The ledger is tamper-evident, not tamper-proof.** Anyone who can rewrite the whole file and recompute the chain can forge history.
+  *[Round 3 correction: no rewrite is needed. Anyone who can write the file can APPEND rows that verify, and can delete the tail if
+  they also lower `sqlite_sequence`.]*
 - **A "killed" mutant proves a test noticed that break, not that coverage is complete.** The mutants are ones I chose.
 
 ## Decisions for you (round 1; answered by the reviewer, see round 2)
