@@ -73,7 +73,7 @@ A single status cannot express B-F2-2. A sample can pass the check (CONSISTENT) 
 |---|---|
 | `CONSISTENT` | Every input was present, valid, aligned and in the declared unit, and the relation held within its declared tolerance. For a one-sided or same-source relation this is a *necessary* condition only: it is not confirmation. |
 | `CONTRADICTED` | Inputs as above, and the relation was violated beyond its tolerance. The inputs, under the declared assumptions, cannot all be right. |
-| `UNEVALUABLE` | The relation could not be evaluated. This is not a pass and not a failure. It always carries a reason: `input_missing`, `input_not_co_sampled`, `input_invalid`, `input_ambiguous`, `unit_mismatch` or `context_missing`. |
+| `UNEVALUABLE` | The relation could not be evaluated. This is not a pass and not a failure. It always carries a reason: `input_missing`, `input_not_co_sampled`, `input_invalid`, `input_ambiguous` (also when the *subject* has a second reading for the same sample), `unit_mismatch`, `context_missing` or `context_invalid` (a context value that is not an exact number inside the declared range). |
 
 **Standing:** what all assessments together say about one observation's interpretation. Every input counts, not only the
 subject.
@@ -81,7 +81,7 @@ subject.
 | Standing | Meaning |
 |---|---|
 | `CONTRADICTED` | At least one evaluable assessment that includes it is CONTRADICTED. This is an unresolved anomaly. |
-| `UNCORROBORATED` | Not contradicted. At least one assessment is CONSISTENT, but none can corroborate: each is one-sided, or all of its inputs come from one payload. This is the repository's term (`MEANING_UNCORROBORATED`): nothing independent confirms what the value physically means. |
+| `UNCORROBORATED` | Not contradicted. At least one assessment is CONSISTENT, but none can corroborate: each is one-sided, or all of its inputs come from one payload. It parallels the kernel's `MEANING_UNCORROBORATED` (nothing independent confirms what the value physically means) but is a separate judgement. It also applies to inputs, such as current and voltage, that the kernel does not mark. |
 | `UNEVALUABLE` | No assessment that includes it could be evaluated. |
 | `CORROBORATED` | Reserved. It requires a CONSISTENT outcome of a **two-sided** relation between **independent** sources (B-F2-3). Nothing in this slice can produce it, by construction. |
 
@@ -103,10 +103,13 @@ version, never an edit.
   Arithmetic is exact (`Fraction`), as in the kernel.
 - **Inputs.**
   - *Observed inputs* bind a name to a resource property and the unit it must be in.
-  - *Context inputs* are declared parameters of one resource, each with a value, unit and provenance. Using one is recorded
-    as uncertainty `context_assumed`, because a parameter is an assumption, not evidence.
+  - *Context inputs* are declared parameters of one resource, each with a value, unit and provenance, and optionally a
+    declared range. A supplied value must be an exact number (`int` or `Fraction`) inside that range, or the assessment is
+    UNEVALUABLE (`context_invalid`). Using one is recorded as uncertainty `context_assumed`, because a parameter is an
+    assumption, not evidence. A context has no validity interval in this slice.
 - **Alignment.** `co_sampled`: every observed input must come from the subject's source, resource, raw payload and current
-  interpretation, with an *identical* event-time interval. Nothing else is paired. In particular:
+  interpretation, with an *identical* event-time statement. If the payload holds more than one such reading of any input,
+  the subject included, the sample is ambiguous. Nothing else is paired. In particular:
   - nothing from another payload;
   - nothing merely overlapping in time;
   - nothing older.
@@ -118,7 +121,8 @@ version, never an edit.
 Each assessment is a frozen, typed record. It holds:
 - the expectation (id, version, digest);
 - the subject and every input, each with its full provenance:
-  - raw seq and payload sha256;
+  - raw seq and payload sha256, and its ordinal (claim order within the interpretation, so duplicate records stay
+    distinct);
   - interpretation seq;
   - mapping id and revision, and adapter sha256;
   - source and resource;
@@ -136,7 +140,9 @@ Each assessment is a frozen, typed record. It holds:
 - the evaluation time and the knowledge time (`upto_seq`).
 
 Its `assessment_id` is the sha256 of the canonical record, without the session-local `obs_id` handles. The same ledger,
-declaration, evaluation time and `upto_seq` give the same id, also after `rebuild_into` a fresh database.
+declaration, context, evaluation time, `upto_seq` and verification state give the same id. That holds across processes, hash
+seeds and `rebuild_into` a fresh database. A derivation restored unverified is a different epistemic state, so it gives a
+different id. An evaluation time earlier than the receipt of the evidence it would assess is refused.
 
 Assessments are **derived, like projections**. They are computed on demand and are never authoritative; the ledger is. In this
 slice they are not persisted, so contradicted evidence stays exactly where it was: in the ledger, in `explain`, and in every
@@ -149,14 +155,18 @@ projection's buckets. Whether to persist them is a decision for B-F2-4.
 - **Scope is explicit.** An expectation is applied to named resources. Every observation of its subject property for such a
   resource, valid or not, gets exactly one assessment. Evidence about resources it is not applied to (including unregistered
   devices, whose claims the kernel holds invalid) gets none, and stays the kernel's business.
+- **A revoked meaning is not evidence.** Observations under a revoked mapping get no assessment at later knowledge times.
+  Their earlier assessments are reproduced exactly at any `upto_seq` before the revocation.
 - **Assessments are about a sample, not about now.** An assessment covers its subject's event-time interval. Staleness is a
   property of using it for a present decision. An old CONSISTENT assessment says nothing about the current state.
 - **Freeze learning during unresolved anomalies.** No baseline learns in this slice. Any later learning engine must exclude
   observations whose standing is CONTRADICTED, and must suspend updates for an affected target while any contradiction is
   unresolved.
-- **Nothing becomes actionable here.** The expectation layer only reads. It cannot set `actionable`. Today, contradicted
-  interpretations are kept from action only where the kernel's `MEANING_UNCORROBORATED` already applies. Closing that gap in
-  general is B-F2-5.
+- **Nothing becomes actionable here.** The expectation layer only reads. It cannot set `actionable`.
+  - Today, contradicted interpretations are kept from action only where the kernel's `MEANING_UNCORROBORATED` already
+    applies.
+  - The current and voltage of a contradicted sample are still served KNOWN and actionable. A LIMIT test pins this.
+  - Closing the gap is B-F2-5.
 
 ## The declared expectation: real power within apparent power (version 1)
 
@@ -177,25 +187,32 @@ to an adapter.
 **Sidedness:** `upper_bound`. It can detect only a real-power interpretation that is too **high** relative to `V x I`. A
 reading that is too low (W to kW, a downward drift, an understated nameplate) passes by construction.
 
-**Tolerance: 25 W**, one PWR count of the documented meaning (1 % of a 2500 W nameplate, or 25 W per count in firmware 1.x).
+**Tolerance: 25 W**, one PWR count of the documented meaning (25 W per count in firmware 1.x; 1 % of NP when NP is 2500 W).
 
 The tolerance must cover:
-- PWR rounding: at most half a count, 12.5 W;
-- IC and VL quantisation: at most `V x 5 mA + I x 0.05 V + 5 mA x 0.05 V`, about 1.7 W at 240 V and 10 A;
-- measurement disagreement: in the synthetic ground truth, true power exceeds true `V x I` by up to 0.875 W (frame 21).
+- PWR rounding: at most half a count. That is 12.5 W at 25 W per count, and NP/200 under the % binding.
+- IC and VL quantisation: at most `V x 5 mA + I x 0.05 V + 5 mA x 0.05 V`, about 1.7 W at 240 V and 10 A.
+- The synthetic ground truth's own rounding: its true power exceeds its true `V x I` by up to 0.875 W (frame 21). That is
+  physically impossible; it comes from rounding, not from a modelled measurement error.
 
-Milestone A already showed that one count is necessary (without it, idle controls false-alarm) and sufficient on the fixture.
+Some allowance is necessary: without one, idle controls false-alarm. On the fixture, any allowance of at least 11.8 W
+suffices. That figure is the largest excess of a correct reading over `V x I`: 11.8 W in firmware 1.x, and 11.6 W in the
+firmware 2.x controls. 25 W is the declared value.
+
+**The % binding is declared for `0 < NP <= 2500 W`** (context range 1 to 2500 W). Above 2500 W, one count exceeds the
+allowance, and correct idle readings at a power factor near 1 would false-alarm: at NP 6000 W a correct 30 W idle reading
+is contradicted. A larger NP needs a new version with a tolerance that depends on NP.
 
 **Assumptions** (recorded in every assessment):
 
 | Code | Assumption | Basis | If false |
 |---|---|---|---|
-| `single_phase` | The feed is single-phase, so `\|P\| <= V_rms x I_rms` for any waveform (Cauchy-Schwarz) | Vendor section 1: one current leg, voltage at the line terminals | A three-phase feed needs a different bound; this one would false-alarm |
-| `same_point_same_window` | P, V and I are measured at the same feed over the same averaging window | Vendor section 4.2: PWR is computed on the device from the sensed current and voltage of the sample | The bound need not hold |
-| `rms_quantities` | IC and VL are true RMS values | Vendor section 4.2 | The bound need not hold |
+| `single_phase` | A two-wire single-phase load: VL is measured across the conductors whose current IC senses, so `\|P\| <= V_rms x I_rms` for any waveform (Cauchy-Schwarz) | Vendor section 1: one current leg, voltage at the line terminals | Depends on how PWR is produced. If the device computes PWR from the same sensed V and I (vendor 4.2), the bound holds by its own arithmetic, so wiring and phase errors **pass silently**. If P is measured otherwise, a wrong configuration can false-alarm. |
+| `same_point_same_window` | P, V and I describe the same feed over the same averaging window | **Assumed.** Vendor section 4.2 says PWR is computed on the device "from the sensed current, voltage and phase angle", but it does not state the window. | A window mismatch could false-alarm at every compressor start or stop |
+| `rms_quantities` | IC and VL are RMS values over that window | Vendor section 4.2 ("RMS") | The bound need not hold |
 | `approved_scalings` | `current_a` is 10 mA per count and `line_voltage_v` is 0.1 V per count, as approved | Milestone A mapping and conformance | A changed IC or VL meaning is implicated as much as PWR |
-| `nameplate_context` (% binding only) | NP is the declared commissioning value | Operator-declared; the device's own NP claim (H frame 15) is kept unauthorised by the kernel, because no independently measured frame carries NP | Vendor section 5: NP can change without any in-band signal; an NP set too high can cause a contradiction, and one set too low can hide one |
-| `error_budget` | Rounding, quantisation and measurement error together stay within 25 W | Arithmetic above, plus the synthetic ground truth | Not established for real devices. A relative error of 1 % at 2500 VA and a power factor near 1 already exceeds it. At the fixture's operating points (running PF at least 0.85, idle about 40 VA) the margin is large. |
+| `nameplate_context` (% binding only) | The context is the NP value *programmed into the monitoring device*: the divisor of PWR's percentage, not the compressor's label rating | Operator-declared. In this experiment its only sources are the device's own NP claim (H frame 15, which the kernel keeps unauthorised because no independently measured frame carries NP) and the ground truth. | Vendor section 5: NP can change without any in-band signal, and the context has no validity interval. A declared NP above the device's setting can cause a contradiction; one below it can hide one. Both happened in the withheld cases (CX-05, CX-06). |
+| `error_budget` | Rounding, quantisation and measurement error together stay within 25 W | Arithmetic above, plus the synthetic ground truth | Not established for real devices. A relative error of 1 % at 2500 VA and a power factor near 1 already exceeds it. At the fixture's running points (PF at least 0.85) the margin is about 300 W. At idle it is small: the smallest margin of a correct reading is 13.2 W, about half the allowance. |
 
 **Applicability.** Only where all of the following hold:
 - the observed inputs are co-sampled;
@@ -208,7 +225,7 @@ A rule that works on this fixture is not universally valid. Every assessment nam
 - real power overstated (for example, PWR's meaning changed);
 - current understated;
 - voltage understated;
-- the nameplate context too high (% binding);
+- the declared nameplate context higher than the NP programmed in the device (% binding);
 - an assumption (`single_phase`, `same_point_same_window`, `rms_quantities`, `error_budget`) does not hold.
 
 ## Test plan
@@ -220,9 +237,9 @@ A rule that works on this fixture is not universally valid. Every assessment nam
 | B-F2-1, kernel-independent | The same declared relation, as plain arithmetic over the fixture's own columns, flags 30 of 30 silent-change samples and 0 of 34 controls. The engine agrees with it on every evaluable sample. |
 | B-F2-2 | After Milestone A's operator split (PWR is watts from frame 31), synthetic frames in which the device silently switches to kW are CONSISTENT under the `power_w` binding. Their standing is UNCORROBORATED, never CORROBORATED. The kernel still reports `MEANING_UNCORROBORATED`, and the projection is not actionable. |
 | Bitemporal | At the knowledge time before the split, the 7 contradictions reproduce. After the split, the same bytes are CONSISTENT under watts, and UNEVALUABLE where PWR was left unauthorised. |
-| Unevaluable is explicit | Missing, not co-sampled, invalid, ambiguous, wrong-unit and missing-context inputs each give UNEVALUABLE with their reason, never CONSISTENT. |
+| Unevaluable is explicit | Missing, not co-sampled, invalid, ambiguous (input or subject), wrong-unit, missing-context and invalid-context inputs each give UNEVALUABLE with their reason, never CONSISTENT. |
 | Evidence untouched | Ledger length, chain head, every projection and every observation row are identical before and after evaluation. |
-| Reproducible | Assessment ids are identical across repeated runs, hash seeds, and `rebuild_into`. |
+| Reproducible | Assessment ids are identical across repeated runs and `rebuild_into` (test), and the whole suite passes under `PYTHONHASHSEED` 0, 1 and 2 (run). Each declared version is pinned to its digest. |
 | Boundaries | The kernel imports nothing from `expectations` or `domains`. `expectations` imports no source, domain or property name. `domains` imports no adapter. The kernel diff since `14955bf` equals the committed patch (empty). |
 | Withheld validation | Cases authored blind (below). Detection counts, false positives, false negatives, unevaluable cases and intrinsically unidentifiable cases are reported per category. |
 
@@ -380,6 +397,64 @@ missed and what it falsely flagged was all declared in advance. Those cases are 
 It is a scope choice, now stated in the contract: **an assessment exists only for a resource an expectation is applied to.**
 Evidence about other resources stays the kernel's (invalid, or quarantined). The harness was not changed after the run.
 
+### Internal adversarial review, and the amendments it caused
+
+**Who reviewed.** Four reviewers worked independently, each with one lens:
+- fidelity to your requirements;
+- attacks on the engine with hand-built frames;
+- physics and metrology;
+- test teeth: 66 hand-written mutants.
+
+A skeptic then re-ran every finding.
+
+**Findings.** 42 in total: 3 major, 20 minor, 17 nits, 2 refuted. None was a blocker. B-F2-1 and B-F2-2 held under every
+attack, and every mutant on the detection path was killed.
+
+**Fixed in code** (`bfbc588`):
+
+| Finding | Fix |
+|---|---|
+| **A second reading of the subject for the same sample** (major, found twice). A PWR-only record at the instant of a full one borrowed that record's V and I, and could pass while the sample was ambiguous. | The subject's own co-sampled readings are counted. More than one gives `input_ambiguous`. |
+| **The fixed 25 W allowance under any nameplate** (major). At NP 6000 W a correct idle reading was contradicted. | The % binding is declared for NP from 1 to 2500 W, and the engine enforces the range (`context_invalid`). |
+| **Unvalidated context.** 0 W or a negative NP fabricated a pass; a float broke exact arithmetic; None or text crashed. | A context must be an exact number in range, or the assessment is `context_invalid`. |
+| **Duplicate records shared one identity.** | Each observation carries its claim ordinal, so standings and ids stay distinct. |
+| **Smaller defects.** | An evaluation time before the evidence's receipt is refused. For undeclared targets, only each raw's latest interpretation is kept. Declarations refuse two inputs bound to one property, and inexact coefficients. |
+| **Untested guards.** | New tests cover: one payload never corroborating, even under a two-sided relation; a revoked meaning; uncertainty carried from non-subject inputs; standing precedence; overlap edges; identity fields; the canonical record; knowledge-time clamping; recorded mapping revisions 2 to 4; literal assumption and explanation lists; and a LIMIT test pinning that contradicted current and voltage stay actionable in the kernel (B-F2-5). |
+
+**Corrected in this document:**
+- assumption bases: the averaging window is assumed, not stated by the vendor;
+- the `single_phase` consequence;
+- the nameplate's meaning: it is the device's programmed NP;
+- the allowance rationale: at least 11.8 W suffices; the ground-truth excess is rounding;
+- the idle margin, which is small, not large;
+- the reproducibility claim, which also depends on context and verification state;
+- the wording of UNCORROBORATED.
+
+**Refuted:**
+- "Withheld results are claimed but not committed": they were committed after the review started.
+- "Staleness is not handled": per sample, a stale partner is never paired, which gives `input_missing`.
+
+**Declaration version 1 was amended once, before first review.**
+- First-run digests: `13487524...` (% binding) and `e658092f...` (W binding).
+- Amended digests: `f0de905d...` and `8335d156...`.
+- A test now pins each version to its digest. From this PR on, any change is a new version.
+
+**The withheld cases, run again after the amendments:** 168 of 168 rows are identical to the first run, including IV-06.
+The amendments touched nothing the cases exercise:
+- every case's nameplate is at most 2500 W;
+- no case has a PWR-only duplicate record.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| Tests | **963 passed**, 0 skipped. The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
+| Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (37), boundaries (8), withheld (6) |
+| Mutation (Experiment 02 catalogue) | MUTATION_RESULT |
+| Kernel | `git diff 14955bf -- src/guppi/kernel` is empty, and so is the committed patch. **No central change.** |
+| Regression fixture | Unchanged; B-F2-6 (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`) passes |
+| Report tool | `python3 tools/exp02_report.py` exits 0 |
+
 ## What this slice does not show (limits)
 
 - **Same-device consistency is not corroboration.** Nothing here can establish that a meaning is right. B-F2-3 needs an
@@ -394,6 +469,12 @@ Evidence about other resources stays the kernel's (invalid, or quarantined). The
 - **The nameplate is an operator-declared context.**
   - The kernel keeps the device's own NP claim unauthorised.
   - A silently changed NP can cause a contradiction or hide one; both happened in the withheld cases.
+- **A sample without a subject gets no assessment.** A missing PWR, or a saturated PWR=255, which the adapter withholds,
+  produces no assessment. A saturated reading is a lower bound and could in principle be checked against an upper-bound law.
+  Flagging absent evidence is the job of a later missing-event expectation.
+- **The device's own arithmetic limits what can be seen.** If PWR is computed on the device from the same sensed V and I,
+  then `P <= V x I` holds by construction, whatever the wiring. The check then detects inconsistent *interpretations*
+  (scalings, meanings, context), not physical faults. Wiring and phase errors pass silently.
 - **Assessments are per sample and are not persisted.** No "when did it start" summary exists yet (B-F2-4). A contradiction
   does not change the kernel's `actionable` flag. The silent-change samples are non-actionable only because Milestone A
   marks PWR `requires_corroboration`. A field without that mark that is contradicted would still be actionable today

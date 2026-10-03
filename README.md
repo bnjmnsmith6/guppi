@@ -1,7 +1,14 @@
 # guppi
 A local-first, evidence-driven personal AI orchestrator for household intelligence, automation, anomaly detection, and agent coordination.
 
-## Status: Experiment 01 - the evidence contract
+## Status: Experiment 02 - the expectation contract (Milestone B, first slice, in review)
+
+Experiment 02 adds, outside the kernel, a declared and versioned expectation ("real power cannot exceed V x I + 25 W"). Its
+typed assessments are CONSISTENT, CONTRADICTED or UNEVALUABLE, and they find a silent change of meaning that no single
+observation reveals. Report: `docs/experiments/02-expectation-contract.md`. Reproduce its numbers with
+`python3 tools/exp02_report.py`.
+
+## Experiment 01 - the evidence contract (Milestone A, merged)
 
 The architecture in `docs/research/` is treated as a hypothesis. The first experiment tests only the
 evidence contract (raw ledger, provenance, state projection, quarantine) against synthetic sources.
@@ -18,4 +25,5 @@ python3 -m pytest -q               # deterministic: fake clock, fixed fixtures, 
 python3 tools/mutation_check.py    # optional, ~30 min on 4 CPUs: breaks the code on purpose and checks the tests notice
 ```
 
-Protocol, results and failed assumptions: `docs/experiments/01-evidence-contract.md`.
+Protocol, results and failed assumptions: `docs/experiments/01-evidence-contract.md` (Milestone A) and
+`docs/experiments/02-expectation-contract.md` (Milestone B).

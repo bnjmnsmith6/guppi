@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 K = "src/guppi/kernel/"
 S3 = "src/guppi/sources/compressor_monitor.py"
+X = "src/guppi/expectations/"
 
 # (name, file, exact text that must occur exactly once, replacement)
 MUTANTS: list[tuple[str, str, str, str]] = [
@@ -472,6 +473,66 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("M59 S3 (F1): clockless sample offsets dropped", S3, "return None, offset, ", "return None, timedelta(0), "),
     ("M60 S3 (F2): the operator's corrected PWR meaning cannot be selected", S3,
      'power_prop = "power_w" if major == 1 else self.v2_power_property', 'power_prop = "power_w" if major == 1 else "power_pct_of_nameplate"'),
+    # -- Experiment 02: the expectation contract and engine (outside the kernel), and the declared electrical expectation
+    ("E01 expectations: a relation exactly at its bound is contradicted (<= instead of <)", X + "engine.py",
+     "return (Outcome.CONTRADICTED if margin < 0 else", "return (Outcome.CONTRADICTED if margin <= 0 else"),
+    ("E02 expectations: upper-bound margin with the wrong sign", X + "engine.py",
+     "        margin = rhs + tolerance - lhs", "        margin = lhs + tolerance - rhs"),
+    ("E03 expectations: a second reading of the subject for the same sample is not ambiguous", X + "engine.py",
+     "        if inp.name == x.subject:                     # another reading of the subject for the same sample: which one is it?\n"
+     "            if len(candidates) > 1:",
+     "        if inp.name == x.subject:                     # another reading of the subject for the same sample: which one is it?\n"
+     "            if False:"),
+    ("E04 expectations: an ambiguous input is resolved by taking the first candidate", X + "engine.py",
+     "            continue\n        if len(candidates) > 1:", "            continue\n        if False:"),
+    ("E05 expectations: inputs from another payload of the same instant are paired", X + "engine.py",
+     "    return (a.source_id, a.resource_id, a.raw_seq, a.interpretation_seq, a.observed_at, a.observed_earliest, a.observed_latest) == \\\n"
+     "           (b.source_id, b.resource_id, b.raw_seq, b.interpretation_seq, b.observed_at, b.observed_earliest, b.observed_latest)",
+     "    return (a.source_id, a.resource_id, a.observed_at, a.observed_earliest, a.observed_latest) == \\\n"
+     "           (b.source_id, b.resource_id, b.observed_at, b.observed_earliest, b.observed_latest)"),
+    ("E06 expectations: an observation without usable event time overlaps everything", X + "engine.py",
+     "    if a.observed_latest is None or b.observed_latest is None:\n        return False",
+     "    if a.observed_latest is None or b.observed_latest is None:\n        return True"),
+    ("E07 expectations: inputs the kernel holds invalid are used", X + "engine.py", '        if ref.quality != "valid":', "        if False:"),
+    ("E08 expectations: input units not checked", X + "engine.py",
+     "        elif ref.unit != declared[name].unit or not isinstance(ref.value, Fraction):", "        elif not isinstance(ref.value, Fraction):"),
+    ("E09 expectations: context range not checked", X + "engine.py",
+     "        elif (c.minimum is not None and supplied.value < c.minimum) or (c.maximum is not None and supplied.value > c.maximum):",
+     "        elif False:"),
+    ("E10 expectations: context exactness not checked", X + "engine.py",
+     "        elif not isinstance(supplied, ContextValue) or isinstance(supplied.value, bool) or \\\n"
+     "                not isinstance(supplied.value, (int, Fraction)):",
+     "        elif False:"),
+    ("E11 expectations: a pass is not marked one-sided", X + "engine.py", "            layer.add(Why.ONE_SIDED.value)", "            pass"),
+    ("E12 expectations: an unverified derivation is not reported", X + "engine.py",
+     "        kernel_uncertainties.add(Reason.DERIVATION_UNVERIFIED.value)", "        pass"),
+    ("E13 expectations: explanations listed on every outcome, not only on a contradiction", X + "engine.py",
+     "not_distinguished=x.not_distinguished if outcome is Outcome.CONTRADICTED else (),", "not_distinguished=x.not_distinguished,"),
+    ("E14 expectations: knowledge time ignored (always the whole ledger)", X + "engine.py",
+     "    upto = kernel.last_seq if upto_seq is None else min(upto_seq, kernel.last_seq)", "    upto = kernel.last_seq"),
+    ("E15 expectations: evaluation before the evidence was received is allowed", X + "engine.py",
+     "    if late:\n        raise ValueError", "    if False:\n        raise ValueError"),
+    ("E16 expectations: one payload's signals can corroborate each other", X + "contract.py",
+     "return self.sidedness is Sidedness.TWO_SIDED and self.independence is not Independence.SAME_PAYLOAD",
+     "return self.sidedness is Sidedness.TWO_SIDED"),
+    ("E17 expectations: a contradiction does not dominate standing", X + "contract.py",
+     "        return Standing.CONTRADICTED\n", "        return Standing.UNCORROBORATED\n"),
+    ("E18 expectations: duplicate records share an identity", X + "contract.py",
+     "ref.property, ref.ordinal, t(ref.observed_at)", "ref.property, t(ref.observed_at)"),
+    ("E19 expectations: a revoked meaning is still evidence", X + "evidence.py",
+     "INADMISSIBLE = frozenset({Reason.SUPERSEDED_INTERPRETATION, Reason.MAPPING_REVOKED})",
+     "INADMISSIBLE = frozenset({Reason.SUPERSEDED_INTERPRETATION})"),
+    ("E20 expectations: superseded interpretations are still evidence", X + "evidence.py",
+     "INADMISSIBLE = frozenset({Reason.SUPERSEDED_INTERPRETATION, Reason.MAPPING_REVOKED})",
+     "INADMISSIBLE = frozenset({Reason.MAPPING_REVOKED})"),
+    ("E21 expectations: undeclared targets keep superseded interpretations", X + "evidence.py",
+     "    if Reason.UNDECLARED_TARGET in projection.reasons:", "    if False:"),
+    ("E22 domains: allowance 26 W instead of the declared 25 W", "src/guppi/domains/electrical.py",
+     "ALLOWANCE_W = Fraction(25)", "ALLOWANCE_W = Fraction(26)"),
+    ("E23 domains: the % binding forgets the nameplate's divisor", "src/guppi/domains/electrical.py",
+     'lhs=(Term(Fraction(1, 100), ("P_pct", "nameplate_w")),),', 'lhs=(Term(Fraction(1, 10), ("P_pct", "nameplate_w")),),'),
+    ("E24 domains: the % binding accepts any nameplate", "src/guppi/domains/electrical.py",
+     "minimum=Fraction(1), maximum=NAMEPLATE_MAXIMUM_W),),", "minimum=None, maximum=None),),"),
 ]
 
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.
