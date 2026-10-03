@@ -23,22 +23,28 @@ VERSION = 1
 ALLOWANCE_W = Fraction(25)
 
 ALLOWANCE_RATIONALE = (
-    "One PWR count of the documented meaning (1 % of a 2500 W nameplate; 25 W per count in firmware 1.x). It covers PWR "
-    "rounding (at most half a count, 12.5 W), IC and VL quantisation (at most V x 5 mA + I x 0.05 V + 5 mA x 0.05 V, about "
-    "1.7 W at 240 V and 10 A) and measurement disagreement (true P exceeds true V x I by at most 0.875 W in the synthetic "
-    "ground truth). Milestone A showed one count is necessary (idle controls false-alarm without it) and sufficient on the "
-    "regression fixture."
+    "One PWR count of the documented meaning (25 W per count in firmware 1.x; 1 % of NP when NP = 2500 W). It covers PWR "
+    "rounding (at most half a count: 12.5 W at 25 W per count), IC and VL quantisation (at most V x 5 mA + I x 0.05 V + "
+    "5 mA x 0.05 V, about 1.7 W at 240 V and 10 A) and the synthetic ground truth's own rounding (its true P exceeds its true "
+    "V x I by up to 0.875 W, which is physically impossible and comes from rounding, not from a modelled measurement error). "
+    "Some allowance is necessary: without one, idle controls false-alarm. On the regression fixture any allowance of at least "
+    "11.8 W suffices (the largest excess of a correct reading over V x I: 11.8 W in firmware 1.x, 11.6 W in the firmware 2.x "
+    "controls); 25 W is the declared value."
 )
 
 ASSUMPTIONS = (
-    Assumption("single_phase", "The feed is single-phase (one current leg, voltage at the line terminals), so |P| <= V_rms x I_rms."),
-    Assumption("same_point_same_window", "Real power, voltage and current are measured at the same feed over the same averaging window."),
-    Assumption("rms_quantities", "The voltage and current inputs are true RMS values."),
+    Assumption("single_phase", "A two-wire single-phase load: the voltage input is measured across the conductors whose current "
+                               "the current input senses, so |P| <= V_rms x I_rms."),
+    Assumption("same_point_same_window", "Real power, voltage and current describe the same feed over the same averaging window "
+                                         "(assumed: the vendor says PWR is computed on the device from the sensed current, "
+                                         "voltage and phase angle, but does not state the window)."),
+    Assumption("rms_quantities", "The voltage and current inputs are RMS values over that window."),
     Assumption("approved_scalings", "The current and voltage interpretations are those the approved mapping states."),
     Assumption("error_budget", "Rounding, quantisation and measurement error together stay within the allowance."),
 )
 NAMEPLATE_ASSUMPTION = Assumption(
-    "nameplate_context", "The nameplate input power is the declared commissioning value; it can change without any in-band signal.")
+    "nameplate_context", "The context is the NP value programmed into the monitoring device (the divisor of PWR's percentage), "
+                         "as the operator declares it. It has no validity interval, and NP can change without any in-band signal.")
 
 NOT_DISTINGUISHED = (
     "real power overstated (for example, a changed meaning of the power field)",
@@ -46,7 +52,9 @@ NOT_DISTINGUISHED = (
     "voltage understated",
     "an assumption does not hold (single_phase, same_point_same_window, rms_quantities, error_budget)",
 )
-NAMEPLATE_TOO_HIGH = "the nameplate context too high"
+NAMEPLATE_TOO_HIGH = "the declared nameplate context higher than the NP programmed in the device"
+# The % binding is declared only where one count (NP / 100) is at most the 25 W allowance, the basis of the error budget.
+NAMEPLATE_MAXIMUM_W = Fraction(2500)
 
 APPLICABILITY = (
     "One sample of one single-phase feed whose real power, RMS voltage and RMS current are reported together (co-sampled), "
@@ -75,7 +83,10 @@ def real_power_le_apparent_power(power_property: str) -> Expectation:
             statement="Real power cannot exceed RMS voltage x RMS current (+ 25 W): "
                       "power_pct_of_nameplate x nameplate_w / 100 <= line_voltage_v x current_a + 25 W.",
             subject="P_pct", inputs=(ObservedInput("P_pct", "power_pct_of_nameplate", "%"), _V, _I),
-            context=(ContextInput("nameplate_w", "W", "nameplate input power of the monitored compressor"),),
+            context=(ContextInput("nameplate_w", "W", "the NP value programmed into the monitoring device (PWR's percentage "
+                                                      "divisor), as declared by the operator; at most 2500 W so that one "
+                                                      "count stays within the 25 W allowance",
+                                  minimum=Fraction(1), maximum=NAMEPLATE_MAXIMUM_W),),
             lhs=(Term(Fraction(1, 100), ("P_pct", "nameplate_w")),),
             assumptions=(*ASSUMPTIONS, NAMEPLATE_ASSUMPTION), not_distinguished=(*NOT_DISTINGUISHED, NAMEPLATE_TOO_HIGH), **common)
     raise ValueError("declared bindings: power_w, power_pct_of_nameplate")

@@ -30,11 +30,11 @@ def _when(us: int | None) -> datetime | None:
     return None if us is None else from_us(us)
 
 
-def input_ref(chain: ProvenanceChain, name: str = "") -> InputRef:
+def input_ref(chain: ProvenanceChain, name: str = "", ordinal: int = 0) -> InputRef:
     obs, interp, raw = chain.observation, chain.interpretation, chain.raw
     mapping = (chain.mapping or {}).get("body", {}).get("mapping", {})
     return InputRef(
-        name=name, obs_id=obs["obs_id"], raw_seq=raw["seq"], payload_sha256=raw["body_sha256"],
+        name=name, obs_id=obs["obs_id"], ordinal=ordinal, raw_seq=raw["seq"], payload_sha256=raw["body_sha256"],
         interpretation_seq=interp["at_seq"], interpretation_verified=bool(interp["verified"]), mapping_id=obs["mapping_id"],
         mapping_revision=mapping.get("revision"), adapter_sha256=interp["adapter_sha256"], source_id=obs["source_id"],
         resource_id=obs["resource_id"], property=obs["property"], value=dec_value(obs["value"]), unit=obs["unit"],
@@ -47,8 +47,25 @@ def input_ref(chain: ProvenanceChain, name: str = "") -> InputRef:
 
 
 def observations(kernel: EvidenceKernel, resource_id: str, prop: str, *, now: datetime, upto_seq: int) -> list[InputRef]:
-    """Every admissible observation of (resource, property) known at ``upto_seq``, valid or not, oldest evidence first."""
+    """Every admissible observation of (resource, property) known at ``upto_seq``, valid or not, oldest evidence first.
+
+    For a target the resource does not declare (e.g. a device nobody registered) the projection labels every observation
+    UNDECLARED_TARGET and cannot say which interpretations are current; there, only each raw's latest interpretation that
+    yielded the property is kept.  Every such observation is invalid (``target_not_authorized``) in any case.
+    """
     projection = kernel.project(resource_id, prop, now=now, upto_seq=upto_seq)
     skip = {obs_id for obs_id, reason in projection.excluded if reason in INADMISSIBLE}
-    refs = [input_ref(kernel.explain(obs_id)) for obs_id in projection.bucket_ids() if obs_id not in skip]
-    return sorted(refs, key=lambda r: (r.raw_seq, r.interpretation_seq, r.obs_id))
+    chains = [kernel.explain(obs_id) for obs_id in projection.bucket_ids() if obs_id not in skip]
+    if Reason.UNDECLARED_TARGET in projection.reasons:
+        latest: dict[int, int] = {}
+        for c in chains:
+            latest[c.raw["seq"]] = max(latest.get(c.raw["seq"], 0), c.interpretation["at_seq"])
+        chains = [c for c in chains if c.interpretation["at_seq"] == latest[c.raw["seq"]]]
+    chains.sort(key=lambda c: (c.raw["seq"], c.interpretation["at_seq"], c.observation["obs_id"]))
+    ordinal: dict[tuple[int, int], int] = {}
+    refs = []
+    for c in chains:                                   # derivation order within an interpretation is the adapter's claim order
+        group = (c.raw["seq"], c.interpretation["at_seq"])
+        refs.append(input_ref(c, ordinal=ordinal.get(group, 0)))
+        ordinal[group] = ordinal.get(group, 0) + 1
+    return refs

@@ -4,7 +4,7 @@ One assessment per observation of the subject property (valid or not) that is ad
 only under the declared alignment (``co_sampled``); anything that cannot be paired, or is invalid, ambiguous or in the wrong
 unit, makes the assessment UNEVALUABLE with a reason.  It is never a pass.
 
-Read-only: the engine calls ``project`` and ``explain`` and nothing else, so evaluation can change no evidence.
+Read-only: the engine uses ``project``, ``explain`` and ``last_seq`` and nothing else, so evaluation can change no evidence.
 """
 from __future__ import annotations
 
@@ -27,6 +27,9 @@ def evaluate(kernel: EvidenceKernel, expectation: Expectation, *, resource_id: s
     """Assess every subject observation of ``resource_id`` known at ``upto_seq`` (default: everything), at evaluation time ``now``."""
     upto = kernel.last_seq if upto_seq is None else min(upto_seq, kernel.last_seq)
     known = {i.name: observations(kernel, resource_id, i.property, now=now, upto_seq=upto) for i in expectation.inputs}
+    late = [r for refs in known.values() for r in refs if r.received_at > now]
+    if late:
+        raise ValueError(f"evaluation time {now} precedes the receipt of evidence it would assess ({late[0].received_at})")
     subjects = known[expectation.subject]
     ordered = sorted(subjects, key=lambda r: tuple(-1 if x is None else x for x in observation_key(r)))
     return tuple(_assess(expectation, resource_id, s, known, dict(context or {}), now, upto) for s in ordered)
@@ -76,9 +79,11 @@ def _assess(x: Expectation, resource_id: str, subject: InputRef, known: Mapping[
     problems: list[tuple[str, Why, str]] = []
 
     for inp in x.inputs:
-        if inp.name == x.subject:
-            continue
         candidates = [r for r in known[inp.name] if co_sampled(r, subject)]
+        if inp.name == x.subject:                     # another reading of the subject for the same sample: which one is it?
+            if len(candidates) > 1:
+                problems.append((inp.name, Why.INPUT_AMBIGUOUS, f"{len(candidates)} co-sampled observations of {inp.property}"))
+            continue
         if len(candidates) > 1:
             problems.append((inp.name, Why.INPUT_AMBIGUOUS, f"{len(candidates)} co-sampled observations of {inp.property}"))
         elif candidates:
@@ -102,10 +107,16 @@ def _assess(x: Expectation, resource_id: str, subject: InputRef, known: Mapping[
         supplied = context.get(c.name)
         if supplied is None:
             problems.append((c.name, Why.CONTEXT_MISSING, f"no {c.name} declared for {resource_id}"))
+        elif not isinstance(supplied, ContextValue) or isinstance(supplied.value, bool) or \
+                not isinstance(supplied.value, (int, Fraction)):
+            problems.append((c.name, Why.CONTEXT_INVALID, f"context {c.name} is not an exact number: {supplied!r}"))
         elif supplied.unit != c.unit:
             problems.append((c.name, Why.UNIT_MISMATCH, f"context {c.name} is in {supplied.unit!r}, the declaration requires {c.unit!r}"))
+        elif (c.minimum is not None and supplied.value < c.minimum) or (c.maximum is not None and supplied.value > c.maximum):
+            problems.append((c.name, Why.CONTEXT_INVALID,
+                             f"context {c.name} = {supplied.value} {c.unit} is outside the declared range [{c.minimum}, {c.maximum}]"))
         else:
-            used_context.append((c.name, supplied))
+            used_context.append((c.name, ContextValue(Fraction(supplied.value), supplied.unit, supplied.provenance)))
 
     inputs = tuple(gathered[n] for n in (x.subject, *(i.name for i in x.inputs if i.name != x.subject)) if n in gathered)
     kernel_uncertainties = {u for r in inputs for u in r.uncertainties}

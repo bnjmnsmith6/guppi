@@ -19,7 +19,7 @@ import pytest
 
 import exp02_support as E
 import s3_support as S
-from guppi.domains.electrical import ASSUMPTIONS, BINDINGS, NOT_DISTINGUISHED, REAL_POWER_PCT_OF_NAMEPLATE, REAL_POWER_W
+from guppi.domains.electrical import BINDINGS, REAL_POWER_PCT_OF_NAMEPLATE, REAL_POWER_W
 from guppi.expectations import Outcome, Sidedness, Standing, Why, observation_key, standing
 from guppi.kernel import Reason, Status
 
@@ -57,6 +57,9 @@ def test_B_F2_1_flags_all_seven_in_range_silent_change_samples_and_none_of_the_3
             assert a.lhs is a.rhs is a.margin is None                # no number was fabricated
         if s["segment"] == "control" and a.outcome is Outcome.UNEVALUABLE:
             assert {name for name, _, _ in a.unevaluable} == {"P_pct", "V", "I"}     # frames 22 and 25: all three inputs invalid
+        assert bool(a.not_distinguished) == (a.outcome is Outcome.CONTRADICTED)     # only a contradiction lists explanations
+        layer = {"internal_consistency_only", "one_sided", "context_assumed"} & set(a.uncertainties)
+        assert layer == (set() if a.outcome is Outcome.UNEVALUABLE else {"internal_consistency_only", "one_sided", "context_assumed"})
 
 
 def test_B_F2_1_kernel_independent_arithmetic_over_the_fixture_columns_agrees_with_the_engine(documented):
@@ -94,10 +97,13 @@ def test_B_F2_1_every_contradiction_is_a_typed_assessment_with_reproducible_prov
             assert i.quality == "valid" and i.received_at == S.RECEIVED[frame_of[i.raw_seq]] and frame_of[i.raw_seq] in S.SILENT_CHANGE
         assert a.subject.reported_value == a.subject.value and a.subject.reported_unit == "PWR_count" and a.subject.unit == "%"
         assert [(n, c.value, c.unit, c.provenance) for n, c in a.context] == [("nameplate_w", 2500, "W", E.NAMEPLATE_PROVENANCE)]
-        assert a.assumptions == tuple(x.code for x in REAL_POWER_PCT_OF_NAMEPLATE.assumptions)
-        assert set(a.assumptions) >= {x.code for x in ASSUMPTIONS} | {"nameplate_context"}
+        assert a.assumptions == ("single_phase", "same_point_same_window", "rms_quantities", "approved_scalings", "error_budget",
+                                 "nameplate_context")
         assert set(a.uncertainties) == {"meaning_uncorroborated", "internal_consistency_only", "one_sided", "context_assumed"}
-        assert a.not_distinguished == (*NOT_DISTINGUISHED, "the nameplate context too high")        # detection, not diagnosis
+        assert a.not_distinguished == (                                                            # detection, not diagnosis
+            "real power overstated (for example, a changed meaning of the power field)", "current understated",
+            "voltage understated", "an assumption does not hold (single_phase, same_point_same_window, rms_quantities, error_budget)",
+            "the declared nameplate context higher than the NP programmed in the device")
         assert a.margin < 0 and a.margin == a.rhs + a.tolerance - a.lhs and a.tolerance == 25 and a.unit == "W"
         assert a.evaluated_at == E.EVALUATED_AT and a.upto_seq == k.last_seq and not a.corroborates
         assert set(a.record()) == {"kind", "expectation_id", "expectation_version", "expectation_digest", "resource_id", "subject",
@@ -213,8 +219,25 @@ def test_B_F2_2_the_same_bytes_change_verdict_only_with_their_interpretation(kil
             assert all(a.subject.reasons == ("target_not_authorized",) for a in after if frame_of.get(a.subject.raw_seq) == n)
         else:
             assert seen == {(WATTS, Outcome.CONSISTENT, ())}
+        revision = 2 if n <= 19 else 3 if n < 31 else 4                     # each verdict names the mapping revision it judged
+        assert {a.subject.mapping_revision for a in after if frame_of.get(a.subject.raw_seq) == n} == {revision}
     assert k.verify_chain() is None
 
 
 def cw3_v2(n: int) -> bool:
     return "|FV=2" in S.text(n)
+
+
+def test_LIMIT_B_F2_5_contradicted_current_and_voltage_still_support_an_actionable_projection(documented):
+    """Pins today's gap, which B-F2-5 must close.  The expectation layer only reads, so a contradiction changes no kernel
+    status.  PWR is held back only because Milestone A marks it ``requires_corroboration``.  The current and voltage of a
+    contradicted sample carry no such mark, and the kernel serves them KNOWN and actionable."""
+    world, _, _, assessments = documented
+    k = world.kernel
+    served = []
+    for a in (a for a in assessments if a.outcome is Outcome.CONTRADICTED):
+        v = next(i for i in a.inputs if i.name == "V")
+        p = k.project(v.resource_id, v.property, now=v.received_at + timedelta(seconds=1))
+        if v.obs_id in p.supporting:
+            served.append(p)
+    assert served and all(p.status is Status.KNOWN and p.actionable for p in served)

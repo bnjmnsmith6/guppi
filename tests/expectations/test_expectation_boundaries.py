@@ -93,3 +93,16 @@ def test_the_boundary_checks_are_not_vacuous():
     assert "guppi.sources" in _imports(bad)
     assert [n.attr for n in ast.walk(bad) if isinstance(n, ast.Attribute)] == ["_conn"]
     assert any("power" in t for t in _executable_names_and_strings(bad))
+
+
+# A declaration is versioned: changing anything in it under the same version must fail here.  Version 1 was amended once,
+# before first review, after the internal adversarial review (docs/experiments/02-expectation-contract.md, "Amendments").
+PINNED = {
+    ("electrical.real_power_le_apparent_power.power_pct_of_nameplate", 1): "f0de905d787200ac43441ce5f71c4995e92f5fc4525883a56b54ebdf493f91f5",
+    ("electrical.real_power_le_apparent_power.power_w", 1): "8335d15695f74a441fe35ebe3b4c42ad6d1e725ae4d03f22371a3f124ae1847e",
+}
+
+
+def test_each_declared_version_is_pinned_to_its_digest():
+    from guppi.domains.electrical import BINDINGS
+    assert {(x.expectation_id, x.version): x.digest for x in BINDINGS} == PINNED

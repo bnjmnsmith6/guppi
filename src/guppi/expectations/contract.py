@@ -69,6 +69,7 @@ class Why(str, enum.Enum):
     INPUT_AMBIGUOUS = "input_ambiguous"              # more than one co-sampled candidate for one input
     UNIT_MISMATCH = "unit_mismatch"                  # an input is not in the unit the declaration requires
     CONTEXT_MISSING = "context_missing"              # a declared context parameter was not supplied for this resource
+    CONTEXT_INVALID = "context_invalid"              # supplied, but not an exact number inside the range the declaration allows
     # -- uncertainty carried by an evaluable assessment
     INTERNAL_CONSISTENCY_ONLY = "internal_consistency_only"   # the inputs share one payload: a common-mode failure can pass unseen
     ONE_SIDED = "one_sided"                          # a pass says nothing about errors on the side the relation cannot see
@@ -76,7 +77,7 @@ class Why(str, enum.Enum):
 
 
 UNEVALUABLE_REASONS = frozenset({Why.INPUT_MISSING, Why.INPUT_NOT_CO_SAMPLED, Why.INPUT_INVALID, Why.INPUT_AMBIGUOUS,
-                                 Why.UNIT_MISMATCH, Why.CONTEXT_MISSING})
+                                 Why.UNIT_MISMATCH, Why.CONTEXT_MISSING, Why.CONTEXT_INVALID})
 
 
 # --------------------------------------------------------------------------- declarations
@@ -91,10 +92,13 @@ class ObservedInput:
 
 @dataclass(frozen=True)
 class ContextInput:
-    """A declared parameter of the assessed resource (a value supplied with the evaluation, not evidence)."""
+    """A declared parameter of the assessed resource (a value supplied with the evaluation, not evidence).  A supplied value
+    must be an exact number (``int`` or ``Fraction``) within [minimum, maximum] (inclusive; None: unbounded on that side)."""
     name: str
     unit: str
     description: str
+    minimum: Fraction | None = None
+    maximum: Fraction | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +142,10 @@ class Expectation:
         names = [i.name for i in self.inputs] + [c.name for c in self.context]
         if len(set(names)) != len(names):
             raise ValueError("input and context names must be distinct")
+        if len({i.property for i in self.inputs}) != len(self.inputs):
+            raise ValueError("each observed input must bind a different property")
+        if not all(isinstance(t.coefficient, Fraction) for t in (*self.lhs, *self.rhs)):
+            raise ValueError("term coefficients must be exact Fractions")
         if self.subject not in {i.name for i in self.inputs}:
             raise ValueError("the subject must be one of the observed inputs")
         used = {f for term in (*self.lhs, *self.rhs) for f in term.factors}
@@ -154,7 +162,8 @@ class Expectation:
         return {
             "expectation_id": self.expectation_id, "version": self.version, "statement": self.statement, "subject": self.subject,
             "inputs": [[i.name, i.property, i.unit] for i in self.inputs],
-            "context": [[c.name, c.unit, c.description] for c in self.context],
+            "context": [[c.name, c.unit, c.description, None if c.minimum is None else str(c.minimum),
+                         None if c.maximum is None else str(c.maximum)] for c in self.context],
             "lhs": [term(t) for t in self.lhs], "rhs": [term(t) for t in self.rhs], "unit": self.unit,
             "sidedness": self.sidedness.value, "tolerance": str(self.tolerance), "tolerance_rationale": self.tolerance_rationale,
             "assumptions": [[a.code, a.statement] for a in self.assumptions], "applicability": self.applicability,
@@ -188,10 +197,12 @@ class InputRef:
     """One observation an assessment used (or found unusable), with the provenance needed to find and re-check it.
 
     ``obs_id`` is a session-local handle into the kernel's derived tables.  The stable reference is the ledger-anchored
-    rest: raw payload (seq and sha256), interpretation seq, mapping, resource, property and event-time interval.
+    rest: raw payload (seq and sha256), interpretation seq, mapping, resource, property, event-time interval and ``ordinal``
+    (the claim's position among that interpretation's observations of the same property, in derivation order).
     """
     name: str
     obs_id: int
+    ordinal: int
     raw_seq: int
     payload_sha256: str
     interpretation_seq: int
@@ -220,7 +231,7 @@ class InputRef:
         t = lambda d: None if d is None else to_us(d)                               # noqa: E731
         v = lambda x: str(x) if isinstance(x, Fraction) else x                      # noqa: E731
         out = {
-            "name": self.name, "raw_seq": self.raw_seq, "payload_sha256": self.payload_sha256,
+            "name": self.name, "ordinal": self.ordinal, "raw_seq": self.raw_seq, "payload_sha256": self.payload_sha256,
             "interpretation_seq": self.interpretation_seq, "interpretation_verified": self.interpretation_verified,
             "mapping_id": self.mapping_id, "mapping_revision": self.mapping_revision, "adapter_sha256": self.adapter_sha256,
             "source_id": self.source_id, "resource_id": self.resource_id, "property": self.property,
@@ -279,7 +290,9 @@ class Assessment:
 
     @property
     def assessment_id(self) -> str:
-        """sha256 of the canonical record without session-local handles: equal for equal ledger, declaration and times."""
+        """sha256 of the canonical record without session-local handles.  Equal for an equal ledger, declaration, context,
+        evaluation time, ``upto_seq`` and verification state (an input re-derived by this process and one restored unverified
+        are different epistemic states, so they give different ids)."""
         return hashlib.sha256(canon_json(self.record(session=False))).hexdigest()
 
     def implicates(self) -> tuple[InputRef, ...]:
@@ -290,8 +303,8 @@ class Assessment:
 def observation_key(ref: InputRef) -> tuple:
     """A ledger-anchored identity for one observation (stable across reopen and rebuild, unlike ``obs_id``)."""
     t = lambda d: None if d is None else to_us(d)                                   # noqa: E731
-    return (ref.raw_seq, ref.interpretation_seq, ref.resource_id, ref.property, t(ref.observed_at), t(ref.observed_earliest),
-            t(ref.observed_latest))
+    return (ref.raw_seq, ref.interpretation_seq, ref.resource_id, ref.property, ref.ordinal, t(ref.observed_at),
+            t(ref.observed_earliest), t(ref.observed_latest))
 
 
 def standing(key: tuple, assessments: Any) -> Standing:
