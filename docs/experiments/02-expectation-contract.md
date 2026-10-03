@@ -450,7 +450,7 @@ The amendments touched nothing the cases exercise:
 |---|---|
 | Tests | **963 passed**, 0 skipped. The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
 | Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (37), boundaries (8), withheld (6) |
-| Mutation (Experiment 02 catalogue) | MUTATION_RESULT |
+| Mutation (Experiment 02 catalogue) | 24 new mutants (E01–E24) of the expectation contract, engine, evidence reader and declaration: **24 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 kernel mutants were not re-run, because the kernel is unchanged. |
 | Kernel | `git diff 14955bf -- src/guppi/kernel` is empty, and so is the committed patch. **No central change.** |
 | Regression fixture | Unchanged; B-F2-6 (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`) passes |
 | Report tool | `python3 tools/exp02_report.py` exits 0 |
