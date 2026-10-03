@@ -118,3 +118,12 @@ def deliver(world: S.World, frames: list[dict]) -> list[int]:
         world.clock.set(f["received_at"])
         seqs.append(world.kernel.ingest(cw3.SOURCE_ID, f["payload"]).raw_seq)
     return seqs
+
+
+def r_frame(samples: list[tuple[int, list[tuple[str, str]]]], received_at: datetime, *, device: str = "7C41D9", fv: str = "20000",
+            sq: int = 60, clock_lag_s: int | None = 2) -> dict:
+    """A CRC-correct R frame received at ``received_at``; its device clock reads ``clock_lag_s`` before receipt (None: no TB)."""
+    header = [("ID", device), ("SQ", str(sq)), ("FV", fv)]
+    if clock_lag_s is not None:
+        header.append(("TB", f"{int((received_at - timedelta(seconds=clock_lag_s) - cw3.CW_EPOCH).total_seconds()):08X}"))
+    return {"payload": S.cw3_frame("R", header, samples), "received_at": received_at}

@@ -39,10 +39,12 @@ def co_sampled(a: InputRef, b: InputRef) -> bool:
 
 
 def overlaps(a: InputRef, b: InputRef) -> bool:
-    """Whether two observations' admissible event-time intervals intersect (an unbounded end extends forever)."""
+    """Whether two observations' admissible event-time intervals intersect.  An unbounded earliest end extends forever; an
+    observation with no admissible bounds at all (time basis ``none``) has no usable event time, so it overlaps nothing."""
+    if a.observed_latest is None or b.observed_latest is None:
+        return False
     lo = lambda r: None if r.observed_earliest is None else to_us(r.observed_earliest)     # noqa: E731
-    hi = lambda r: None if r.observed_latest is None else to_us(r.observed_latest)         # noqa: E731
-    return (lo(a) is None or hi(b) is None or lo(a) <= hi(b)) and (lo(b) is None or hi(a) is None or lo(b) <= hi(a))
+    return (lo(a) is None or lo(a) <= to_us(b.observed_latest)) and (lo(b) is None or lo(b) <= to_us(a.observed_latest))
 
 
 def _value(terms: tuple[Term, ...], values: Mapping[str, Fraction]) -> Fraction:
