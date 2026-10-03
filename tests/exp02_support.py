@@ -1,0 +1,120 @@
+"""Support for Experiment 02 (the expectation contract): worlds built exactly as Milestone A built them, the declared device
+context, the synthetic W-to-kW frames of B-F2-2, and the join from assessments back to the regression fixture's samples.
+
+Nothing here changes the regression fixture or Milestone A's support; both are only read.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from fractions import Fraction
+from typing import Any, Iterable
+
+import s3_support as S
+from guppi.domains.electrical import BINDINGS
+from guppi.expectations import Assessment, ContextValue, evaluate
+from guppi.kernel import EvidenceKernel
+from guppi.kernel.contract import to_us
+from guppi.sources import compressor_monitor as cw3
+
+D1 = cw3.resource_id("7C41D9")
+D2 = cw3.resource_id("2E90B4")
+NAMEPLATE_PROVENANCE = ("operator-declared commissioning value for 7C41D9; equals the NP=2500 the device itself reported in H frame 15, "
+                        "a claim the kernel keeps unauthorised because no independently measured frame carries NP")
+CONTEXT = {D1: {"nameplate_w": ContextValue(Fraction(S.NAMEPLATE_W), "W", NAMEPLATE_PROVENANCE)}}
+EVALUATED_AT = S.RECEIVED[35] + timedelta(hours=2)          # after everything any test here delivers
+FIXTURE = json.loads(S.PWR_REGRESSION.read_text())
+
+
+def documented_world(db_path: str = ":memory:") -> tuple[S.World, dict[int, Any], dict[str, int]]:
+    """Milestone A's world after onboarding: the vendor-documented meanings approved, the quarantined traffic released."""
+    world, receipts = S.onboarded_world(db_path=db_path)
+    ids = S.release(world, receipts)
+    return world, receipts, ids
+
+
+def operator_split(world: S.World, receipts: dict[int, Any], ids: dict[str, int]) -> int:
+    """Milestone A's operator response to the silent change, call for call as in
+    ``test_F2_once_found_by_independent_measurement_the_history_is_split_and_rederived_without_editing_anything``:
+    documented meaning up to frame 19, PWR unauthorised until frame 31, watts from frame 31.  Returns the last seq before it."""
+    k = world.kernel
+    believed_at = k.last_seq
+    v2 = [n for n in sorted(receipts) if cw3.CompressorMonitorAdapter().declared_version(S.PAYLOAD[n]) == "2"]
+    last_pct, first_watts = S.RECEIVED[19] + timedelta(microseconds=1), S.RECEIVED[31]
+    k.revoke_mapping(ids["2"], actor="operator", rationale="frame 31 measured independently: PWR is watts under FV 2.0.0")
+    k.install_adapter("cw3@watts", cw3.CompressorMonitorAdapter(v2_power_property="power_w"))
+    non_power = tuple(sorted({e.property for e in S.expected_observations(19, "2")} - {"power_pct_of_nameplate"}))
+    common = dict(omit=S.UNVALIDATED["2"], codes=S.EVIDENCED_STATE_CODES["2"])
+    revisions = [
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], revision=2, valid_until=last_pct, **common), [S.conformance_case(19, "2")]),
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], pwr="unknown", revision=3, valid_from=last_pct, valid_until=first_watts, **common),
+         [S.conformance_case(19, "2", only=non_power), S.conformance_case(31, "2", only=non_power)]),
+        (cw3.mapping("2", S.DEVICES_BY_VERSION["2"], pwr="watts", adapter_ref="cw3@watts", revision=4, valid_from=first_watts, **common),
+         [S.conformance_case(31, "2", pwr="watts")]),
+    ]
+    for mapping, cases in revisions:
+        mapping_id = k.propose_mapping(mapping, actor="operator")
+        k.approve_mapping(mapping_id, actor="operator", rationale=f"revision {mapping.revision}", cases=cases)
+        k.reinterpret([receipts[n].raw_seq for n in v2 if mapping.valid_at(to_us(S.RECEIVED[n]))], actor="operator", mapping_id=mapping_id)
+    return believed_at
+
+
+def assess(kernel: EvidenceKernel, *, now: datetime = EVALUATED_AT, upto_seq: int | None = None,
+           resources: Iterable[str] = (D1, D2), expectations=BINDINGS) -> list[Assessment]:
+    """Every declared binding over every CW-3 resource, each with its declared context."""
+    return [a for resource in resources for x in expectations
+            for a in evaluate(kernel, x, resource_id=resource, now=now, context=CONTEXT.get(resource), upto_seq=upto_seq)]
+
+
+def fixture_join(assessments: list[Assessment], receipts: dict[int, Any]) -> list[tuple[dict, Assessment]]:
+    """Each regression-fixture sample with the assessment whose subject is that sample's PWR observation (by raw payload and
+    the device-clock instant of the sample).  Exactly one per sample, or the join fails."""
+    frame_of = {r.raw_seq: n for n, r in receipts.items()}
+    index: dict[tuple[int, datetime], list[Assessment]] = {}
+    for a in assessments:
+        if a.subject.raw_seq in frame_of and a.subject.observed_at is not None:
+            index.setdefault((frame_of[a.subject.raw_seq], a.subject.observed_at), []).append(a)
+    joined = []
+    for sample in FIXTURE["samples"]:
+        found = index.get((sample["frame"], S.device_time(sample["frame"], sample["age"])), [])
+        assert len(found) == 1, (sample["frame"], sample["age"], len(found))
+        joined.append((sample, found[0]))
+    return joined
+
+
+# --------------------------------------------------------------------------- B-F2-2: the device silently switches to kW
+
+KW_SOURCE_FRAMES = (30, 31, 32)            # the readings are those of these frames, re-sent later; only PWR's unit changes
+KW_AGES = (97, 73, 49, 25, 1)
+
+
+def kilowatt_frames() -> list[dict]:
+    """Three CRC-correct firmware 2.0.0 frames from 7C41D9, received after the operator split, in which PWR silently carries
+    kilowatts (rounded to whole counts) with the same FV marker.  The other fields carry the ground truth's readings."""
+    frames = []
+    for i, n in enumerate(KW_SOURCE_FRAMES):
+        received = S.RECEIVED[35] + timedelta(minutes=40 + 10 * i)
+        tb = int((received - timedelta(seconds=2) - cw3.CW_EPOCH).total_seconds())
+        samples, truth = [], []
+        for age, s in zip(KW_AGES, S.GT[n]["samples"]):
+            pwr_kw = round(Fraction(s["compressor_power_w"], 1000))
+            fields = [("RS", "2" if s["compressor_state"] == "running" else "0"), ("PWR", str(pwr_kw)),
+                      ("IC", str(round(Fraction(str(s["compressor_current_a"])) * 100))),
+                      ("VL", str(round(Fraction(str(s["line_voltage_v"])) * 10))),
+                      ("TD", str(round((Fraction(str(s["discharge_line_temp_c"])) + 20) * 2))),
+                      ("TS", str(round((Fraction(str(s["suction_line_temp_c"])) + 20) * 2)))]
+            samples.append((age, fields))
+            truth.append({"age": age, "true_power_w": s["compressor_power_w"], "pwr_count": pwr_kw,
+                          "at": cw3.CW_EPOCH + timedelta(seconds=tb - cw3.TICK_SECONDS * age)})
+        header = [("ID", "7C41D9"), ("SQ", str(40 + i)), ("FV", "20000"), ("TB", f"{tb:08X}"), ("CY", "5190")]
+        frames.append({"payload": S.cw3_frame("R", header, samples), "received_at": received, "truth": truth})
+    return frames
+
+
+def deliver(world: S.World, frames: list[dict]) -> list[int]:
+    """Ingest each frame at its receipt time; returns the raw seqs."""
+    seqs = []
+    for f in frames:
+        world.clock.set(f["received_at"])
+        seqs.append(world.kernel.ingest(cw3.SOURCE_ID, f["payload"]).raw_seq)
+    return seqs
