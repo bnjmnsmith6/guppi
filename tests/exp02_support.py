@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta
 from fractions import Fraction
+from pathlib import Path
 from typing import Any, Iterable
 
 import s3_support as S
 from guppi.domains.electrical import BINDINGS
-from guppi.expectations import Assessment, ContextValue, evaluate
+from guppi.expectations import Assessment, ContextValue, Outcome, evaluate
 from guppi.kernel import EvidenceKernel
 from guppi.kernel.contract import to_us
 from guppi.sources import compressor_monitor as cw3
@@ -127,3 +128,101 @@ def r_frame(samples: list[tuple[int, list[tuple[str, str]]]], received_at: datet
     if clock_lag_s is not None:
         header.append(("TB", f"{int((received_at - timedelta(seconds=clock_lag_s) - cw3.CW_EPOCH).total_seconds()):08X}"))
     return {"payload": S.cw3_frame("R", header, samples), "received_at": received_at}
+
+
+# --------------------------------------------------------------------------- withheld validation (format: tests/fixtures/exp02_withheld)
+
+WITHHELD = Path(__file__).parent / "fixtures" / "exp02_withheld" / "cases.json"
+WITHHELD_MANIFEST = Path(__file__).resolve().parents[1] / "docs" / "experiments" / "02-withheld-manifest.sha256"
+
+
+def encode_withheld_frame(frame: dict, t0: datetime) -> dict:
+    """A case frame as the device would send it: TB "auto" / "auto-N" / "omit" / literal hex, CRC correct unless "bad"."""
+    received = t0 + timedelta(seconds=frame["received_offset_s"])
+    header, clock = [], None
+    for key, value in frame["header"]:
+        if key == "TB":
+            if value == "omit":
+                continue
+            if value == "auto" or value.startswith("auto-"):
+                lag = 2 if value == "auto" else int(value[len("auto-"):])
+                value = f"{int((received - timedelta(seconds=lag) - cw3.CW_EPOCH).total_seconds()):08X}"
+            clock = cw3.CW_EPOCH + timedelta(seconds=int(value, 16)) if int(value, 16) else None
+        header.append((key, value))
+    samples = [(int(age), [tuple(pair) for pair in pairs]) for age, pairs in frame["samples"]]
+    payload = S.cw3_frame(frame.get("ftype", "R"), header, samples)
+    if frame.get("crc", "ok") == "bad":
+        good = int(payload[-6:-2], 16)
+        payload = S.cw3_frame(frame.get("ftype", "R"), header, samples, crc=good ^ 0x0001)
+    return {"payload": payload, "received_at": received, "clock": clock}
+
+
+def sample_instant(frame: dict, age: int) -> tuple[str, datetime]:
+    """How a case sample is found among the observations: by the device-clock instant if the frame has a clock, else by the
+    latest admissible event time (receipt minus the sample's age)."""
+    if frame["clock"] is not None:
+        return "observed_at", frame["clock"] - timedelta(seconds=cw3.TICK_SECONDS * age)
+    return "observed_latest", frame["received_at"] - timedelta(seconds=cw3.TICK_SECONDS * age)
+
+
+def run_withheld_case(case: dict, t0: datetime) -> list[dict]:
+    """Run one case in a fresh world and return one row per expected sample entry: expected vs actual, with the truth."""
+    world, receipts, ids = documented_world()
+    if case["world"] == "watts":
+        operator_split(world, receipts, ids)
+    frames = {f["label"]: encode_withheld_frame(f, t0) for f in case["frames"]}
+    seqs = {}
+    for f in case["frames"]:                                        # delivered in the order listed
+        world.clock.set(frames[f["label"]]["received_at"])
+        seqs[f["label"]] = world.kernel.ingest(cw3.SOURCE_ID, frames[f["label"]]["payload"]).raw_seq
+    context = {}
+    if "nameplate_w" in case.get("context", {}):
+        context = {"nameplate_w": ContextValue(Fraction(case["context"]["nameplate_w"]), "W", f"withheld case {case['id']}")}
+    now = max(f["received_at"] for f in frames.values()) + timedelta(hours=1)
+    found = [a for resource in (D1, D2) for x in BINDINGS
+             for a in evaluate(world.kernel, x, resource_id=resource, now=now, context=context if resource == D1 else None)
+             if a.subject.raw_seq in seqs.values()]
+    truth = {}
+    for t in case.get("truth", []):
+        truth.setdefault((t["frame"], int(t["age"])), []).append(t)
+    rows, claimed = [], set()
+    for exp in case["expected"]:
+        label, age = exp["frame"], int(exp["age"])
+        attr, instant = sample_instant(frames[label], age)
+        matches = [a for a in found if a.subject.raw_seq == seqs[label] and getattr(a.subject, attr) == instant and id(a) not in claimed]
+        actual = matches[0] if matches else None
+        if actual is not None:
+            claimed.add(id(actual))
+        rows.append({"case": case["id"], "category": case["category"], "frame": label, "age": age, "expected": exp,
+                     "truth": (truth.get((label, age)) or [None])[0], "actual": actual})
+    rows += [{"case": case["id"], "category": case["category"], "frame": None, "age": None, "expected": None, "truth": None,
+              "actual": a} for a in found if id(a) not in claimed]         # an assessment nobody expected
+    world.kernel.close()
+    return rows
+
+
+def verdict(row: dict) -> dict:
+    """Contract conformance (expected vs actual) and detection quality (truth vs actual) for one row."""
+    exp, a, t = row["expected"], row["actual"], row["truth"]
+    want = None if exp is None else (exp["outcome"], tuple(sorted(set(exp.get("unevaluable_reasons") or ()))))
+    got = ("no_assessment", ()) if a is None else (a.outcome.value, tuple(sorted({w.value for _, w, _ in a.unevaluable})))
+    binding_ok = a is None or exp is None or exp.get("binding") is None or a.expectation_id.endswith("." + exp["binding"])
+    conforms = want == got and binding_ok
+    quality = None
+    if a is not None and t is not None:
+        wrong = not (t.get("pwr_interpretation_correct", True) and t.get("other_inputs_correct", True))
+        applicable = t.get("within_applicability", True)
+        if a.outcome is Outcome.CONTRADICTED:
+            quality = "TP" if wrong else ("FP" if applicable else "FP_outside_applicability")
+        elif a.outcome is Outcome.CONSISTENT:
+            identifiable = (exp or {}).get("identifiable", True)
+            quality = ("FN" if identifiable else "FN_unidentifiable") if wrong else "TN"
+        else:
+            quality = "UNEVALUABLE_wrong" if wrong else "UNEVALUABLE_correct"
+    return {"want": want, "got": got, "binding_ok": binding_ok, "conforms": conforms, "quality": quality}
+
+
+def run_withheld() -> list[dict]:
+    data = json.loads(WITHHELD.read_text())
+    t0 = datetime.fromisoformat(data["T0"].replace("Z", "+00:00"))
+    return [{**row, **verdict(row)} for case in data["cases"] for row in run_withheld_case(case, t0)]

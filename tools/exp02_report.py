@@ -1,0 +1,123 @@
+"""Experiment 02 report: recompute every number from scratch, without relying on anyone's narrative.
+
+Builds Milestone A's worlds from the committed fixtures, evaluates the declared expectation, and prints:
+
+1. B-F2-1: the regression fixture's 64 samples by segment and outcome, next to plain arithmetic over the fixture's own columns;
+2. B-F2-2: the synthetic W-to-kW frames, their outcomes and standings, and the kernel's projection;
+3. the withheld validation cases: contract conformance (expected vs actual) and detection quality (truth vs actual), per
+   category, and every disagreement in full.
+
+    python3 tools/exp02_report.py              # markdown to stdout
+    python3 tools/exp02_report.py --json out   # also write every withheld row (expected, actual record, verdict) as JSON
+
+Exit status 0 only if B-F2-1 and B-F2-2 hold, the withheld file matches its pre-registered sha256, and no withheld row
+breaks the contract or shows a false positive inside, or a false negative outside, the declared applicability.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections import Counter
+from fractions import Fraction
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+
+import exp02_support as E                                                    # noqa: E402
+from guppi.domains.electrical import REAL_POWER_PCT_OF_NAMEPLATE          # noqa: E402
+from guppi.expectations import Outcome, Standing, observation_key, standing  # noqa: E402
+
+
+def bf2_1() -> bool:
+    world, receipts, _ = E.documented_world()
+    assessments = E.assess(world.kernel)
+    joined = E.fixture_join([a for a in assessments if a.expectation_id == REAL_POWER_PCT_OF_NAMEPLATE.expectation_id], receipts)
+    rows = Counter((s["segment"], "in range" if s["pwr_count"] <= 255 else "out of range", a.outcome.value,
+                    ",".join(sorted({w.value for _, w, _ in a.unevaluable}))) for s, a in joined)
+    arithmetic = Counter((s["segment"], s["documented_meaning_w"] > Fraction(s["apparent_power_va"]) + 25) for s, _ in joined)
+    print("## B-F2-1: regression fixture (64 samples), % binding\n")
+    print("| Segment | PWR | Outcome | Unevaluable reason | Samples |\n|---|---|---|---|---|")
+    for key, n in sorted(rows.items()):
+        print(f"| {' | '.join(key)} | {n} |")
+    print("\nPlain arithmetic over the fixture's columns (documented_meaning_w > apparent_power_va + 25):")
+    for (segment, flagged), n in sorted(arithmetic.items()):
+        print(f"- {segment}: {'violates' if flagged else 'holds'}: {n}")
+    ok = rows[("silent_change", "in range", "contradicted", "")] == 7 and \
+        not any(seg == "control" and out == "contradicted" for seg, _, out, _ in rows)
+    print(f"\nB-F2-1 holds: {ok}\n")
+    return ok
+
+
+def bf2_2() -> bool:
+    world, receipts, ids = E.documented_world()
+    E.operator_split(world, receipts, ids)
+    frames = E.kilowatt_frames()
+    seqs = E.deliver(world, frames)
+    assessments = E.assess(world.kernel)
+    kw = [a for a in assessments if a.subject.raw_seq in seqs]
+    truth = {(seq, t["at"]): t for seq, f in zip(seqs, frames) for t in f["truth"]}
+    print("## B-F2-2: the device silently switches PWR from W to kW (watts mapping, power_w binding)\n")
+    print("| Interpreted (W) | True (W) | V x I (VA) | Outcome | Standing | Corroborates |\n|---|---|---|---|---|---|")
+    for a in kw:
+        t = truth[(a.subject.raw_seq, a.subject.observed_at)]
+        print(f"| {a.lhs} | {t['true_power_w']} | {float(a.rhs):.1f} | {a.outcome.value} | "
+              f"{standing(observation_key(a.subject), assessments).value} | {a.corroborates} |")
+    p = world.kernel.project(E.D1, "power_w", now=frames[-1]["received_at"])
+    print(f"\nProjection power_w: {p.status.value}, estimate {p.estimate}, uncertainties "
+          f"{[u.value for u in p.uncertainties]}, actionable {p.actionable}")
+    ok = len(kw) == 15 and all(a.outcome is Outcome.CONSISTENT and not a.corroborates for a in kw) and \
+        all(standing(observation_key(a.subject), assessments) is Standing.UNCORROBORATED for a in kw) and not p.actionable
+    print(f"\nB-F2-2 holds: {ok}\n")
+    return ok
+
+
+def withheld(out: Path | None) -> bool:
+    if not E.WITHHELD.exists():
+        print("## Withheld validation\n\nNo withheld cases file.\n")
+        return False
+    digest = hashlib.sha256(E.WITHHELD.read_bytes()).hexdigest()
+    registered = E.WITHHELD_MANIFEST.read_text().split()[0] if E.WITHHELD_MANIFEST.exists() else None
+    rows = E.run_withheld()
+    print("## Withheld validation\n")
+    print(f"cases.json sha256 {digest}; pre-registered {registered}; match: {digest == registered}\n")
+    cats = sorted({r["category"] for r in rows})
+    keys = ("TP", "FP", "FP_outside_applicability", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct")
+    print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n|---" * (3 + len(keys)) + "|")
+    for c in [*cats, None]:
+        sel = [r for r in rows if c is None or r["category"] == c]
+        q = Counter(r["quality"] for r in sel)
+        print(f"| {c or '**all**'} | {len(sel)} | {sum(r['conforms'] for r in sel)} | " + " | ".join(str(q[k]) for k in keys) + " |")
+    bad = [r for r in rows if not r["conforms"]]
+    print(f"\nRows that do not conform to the declared contract: {len(bad)}")
+    for r in bad:
+        a = r["actual"]
+        print(f"- {r['case']} {r['frame']}@{r['age']} ({r['category']}): expected {r['want']}, got {r['got']}, binding ok "
+              f"{r['binding_ok']}; lhs {None if a is None else a.lhs}, rhs {None if a is None else a.rhs}; "
+              f"expected lhs {None if r['expected'] is None else r['expected'].get('lhs_w')}, "
+              f"rhs {None if r['expected'] is None else r['expected'].get('rhs_w')}")
+    fn = [r for r in rows if r["quality"] in ("FN", "FN_unidentifiable", "FP", "FP_outside_applicability")]
+    print(f"\nFalse positives and false negatives: {len(fn)}")
+    for r in fn:
+        print(f"- {r['quality']}: {r['case']} {r['frame']}@{r['age']} ({r['category']}): {(r['truth'] or {}).get('note', '')}")
+    if out is not None:
+        out.write_text(json.dumps([{**{k: v for k, v in r.items() if k != "actual"},
+                                    "actual": None if r["actual"] is None else r["actual"].record(session=False)} for r in rows],
+                                  indent=1, default=str))
+    ok = digest == registered and not bad and not any(r["quality"] in ("FP", "FN") for r in rows)
+    print(f"\nWithheld validation holds: {ok}\n")
+    return ok
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--json", type=Path, default=None)
+    args = parser.parse_args()
+    results = [bf2_1(), bf2_2(), withheld(args.json)]
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
