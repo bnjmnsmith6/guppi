@@ -146,6 +146,9 @@ projection's buckets. Whether to persist them is a decision for B-F2-4.
 
 - **Unevaluable is explicit.** Missing, stale, invalid, temporally incompatible or ambiguous input gives UNEVALUABLE with a
   reason. It never gives a pass.
+- **Scope is explicit.** An expectation is applied to named resources. Every observation of its subject property for such a
+  resource, valid or not, gets exactly one assessment. Evidence about resources it is not applied to (including unregistered
+  devices, whose claims the kernel holds invalid) gets none, and stays the kernel's business.
 - **Assessments are about a sample, not about now.** An assessment covers its subject's event-time interval. Staleness is a
   property of using it for a present decision. An old CONSISTENT assessment says nothing about the current state.
 - **Freeze learning during unresolved anomalies.** No baseline learns in this slice. Any later learning engine must exclude
@@ -238,7 +241,165 @@ seeing them is listed with its reason.
 
 ## Results
 
-*(Filled in from the actual run; see below.)*
+**Reproduce everything:** `python3 tools/exp02_report.py` rebuilds every table below from the committed fixtures and exits 0
+only if B-F2-1, B-F2-2 and the withheld validation hold. `python3 -m pytest -q -p no:cacheprovider tests/expectations` runs
+the tests.
+
+### B-F2-1: the silent change is found, and nothing else is flagged
+
+| Fixture segment | PWR | Outcome | Samples |
+|---|---|---|---|
+| silent change | in range (the 7 idle samples) | **CONTRADICTED** | **7 of 7** |
+| control | in range | CONSISTENT | 24 |
+| control | in range | UNEVALUABLE (`input_invalid`: the kernel holds P, V and I invalid, `timestamp_ahead_of_receipt`, frames 22 and 25) | 10 |
+| silent change | out of range | UNEVALUABLE (`input_invalid`: PWR already invalid, `value_out_of_range`) | 23 |
+
+- **False positives: 0 of 34 controls.** 24 were evaluated and passed. 10 could not be evaluated. They are not counted as
+  passes, and the report says why.
+- **Kernel-independent cross-check.** The same relation, as plain arithmetic over the fixture's own columns, flags 30 of 30
+  silent-change samples and 0 of 34 controls. Wherever the engine could evaluate, it computed exactly the fixture's
+  `documented_meaning_w` and `apparent_power_va`.
+- **The 23 out-of-range samples** would also violate the relation. The kernel rejected them first, and the engine does not
+  re-judge evidence the kernel holds invalid.
+- **Extra controls.** All 88 firmware 1.x samples (25 W per count, both devices) are CONSISTENT. Three of them have
+  receipt-bounded event times and carry `event_time_bounded`. The smallest margin is 13.2 W.
+- **Each of the 7 contradictions** is a typed assessment. It records:
+  - the expectation id, version 1 and digest;
+  - all three inputs (P%, V, I) from one sample of one payload, each with raw seq, payload sha256, interpretation seq,
+    mapping id and revision, adapter sha256, interpreted and reported value and unit, event-time interval and receipt time;
+  - the nameplate context and its provenance;
+  - the six assumption codes;
+  - uncertainties `meaning_uncorroborated`, `internal_consistency_only`, `one_sided` and `context_assumed`;
+  - the five explanations it cannot tell apart;
+  - a negative margin;
+  - the evaluation time and `upto_seq`.
+- **Evidence is untouched.** The ledger, chain head, every projection, and every interpretation and observation row are
+  identical before and after evaluation.
+- **Standing.** P, V and I of each contradicted sample alike have standing CONTRADICTED. Nothing has standing CORROBORATED.
+
+### B-F2-2: one-sided knowledge
+
+After Milestone A's operator split (PWR is watts from frame 31), three synthetic frames re-send frames 30 to 32's readings with
+PWR silently in kW and the same FV marker.
+
+| | Value |
+|---|---|
+| kW samples | 15 (running 1779 to 1912 W true, read as 2 W; idle 40 to 44 W true, read as 0 W) |
+| Outcome | **CONSISTENT, 15 of 15**: the interpretation is wrong by orders of magnitude and passes |
+| Standing | **UNCORROBORATED, 15 of 15**, never CORROBORATED; `corroborates` false |
+| Uncertainties | `one_sided`, `internal_consistency_only`, `meaning_uncorroborated` |
+| Kernel projection of `power_w` | KNOWN 0 W, `meaning_uncorroborated`, **not actionable** |
+
+**Bitemporal.** At the knowledge time before the split, the same assessment ids as in a world that never split are reproduced
+(7 contradictions). After the split, the same bytes are judged by their new interpretation:
+- frames up to 19 are CONSISTENT (documented meaning);
+- frames 20 to 30 are UNEVALUABLE (PWR left unauthorised, `target_not_authorized`);
+- frames from 31 are CONSISTENT (watts).
+
+Nothing was edited, and the chain verifies.
+
+### Unevaluable is explicit (implementer's own cases)
+
+Each of the following gives UNEVALUABLE with its reason, never CONSISTENT. Each is a test in `test_expectation_engine.py`.
+
+| Case | Reason |
+|---|---|
+| A missing current | `input_missing` |
+| Current only in another sample of the payload | `input_not_co_sampled` |
+| Current only in a separate payload with an overlapping receipt-bounded interval | `input_not_co_sampled` |
+| Only older inputs available | `input_missing` |
+| A voltage out of range | `input_invalid` |
+| Two samples at the same instant | `input_ambiguous` |
+| No nameplate | `context_missing` |
+| A nameplate in kW, or a declared input in kV | `unit_mismatch` |
+
+Other engine properties:
+- The tolerance boundary is exact: 250 W against 225.0 V x 1.00 A + 25 W is CONSISTENT with margin 0. At 0.99 A it is
+  CONTRADICTED by 2.25 W.
+- Assessment ids are identical across separate worlds and after `rebuild_into` a fresh database.
+- Reopened without the CW-3 adapter, the kernel restores derivations unverified. The assessments keep their outcomes and add
+  `derivation_unverified`.
+
+### Withheld validation: first run
+
+**Pre-registration.**
+- **Authoring.** A separate agent authored 68 cases, with 168 PWR-bearing samples, blind to the implementation (see
+  `tests/fixtures/exp02_withheld/AUTHORING.md`).
+- **Hash first.** Their sha256 (`c23cc095...`) was committed in `9d78371` before any was run.
+- **Harness.** The harness (`tests/exp02_support.py`, `a44e699`) was committed before the cases existed.
+- **No tuning.** Nothing was changed after the run.
+
+**Contract conformance.** 167 of 168 samples received exactly the outcome and reasons the author had worked out by hand from
+the declaration. The one disagreement is explained below.
+
+**Detection against ground truth.** Rows are samples; "wrong" means some meaning (of PWR, current, voltage or the nameplate
+context) differs from what the mapping and context state.
+
+| Category | Rows | TP | FP | FP outside applicability | FN | FN unidentifiable by declaration | TN | Unevaluable (wrong / correct) |
+|---|---|---|---|---|---|---|---|---|
+| control | 20 | 0 | 0 | 0 | 0 | 0 | 20 | 0 / 0 |
+| near_limit_correct | 10 | 0 | 0 | 1 | 0 | 0 | 9 | 0 / 0 |
+| near_tolerance_violation | 18 | 7 | 0 | 2 | 0 | 4 | 4 | 1 / 0 |
+| missing | 8 | 0 | 0 | 0 | 0 | 0 | 2 | 0 / 6 |
+| stale | 17 | 0 | 0 | 0 | 0 | 0 | 11 | 1 / 5 |
+| delayed | 19 | 0 | 0 | 0 | 0 | 0 | 15 | 0 / 4 |
+| invalid | 29 | 0 | 0 | 0 | 0 | 0 | 4 | 8 / 11 (+6 with no assessment: quarantined frames, saturated PWR, IV-06) |
+| non_overlapping | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 0 / 7 |
+| correlated_same_device | 14 | 3 | 0 | 0 | 0 | 11 | 0 | 0 / 0 |
+| downward_drift | 14 | 0 | 0 | 0 | 0 | 14 | 0 | 0 / 0 |
+| context | 12 | 1 | 0 | 0 | 0 | 1 | 4 | 1 / 5 |
+| **all** | **168** | **11** | **0** | **3** | **0** | **30** | **69** | **11 / 38** |
+
+**Inside the declared applicability, the check produced 0 false positives and 0 false negatives it could see.** What it
+missed and what it falsely flagged was all declared in advance. Those cases are as important as the hits:
+
+- **3 false positives, all outside the declared error budget, on purpose:** NL-04, NT-04 and NT-07. These are correct
+  readings whose power measurement is 36 to 60 W high at a power factor near 1. This is exactly the declared limit of an
+  absolute 25 W allowance: the `error_budget` assumption does not hold.
+- **30 false negatives the declaration cannot see by construction:**
+  - downward drift: W to kW (B-F2-2 again), a gradual calibration drift of -2 % to -15 %, and kW read as %;
+  - common-mode faults that scale both sides: a current-sensor ratio error (x0.8, x1.25), current and PWR changing meaning
+    together, and the silent change masked by a simultaneous current change;
+  - a nameplate re-programmed *higher* on the device;
+  - PWR silently reporting *apparent* power. That is an upward change of meaning that sits exactly on the bound.
+- **Detection is not diagnosis, shown by the data:**
+  - **CX-03 is CONTRADICTED although PWR is right.** Only the current changed meaning. The assessment implicates all three
+    inputs and lists "current understated" among the explanations it cannot tell apart. A rule that blamed PWR would have
+    been wrong.
+  - **CX-05 is CONTRADICTED because the declared nameplate is wrong.** The device's nameplate was re-programmed lower, and
+    "the nameplate context too high" is listed.
+- **11 wrong samples were unevaluable.** Without valid co-sampled inputs nothing can be detected. ST-04 is the instructive
+  one: a silent-change sample arrives without current and voltage. Pairing it with the previous frame's values would have
+  "detected" the change. The engine refuses, by the declared alignment rule.
+
+**The one disagreement (IV-06):**
+- The author expected `input_invalid` for PWR from a device nobody registered.
+- The harness applies the expectation to the two registered compressors only, so no assessment exists.
+- Applied to that device's resource, the engine gives exactly `input_invalid` (`target_not_authorized`). A test checks this.
+
+It is a scope choice, now stated in the contract: **an assessment exists only for a resource an expectation is applied to.**
+Evidence about other resources stays the kernel's (invalid, or quarantined). The harness was not changed after the run.
+
+## What this slice does not show (limits)
+
+- **Same-device consistency is not corroboration.** Nothing here can establish that a meaning is right. B-F2-3 needs an
+  independent source and a two-sided relation.
+- **Upward changes that stay under `V x I` pass.** A device reporting apparent power instead of real power is the cleanest
+  example. So does anything that lowers the reading or scales both sides.
+- **The allowance is absolute.**
+  - It is right for this synthetic device's operating points.
+  - It is wrong where relative measurement error at a power factor near 1 can exceed 25 W. The withheld false positives
+    show this.
+  - A real deployment needs a declared accuracy class and a relative term. That would be a new expectation version.
+- **The nameplate is an operator-declared context.**
+  - The kernel keeps the device's own NP claim unauthorised.
+  - A silently changed NP can cause a contradiction or hide one; both happened in the withheld cases.
+- **Assessments are per sample and are not persisted.** No "when did it start" summary exists yet (B-F2-4). A contradiction
+  does not change the kernel's `actionable` flag. The silent-change samples are non-actionable only because Milestone A
+  marks PWR `requires_corroboration`. A field without that mark that is contradicted would still be actionable today
+  (B-F2-5).
+- **Scope.** The withheld cases were authored by another instance of the same model family, from the same declaration.
+  Blind authoring removes tuning to the data, but not shared blind spots in reading the contract.
 
 ## Central-change ledger (Experiment 02)
 
@@ -248,3 +409,60 @@ seeing them is listed with its reason.
 
 The kernel diff since the Milestone B baseline (`git diff 14955bf -- src/guppi/kernel`) is committed as
 `docs/experiments/02-kernel-diff-since-milestone-a.patch` and kept equal by a test. It is empty.
+
+## Repository maintenance: CI (not part of this experiment)
+
+The repository has **no GitHub Actions CI** (`.github/` does not exist), so every number here comes from local runs. I propose
+a separate, small maintenance PR, kept out of this experiment, adding `.github/workflows/tests.yml`. It would:
+- run on `ubuntu-latest` with Python 3.11;
+- use `actions/checkout` with `fetch-depth: 0`, because the kernel-diff tests compare against `2c65b46` and `14955bf` and
+  skip without history;
+- install `pytest` and `pyflakes`;
+- run `pyflakes src tests tools`, then `python3 -m pytest -q -p no:cacheprovider`.
+
+A manual mutation run (`tools/mutation_check.py`, about 20 minutes) could be a separate `workflow_dispatch` job.
+
+## Proposed next slices (not started)
+
+Smallest sequence to finish B-F2-3 to B-F2-6, then the broader contract. Each step stops for review.
+
+1. **B-F2-5 first: an actionability gate that can only remove.**
+   - A pure function outside the kernel over a projection and the assessments of the observations it rests on. It is not
+     actionable if any of them has standing CONTRADICTED, or carries `meaning_uncorroborated` without corroboration.
+   - A property test over every world here: no contradicted or uncorroborated interpretation is ever actionable.
+   - It comes before B-F2-3 because B-F2-3 adds the first path that could make something actionable. The gate must exist
+     before anything can pass through it.
+2. **B-F2-3: independent corroboration.**
+   - A second synthetic source (a revenue-grade meter, registered separately) for the same compressor.
+   - A declared **two-sided** cross-source relation, `pct x NP / 100 = meter_w +/- tolerance`, with its tolerance derived
+     from both resolutions.
+   - A new alignment rule, `within_window(max_skew)`, with the load-constancy assumption declared.
+   - Independence established from provenance: a different source registration and a different payload.
+   - Agreement gives CORROBORATED; disagreement gives CONTRADICTED, reported as a dispute.
+
+   **Decision needed:** whether CORROBORATED may lift the kernel's `meaning_uncorroborated` block.
+   - (a) Only through the B-F2-5 gate, outside the kernel. No central change.
+   - (b) Through a kernel change: corroboration records in the ledger.
+
+   I recommend (a), and would propose (b) separately only if (a) proves insufficient.
+3. **B-F2-4: change-point bracket and a proposed split.**
+   - Per (expectation, resource, mapping revision), order assessments by receipt time.
+   - Report the bracket: the last CONSISTENT and the first CONTRADICTED receipt.
+   - Emit a typed, unapplied *proposal* of the mapping split that Milestone A's operator applied by hand: the documented
+     meaning up to the bracket, PWR unauthorised inside it, and the gap left explicitly unknown.
+   - Test that applying the proposal by hand reproduces Milestone A's split, and that nothing applies it automatically.
+   - Decide here whether assessments must be persisted to survive mapping supersession, or whether `upto_seq` is enough.
+4. **B-F2-6** already exists (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`). This slice keeps it
+   green, with the fixture unchanged.
+5. **The broader contract, in order:**
+   - a **threshold** and a **deadline / missing-event** expectation: the first kinds that assess the *absence* of evidence;
+   - a **conflict** assessment that wraps the kernel's DISPUTED without re-deciding it;
+   - then the two statistical engines behind the same `Assessment` type:
+     - a robust **contextual baseline** (median and MAD per declared context, for example compressor state), with learning
+       frozen for any target that has a CONTRADICTED standing;
+     - a **change-point** engine (CUSUM, or a Bayesian online change point).
+
+   Both statistical engines would be judged on a labelled synthetic anomaly suite, reporting confusion statistics (the
+   research gate M1 asks for at least 27 of 30). Whether to depend on `ruptures` or PyOD, or stay standard-library-only, is
+   your call. I would start standard-library-only.
+
