@@ -1,0 +1,1720 @@
+[
+ {
+  "n": 1,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:09:07Z",
+  "compressor_starts_total": 5178,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:01:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1877,
+    "compressor_current_a": 9.23,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 71.3,
+    "suction_line_temp_c": 13.7
+   },
+   {
+    "t_utc": "2026-10-01T18:03:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1894,
+    "compressor_current_a": 9.21,
+    "line_voltage_v": 239.3,
+    "discharge_line_temp_c": 72.1,
+    "suction_line_temp_c": 13.9
+   },
+   {
+    "t_utc": "2026-10-01T18:05:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1883,
+    "compressor_current_a": 9.2,
+    "line_voltage_v": 239.4,
+    "discharge_line_temp_c": 72.6,
+    "suction_line_temp_c": 13.1
+   },
+   {
+    "t_utc": "2026-10-01T18:07:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1882,
+    "compressor_current_a": 9.21,
+    "line_voltage_v": 238.6,
+    "discharge_line_temp_c": 73.0,
+    "suction_line_temp_c": 13.3
+   },
+   {
+    "t_utc": "2026-10-01T18:09:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1894,
+    "compressor_current_a": 9.22,
+    "line_voltage_v": 238.9,
+    "discharge_line_temp_c": 73.0,
+    "suction_line_temp_c": 13.2
+   }
+  ]
+ },
+ {
+  "n": 2,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:14:15Z",
+  "compressor_starts_total": 2210,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:02:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2921,
+    "compressor_current_a": 14.02,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 70.9,
+    "suction_line_temp_c": 13.4
+   },
+   {
+    "t_utc": "2026-10-01T18:05:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2959,
+    "compressor_current_a": 14.13,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 73.7,
+    "suction_line_temp_c": 12.5
+   },
+   {
+    "t_utc": "2026-10-01T18:08:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2998,
+    "compressor_current_a": 14.27,
+    "line_voltage_v": 240.3,
+    "discharge_line_temp_c": 76.3,
+    "suction_line_temp_c": 11.8
+   },
+   {
+    "t_utc": "2026-10-01T18:11:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2996,
+    "compressor_current_a": 14.24,
+    "line_voltage_v": 239.8,
+    "discharge_line_temp_c": 76.7,
+    "suction_line_temp_c": 12.2
+   },
+   {
+    "t_utc": "2026-10-01T18:14:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2969,
+    "compressor_current_a": 14.3,
+    "line_voltage_v": 239.6,
+    "discharge_line_temp_c": 76.8,
+    "suction_line_temp_c": 12.1
+   }
+  ]
+ },
+ {
+  "n": 3,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:19:01Z",
+  "compressor_starts_total": 5178,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:11:01Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1871,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 72.9,
+    "suction_line_temp_c": 13.9
+   },
+   {
+    "t_utc": "2026-10-01T18:13:01Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1908,
+    "compressor_current_a": 9.29,
+    "line_voltage_v": 237.8,
+    "discharge_line_temp_c": 73.7,
+    "suction_line_temp_c": 13.0
+   },
+   {
+    "t_utc": "2026-10-01T18:15:01Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 44,
+    "compressor_current_a": 0.19,
+    "line_voltage_v": 239.0,
+    "discharge_line_temp_c": 70.6,
+    "suction_line_temp_c": 15.4
+   },
+   {
+    "t_utc": "2026-10-01T18:17:01Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 39,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 239.2,
+    "discharge_line_temp_c": 63.3,
+    "suction_line_temp_c": 18.9
+   },
+   {
+    "t_utc": "2026-10-01T18:19:01Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 39,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 239.0,
+    "discharge_line_temp_c": 58.5,
+    "suction_line_temp_c": 21.4
+   }
+  ]
+ },
+ {
+  "n": 4,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:29:08Z",
+  "compressor_starts_total": 5179,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:21:08Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 36,
+    "compressor_current_a": 0.15,
+    "line_voltage_v": 239.0,
+    "discharge_line_temp_c": 53.7,
+    "suction_line_temp_c": 23.2
+   },
+   {
+    "t_utc": "2026-10-01T18:23:08Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 34,
+    "compressor_current_a": 0.14,
+    "line_voltage_v": 239.4,
+    "discharge_line_temp_c": 51.0,
+    "suction_line_temp_c": 24.1
+   },
+   {
+    "t_utc": "2026-10-01T18:25:08Z",
+    "compressor_state": "starting",
+    "compressor_power_w": 2252,
+    "compressor_current_a": 12.62,
+    "line_voltage_v": 238.0,
+    "discharge_line_temp_c": 48.2,
+    "suction_line_temp_c": 25.6
+   },
+   {
+    "t_utc": "2026-10-01T18:27:08Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1806,
+    "compressor_current_a": 8.88,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 55.0,
+    "suction_line_temp_c": 21.0
+   },
+   {
+    "t_utc": "2026-10-01T18:29:08Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1840,
+    "compressor_current_a": 9.0,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 59.5,
+    "suction_line_temp_c": 17.7
+   }
+  ]
+ },
+ {
+  "n": 5,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:29:16Z",
+  "compressor_starts_total": 2210,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:17:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 3006,
+    "compressor_current_a": 14.31,
+    "line_voltage_v": 240.1,
+    "discharge_line_temp_c": 77.8,
+    "suction_line_temp_c": 11.8
+   },
+   {
+    "t_utc": "2026-10-01T18:20:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2983,
+    "compressor_current_a": 14.28,
+    "line_voltage_v": 240.1,
+    "discharge_line_temp_c": 78.2,
+    "suction_line_temp_c": 12.1
+   },
+   {
+    "t_utc": "2026-10-01T18:23:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 62,
+    "compressor_current_a": 0.26,
+    "line_voltage_v": 242.5,
+    "discharge_line_temp_c": 71.2,
+    "suction_line_temp_c": 14.8
+   },
+   {
+    "t_utc": "2026-10-01T18:26:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 59,
+    "compressor_current_a": 0.24,
+    "line_voltage_v": 242.5,
+    "discharge_line_temp_c": 62.6,
+    "suction_line_temp_c": 18.6
+   },
+   {
+    "t_utc": "2026-10-01T18:29:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 60,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 242.8,
+    "discharge_line_temp_c": 54.8,
+    "suction_line_temp_c": 21.7
+   }
+  ]
+ },
+ {
+  "n": 6,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T18:39:07Z",
+  "compressor_starts_total": 5179,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:31:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1835,
+    "compressor_current_a": 8.97,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 62.7,
+    "suction_line_temp_c": 15.8
+   },
+   {
+    "t_utc": "2026-10-01T18:33:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1844,
+    "compressor_current_a": 9.03,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 65.7,
+    "suction_line_temp_c": 14.9
+   },
+   {
+    "t_utc": "2026-10-01T18:35:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.07,
+    "line_voltage_v": 239.1,
+    "discharge_line_temp_c": 68.3,
+    "suction_line_temp_c": 14.4
+   },
+   {
+    "t_utc": "2026-10-01T18:37:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.09,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 70.1,
+    "suction_line_temp_c": 14.1
+   },
+   {
+    "t_utc": "2026-10-01T18:39:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1877,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 238.5,
+    "discharge_line_temp_c": 70.3,
+    "suction_line_temp_c": 13.8
+   }
+  ]
+ },
+ {
+  "n": 7,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T18:39:07Z",
+  "compressor_starts_total": 5179,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:31:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1835,
+    "compressor_current_a": 8.97,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 62.7,
+    "suction_line_temp_c": 15.8
+   },
+   {
+    "t_utc": "2026-10-01T18:33:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1844,
+    "compressor_current_a": 9.03,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 65.7,
+    "suction_line_temp_c": 14.9
+   },
+   {
+    "t_utc": "2026-10-01T18:35:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.07,
+    "line_voltage_v": 239.1,
+    "discharge_line_temp_c": 68.3,
+    "suction_line_temp_c": 14.4
+   },
+   {
+    "t_utc": "2026-10-01T18:37:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.09,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 70.1,
+    "suction_line_temp_c": 14.1
+   },
+   {
+    "t_utc": "2026-10-01T18:39:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1877,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 238.5,
+    "discharge_line_temp_c": 70.3,
+    "suction_line_temp_c": 13.8
+   }
+  ]
+ },
+ {
+  "n": 8,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T18:44:15Z",
+  "compressor_starts_total": 2211,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:32:15Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 61,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 242.3,
+    "discharge_line_temp_c": 48.6,
+    "suction_line_temp_c": 23.0
+   },
+   {
+    "t_utc": "2026-10-01T18:35:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2846,
+    "compressor_current_a": 13.57,
+    "line_voltage_v": 240.0,
+    "discharge_line_temp_c": 55.5,
+    "suction_line_temp_c": 19.1
+   },
+   {
+    "t_utc": "2026-10-01T18:38:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2878,
+    "compressor_current_a": 13.79,
+    "line_voltage_v": 240.0,
+    "discharge_line_temp_c": 64.1,
+    "suction_line_temp_c": 15.7
+   },
+   {
+    "t_utc": "2026-10-01T18:41:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2912,
+    "compressor_current_a": 13.98,
+    "line_voltage_v": 239.9,
+    "discharge_line_temp_c": 69.4,
+    "suction_line_temp_c": 13.8
+   },
+   {
+    "t_utc": "2026-10-01T18:44:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2941,
+    "compressor_current_a": 14.06,
+    "line_voltage_v": 239.8,
+    "discharge_line_temp_c": 71.9,
+    "suction_line_temp_c": 12.4
+   }
+  ]
+ },
+ {
+  "n": 9,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:49:02Z",
+  "compressor_starts_total": 5179,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:41:02Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1901,
+    "compressor_current_a": 9.21,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 71.1,
+    "suction_line_temp_c": 13.8
+   },
+   {
+    "t_utc": "2026-10-01T18:43:02Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1898,
+    "compressor_current_a": 9.22,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 72.3,
+    "suction_line_temp_c": 13.6
+   },
+   {
+    "t_utc": "2026-10-01T18:45:02Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1855,
+    "compressor_current_a": 9.18,
+    "line_voltage_v": 237.4,
+    "discharge_line_temp_c": 72.5,
+    "suction_line_temp_c": 13.9
+   },
+   {
+    "t_utc": "2026-10-01T18:47:02Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1861,
+    "compressor_current_a": 9.19,
+    "line_voltage_v": 237.2,
+    "discharge_line_temp_c": 72.3,
+    "suction_line_temp_c": 13.0
+   },
+   {
+    "t_utc": "2026-10-01T18:49:02Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 39,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 66.8,
+    "suction_line_temp_c": 16.9
+   }
+  ]
+ },
+ {
+  "n": 10,
+  "device_id": "7C41D9",
+  "intelligible": false,
+  "independently_measured": false,
+  "measurement_instant_utc": null,
+  "compressor_starts_total": null,
+  "samples": []
+ },
+ {
+  "n": 11,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T18:59:16Z",
+  "compressor_starts_total": 2211,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T18:47:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2979,
+    "compressor_current_a": 14.16,
+    "line_voltage_v": 239.9,
+    "discharge_line_temp_c": 75.0,
+    "suction_line_temp_c": 12.3
+   },
+   {
+    "t_utc": "2026-10-01T18:50:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2981,
+    "compressor_current_a": 14.15,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 75.9,
+    "suction_line_temp_c": 12.1
+   },
+   {
+    "t_utc": "2026-10-01T18:53:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2999,
+    "compressor_current_a": 14.26,
+    "line_voltage_v": 241.2,
+    "discharge_line_temp_c": 77.0,
+    "suction_line_temp_c": 12.5
+   },
+   {
+    "t_utc": "2026-10-01T18:56:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 3002,
+    "compressor_current_a": 14.29,
+    "line_voltage_v": 241.3,
+    "discharge_line_temp_c": 78.0,
+    "suction_line_temp_c": 11.9
+   },
+   {
+    "t_utc": "2026-10-01T18:59:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 65,
+    "compressor_current_a": 0.27,
+    "line_voltage_v": 242.8,
+    "discharge_line_temp_c": 72.1,
+    "suction_line_temp_c": 14.6
+   }
+  ]
+ },
+ {
+  "n": 12,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T19:09:03Z",
+  "compressor_starts_total": 5180,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:01:03Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1817,
+    "compressor_current_a": 8.89,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 57.8,
+    "suction_line_temp_c": 18.2
+   },
+   {
+    "t_utc": "2026-10-01T19:03:03Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1816,
+    "compressor_current_a": 8.92,
+    "line_voltage_v": 239.5,
+    "discharge_line_temp_c": 62.4,
+    "suction_line_temp_c": 16.6
+   },
+   {
+    "t_utc": "2026-10-01T19:05:03Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1872,
+    "compressor_current_a": 9.09,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 65.4,
+    "suction_line_temp_c": 15.3
+   },
+   {
+    "t_utc": "2026-10-01T19:07:03Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1876,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 238.8,
+    "discharge_line_temp_c": 67.1,
+    "suction_line_temp_c": 14.9
+   },
+   {
+    "t_utc": "2026-10-01T19:09:03Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1847,
+    "compressor_current_a": 9.1,
+    "line_voltage_v": 238.9,
+    "discharge_line_temp_c": 68.5,
+    "suction_line_temp_c": 13.9
+   }
+  ]
+ },
+ {
+  "n": 13,
+  "device_id": "2E90B4",
+  "intelligible": false,
+  "independently_measured": false,
+  "measurement_instant_utc": null,
+  "compressor_starts_total": null,
+  "samples": []
+ },
+ {
+  "n": 14,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:19:07Z",
+  "compressor_starts_total": 5180,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:11:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1876,
+    "compressor_current_a": 9.16,
+    "line_voltage_v": 238.5,
+    "discharge_line_temp_c": 69.7,
+    "suction_line_temp_c": 14.2
+   },
+   {
+    "t_utc": "2026-10-01T19:13:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1896,
+    "compressor_current_a": 9.21,
+    "line_voltage_v": 238.4,
+    "discharge_line_temp_c": 70.6,
+    "suction_line_temp_c": 14.0
+   },
+   {
+    "t_utc": "2026-10-01T19:15:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1864,
+    "compressor_current_a": 9.18,
+    "line_voltage_v": 237.9,
+    "discharge_line_temp_c": 71.5,
+    "suction_line_temp_c": 13.1
+   },
+   {
+    "t_utc": "2026-10-01T19:17:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1892,
+    "compressor_current_a": 9.28,
+    "line_voltage_v": 237.8,
+    "discharge_line_temp_c": 72.7,
+    "suction_line_temp_c": 13.4
+   },
+   {
+    "t_utc": "2026-10-01T19:19:07Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1891,
+    "compressor_current_a": 9.25,
+    "line_voltage_v": 237.5,
+    "discharge_line_temp_c": 73.0,
+    "suction_line_temp_c": 13.6
+   }
+  ]
+ },
+ {
+  "n": 15,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": null,
+  "compressor_starts_total": null,
+  "samples": [],
+  "nameplate_input_power_w": 2500
+ },
+ {
+  "n": 16,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:29:16Z",
+  "compressor_starts_total": 2212,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:17:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2903,
+    "compressor_current_a": 13.96,
+    "line_voltage_v": 239.8,
+    "discharge_line_temp_c": 68.5,
+    "suction_line_temp_c": 13.5
+   },
+   {
+    "t_utc": "2026-10-01T19:20:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2941,
+    "compressor_current_a": 14.08,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 72.2,
+    "suction_line_temp_c": 13.0
+   },
+   {
+    "t_utc": "2026-10-01T19:23:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2964,
+    "compressor_current_a": 14.15,
+    "line_voltage_v": 240.9,
+    "discharge_line_temp_c": 74.8,
+    "suction_line_temp_c": 12.4
+   },
+   {
+    "t_utc": "2026-10-01T19:26:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2997,
+    "compressor_current_a": 14.17,
+    "line_voltage_v": 241.5,
+    "discharge_line_temp_c": 76.1,
+    "suction_line_temp_c": 12.1
+   },
+   {
+    "t_utc": "2026-10-01T19:29:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 3050,
+    "compressor_current_a": 14.4,
+    "line_voltage_v": 241.2,
+    "discharge_line_temp_c": 77.6,
+    "suction_line_temp_c": 12.2
+   }
+  ]
+ },
+ {
+  "n": 17,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:37:45Z",
+  "compressor_starts_total": 5181,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:31:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 41,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 48.6,
+    "suction_line_temp_c": 25.7
+   },
+   {
+    "t_utc": "2026-10-01T19:33:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1758,
+    "compressor_current_a": 8.63,
+    "line_voltage_v": 239.1,
+    "discharge_line_temp_c": 47.4,
+    "suction_line_temp_c": 26.1
+   },
+   {
+    "t_utc": "2026-10-01T19:35:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1829,
+    "compressor_current_a": 8.89,
+    "line_voltage_v": 238.9,
+    "discharge_line_temp_c": 54.4,
+    "suction_line_temp_c": 21.1
+   },
+   {
+    "t_utc": "2026-10-01T19:37:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1825,
+    "compressor_current_a": 8.94,
+    "line_voltage_v": 238.5,
+    "discharge_line_temp_c": 58.8,
+    "suction_line_temp_c": 17.7
+   }
+  ]
+ },
+ {
+  "n": 18,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:44:15Z",
+  "compressor_starts_total": 2212,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:32:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 3022,
+    "compressor_current_a": 14.25,
+    "line_voltage_v": 241.1,
+    "discharge_line_temp_c": 78.5,
+    "suction_line_temp_c": 11.6
+   },
+   {
+    "t_utc": "2026-10-01T19:35:15Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 58,
+    "compressor_current_a": 0.24,
+    "line_voltage_v": 242.2,
+    "discharge_line_temp_c": 73.9,
+    "suction_line_temp_c": 13.4
+   },
+   {
+    "t_utc": "2026-10-01T19:38:15Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 60,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 241.5,
+    "discharge_line_temp_c": 63.4,
+    "suction_line_temp_c": 17.4
+   },
+   {
+    "t_utc": "2026-10-01T19:41:15Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 61,
+    "compressor_current_a": 0.26,
+    "line_voltage_v": 241.2,
+    "discharge_line_temp_c": 55.2,
+    "suction_line_temp_c": 20.7
+   },
+   {
+    "t_utc": "2026-10-01T19:44:15Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 57,
+    "compressor_current_a": 0.24,
+    "line_voltage_v": 241.2,
+    "discharge_line_temp_c": 49.5,
+    "suction_line_temp_c": 23.1
+   }
+  ]
+ },
+ {
+  "n": 19,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T19:47:45Z",
+  "compressor_starts_total": 5181,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:39:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1832,
+    "compressor_current_a": 8.91,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 62.6,
+    "suction_line_temp_c": 16.3
+   },
+   {
+    "t_utc": "2026-10-01T19:41:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1867,
+    "compressor_current_a": 9.12,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 66.4,
+    "suction_line_temp_c": 14.7
+   },
+   {
+    "t_utc": "2026-10-01T19:43:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1852,
+    "compressor_current_a": 9.1,
+    "line_voltage_v": 238.0,
+    "discharge_line_temp_c": 68.0,
+    "suction_line_temp_c": 14.1
+   },
+   {
+    "t_utc": "2026-10-01T19:45:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.2,
+    "line_voltage_v": 237.5,
+    "discharge_line_temp_c": 69.4,
+    "suction_line_temp_c": 14.5
+   },
+   {
+    "t_utc": "2026-10-01T19:47:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1873,
+    "compressor_current_a": 9.16,
+    "line_voltage_v": 237.7,
+    "discharge_line_temp_c": 70.7,
+    "suction_line_temp_c": 13.9
+   }
+  ]
+ },
+ {
+  "n": 20,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:57:41Z",
+  "compressor_starts_total": 5181,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:49:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1860,
+    "compressor_current_a": 9.12,
+    "line_voltage_v": 237.4,
+    "discharge_line_temp_c": 70.9,
+    "suction_line_temp_c": 13.7
+   },
+   {
+    "t_utc": "2026-10-01T19:51:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1886,
+    "compressor_current_a": 9.29,
+    "line_voltage_v": 237.5,
+    "discharge_line_temp_c": 71.5,
+    "suction_line_temp_c": 14.6
+   },
+   {
+    "t_utc": "2026-10-01T19:53:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1845,
+    "compressor_current_a": 9.13,
+    "line_voltage_v": 237.4,
+    "discharge_line_temp_c": 72.0,
+    "suction_line_temp_c": 13.7
+   },
+   {
+    "t_utc": "2026-10-01T19:55:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 41,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 239.4,
+    "discharge_line_temp_c": 69.8,
+    "suction_line_temp_c": 14.8
+   },
+   {
+    "t_utc": "2026-10-01T19:57:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 36,
+    "compressor_current_a": 0.15,
+    "line_voltage_v": 239.8,
+    "discharge_line_temp_c": 64.1,
+    "suction_line_temp_c": 18.3
+   }
+  ]
+ },
+ {
+  "n": 21,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T19:59:16Z",
+  "compressor_starts_total": 2213,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:47:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2857,
+    "compressor_current_a": 13.62,
+    "line_voltage_v": 240.0,
+    "discharge_line_temp_c": 59.2,
+    "suction_line_temp_c": 17.9
+   },
+   {
+    "t_utc": "2026-10-01T19:50:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2900,
+    "compressor_current_a": 13.88,
+    "line_voltage_v": 238.4,
+    "discharge_line_temp_c": 66.3,
+    "suction_line_temp_c": 14.4
+   },
+   {
+    "t_utc": "2026-10-01T19:53:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2930,
+    "compressor_current_a": 15.17,
+    "line_voltage_v": 221.9,
+    "discharge_line_temp_c": 69.9,
+    "suction_line_temp_c": 13.2
+   },
+   {
+    "t_utc": "2026-10-01T19:56:16Z",
+    "compressor_state": "fault",
+    "compressor_power_w": 52,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 204.5,
+    "discharge_line_temp_c": 71.6,
+    "suction_line_temp_c": 14.1,
+    "alarm": "low_line_voltage"
+   },
+   {
+    "t_utc": "2026-10-01T19:59:16Z",
+    "compressor_state": "fault",
+    "compressor_power_w": 50,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 200.1,
+    "discharge_line_temp_c": 61.6,
+    "suction_line_temp_c": 17.6,
+    "alarm": "low_line_voltage"
+   }
+  ]
+ },
+ {
+  "n": 22,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:07:45Z",
+  "compressor_starts_total": 5182,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T19:59:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 38,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 239.8,
+    "discharge_line_temp_c": 57.8,
+    "suction_line_temp_c": 21.0
+   },
+   {
+    "t_utc": "2026-10-01T20:01:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 39,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 240.4,
+    "discharge_line_temp_c": 54.9,
+    "suction_line_temp_c": 22.7
+   },
+   {
+    "t_utc": "2026-10-01T20:03:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 37,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 240.4,
+    "discharge_line_temp_c": 49.9,
+    "suction_line_temp_c": 24.1
+   },
+   {
+    "t_utc": "2026-10-01T20:05:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 41,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 240.3,
+    "discharge_line_temp_c": 48.0,
+    "suction_line_temp_c": 25.3
+   },
+   {
+    "t_utc": "2026-10-01T20:07:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1777,
+    "compressor_current_a": 8.73,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 46.4,
+    "suction_line_temp_c": 25.3
+   }
+  ]
+ },
+ {
+  "n": 23,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": null,
+  "compressor_starts_total": null,
+  "samples": [],
+  "nameplate_input_power_w": null
+ },
+ {
+  "n": 24,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:17:15Z",
+  "compressor_starts_total": 2214,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:11:15Z",
+    "compressor_state": "lockout",
+    "compressor_power_w": 60,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 240.8,
+    "discharge_line_temp_c": 41.0,
+    "suction_line_temp_c": 25.8
+   },
+   {
+    "t_utc": "2026-10-01T20:14:15Z",
+    "compressor_state": "lockout",
+    "compressor_power_w": 59,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 241.3,
+    "discharge_line_temp_c": 39.4,
+    "suction_line_temp_c": 26.3
+   },
+   {
+    "t_utc": "2026-10-01T20:17:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2757,
+    "compressor_current_a": 13.17,
+    "line_voltage_v": 239.5,
+    "discharge_line_temp_c": 45.2,
+    "suction_line_temp_c": 23.2
+   }
+  ]
+ },
+ {
+  "n": 25,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:17:41Z",
+  "compressor_starts_total": 5182,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:09:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1819,
+    "compressor_current_a": 8.9,
+    "line_voltage_v": 239.0,
+    "discharge_line_temp_c": 53.9,
+    "suction_line_temp_c": 20.9
+   },
+   {
+    "t_utc": "2026-10-01T20:11:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1836,
+    "compressor_current_a": 8.97,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 58.7,
+    "suction_line_temp_c": 18.0
+   },
+   {
+    "t_utc": "2026-10-01T20:13:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1820,
+    "compressor_current_a": 8.97,
+    "line_voltage_v": 237.8,
+    "discharge_line_temp_c": 62.6,
+    "suction_line_temp_c": 16.7
+   },
+   {
+    "t_utc": "2026-10-01T20:15:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1848,
+    "compressor_current_a": 9.1,
+    "line_voltage_v": 237.6,
+    "discharge_line_temp_c": 64.8,
+    "suction_line_temp_c": 15.1
+   },
+   {
+    "t_utc": "2026-10-01T20:17:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1854,
+    "compressor_current_a": 9.11,
+    "line_voltage_v": 237.6,
+    "discharge_line_temp_c": 67.1,
+    "suction_line_temp_c": 14.1
+   }
+  ]
+ },
+ {
+  "n": 26,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:27:45Z",
+  "compressor_starts_total": 5182,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:19:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1844,
+    "compressor_current_a": 9.1,
+    "line_voltage_v": 237.7,
+    "discharge_line_temp_c": 69.5,
+    "suction_line_temp_c": 14.3
+   },
+   {
+    "t_utc": "2026-10-01T20:21:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1866,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 237.1,
+    "discharge_line_temp_c": 70.8,
+    "suction_line_temp_c": 13.9
+   },
+   {
+    "t_utc": "2026-10-01T20:23:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1885,
+    "compressor_current_a": 9.24,
+    "line_voltage_v": 237.4,
+    "discharge_line_temp_c": 71.3,
+    "suction_line_temp_c": 14.0
+   },
+   {
+    "t_utc": "2026-10-01T20:25:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1843,
+    "compressor_current_a": 9.13,
+    "line_voltage_v": 237.9,
+    "discharge_line_temp_c": 72.0,
+    "suction_line_temp_c": 13.4
+   },
+   {
+    "t_utc": "2026-10-01T20:27:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1881,
+    "compressor_current_a": 9.23,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 72.6,
+    "suction_line_temp_c": 13.8
+   }
+  ]
+ },
+ {
+  "n": 27,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T20:32:15Z",
+  "compressor_starts_total": 2214,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:20:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2839,
+    "compressor_current_a": 13.57,
+    "line_voltage_v": 240.2,
+    "discharge_line_temp_c": 56.7,
+    "suction_line_temp_c": 17.1
+   },
+   {
+    "t_utc": "2026-10-01T20:23:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2897,
+    "compressor_current_a": 13.8,
+    "line_voltage_v": 240.6,
+    "discharge_line_temp_c": 65.3,
+    "suction_line_temp_c": 13.9
+   },
+   {
+    "t_utc": "2026-10-01T20:26:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2972,
+    "compressor_current_a": 14.06,
+    "line_voltage_v": 241.4,
+    "discharge_line_temp_c": 69.8,
+    "suction_line_temp_c": 12.6
+   },
+   {
+    "t_utc": "2026-10-01T20:29:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2946,
+    "compressor_current_a": 14.12,
+    "line_voltage_v": 241.4,
+    "discharge_line_temp_c": 72.9,
+    "suction_line_temp_c": 12.6
+   },
+   {
+    "t_utc": "2026-10-01T20:32:15Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2958,
+    "compressor_current_a": 14.2,
+    "line_voltage_v": 241.3,
+    "discharge_line_temp_c": 75.0,
+    "suction_line_temp_c": 12.0
+   }
+  ]
+ },
+ {
+  "n": 28,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:37:41Z",
+  "compressor_starts_total": 5182,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:29:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1898,
+    "compressor_current_a": 9.25,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 72.7,
+    "suction_line_temp_c": 13.5
+   },
+   {
+    "t_utc": "2026-10-01T20:31:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 45,
+    "compressor_current_a": 0.19,
+    "line_voltage_v": 240.3,
+    "discharge_line_temp_c": 67.8,
+    "suction_line_temp_c": 16.4
+   },
+   {
+    "t_utc": "2026-10-01T20:33:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 43,
+    "compressor_current_a": 0.18,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 62.4,
+    "suction_line_temp_c": 18.9
+   },
+   {
+    "t_utc": "2026-10-01T20:35:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 37,
+    "compressor_current_a": 0.16,
+    "line_voltage_v": 240.3,
+    "discharge_line_temp_c": 57.1,
+    "suction_line_temp_c": 21.4
+   },
+   {
+    "t_utc": "2026-10-01T20:37:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 43,
+    "compressor_current_a": 0.18,
+    "line_voltage_v": 240.0,
+    "discharge_line_temp_c": 53.5,
+    "suction_line_temp_c": 23.2
+   }
+  ]
+ },
+ {
+  "n": 29,
+  "device_id": "2E90B4",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:47:16Z",
+  "compressor_starts_total": 2214,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:35:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2967,
+    "compressor_current_a": 14.21,
+    "line_voltage_v": 240.4,
+    "discharge_line_temp_c": 76.6,
+    "suction_line_temp_c": 11.8
+   },
+   {
+    "t_utc": "2026-10-01T20:38:16Z",
+    "compressor_state": "running",
+    "compressor_power_w": 2996,
+    "compressor_current_a": 14.33,
+    "line_voltage_v": 239.5,
+    "discharge_line_temp_c": 77.5,
+    "suction_line_temp_c": 12.2
+   },
+   {
+    "t_utc": "2026-10-01T20:41:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 61,
+    "compressor_current_a": 0.26,
+    "line_voltage_v": 240.7,
+    "discharge_line_temp_c": 75.9,
+    "suction_line_temp_c": 12.9
+   },
+   {
+    "t_utc": "2026-10-01T20:44:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 62,
+    "compressor_current_a": 0.26,
+    "line_voltage_v": 241.2,
+    "discharge_line_temp_c": 65.6,
+    "suction_line_temp_c": 17.2
+   },
+   {
+    "t_utc": "2026-10-01T20:47:16Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 60,
+    "compressor_current_a": 0.25,
+    "line_voltage_v": 241.5,
+    "discharge_line_temp_c": 56.8,
+    "suction_line_temp_c": 20.3
+   }
+  ]
+ },
+ {
+  "n": 30,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T20:47:45Z",
+  "compressor_starts_total": 5183,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:39:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 41,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 49.3,
+    "suction_line_temp_c": 24.9
+   },
+   {
+    "t_utc": "2026-10-01T20:41:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1779,
+    "compressor_current_a": 8.68,
+    "line_voltage_v": 238.7,
+    "discharge_line_temp_c": 50.6,
+    "suction_line_temp_c": 23.1
+   },
+   {
+    "t_utc": "2026-10-01T20:43:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1813,
+    "compressor_current_a": 8.87,
+    "line_voltage_v": 238.1,
+    "discharge_line_temp_c": 56.2,
+    "suction_line_temp_c": 18.9
+   },
+   {
+    "t_utc": "2026-10-01T20:45:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1809,
+    "compressor_current_a": 8.92,
+    "line_voltage_v": 237.2,
+    "discharge_line_temp_c": 60.3,
+    "suction_line_temp_c": 17.5
+   },
+   {
+    "t_utc": "2026-10-01T20:47:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1830,
+    "compressor_current_a": 8.93,
+    "line_voltage_v": 237.3,
+    "discharge_line_temp_c": 64.1,
+    "suction_line_temp_c": 15.7
+   }
+  ]
+ },
+ {
+  "n": 31,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": true,
+  "measurement_instant_utc": "2026-10-01T20:57:41Z",
+  "compressor_starts_total": 5183,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:49:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1844,
+    "compressor_current_a": 9.08,
+    "line_voltage_v": 237.1,
+    "discharge_line_temp_c": 67.0,
+    "suction_line_temp_c": 15.0
+   },
+   {
+    "t_utc": "2026-10-01T20:51:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1851,
+    "compressor_current_a": 9.04,
+    "line_voltage_v": 237.8,
+    "discharge_line_temp_c": 67.8,
+    "suction_line_temp_c": 14.2
+   },
+   {
+    "t_utc": "2026-10-01T20:53:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1850,
+    "compressor_current_a": 9.07,
+    "line_voltage_v": 237.9,
+    "discharge_line_temp_c": 69.8,
+    "suction_line_temp_c": 14.2
+   },
+   {
+    "t_utc": "2026-10-01T20:55:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1895,
+    "compressor_current_a": 9.25,
+    "line_voltage_v": 238.4,
+    "discharge_line_temp_c": 71.3,
+    "suction_line_temp_c": 13.8
+   },
+   {
+    "t_utc": "2026-10-01T20:57:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1878,
+    "compressor_current_a": 9.2,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 71.6,
+    "suction_line_temp_c": 13.5
+   }
+  ]
+ },
+ {
+  "n": 32,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T21:07:45Z",
+  "compressor_starts_total": 5183,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T20:59:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1908,
+    "compressor_current_a": 9.31,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 72.8,
+    "suction_line_temp_c": 13.8
+   },
+   {
+    "t_utc": "2026-10-01T21:01:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1912,
+    "compressor_current_a": 9.21,
+    "line_voltage_v": 239.3,
+    "discharge_line_temp_c": 73.1,
+    "suction_line_temp_c": 13.1
+   },
+   {
+    "t_utc": "2026-10-01T21:03:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 44,
+    "compressor_current_a": 0.18,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 72.9,
+    "suction_line_temp_c": 13.7
+   },
+   {
+    "t_utc": "2026-10-01T21:05:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 40,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 240.5,
+    "discharge_line_temp_c": 66.3,
+    "suction_line_temp_c": 17.3
+   },
+   {
+    "t_utc": "2026-10-01T21:07:45Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 42,
+    "compressor_current_a": 0.18,
+    "line_voltage_v": 240.2,
+    "discharge_line_temp_c": 59.8,
+    "suction_line_temp_c": 20.0
+   }
+  ]
+ },
+ {
+  "n": 33,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T21:17:41Z",
+  "compressor_starts_total": 5184,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T21:09:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 46,
+    "compressor_current_a": 0.19,
+    "line_voltage_v": 240.1,
+    "discharge_line_temp_c": 55.0,
+    "suction_line_temp_c": 22.1
+   },
+   {
+    "t_utc": "2026-10-01T21:11:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 40,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 239.9,
+    "discharge_line_temp_c": 51.9,
+    "suction_line_temp_c": 23.6
+   },
+   {
+    "t_utc": "2026-10-01T21:13:41Z",
+    "compressor_state": "idle",
+    "compressor_power_w": 40,
+    "compressor_current_a": 0.17,
+    "line_voltage_v": 239.9,
+    "discharge_line_temp_c": 49.1,
+    "suction_line_temp_c": 24.6
+   },
+   {
+    "t_utc": "2026-10-01T21:15:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1786,
+    "compressor_current_a": 8.77,
+    "line_voltage_v": 237.7,
+    "discharge_line_temp_c": 53.3,
+    "suction_line_temp_c": 21.9
+   },
+   {
+    "t_utc": "2026-10-01T21:17:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1793,
+    "compressor_current_a": 8.81,
+    "line_voltage_v": 237.8,
+    "discharge_line_temp_c": 57.9,
+    "suction_line_temp_c": 18.5
+   }
+  ]
+ },
+ {
+  "n": 34,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T21:27:45Z",
+  "compressor_starts_total": 5184,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T21:19:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1814,
+    "compressor_current_a": 8.98,
+    "line_voltage_v": 237.2,
+    "discharge_line_temp_c": 62.2,
+    "suction_line_temp_c": 16.6
+   },
+   {
+    "t_utc": "2026-10-01T21:21:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1841,
+    "compressor_current_a": 9.02,
+    "line_voltage_v": 237.6,
+    "discharge_line_temp_c": 64.7,
+    "suction_line_temp_c": 15.0
+   },
+   {
+    "t_utc": "2026-10-01T21:23:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1865,
+    "compressor_current_a": 9.15,
+    "line_voltage_v": 238.0,
+    "discharge_line_temp_c": 66.9,
+    "suction_line_temp_c": 15.0
+   },
+   {
+    "t_utc": "2026-10-01T21:25:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1880,
+    "compressor_current_a": 9.17,
+    "line_voltage_v": 238.1,
+    "discharge_line_temp_c": 69.4,
+    "suction_line_temp_c": 14.6
+   },
+   {
+    "t_utc": "2026-10-01T21:27:45Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1857,
+    "compressor_current_a": 9.18,
+    "line_voltage_v": 238.3,
+    "discharge_line_temp_c": 69.9,
+    "suction_line_temp_c": 13.4
+   }
+  ]
+ },
+ {
+  "n": 35,
+  "device_id": "7C41D9",
+  "intelligible": true,
+  "independently_measured": false,
+  "measurement_instant_utc": "2026-10-01T21:37:41Z",
+  "compressor_starts_total": 5184,
+  "samples": [
+   {
+    "t_utc": "2026-10-01T21:29:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1865,
+    "compressor_current_a": 9.12,
+    "line_voltage_v": 238.5,
+    "discharge_line_temp_c": 71.0,
+    "suction_line_temp_c": 14.1
+   },
+   {
+    "t_utc": "2026-10-01T21:31:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1893,
+    "compressor_current_a": 9.18,
+    "line_voltage_v": 238.9,
+    "discharge_line_temp_c": 71.9,
+    "suction_line_temp_c": 14.1
+   },
+   {
+    "t_utc": "2026-10-01T21:33:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1895,
+    "compressor_current_a": 9.23,
+    "line_voltage_v": 239.4,
+    "discharge_line_temp_c": 72.5,
+    "suction_line_temp_c": 13.2
+   },
+   {
+    "t_utc": "2026-10-01T21:35:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1896,
+    "compressor_current_a": 9.22,
+    "line_voltage_v": 239.1,
+    "discharge_line_temp_c": 72.4,
+    "suction_line_temp_c": 13.6
+   },
+   {
+    "t_utc": "2026-10-01T21:37:41Z",
+    "compressor_state": "running",
+    "compressor_power_w": 1879,
+    "compressor_current_a": 9.19,
+    "line_voltage_v": 238.9,
+    "discharge_line_temp_c": 72.7,
+    "suction_line_temp_c": 13.4
+   }
+  ]
+ }
+]
