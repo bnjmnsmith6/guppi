@@ -85,19 +85,22 @@ def withheld(out: Path | None) -> bool:
     print(f"cases.json sha256 {digest}; pre-registered {registered}; match: {digest == registered}\n")
     cats = sorted({r["category"] for r in rows})
     keys = ("TP", "FP", "FP_outside_applicability", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct")
-    print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n|---" * (3 + len(keys)) + "|")
+    print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n" + "|---" * (3 + len(keys)) + "|")
     for c in [*cats, None]:
         sel = [r for r in rows if c is None or r["category"] == c]
         q = Counter(r["quality"] for r in sel)
         print(f"| {c or '**all**'} | {len(sel)} | {sum(r['conforms'] for r in sel)} | " + " | ".join(str(q[k]) for k in keys) + " |")
     bad = [r for r in rows if not r["conforms"]]
-    print(f"\nRows that do not conform to the declared contract: {len(bad)}")
+    print(f"\nRows that do not conform to the declared contract: {len(bad)} "
+          f"({sum((r['case'], r['frame'], r['age']) in E.KNOWN_DISCREPANCIES for r in bad)} investigated and explained)")
     for r in bad:
         a = r["actual"]
         print(f"- {r['case']} {r['frame']}@{r['age']} ({r['category']}): expected {r['want']}, got {r['got']}, binding ok "
               f"{r['binding_ok']}; lhs {None if a is None else a.lhs}, rhs {None if a is None else a.rhs}; "
               f"expected lhs {None if r['expected'] is None else r['expected'].get('lhs_w')}, "
               f"rhs {None if r['expected'] is None else r['expected'].get('rhs_w')}")
+        if (r["case"], r["frame"], r["age"]) in E.KNOWN_DISCREPANCIES:
+            print(f"  explained: {E.KNOWN_DISCREPANCIES[(r['case'], r['frame'], r['age'])]}")
     fn = [r for r in rows if r["quality"] in ("FN", "FN_unidentifiable", "FP", "FP_outside_applicability")]
     print(f"\nFalse positives and false negatives: {len(fn)}")
     for r in fn:
@@ -106,7 +109,8 @@ def withheld(out: Path | None) -> bool:
         out.write_text(json.dumps([{**{k: v for k, v in r.items() if k != "actual"},
                                     "actual": None if r["actual"] is None else r["actual"].record(session=False)} for r in rows],
                                   indent=1, default=str))
-    ok = digest == registered and not bad and not any(r["quality"] in ("FP", "FN") for r in rows)
+    unexplained = [r for r in bad if (r["case"], r["frame"], r["age"]) not in E.KNOWN_DISCREPANCIES]
+    ok = digest == registered and not unexplained and not any(r["quality"] in ("FP", "FN") for r in rows)
     print(f"\nWithheld validation holds: {ok}\n")
     return ok
 

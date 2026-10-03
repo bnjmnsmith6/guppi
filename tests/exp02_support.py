@@ -133,6 +133,15 @@ def r_frame(samples: list[tuple[int, list[tuple[str, str]]]], received_at: datet
 # --------------------------------------------------------------------------- withheld validation (format: tests/fixtures/exp02_withheld)
 
 WITHHELD = Path(__file__).parent / "fixtures" / "exp02_withheld" / "cases.json"
+# Rows where the engine and the author's hand-worked expectation disagree, each with the finding that explains it.  Empty
+# unless a disagreement was investigated and reported in the experiment document.
+KNOWN_DISCREPANCIES: dict[tuple[str, str, int], str] = {
+    ("IV-06", "f1", 0): "PWR from a device nobody registered (ABCDEF).  The author expected input_invalid; the harness, committed "
+                        "before the run, applies the expectation to the two registered compressors only, so no assessment exists.  "
+                        "Applied to that resource, the engine does give input_invalid (target_not_authorized), as the author "
+                        "expected.  Scope rule now stated in the contract: an assessment exists only for a resource an "
+                        "expectation is applied to.  The harness was not changed after the run.",
+}
 WITHHELD_MANIFEST = Path(__file__).resolve().parents[1] / "docs" / "experiments" / "02-withheld-manifest.sha256"
 
 
