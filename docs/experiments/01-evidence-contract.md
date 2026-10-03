@@ -1,6 +1,8 @@
 # Experiment 01 - the evidence contract
 
-**Status:** round 4 (final Milestone A verification) complete (draft PR, not for merge without approval). Stage 1 (kernel) and stage 2 (unfamiliar source) are
+**Status:** Milestone A closed. The owner accepted round 4 as the final Milestone A research report, subject to normal PR
+review; nothing is merged without the owner's approval. **This is a synthetic-data research prototype, not a production-ready
+or authenticated evidence system** (see "Milestone A close-out" below). Stage 1 (kernel) and stage 2 (unfamiliar source) are
 done. The central-change ledger below records every kernel change since the freeze:
 - #1 fixed a defect (F3);
 - #2 and #3 were the reviewer-approved F1 and F2 changes;
@@ -96,6 +98,67 @@ Every change to `src/guppi/kernel/` after the freeze must appear here with its r
 | 17 | `e306244` (`CENTRAL CHANGES #5, #7, #8`, last review fixes) | `src/guppi/kernel/interpret.py`, `src/guppi/kernel/kernel.py`, `src/guppi/kernel/project.py` | **Defects found by the third review of round 4, in rows 15 and 16.** A later record (forged or not) could narrow the relevance window an earlier derivation of the same payload opened, making the answer actionable: the bound is now the largest skew allowance of any derivation of the payload. Restored records are checked by type, not only by parse (canonical value text, integer times and TTLs, known reasons, a valid value that fits its property), so no projection can fail on one. A value in an unaccepted unit blocks like the other values without a meaning; reports differing in TTL or basis are not repeats; a gate-3 quarantine is re-derived without adapter code. Adapter identity: container-held configuration is included; the cache is identity-keyed, weak, re-checked against the code a class reaches (reload), and one loaded module has one text. |
 | 18 | `1367352` (`CENTRAL CHANGE #5`, performance) | `src/guppi/kernel/kernel.py` | **Open-time cost of row 17.** The type check of restored records parsed the resource spec again for every restored observation: opening a 10,007-row ledger without adapters took 1.95 s (0.79 s in round 3). Each resource is now looked up once per open, since specs are immutable once registered, and the open takes 1.23 s. No change in behaviour. |
 
+
+---
+
+# Milestone A close-out: the owner's decisions, scoped future work, and requirements for live use
+
+**What this is.** A research prototype of an evidence contract, exercised only on synthetic data:
+- two synthetic sources;
+- one blind, synthetic "unfamiliar" source (CW-3);
+- a fake clock.
+
+It is **not a production-ready or authenticated evidence system**:
+- it talks to no real device and has no live integration;
+- its ledger is not authenticated;
+- its `actionable` flag is a research signal, consumed by nothing.
+
+The owner accepted round 4 as the final Milestone A research report, subject to normal PR review. Milestone B has not been started.
+Nothing below is implemented in PR #1 unless it says so.
+
+## The owner's decisions after round 4
+
+| Decision | Status in PR #1 |
+|---|---|
+| **Keep gate 3 strict.** Replacing an adapter must preserve the explicit mapping lifecycle and authorization boundaries. | **In effect** (row 15). To retire or upgrade an adapter, the operator first ends its meaning's validity, or revokes it, and approves the replacement through the normal path. |
+| **Numeric targets.** A current, relevant invalid report from an approved source must prevent consequential action until the uncertainty is resolved, superseded or expired. Other valid evidence is preserved, and unrelated resources are not blocked. | **Decided, not implemented** (FW-1). Today only boolean and enum targets block on such a report. For a numeric target, a source whose newest report is invalid contributes nothing, and another source's answer stays actionable. |
+| **Two distinct calibration points** for scaled numeric units. | **Approved, not implemented** (FW-2). Today one non-zero point suffices. |
+| **Atomic mapping supersession**, as separate follow-up work. | **Approved, not implemented** (FW-3). |
+| **Retain `estimated`.** | **In effect** (rank-free, as before). |
+| **Defer cleanup of triggers on rebuildable tables.** | **Deferred. Nothing to clean up in the current code:** since round 3 the rebuildable tables are per-connection TEMP tables without triggers; only the ledger has triggers. Revisit if derived tables are ever persisted again. |
+| **CW-3's 120 s delivery bound stays provisional** until independently validated. | **Recorded** (FW-9). The bound is the author's reading of the vendor document plus a transit allowance, not a measurement. |
+| **B-F2-1 to B-F2-6** remain the proposed Milestone B criteria, pending review of their exact assertions. | **Recorded.** Not started; see "Round 2", Milestone B acceptance tests. |
+
+## Scoped future work (outside PR #1)
+
+Each item names its scope and acceptance, and whether live consequential use depends on it.
+
+| ID | Work | Scope and acceptance | Required before live consequential use? |
+|---|---|---|---|
+| FW-1 | **Numeric invalid-report rule** (decided above) | Extend the per-target block of rule 3 to numeric targets. A possibly-newest, still-current invalid report from a source with an approved mapping for the target blocks `actionable` until that source's newer valid report supersedes it, or it expires. Its value is not used, other valid evidence stays in the answer, and other targets are untouched. Tests per invalid reason (range, finiteness, unit, type, time defects), supersession and expiry, no blocking of unrelated targets, the CW-3 regression, and mutants. | **Yes** (safe actionability under uncertainty). |
+| FW-2 | **Two calibration points per scaled numeric unit** | Conformance requires two distinct reproduced reported values for every accepted unit, scaled or offset. The synthetic and CW-3 approvals need a second reference case each. | Yes, as part of verified meaning. |
+| FW-3 | **Atomic mapping supersession** | `approve_mapping(..., supersedes=)`: revoke-and-approve as one ledger event, so there is no gap and no overlap when a meaning is replaced. | No; operational convenience and safety. |
+| FW-4 | **Resource revisions** (round 3, item 3; approved) | Append-only `resource_revised` events with a stable resource id; revisions only add properties; re-judging old payloads is an explicit reinterpret. | No. |
+| FW-5 | **Verified mapping-validity bounds** (round 3, item 4; approved) | Every finite validity bound records its basis: measured, bracketed or asserted. An asserted-only bound adds an action-blocking uncertainty. | **Yes.** Until then, observations under a bounded mapping can be actionable on an operator's assertion alone. |
+| FW-6 | **Authenticated ingestion** (decision 2) | A separate design: source authentication at the transport; protected integrity anchors (a keyed MAC over the chain head, or a head hash held outside the file, checked at open); key management (generation, storage, rotation, revocation); recovery when an anchor does not match. | **Yes.** |
+| FW-7 | **Immutable adapter deployment** | Adapters are deployed from content-addressed artifacts and never changed under a running process. Identity is then established from the artifact, not from a static comparison of loaded code with its text. Today's check does not see edited values or indirectly reached code (round 4). | **Yes.** |
+| FW-8 | **Scaling** | Verified, anchored checkpoints, so that startup does not re-derive everything (depends on FW-6), and incremental per-target projection. Measured costs are linear in the ledger (round 4). | Before any long-lived deployment. |
+| FW-9 | **Validate the CW-3 delivery bound** | An independent measurement or confirmation of the 120 s bound. Until then it is provisional, and F1 lower bounds derived from it are assumptions. | Yes, for any use of CW-3-style timing. |
+| — | **Milestone B** | Cross-signal validation, with B-F2-1 to B-F2-6 as proposed criteria, pending review of their exact assertions. Not started. | Silent in-range semantic drift (F2) is not detectable without it. |
+
+## Requirements for live consequential use (all unmet; none is claimed by PR #1)
+
+1. **Authenticated ingestion** (FW-6). Today a forged payload derived honestly is evidence like any other, and forgery is not
+   detected.
+2. **Immutable adapter deployment** (FW-7).
+3. **Verified mapping-validity bounds** (FW-5).
+4. **Safe actionability under uncertainty:**
+   - the numeric invalid-report rule (FW-1);
+   - two-point calibration (FW-2);
+   - detection of silent in-range drift (Milestone B, F2);
+   - an action consumer that treats `actionable` as a necessary, not a sufficient, condition. No action consumer exists yet.
+5. **A validated CW-3 delivery bound** (FW-9), a pinned SQLite build tested with this suite, and single-writer operation (or a
+   design for more).
 
 ---
 
@@ -510,7 +573,7 @@ previous round's fixes, though with falling severity.
 3. **Item 3 (resource revisions) and item 4 (validity-bound bases)**: approved, not implemented. Until item 4 lands,
    observations interpreted under a bounded mapping can be actionable on bounds that rest only on the operator's assertion.
 
-**For your decision:**
+**For your decision:** *[Close-out: all decided; see "Milestone A close-out" above.]*
 - **Gate 3's strictness.** An approved meaning that is valid for a payload but cannot run quarantines it, so retiring or
   upgrading an adapter requires ending its meaning's validity first (or revoking it). The alternative is to let an archived
   version's version probe rule out ambiguity, which would also need that use recorded as a gate input. Keep the strict rule, or
@@ -1409,6 +1472,11 @@ seeded randomness.
   is tamper-evident, not tamper-proof; and mutants I chose, not a coverage proof.
 
 ## Decisions for you (round 2)
+
+*[Close-out: decided. The cut list: `estimated` is retained; trigger cleanup on rebuildable tables is deferred (nothing remains to
+clean up); items 3-4 were settled by later rounds. The CW-3 delivery bound stays provisional until independently validated
+(FW-9). B-F2-1 to B-F2-6 remain proposed Milestone B criteria, pending review. SQLite: tested on 3.53.4 with the DELETE journal
+(round 4); WAL is not used. See "Milestone A close-out".]*
 
 1. **Cut list.** Items 1-2 of the table above (`estimated`; triggers on derived tables) I would cut now. Items 3-4 (adapter code
    pinning; retrospective-query handling) need a judgement about Milestone D and about whether `project()` should answer questions
