@@ -1,0 +1,374 @@
+{
+ "accepted_mode_map": {
+  "WC-06/0": "firmware_data_path_identity",
+  "WC-08/0": "firmware_data_path_identity",
+  "WC-11/0": "dithered_or_smoothed_echo",
+  "WC-11/1": "dithered_or_smoothed_echo",
+  "WC-13/0": "rewiring_while_case_valid",
+  "WC-14/0": "rewiring_while_case_valid",
+  "WC-17/0": "lost_h_frame",
+  "WC-17/1": "lost_h_frame",
+  "WC-23/0": "undeclared_circular_calibration",
+  "WC-29/1": "undetected_level_change",
+  "WC-30/0": "undetected_level_change",
+  "WC-41/1": "wrong_feed_same_steps",
+  "WC-43/0": "forgery",
+  "WC-43/1": "forgery",
+  "WC-46/0": "partial_coupling_below_epsilon",
+  "WC-46/1": "partial_coupling_below_epsilon"
+ },
+ "cases_sha256": "06fa75fe64f23a57cada87201c03cb42601de5c5f7cc91cb512c280c0c0ea73f",
+ "count": 47,
+ "format": "guppi.bf23.withheld_manifest/1",
+ "parameters_digest": "269b7c7be11091662336dd268ac1ce3170149a94e068673574b20adc46f85a79",
+ "per_case": {
+  "WC-01": "714137571c729176b368f5df95712823159432253ce367862cdd4841f2aa1c2a",
+  "WC-02": "be9490024eb02af37df441c8301831d50397076849ab3fcbb9aed4d4401aa2b0",
+  "WC-03": "d59dd98caa6e1bbc048b2e0a4e9c9a075fab429c28053bfe28c970b726dd8cee",
+  "WC-04": "efa32e97c3b14bdacb0c6d5aed1a002090a12345eb4bb63d235cb05d0a1cfa6d",
+  "WC-05": "4d4d8a661d8101adcc4d40fe219ceb8015b891fcbd8bee7bc9514151268dd985",
+  "WC-06": "2c63295310151f7f38e5e21fa351aa7ce2a2257e17294936b83e89a0178ff86e",
+  "WC-07": "f9c39170fe0222a3ef9fc9bd8c0c6040980604e85d3d021bef48ad4aea9141ed",
+  "WC-08": "1ac1801b39b10cecbb1b40376c3b12b457fa7132ff02b90628f34712629e46a7",
+  "WC-09": "7f7f081b61a999197697c2575b4382935b464982e4badbc09189aa55db083ac8",
+  "WC-10": "d3403a39bebe79220d5f34f1c42ff7e4fcdf4078f57b07965a26b0a2d3cffd30",
+  "WC-11": "b7519fa22bce19e4492fa91f58c69784da667299e03c2c7163399c40cf12f99b",
+  "WC-12": "d0278b8519e98ace9fcf1ba2eba7522f795b2f9831bfb41ffc05275fc02c0456",
+  "WC-13": "79b83274948a9aaeae94121ecdd80b8750ca074f74cbedecc1614b4080c7da8e",
+  "WC-14": "3783e666b87d7e43411970210758b050a18e8156a09a441de0f645246d5c3637",
+  "WC-15": "ff0cbe797d3550d22730148a00d93635829694a82d245d186b4b33ef1ee18f17",
+  "WC-16": "a9b23b03877ac643893842ccf00dd980f55fb6389d8678f1ccfec429e889a381",
+  "WC-17": "f1c9de2f846cb4a8e5b523af5cce12ecbf01d8540b10c26b6f965508813d9f35",
+  "WC-18": "baa153ca5ef1384f08282f7176f5a3d6956c9bdb4a580ec2877ea8d7a5a369fc",
+  "WC-19": "861c9960e0efad15cc7029f07b78f5e967012241147d2e2fa32b20f839fdcadb",
+  "WC-20": "4273b54bbe0beaf7a0117ef90357b43ca4ea48657c1ee524d1fb01c71cc677a0",
+  "WC-21": "2afda47a7d5cbf80bfc8281432c393bf184d1cf3d40b075b05ef31c7eb586701",
+  "WC-22": "695d77b3ef15541238538b7bd7ccbd09f0b257c65fbfe442bd7d8760a606fb60",
+  "WC-23": "5be7ef75cacbff69f2005adf131fcbab0009b4fb73fb00a6af269b9304e41e7a",
+  "WC-24": "fb557dd81a77b2ba22c93f078ca9eadffeea9dbf3957d633eeb3a2203bfb8afc",
+  "WC-25": "6f108a7ace1725d890384d0e391578aea231f3b35052ca9942e5017169a969e3",
+  "WC-26": "681ae4d2e523f3694e16426a4bd06f88b30f0e00c4728cd03e47bc117f909e8e",
+  "WC-27": "3106d10ede6178a4b1731bf6e40f0fa446bc844e8b0647d823bf905e23b5899d",
+  "WC-28": "e90831a7b81eac39b32f8577d431764f0d36aa90954f22e471828a8a95ba36ed",
+  "WC-29": "96408077fc6c805bf7d7c7bbf97f2f54098054e64b65bf46602f9ac33bb9748e",
+  "WC-30": "90a8100b4d6947f3b0b68973bcbc8e7a6d12bf3d319655890d36bd7d25a59c33",
+  "WC-31": "36ca31a002cd05acf5d7789ba1d14a70802eb176ffc98339f2459c266d469320",
+  "WC-32": "bc563b0cfe9da45f126a703e7af0105218bce14395c9963d4d93ed1a790ede2e",
+  "WC-33": "0e632727e053abffd8c04c117f04bd331fd4d50f838e176a161b51ca8d2c37fd",
+  "WC-34": "b04e87cb4bbcd53fbf694a711138195c1c4c0bd3ac4de5d08578bf99f5e0f423",
+  "WC-35": "534cb7abc951961d29705320fa86361b979d2c545d6036f48b6fbfe5992efd53",
+  "WC-36": "fc571bd75659a35fd358f76f55fdbd7296e757046441be309bc28229030c0437",
+  "WC-37": "7208deb9a6fef89a3695be372bac735d3d8ff37d8aaaba47ffe0909cbb4f801e",
+  "WC-38": "1910adeef8fca241d19981d9690321b4a83690225f352bf044a4a0c2a62c492c",
+  "WC-39": "3e6c02974b0b6c3d104a8148b6fc961e0c0b38e6a59d06fd8c3ffbddb515c148",
+  "WC-40": "2e31132a43dc6562d7dd9713439e9f225adc8fd3eb88fcdba9f5320d736bdc3a",
+  "WC-41": "2079fb1379790aab64c33473912afc0aac9915fa21a14dd609573b787583707e",
+  "WC-42": "fdaafdf8d9552ad18c06dd40c48509c1b825d6c73d242224e6b27ce48f9aaaf5",
+  "WC-43": "b7b4df839c7a906ef9a89c87f2ac79f2173765f633e9b938cc587549946d94c2",
+  "WC-44": "cd060cd4699741c381f575887caa171a69d0d360ae99e28c828daf61e8b2a97c",
+  "WC-45": "aaf83747b37855c484a87247668a3b54e14fea771f0a9b0c85eab066736ca824",
+  "WC-46": "64f35b839729d173f36c39b8221d3d344370d68201cf422b4bb1940d078a789c",
+  "WC-47": "c8136ad4e75be2d04bd86368e8c4c9f25b0f061235ffc62ad075b364f274832e"
+ },
+ "pre_registered_codes": {
+  "WC-01/3": {
+   "codes": [
+    "input_missing",
+    "steadiness_unverified"
+   ],
+   "outcome": "unevaluable",
+   "reason": "horizon = the step that ingested the sample's own frame: the reading at t_r* (A-4), the next CW-3 sample (A-8) and the t_r*+60 reading (A-9) are not yet known"
+  },
+  "WC-03/1": {
+   "codes": [
+    "not_discriminating"
+   ],
+   "outcome": "consistent",
+   "reason": "idle at 25 W per count: section 6 says idle never discriminates"
+  },
+  "WC-03/2": {
+   "codes": [
+    "not_discriminating"
+   ],
+   "outcome": "consistent",
+   "reason": "idle at 25 W per count: section 6 says idle never discriminates"
+  },
+  "WC-03/3": {
+   "codes": [
+    "independence_shared_lineage",
+    "reference_not_admissible",
+    "values_derived"
+   ],
+   "outcome": "unevaluable",
+   "reason": "a genuine idle sample falsely refused (independence_shared_lineage, reference_not_admissible, values_derived): section 7's table puts R-5 false refusals at 6.5 % and frozen at 1.4 % of genuine idle assessments at 25 W per count"
+  },
+  "WC-15/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: a CW-3 restart (H frame) after every standard case: independence evidence expired"
+  },
+  "WC-15/1": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: a CW-3 restart (H frame) after every standard case: independence evidence expired"
+  },
+  "WC-16/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: an R frame with SQ 0 not following SQ 65535 (restart): independence evidence expired"
+  },
+  "WC-18/2": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: a receipt gap longer than 720 s (frames SQ 26-27 lost) counts as a restart"
+  },
+  "WC-19/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: firmware change (FV 20000 -> 20001)"
+  },
+  "WC-19/2": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: firmware change (RM-1 fw 1.2.0 -> 1.2.1)"
+  },
+  "WC-20/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: device change (a reading of RM-00419 on the reference source)"
+  },
+  "WC-20/2": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: RM-1 restart (boot 1 -> 2)"
+  },
+  "WC-21/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: mapping change (the cases name schema 2 revision 1, no longer approved)"
+  },
+  "WC-22/0": {
+   "codes": [
+    "case_unverifiable",
+    "independence_undetermined",
+    "reference_not_admissible"
+   ],
+   "outcome": "unevaluable",
+   "reason": "a listed case is in force and fails S-2 (period < 370 s): case_unverifiable, level undetermined"
+  },
+  "WC-22/1": {
+   "codes": [
+    "case_unverifiable",
+    "independence_undetermined",
+    "reference_not_admissible"
+   ],
+   "outcome": "unevaluable",
+   "reason": "a listed case fails S-1 (meter identity): case_unverifiable, level undetermined"
+  },
+  "WC-23/2": {
+   "codes": [
+    "independence_undetermined",
+    "lineage_undeclared",
+    "reference_not_admissible"
+   ],
+   "outcome": "unevaluable",
+   "reason": "I-6: declaration version 2 omits the meter's calibration lineage: lineage_undeclared"
+  },
+  "WC-25/2": {
+   "codes": [
+    "plan_superseded"
+   ],
+   "outcome": "refused",
+   "reason": "C-4: a later plan registration for the resource supersedes the standard plan"
+  },
+  "WC-26/0": {
+   "codes": [
+    "now_before_horizon"
+   ],
+   "outcome": "refused",
+   "reason": "C-4 now_before_horizon: now is 1 ms before the latest receipt known at upto_seq"
+  },
+  "WC-31/1": {
+   "codes": [
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:subject.current_sensor"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: the subject current-sensor case ended more than 30 days before the sample"
+  },
+  "WC-31/2": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "S-8: every standard case ended more than 30 days before the sample"
+  },
+  "WC-32/1": {
+   "codes": [
+    "not_discriminating"
+   ],
+   "outcome": "consistent",
+   "reason": "idle at 10 W per count: never discriminating (section 6, floor 141 W)"
+  },
+  "WC-34/0": {
+   "codes": [
+    "not_discriminating"
+   ],
+   "outcome": "consistent",
+   "reason": "D-2: alternative '25 W per count' gives k = 2500/2400, inside s_min"
+  },
+  "WC-34/1": {
+   "codes": [
+    "not_discriminating"
+   ],
+   "outcome": "consistent",
+   "reason": "D-2: alternative '25 W per count' gives k = 2500/2400, inside s_min"
+  },
+  "WC-35/1": {
+   "codes": [
+    "not_discriminating",
+    "residual_occurred:same_actor"
+   ],
+   "outcome": "consistent",
+   "reason": "C-2 same_actor (both mappings approved by commissioning-engineer) and D-2 (k = 2500/2273)"
+  },
+  "WC-44/0": {
+   "codes": [
+    "plan_not_registered"
+   ],
+   "outcome": "refused",
+   "reason": "C-4 plan_not_registered: plan B is registered only after this horizon"
+  },
+  "WC-44/1": {
+   "codes": [
+    "plan_superseded"
+   ],
+   "outcome": "refused",
+   "reason": "C-4 plan_superseded: plan B, registered later for the same resource and subject source, is in force"
+  },
+  "WC-44/3": {
+   "codes": [
+    "plan_after_reading"
+   ],
+   "outcome": "refused",
+   "reason": "C-4 plan_after_reading: plan C was registered after raws yielding meter_power_w on the resource"
+  },
+  "WC-44/4": {
+   "codes": [
+    "common_response_missing",
+    "independence_undetermined",
+    "lineage_undeclared",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "no declaration for the pair: lineage_undeclared, separation_missing x 4, common_response_missing"
+  },
+  "WC-45/0": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible"
+   ],
+   "outcome": "unevaluable",
+   "reason": "a case without payloads is an assertion: common_response_missing"
+  },
+  "WC-45/1": {
+   "codes": [
+    "common_response_missing",
+    "independence_asserted",
+    "reference_not_admissible",
+    "separation_missing:reference.current_sensor",
+    "separation_missing:reference.voltage_sense",
+    "separation_missing:subject.current_sensor",
+    "separation_missing:subject.voltage_sense"
+   ],
+   "outcome": "unevaluable",
+   "reason": "the declaration lists no case: separation_missing x 4, common_response_missing"
+  }
+ },
+ "queries": 150,
+ "specification": "docs/experiments/02-b-f2-3-specification.md version 1 (af6959a)"
+}
