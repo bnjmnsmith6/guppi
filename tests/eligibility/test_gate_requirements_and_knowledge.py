@@ -16,6 +16,7 @@ import pytest
 
 import bf25_support as B
 import exp02_support as E
+import guppi.eligibility.core as G
 from guppi.eligibility import AssessmentPlan, Denial, PlanEntry, Requirement, assessment_ref, decide, gate
 from guppi.expectations import ContextValue, Outcome, Why, evaluate, observation_key
 from guppi.expectations.evidence import input_ref, observations
@@ -184,7 +185,7 @@ def test_B_F2_5_assessments_of_another_declaration_or_context_are_rejected(docum
 
 def test_B_F2_5_an_assessment_whose_record_does_not_follow_from_its_inputs_is_invalid(documented):
     """Forgeries of the contradicted frame-32 assessment, each handed to ``decide`` instead of the real one: never accepted,
-    never an exception, always a typed ``assessment_invalid``."""
+    never an exception, always a typed ``assessment_invalid``.  The last one is consistent in every other respect."""
     k = documented[0].kernel
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(32))
     (a,) = [a for a in covering(current, evidence, projection) if a.outcome is Outcome.CONTRADICTED]
@@ -219,10 +220,22 @@ def test_B_F2_5_an_assessment_whose_record_does_not_follow_from_its_inputs_is_in
         "digest that is not a digest": replace(a, expectation_digest=None),
         "context that is not a ContextValue": replace(a, context=(("nameplate_w", 2500),)),
     }
+    # The same swap with every number re-derived from the swapped inputs: only the declared alignment (CO_SAMPLED) refuses it.
+    law = next(e.expectation for e in B.PLAN.entries if e.expectation.expectation_id == a.expectation_id)
+    earlier = next(r for r in observations(k, E.D1, B.CURRENT, now=B.received(32), upto_seq=k.last_seq)
+                   if r.raw_seq < c.raw_seq and r.quality == "valid" and r.unit == c.unit and r.value != c.value)
+    resampled = replace(a, inputs=swap(c, replace(earlier, name="I")))
+    values = {**{i.name: i.value for i in resampled.inputs}, **{n: cv.value for n, cv in resampled.context}}
+    lhs, rhs = G._value(law.lhs, values), G._value(law.rhs, values)
+    margin = G._margin(law, lhs, rhs)
+    forged["input from another sample, numbers re-derived"] = replace(
+        resampled, lhs=lhs, rhs=rhs, margin=margin, outcome=Outcome.CONTRADICTED if margin < 0 else Outcome.CONSISTENT)
     for name, f in forged.items():
         others = [x for x in current if x is not a]
         e = decide(projection, evidence, others + [f], B.PLAN)
         assert not e.eligible and Denial.ASSESSMENT_INVALID in e.codes, name
+    e = decide(projection, evidence, [x for x in current if x is not a] + [forged["input from another sample, numbers re-derived"]], B.PLAN)
+    assert any("co-sampled" in f.detail for f in e.findings if f.code is Denial.ASSESSMENT_INVALID)
 
 
 def test_B_F2_5_two_different_assessments_of_one_subject_are_ambiguous(documented):
