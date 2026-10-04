@@ -73,7 +73,8 @@ REQUIRED_INDEPENDENCE = "evidenced"
 LEVELS = ("same_source", "different_measurand", "shared_lineage", "undetermined", "asserted", "evidenced")    # weakest first
 R5_PAIRS = 8                                # n: aligned pairs, windows ending at or before the subject's
 R5_REQUIRED = 7                             # k: pairs that must share one constant multiple
-R5_RANK_LAGS = tuple(range(10))             # causal lags: the L-th most recent subject sample received at or before the reading
+R5_RANK_LAGS = tuple(range(10))             # receipt-rank lags: the L-th most recent received sample, window start to receipt
+R5_SAMPLE_LAGS = tuple(range(1, 10))        # sample lags: the sample L positions before the aligned one, by instant
 R5_DISTINCT = 3                             # decisive only if the n reference readings take at least this many values
 R5_ROUNDING_W = REFERENCE_RESOLUTION_W / 2  # rho
 GENERIC_MODULES = ("guppi.kernel", "guppi.sources._wire")       # R-2b: shared generic helpers that do not count
@@ -207,12 +208,14 @@ INDEPENDENCE_CODES = (
     # parametrised: "shared_element:<instrument>.<element>", "separation_missing:<instrument>.<element>"
 )
 CONSISTENT_CODES = ("not_discriminating", "residual_occurred:same_actor", "residual_occurred:nameplate_claim_differs")
-REFUSAL_CODES = ("plan_not_registered", "plan_after_reading", "plan_invalid", "reference_not_in_plan", "now_before_horizon")
+REFUSAL_CODES = ("plan_not_registered", "plan_superseded", "plan_after_reading", "plan_invalid", "reference_not_in_plan",
+                 "now_before_horizon")
 
 ACCEPTED_COMMON_MODES = (
     ("firmware_data_path_identity", "the collector path, firmware and device identity are claimed, not authenticated; includes "
                                     "an echo or derived feed that starts after an in-force case with no restart, firmware or "
-                                    "mapping change"),
+                                    "mapping change while R-5 cannot refuse it (exact on fewer than k of the n pairs, or not an "
+                                    "exact multiple)"),
     ("calibration_lineage", "both calibrations may trace to one flawed standard; case provenance and lineage are free text"),
     ("undeclared_circular_calibration", "a meaning or gain fitted to the partner's readings under honest-looking lineage, or "
                                         "partner-format case payloads the partner never ingested"),
@@ -228,7 +231,8 @@ ACCEPTED_COMMON_MODES = (
     ("chance_agreement_within_s_min", "an undeclared rescaling or NP error below s_min, or an additive offset within T"),
     ("dithered_or_smoothed_echo", "an echo that is not an exact multiple, active only outside cases"),
     ("undetected_level_change", "a level change or excursion inside the steady span that A-8 and A-9 do not detect: R shifted "
-                                "by up to 2 D(R), the subject instant by an unbounded transient"),
+                                "by up to 2 D(R) (a wrong meaning up to about k 1.13 at 1850 W), or a transient at the subject "
+                                "instant (any k)"),
     ("clock_behind", "a device clock running behind true time"),
     ("lost_h_frame", "a restart whose H frame was lost and that left no frame gap"),
     ("commissioning_change", "NP, sampling period or batch size changed without an in-band signal"),
@@ -271,7 +275,8 @@ RULES = {
     "I-4": "R-2c the reference mapping targets no (resource, property) any subject-source mapping targets: target_shared",
     "I-5": "R-3a no approval of either source (seq <= upto_seq) records a case payload sha256 equal to a partner raw payload "
            "known at upto_seq: circular_calibration",
-    "I-6": "R-3b the declaration states the lineage of every approval in force; naming the partner source or device: "
+    "I-6": "R-3b the declaration states the lineage of the approvals of the mappings that interpreted the subject and the "
+           "reference observation; naming the partner source or device: "
            "circular_calibration; missing: lineage_undeclared (undetermined)",
     "I-7": "R-4 over the cases the pair's declaration in force lists: per instrument and element at least one in-force "
            "separation case, no failing in-force case and the element not in the declaration's shared_elements, plus one "
@@ -281,15 +286,17 @@ RULES = {
            "instrument and element",
     "I-8": "R-5a payload sha256 differ: payload_shared",
     "I-9": "R-5b the 8 aligned pairs with windows ending at or before t_r*, known at upto_seq (fewer: r5_undetermined); "
-           "hypotheses aligned and rank0..rank9 (every count that was the L-th most recent received sample at some instant from "
-           "the window end less o_m to the reading's receipt); values_derived iff under one hypothesis >= 7 of the 8 intervals "
+           "hypotheses aligned, rank0..rank9 (every count that was the L-th most recent received sample at some instant from "
+           "the window start less o_m to the reading's receipt) and lag1..lag9 (the sample L positions before the aligned one, "
+           "by instant); values_derived iff under one hypothesis >= 7 of the 8 intervals "
            "[(R - 0.5)/n, (R + 0.5)/n] share a point; fewer than 3 distinct readings: r5_undetermined",
     "I-10": "levels: same_source < different_measurand < shared_lineage < undetermined < asserted < evidenced; the weakest that "
             "applies wins; only evidenced is admissible; an inadmissible reference: UNEVALUABLE reference_not_admissible with "
             "independence_<level> and every failing check code",
     "I-11": "evaluability: approval_not_in_force, derivation_unverified, calibration_sample (an input payload is a recorded "
             "conformance-case payload or a captured separation-case payload)",
-    "S-1": "a case is read with the approved adapters (module_sha256 equal to the pinned adapter_sha256); its identity derives "
+    "S-1": "a case is read with the adapters the named revisions pinned, whatever their status (module_sha256 equal to the "
+           "pinned adapter_sha256, else case_unverifiable); its identity derives "
            "from its payloads (resource, CW-3 device, meter, one full FV, one RM-1 fw and boot, times inside the periods); "
            "otherwise case_unverifiable; a case without payloads is an assertion",
     "S-2": "periods A1, B, A2 (common response: A, B) each >= 370 s with >= 3 complete meter windows and >= 3 CW-3 samples; "
@@ -302,17 +309,22 @@ RULES = {
     "S-7": "common response: valid iff one instrument's point ratio B/A is >= 5/4 or <= 4/5 (else case_unverifiable); passes iff "
            "the two instruments' ratio intervals overlap; fails: common_response_failed",
     "S-8": "in force iff the case ends before the subject, the subject is within 30 days of its end, and between them, known at "
-           "upto_seq, no CW-3 restart (H frame, SQ = 0, a reset_reason claim, a receipt gap > 720 s), RM-1 boot change, "
-           "firmware change (FV, fw) or mapping change (schema version, revision)",
+           "upto_seq, no CW-3 restart (H frame, an R frame with SQ = 0 not following SQ = 65535, a reset_reason claim, a receipt "
+           "gap > 720 s), device change (a reference reading of another dev, a subject frame of another ID), RM-1 boot change "
+           "of the case's meter, firmware change (FV, fw) or mapping change (schema version, revision: a case whose named "
+           "revision is no longer the approved one is not in force)",
     "S-9": "any failing in-force case for an element gives shared_element, however many pass; per case the rules run in the "
            "order S-1, S-8 (not in force: ignored), S-2, S-3, S-6 (fails), S-4, S-5, and the first failure decides",
     "C-1": "corroborates iff admissible, CONSISTENT, discriminating and no residual occurred",
-    "C-2": "residuals: same_actor (equal actor strings of the two approvals in force); nameplate_claim_differs (% binding: the "
+    "C-2": "residuals: same_actor (equal actor strings of the approvals of the mappings that interpreted the subject and the "
+           "reference); nameplate_claim_differs (% binding: the "
            "latest device NP claim, valid or not, at or before the subject's event time, known at upto_seq, differs from the plan NP)",
     "C-3": "Standing: CONTRADICTED (any B-F2-1 or admissible B-F2-3 assessment implicating the sample) > CORROBORATED (the "
            "sample is the subject of a corroborating assessment) > UNCORROBORATED (any CONSISTENT) > UNEVALUABLE",
-    "C-4": "standing_at evaluates its registered plan itself at one upto_seq and one now; it refuses: plan_not_registered (not "
-           "registered at or before upto_seq), plan_after_reading (registered after a raw of a reference source it names), "
+    "C-4": "standing_at evaluates its registered plan itself at one upto_seq and one now; the plan in force for (resource, "
+           "subject source) is the latest registered at or before upto_seq; it refuses: plan_not_registered (not registered at "
+           "or before upto_seq), plan_superseded (another plan is in force), plan_after_reading (registered after a raw of any "
+           "source that yields meter_power_w on the resource), "
            "plan_invalid (another parameters digest, an unknown relation digest, or NP outside 1000 to 2500 W), "
            "reference_not_in_plan, now_before_horizon (now earlier than the receipt of a raw known at upto_seq)",
     "C-6": "the declaration in force for a pair at upto_seq is the highest version registered at or before upto_seq",
@@ -405,7 +417,7 @@ def record() -> dict:
         "discrimination": {"s_min": s(S_MIN), "w_per_count": [s(x) for x in ALTERNATIVE_W_PER_COUNT],
                            "pct_of_nameplate": ALTERNATIVE_PCT_OF_NAMEPLATE, "nameplate_w": [s(x) for x in NAMEPLATE_RANGE_W]},
         "independence": {"required": REQUIRED_INDEPENDENCE, "levels": list(LEVELS), "r5_pairs": R5_PAIRS, "r5_required": R5_REQUIRED,
-                         "r5_lags": list(R5_RANK_LAGS), "r5_distinct": R5_DISTINCT, "r5_rounding_w": s(R5_ROUNDING_W),
+                         "r5_lags": list(R5_RANK_LAGS), "r5_sample_lags": list(R5_SAMPLE_LAGS), "r5_distinct": R5_DISTINCT, "r5_rounding_w": s(R5_ROUNDING_W),
                          "generic_modules": list(GENERIC_MODULES), "withholding_residuals": list(WITHHOLDING_RESIDUALS),
                          "simulation": {"seed": SIMULATION_SEED, "trials": SIMULATION_TRIALS,
                                         "results": [list(map(str, row)) for row in SIMULATION_RESULTS]}},

@@ -127,6 +127,7 @@ bounds.
 | Power on the device | computed from the sensed current, voltage and phase angle at the sample instant: `P_s = g_I,s · g_V,s · P(t_s)` |
 | Total power gain error `a_s` | **2 %** (the product is within ±1.906 %) |
 | PWR quantum `q_s` | the meaning in force: 25 W per count (firmware 1); 1 % of NP per count (firmware 2: 10 to 25 W for NP 1000 to 2500 W); 1 W per count (the watts revision) |
+| PWR range | 0 to 254 counts; 255 means saturated and carries no reading (the adapter emits no power claim, so the subject is `input_missing`). So 25 W per count reaches 6350 W, 10 W per count (NP 1000 W) 2540 W, and 1 W per count only 254 W: idle loads |
 | Rounding | at most `q_s/2`. IC and VL are 0.01 A and 0.1 V per count, from the same sensed current and voltage |
 | Device clock offset `o_s` | within ±5 s of true time |
 | Sampling | period **p = 120 s**; **B = 5** samples per frame, ages 96, 72, 48, 24 and 0 ticks of 5 s; the frame's TB is its last sample's instant |
@@ -241,13 +242,13 @@ with P(t_s) ≤ (1 + λ)·P_w + λ_abs and P_w ≤ (R + r_m/2)/(1 − a_m):
 T(R) = q_s/2 + r_m/2 + (1 + a_s)·λ_abs + b·(R + r_m/2),   b = (a_s(1 + λ) + λ + a_m)/(1 − a_m) = 176/4975 ≈ 0.035377
 ```
 
-| R | T at q_s = 25 W | T at q_s = 1 W |
-|---|---|---|
-| 40 W | 17.49 W | 5.49 W |
-| 200 W | 23.15 W | 11.15 W |
-| 1000 W | 51.45 W (5.1 %) | 39.45 W |
-| 1850 W | **81.52 W (4.4 %)** | 69.52 W |
-| 2950 W | 120.44 W (4.1 %) | 108.44 W |
+| R | T at q_s = 25 W | T at q_s = 10 W | T at q_s = 1 W |
+|---|---|---|---|
+| 40 W | 17.49 W | 9.99 W | 5.49 W |
+| 200 W | 23.15 W | 15.65 W | 11.15 W |
+| 1000 W | 51.45 W (5.1 %) | 43.95 W | (saturated) |
+| 1850 W | **81.52 W (4.4 %)** | 74.02 W | (saturated) |
+| 2950 W | 120.44 W (4.1 %) | (saturated) | (saturated) |
 
 The relation is CONTRADICTED iff `|lhs − R| > T`, in exact arithmetic. A gap of exactly `T` is CONSISTENT with margin 0.
 
@@ -283,12 +284,12 @@ Otherwise the assessment is CONSISTENT with `not_discriminating`. An `lhs` of 0 
 - A wrong meaning that rescales by less than 10 % is the accepted residual `chance_agreement_within_s_min`. Agreement bounds
   the NP only to within 10 %.
 
-| Floor | q_s = 25 W | q_s = 1 W |
-|---|---|---|
-| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 64 W |
-| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 336 W |
+| Floor | q_s = 25 W | q_s = 10 W | q_s = 1 W |
+|---|---|---|---|
+| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 141 W | 64 W |
+| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 721 W | 336 W (beyond its 254 W range) |
 
-So idle samples (30 to 70 W) never corroborate at 25 W per count. At 1 W per count an idle sample can corroborate when its
+So idle samples (30 to 70 W) never corroborate at 25 or 10 W per count. At 1 W per count an idle sample can corroborate when its
 reading is at least 64 W and the gap is small.
 
 **Alternatives (D-2).** These are the subject's raw count under each of the following meanings:
@@ -347,7 +348,7 @@ It can neither corroborate nor contradict.
 | I-3 (R-2b) | no object in the globals of either adapter's identity modules, or of the `guppi.*` modules they import, belongs to the partner's identity modules. Generic helpers (`guppi.kernel.*`, `guppi.sources._wire`) do not count | `adapter_shared` |
 | I-4 (R-2c) | the reference's mapping targets no (resource, property) that any subject-source mapping targets: the binding constraint, enforced | `target_shared` |
 | I-5 (R-3a) | no approval of either source (seq ≤ `upto_seq`) records a case payload whose sha256 equals a raw payload of the partner source known at `upto_seq` | `circular_calibration` |
-| I-6 (R-3b) | the pair's IndependenceDeclaration states the calibration lineage of every approval in force. Lineage naming the partner source or device gives `circular_calibration`; missing lineage, or no declaration for the pair, gives `lineage_undeclared` (level `undetermined`) | `circular_calibration`, `lineage_undeclared` |
+| I-6 (R-3b) | the pair's IndependenceDeclaration states the calibration lineage of the approvals of the mappings that interpreted the subject and the reference observation. Lineage naming the partner source or device gives `circular_calibration`; missing lineage, or no declaration for the pair, gives `lineage_undeclared` (level `undetermined`) | `circular_calibration`, `lineage_undeclared` |
 | I-7 (R-4) | for each instrument and perturbable element (`current_sensor`, `voltage_sense`: four in all), at least one in-force separation case and **no** failing in-force case, and the element not listed in the declaration's `shared_elements`; plus one in-force passing common-response case. Only cases the declaration lists count | `shared_element:<instrument>.<element>`; `separation_missing:<instrument>.<element>` (asserted); `common_response_failed` (different_measurand); `common_response_missing` (asserted); `case_unverifiable` (undetermined) |
 | I-8 (R-5a) | the subject's and reference's payload sha256 differ | `payload_shared` |
 | I-9 (R-5b) | values not derived (below) | `values_derived`; `r5_undetermined` (undetermined) |
@@ -371,10 +372,12 @@ reference source). Its format is in section 13. With none, I-6 and I-7 find no l
   Fewer than 8 pairs gives `r5_undetermined`.
 - **Hypotheses.** Each reference reading `R_i` is paired with subject raw counts:
   - `aligned`: the count of its own aligned sample;
-  - `rank0` to `rank9`: every count that was the L-th most recent subject sample of this device **received** (ordered by
-    receipt, then instant) at some instant from the window's end less `o_m` to the reading's receipt. A frame landing
-    between an echo's emission and its receipt therefore cannot hide it. These are causal lags covering two frames, so both
-    latest-value and constant-lag echoes are covered.
+  - `rank0` to `rank9` (receipt-rank lags): every count that was the L-th most recent subject sample of this device
+    **received** (ordered by receipt, then instant) at some instant from the window's **start** less `o_m` to the reading's
+    receipt. A frame landing between an echo's emission and its receipt cannot hide it, and neither can an echo emitted
+    early in its window. These cover latest-value echoes and lags counted in received samples, across two frames.
+  - `lag1` to `lag9` (sample lags): the count of the subject sample L positions before the aligned sample, by instant. These
+    cover a constant lag counted in samples, which batching scatters across receipt ranks.
 - **The test.** Each pair confines the multiple to `c ∈ [(R_i − ρ)/n_i, (R_i + ρ)/n_i]`, with `ρ = r_m/2` = 0.5 W. The
   readings are `values_derived` iff, under one hypothesis, at least `k` = **7** of the 8 intervals share a point. This is exact
   interval stabbing in fractions, so a rounded echo of any constant multiple is caught by construction. A zero count
@@ -435,7 +438,8 @@ CW-3 frames anywhere within the vendor's 120 s bound.
   assessments. Only a separation case stops it, and only while the echo is active during the case (section 9).
 
 **Residuals that withhold corroboration when known to have occurred (C-2).** These are codes on a CONSISTENT outcome:
-- `residual_occurred:same_actor`: the actor strings of the two approvals in force are equal;
+- `residual_occurred:same_actor`: the actor strings of the approvals of the mappings that interpreted the subject and the
+  reference observation are equal;
 - `residual_occurred:nameplate_claim_differs` (% binding only): the latest device NP claim (`nameplate_input_w`, valid or not)
   at or before the subject's event time, known at `upto_seq`, differs from the plan's NP.
 
@@ -467,8 +471,10 @@ a true level step. Times are UTC, on the instruments' own clocks.
 
 ### How a case is read (S-1)
 
-- **Decoding.** The payloads are decoded with the **approved adapters**. Each adapter's `module_sha256` must equal the
-  `adapter_sha256` that the named mapping's `mapping_proposed` event pinned (source, schema version, revision).
+- **Decoding.** The payloads are decoded with the adapters the named revisions' `mapping_proposed` events pinned (source,
+  schema version, revision), whatever those revisions' current status. Each adapter's `module_sha256` must equal the pinned
+  `adapter_sha256`; an adapter that is missing or differs makes the case `case_unverifiable`. A case whose named revision is
+  no longer the approved one is not in force (S-8), never unverifiable.
 - **Values.** They are the adapters' claim values **before** the mapping's scaling:
   - CW-3 PWR, IC and VL in counts (the claims' reported values);
   - RM-1 watts.
@@ -579,7 +585,7 @@ cover its element, because evidence the declaration names does not verify.
   | the CW-3, at the case floor and 25 W per count | c = 68.8 % | c = 91.7 % |
   | the CW-3, at the case floor and 10 W per count | c = 52.6 % | c = 70.2 % |
   | the CW-3, at 1850 W and 25 W per count | c = 56.0 % | c = 74.6 % |
-  | the CW-3, at 1850 W and 1 W per count | c = 42.5 % | c = 56.6 % |
+  | the CW-3, at 1850 W and 10 W per count | c = 47.5 % | c = 63.4 % |
 
   The CW-3's instants (λ = 1 %) make its side coarse. The accepted mode `partial_coupling_below_epsilon` is coupling `c` at or
   below `hidden_coupling(κ, δ, G)` at the case's own lowest gain-scaled level in its period means.
@@ -601,10 +607,12 @@ A case is in force iff:
 - the case's last period ends before the subject's event time;
 - the subject's event time is within **30 days** of that end, measured to the sample, never to `now`;
 - between them, known at `upto_seq`, none of the following happened:
-  - **a CW-3 restart:** an H frame of the device, a frame with `SQ=0`, a `reset_reason` claim (valid or not), or a receipt
-    gap longer than `B·p + 120 s` = **720 s** between consecutive frames of the device, starting from the case's last
-    subject payload;
-  - **an RM-1 restart:** a reading whose `boot` differs from the case's;
+  - **a CW-3 restart:** an H frame of the device; an R frame with `SQ=0` whose preceding frame of the device did not carry
+    `SQ=65535` (a plain wrap is not a restart); a `reset_reason` claim (valid or not); or a receipt gap longer than
+    `B·p + 120 s` = **720 s** between consecutive frames of the device, starting from the case's last subject payload;
+  - **a device change:** a reading of the reference source whose `dev` differs from the case's meter, or a frame of the
+    subject source on this resource whose `ID` differs from the case's device;
+  - **an RM-1 restart:** a reading of the case's meter whose `boot` differs from the case's;
   - **a firmware change:** a subject frame whose full `FV`, or a reference payload whose `fw`, differs from the case's;
   - **a mapping change:** the subject's or reference's approved (schema version, revision) differs from the case's.
 
@@ -625,7 +633,7 @@ is otherwise in-model. It is counted as **intrinsically unidentifiable**, never 
 
 | Mode | What can agree incorrectly, or wrongly pass |
 |---|---|
-| `firmware_data_path_identity` | the collector path, firmware and device identity are claimed. Includes an echo or derived feed that starts **after** an in-force case, with no restart, firmware or mapping change |
+| `firmware_data_path_identity` | the collector path, firmware and device identity are claimed. Includes an echo or derived feed that starts **after** an in-force case, with no restart, firmware or mapping change, while R-5 cannot refuse it: an exact echo active on fewer than `k` = 7 of the 8 R-5 pairs, or one that is not an exact multiple. An exact echo active on at least 7 of the 8 pairs is expected refused, whenever it started |
 | `calibration_lineage` | both calibrations traced to one flawed standard (case provenance and declared lineage are free text) |
 | `undeclared_circular_calibration` | a meaning or gain fitted to the partner's readings under honest-looking lineage, or partner-format case payloads the partner never ingested |
 | `adapter_helper_modules` | helper code shared below the import scan |
@@ -638,7 +646,7 @@ is otherwise in-model. It is counted as **intrinsically unidentifiable**, never 
 | `wrong_feed_same_steps` | a meter on another feed with a step at the same time whose ratio lies inside the S-7 overlap: against a true 1.25 step at 25 W per count near 1000 W, any ratio from about 1.14 to 1.37 |
 | `chance_agreement_within_s_min` | an undeclared rescaling or NP error below 10 %, or an additive offset within `T` |
 | `dithered_or_smoothed_echo` | an echo that is not an exact multiple, active only outside cases |
-| `undetected_level_change` | a level change or excursion inside the steady span that A-8 and A-9 do not detect. The meter's window can be shifted by up to `2·D(R)` (47.7 W, 2.6 %, at 1850 W), and the subject's instant by a transient the CW-3 neighbours cannot bound. With a wrong meaning just beyond `s_min`, about `k` ≤ 1.13 at 1850 W, it can corroborate |
+| `undetected_level_change` | a level change or excursion inside the steady span that A-8 and A-9 do not detect. Two parts: (1) the meter's window shifted by up to `2·D(R)` (47.7 W, 2.6 %, at 1850 W), which lets a wrong meaning up to about `k` ≤ 1.13 corroborate at 1850 W; (2) a transient at the subject's instant, which the CW-3 neighbours (states only) cannot bound, and which lets a wrong meaning of any `k` corroborate while its effect on the meter window stays within `D(R)` |
 | `clock_behind` | a device clock running behind true time |
 | `lost_h_frame` | a restart whose H frame was lost and that left no gap |
 | `commissioning_change` | NP, sampling period or batch size changed without an in-band signal |
@@ -768,9 +776,13 @@ Only the subject, the guard and the candidate give `approval_not_in_force` (I-11
 
 **Registering a plan.**
 - A plan is registered in the evaluation context, with the ledger's `last_seq` at registration.
+- **One plan in force.** For each (resource, subject source), the plan in force at `upto_seq` is the one most recently
+  registered at or before `upto_seq`. A later registration supersedes the earlier ones.
 - `standing_at` refuses (C-4, outcome `refused`, with the reason as the code):
   - `plan_not_registered`: the plan is not registered at or before `upto_seq`;
-  - `plan_after_reading`: it was registered after a raw payload of a reference source it names;
+  - `plan_superseded`: it is registered, but another plan for the resource and subject source is in force;
+  - `plan_after_reading`: it was registered after a raw payload, of any source, that yields a `meter_power_w` observation
+    on the plan's resource;
   - `plan_invalid`: it names another parameters digest or an unknown relation digest, or its NP is outside 1000 to
     2500 W;
   - `reference_not_in_plan`: the queried reference source is not among the plan's references;
@@ -799,7 +811,8 @@ defence in depth; no existing assessment id or Standing changes.
 - The B-F2-3 assessment neither subclasses nor imitates `Expectation` or `Assessment`.
 - No B-F2-3 output reaches B-F2-5, and nothing in `guppi.eligibility` imports `guppi.corroboration`.
 - B-F2-5 stays monotonic, corroboration-blind and rule-9-denying.
-- A test hands B-F2-3 output to `eligibility.decide()`, and it can only deny.
+- A test hands B-F2-3 output to `eligibility.decide()`. The expected result is an added `assessment_invalid` denial: it can
+  only deny, and never gains eligibility.
 
 ## 12. Falsification and tabulation (pre-registered)
 
@@ -814,7 +827,7 @@ defence in depth; no existing assessment id or Standing changes.
   - A missing, misaligned or ambiguous input yields CONSISTENT or CONTRADICTED.
   - An inadmissible reference changes any Standing.
 - **Regression.** Any of these changes:
-  - a B-F2-5 result or reason, with or without B-F2-3;
+  - a B-F2-5 result or reason from `gate()` or `gate_all()` on the same delivered traffic, with or without B-F2-3;
   - any target's eligibility, on the same delivered traffic with and without the meters, the meters' own targets included;
   - any B-F2-1/B-F2-2 assessment id or outcome, any Milestone A test, or the original withheld results.
 - **Integrity.**
@@ -827,7 +840,7 @@ defence in depth; no existing assessment id or Standing changes.
 **The positive criterion.**
 - Every withheld query whose truth is in-model, genuinely separate, discriminating, aligned and inside applicability is
   CORROBORATED, or carries a code the manifest pre-registered for it. The count is reported.
-- Every exact echo whose R-5 test is decisive is refused.
+- Every exact echo active on at least `k` = 7 of the `n` = 8 R-5 pairs, whose R-5 test is decisive, is refused.
 
 **Mutation testing.** The catalogue (`tools/mutation_check.py`, prefix `C`) has at least one mutant for each of:
 - each rule A-1 to A-9;
@@ -955,7 +968,7 @@ Every mutant must be killed by the non-withheld suite. Survivors are reported as
   - `level` is the independence level, or null when admissibility was not reached.
 
 **Required categories.** Each needs one or more cases:
-- genuine separation, at the 25 W and the 1 W quantum;
+- genuine separation, at 25 W per count and at 10 W per count (a device and plan with NP 1000 W);
 - not discriminating: low load, or an alternative within `s_min`;
 - unidentifiable disagreement, by an evidenced meter;
 - wrong meanings: % against W, NP wrong by 25 %, kW;
@@ -1026,6 +1039,37 @@ Two further changes came from checking the numbers before registration:
 - The frozen rule looks only backwards, so a later reading never changes an earlier assessment.
 - The registered simulation draws the assessed sample's position in its frame uniformly. A first run had always assessed a
   frame's last sample.
+
+**The pre-registration check (second round).** A second independent check ran three lenses on the version 1 candidate
+(arithmetic, buildability, adversary), with a verifier for each major finding. Its findings were:
+- 2 blockers;
+- 19 majors;
+- 9 minors.
+
+Every finding is resolved above. Several had already been fixed in the working text before their verifier ran, which then
+reported them as handled.
+
+| Finding | Resolution |
+|---|---|
+| CW-3 FV, SQ and frame type are not exposed by the adapter or kernel (blocker) | Read from the raw frames with `parse_frame`; ledger raws via `events("raw")` to `upto_seq` (S-1) |
+| A constant lag counted in samples escapes R-5; so does an echo emitted early in its window (blocker) | Sample-lag hypotheses `lag1`–`lag9`; the rank span starts at the window start; both echo kinds added to the registered simulation |
+| Period membership undefined | S-1 membership rule; the perturbation is on for all of B only |
+| Rule dependencies undefined | E-1 and E-2; the subject's identity (E-3); A-2's scope; revoked inputs read alike everywhere |
+| The two endpoints and the alternatives were tested at different T | Each hypothesis is tested at its own quantum (D-1); floors re-derived |
+| The direction of k undefined | `k = correct/lhs` (D-0) |
+| A-9 can hide a shift of about 2·D(R) | Declared: `undetected_level_change`, in two parts; both headlines take manifest-mapped modes |
+| The guards refuse samples section 2 called in-model | The steady span replaces the 60 s settle rule |
+| Coupling bounds quoted at 1850 W only | Quoted at the 1000 W case floor; the mode is defined at the case's own level |
+| Rank lags tied to receipt | Rank candidates span the window start to the receipt; echoes are emitted at the window end in the simulation, with CW-3 frames up to 120 s late |
+| Declarations frozen by the plan; `shared_elements` unread | Versioned declarations registered with `last_seq` (C-6); declared shared elements give `shared_element` |
+| Case rule order and `case_unverifiable` scope undefined | S-1, S-8, S-2, S-3, S-6, S-4, S-5; the first failure decides; element codes name the perturbed instrument |
+| Subject identity under retransmission or reinterpretation | E-3 |
+| The step format had gaps | Exact templates, `proposer`, `schema_version`, `register_declaration`, the `now` rule, plan resolution |
+| The echo mode and the exact-echo criterion conflicted | The mode covers only echoes R-5 cannot refuse; the criterion covers echoes on at least 7 of 8 pairs |
+| A meter device swap kept cases in force | The device-change expiry trigger |
+| Several pre-registered plans let the NP be chosen after the readings | One plan in force per resource and subject source (`plan_superseded`); `plan_after_reading` covers any source's `meter_power_w` |
+| 1 W per count cannot report a running load (PWR saturates at 255) | The PWR range declared; 10 W per count (NP 1000 W) replaces 1 W at running loads |
+| Minor | An SQ wrap is not a restart; lineage and `same_actor` read the approvals of the mappings used; S-1 decodes with pinned adapters, whatever their status; the C-5 probe's expected result; the regression falsifier scoped to `gate()`; voltage constant over a case; S-7 step guidance (1.269); the wrong-feed mode defined by S-7's resolution; idle corroboration at 1 W per count stated |
 
 `meter_boot_count` moved into the adapter's unmapped data, so the experiment adds no new actionable target besides
 `meter_power_w`.

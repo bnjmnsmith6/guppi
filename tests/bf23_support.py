@@ -139,10 +139,10 @@ def cw3_bench_cases(device: str, schema_version: str, *, watts: bool = False) ->
             (datetime(2026, 9, 10, 10, 8, 30, tzinfo=UTC), [{"RS": 0, "PWR": 2, "IC": 21, "VL": 2401, "TD": 100, "TS": 80},
                                                              {"RS": 1, "PWR": 90, "IC": 1050, "VL": 2380, "TD": 110, "TS": 70},
                                                              {"RS": 2, "PWR": 74, "IC": 870, "VL": 2395, "TD": 184, "TS": 56}]),
-            (datetime(2026, 9, 10, 11, 8, 30, tzinfo=UTC), [{"RS": 2, "PWR": 1850 if watts else 75, "IC": 880, "VL": 2402, "TD": 186, "TS": 55},
+            (datetime(2026, 9, 10, 11, 8, 30, tzinfo=UTC), [{"RS": 2, "PWR": 185 if watts else 75, "IC": 88, "VL": 2402, "TD": 186, "TS": 55},
                                                              {"RS": 0, "PWR": 2 if not watts else 40, "IC": 20, "VL": 2405, "TD": 120, "TS": 75}]))):
         if watts and n == 0:
-            rows = [dict(r, PWR={2: 40, 90: 2250, 74: 1850}[r["PWR"]]) for r in rows]
+            rows = [dict(r, PWR={2: 40, 90: 225, 74: 185}[r["PWR"]]) for r in rows]     # PWR saturates at 255: low loads only
         payload = bench_frame(device, fv, tb, rows, sq=7 + n, cy=1000 + n)
         expect = []
         for i, s in enumerate(rows):

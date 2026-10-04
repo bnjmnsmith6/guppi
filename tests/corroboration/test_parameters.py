@@ -17,7 +17,7 @@ from guppi.corroboration import parameters as P
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = (ROOT / "docs" / "experiments" / "02-b-f2-3-specification.md").read_text()
 
-REGISTERED_DIGEST = "40c18717cdef1339dc826abc31914f5baabe7a087f35bc789871c3827b7bc0a8"            # the version 1 candidate; re-pinned at registration
+REGISTERED_DIGEST = "8e80ced07c018661584502cef9064c497c9176aa37f6ed35c46aace6eb1af860"            # the version 1 candidate; re-pinned at registration
 
 
 def test_the_registered_parameters_are_pinned():
@@ -33,13 +33,19 @@ def test_the_relation_declarations_are_pinned_and_quoted():
     assert P.RELATIONS["w"]["context"] == []
 
 
-@pytest.mark.parametrize("reading, coarse, fine", [(40, "17.49", "5.49"), (200, "23.15", "11.15"), (1000, "51.45", "39.45"),
-                                                   (1850, "81.52", "69.52"), (2950, "120.44", "108.44")])
-def test_the_tolerance_table(reading, coarse, fine):
+@pytest.mark.parametrize("reading, coarse, ten, fine", [(40, "17.49", "9.99", "5.49"), (200, "23.15", "15.65", "11.15"),
+                                                        (1000, "51.45", "43.95", None), (1850, "81.52", "74.02", None),
+                                                        (2950, "120.44", None, None)])
+def test_the_tolerance_table(reading, coarse, ten, fine):
+    """None: PWR saturates (255 counts) before that reading at that quantum, so the specification shows no tolerance."""
     assert P.TOLERANCE_COEFFICIENT == F(176, 4975)
-    assert f"{float(P.tolerance(F(reading), F(25))):.2f}" == coarse
-    assert f"{float(P.tolerance(F(reading), F(1))):.2f}" == fine
-    assert re.search(rf"\| {reading} W \| {coarse} W", SPEC) or re.search(rf"\| {reading} W \| \*\*{coarse} W", SPEC)
+    row = next(line for line in SPEC.splitlines() if line.startswith(f"| {reading} W | "))
+    cells = [c.strip().strip("*") for c in row.strip().strip("|").split("|")][1:]
+    for cell, quantum, expected in zip(cells, (F(25), F(10), F(1)), (coarse, ten, fine)):
+        if expected is None:
+            assert cell == "(saturated)" and reading > 254 * quantum
+        else:
+            assert f"{float(P.tolerance(F(reading), quantum)):.2f}" == expected and cell.startswith(f"{expected} W")
 
 
 def _floor(quantum: F, guaranteed: bool) -> int:
@@ -52,9 +58,10 @@ def _floor(quantum: F, guaranteed: bool) -> int:
 
 
 def test_the_discrimination_floors_and_the_choice_of_s_min():
-    assert (_floor(F(25), False), _floor(F(25), True), _floor(F(1), False), _floor(F(1), True)) == (269, 1362, 64, 336)
-    assert "| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 64 W |" in SPEC
-    assert "| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 336 W |" in SPEC
+    floors = [(_floor(q, False), _floor(q, True)) for q in (F(25), F(10), F(1))]
+    assert floors == [(269, 1362), (141, 721), (64, 336)]
+    assert "| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 141 W | 64 W |" in SPEC
+    assert "| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 721 W | 336 W (beyond its 254 W range) |" in SPEC
     t = P.tolerance(F(1850), F(25))
     needed = 2 * t / (1850 - t - F(25, 2))
     assert f"{float(needed) * 100:.2f}" == "9.29" and needed < P.S_MIN
@@ -113,10 +120,16 @@ def test_the_separation_levels_and_hidden_coupling():
     # A case at the 1000 W reading floor meets every level, for every quantum up to 25 W per count (NP up to 2500 W).
     lowest_counts = P.case_min_level_w() * (1 - P.SUBJECT_ACCURACY) / 25
     assert all(lowest_counts >= s and P.case_min_level_w() * (1 - P.REFERENCE_ACCURACY) >= m for s, m, _ in levels.values())
-    hidden = {element: tuple(f"{float(P.hidden_coupling(kappa, d[k], level)) * 100:.1f}"
-                             for k, level in (("reference_power", F(1850)), ("subject_power", F(74)), ("subject_power", F(1850))))
+    floor_meter = P.case_min_level_w() * (1 - P.REFERENCE_ACCURACY)
+    floor_cw3 = lambda q: P.case_min_level_w() * (1 - P.SUBJECT_ACCURACY) / q              # noqa: E731
+    levels_quoted = (("reference_power", floor_meter), ("reference_power", F(1850)), ("subject_power", floor_cw3(25)),
+                     ("subject_power", floor_cw3(10)), ("subject_power", F(74)), ("subject_power", F(185)))
+    hidden = {element: tuple(f"{float(P.hidden_coupling(kappa, d[k], level)) * 100:.1f}" for k, level in levels_quoted)
               for element, kappa in P.PERTURBATION.items()}
-    assert hidden == {"current_sensor": ("14.7", "56.0", "42.5"), "voltage_sense": ("19.7", "74.6", "56.6")}
+    assert hidden == {"current_sensor": ("15.2", "14.7", "68.8", "52.6", "56.0", "47.5"),
+                      "voltage_sense": ("20.3", "19.7", "91.7", "70.2", "74.6", "63.4")}
+    for ct, vt in zip(hidden["current_sensor"], hidden["voltage_sense"]):
+        assert f"| c = {ct} % | c = {vt} % |" in SPEC
 
 
 def test_a_genuine_case_always_passes_its_ratio_checks():

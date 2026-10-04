@@ -6,9 +6,11 @@ It draws genuine CW-3 / RM-1 installations from the declared model and measures,
 * how often the test is not decisive (the reference readings take fewer than 3 distinct values over the window);
 * how often the reference's window ends a frozen run (its false-positive rate);
 * how often any of the three refuses the reference;
-and, for contrast, how often each kind of echo is caught.  An echo is emitted at its window's end from what the collector
-had received by then, and its reading arrives up to the liveness bound later; two echo cells also deliver CW-3 frames anywhere
-within the vendor's 120 s bound.  The rules are the specification's own pure functions
+and, for contrast, how often each kind of echo is caught: aligned, receipt-rank lags (the L-th most recent received sample),
+sample lags (the sample d positions earlier by instant), a latest-value echo emitted at the window's start, and a dithered
+one.  An echo is emitted at its window's end (``early``: its start) from what the collector had received by then, and its
+reading arrives up to the liveness bound later; three echo kinds are also run with CW-3 frames delivered anywhere within the
+vendor's 120 s bound.  The rules are the specification's own pure functions
 (``guppi.corroboration.derivation``); the model is restated here from the specification, independently of any world code.
 
     python3 tools/bf23_false_positives.py            # the registered run: seed and N as below; prints the table
@@ -54,6 +56,7 @@ def installation(rng: random.Random, level_w: float, quantum: F, *, echo: str | 
         instant = window_mean[w] * (1 + rng.uniform(-float(P.LOAD_CONSTANCY), float(P.LOAD_CONSTANCY))) + \
                   rng.uniform(-float(P.LOAD_CONSTANCY_ABSOLUTE_W), float(P.LOAD_CONSTANCY_ABSOLUTE_W))
         count = F(round(F(g_s * instant) / quantum))
+        assert count < 255, "a saturated PWR (255) carries no reading: choose a level the quantum can report"
         samples.append({"t": t, "w": w, "count": count, "batch": j // batch})
         t += period
         j += 1
@@ -69,10 +72,14 @@ def installation(rng: random.Random, level_w: float, quantum: F, *, echo: str | 
     if echo is not None:                                                            # replace the meter's values with an echo
         kind, lag = echo.split(":")
         for m, r in meter.items():
-            known = _known(samples, 60 * m)                                       # emitted at the window's end
+            known = _known(samples, 60 * (m - 1) if kind == "early" else 60 * m)  # emitted at the window's end (or start)
             if kind == "aligned":
                 own = [s for s in samples if s["w"] == m]
                 source = own[0] if own else (known[0] if known else None)
+            elif kind == "lag":                                                     # d samples before, by instant
+                before = [i for i, s in enumerate(samples) if s["t"] <= 60 * m]
+                index = before[-1] - int(lag) if before else -1
+                source = samples[index] if index >= 0 and samples[index]["received"] <= 60 * m else (known[0] if known else None)
             else:
                 source = known[int(lag)] if len(known) > int(lag) else None
             if source is not None:
@@ -87,9 +94,9 @@ def _known(samples: list[dict], at: float) -> list[dict]:
 
 def rank_candidates(samples: list[dict], window_end: float, received: float, lag: int) -> list[F]:
     """R-5's rank hypothesis (I-9): every count that was the lag-th most recent received sample at some instant from the
-    window's end (less o_m) to the reading's receipt.  The known set changes only when a frame arrives."""
-    instants = [window_end - P.REFERENCE_CLOCK_OFFSET_S] + sorted({s["received"] for s in samples
-                                                                   if window_end - P.REFERENCE_CLOCK_OFFSET_S < s["received"] <= received})
+    window's start (less o_m) to the reading's receipt.  The known set changes only when a frame arrives."""
+    start = window_end - P.REFERENCE_WINDOW_S - P.REFERENCE_CLOCK_OFFSET_S
+    instants = [start] + sorted({s["received"] for s in samples if start < s["received"] <= received})
     out = []
     for at in instants:
         known = _known(samples, at)
@@ -115,6 +122,10 @@ def assess(inst: dict, rng: random.Random) -> dict:
             found = rank_candidates(samples, 60 * s["w"], r["received"], lag)
             if found:
                 by[f"rank{lag}"] = found
+        position = samples.index(s)
+        for lag in P.R5_SAMPLE_LAGS:                                                # the sample lag positions before, by instant
+            if position - lag >= 0:
+                by[f"lag{lag}"] = [samples[position - lag]["count"]]
         rows.append((r["value"], by))
     values = [v for v, _ in rows]
     last = pairs[-1]["w"]                                                           # the subject's window
@@ -145,22 +156,22 @@ def main() -> None:
     print(f"seed {SEED}, {TRIALS} installations per cell, one assessment each; n = {P.R5_PAIRS}, k = {P.R5_REQUIRED}")
     print("| Readings | Load | Quantum | Not decisive | values_derived (decisive) | Frozen | Refused by any |")
     print("|---|---|---|---|---|---|---|")
-    for level in (40.0, 1000.0, 1850.0, 3000.0):
-        for quantum in (F(25), F(1)):
-            c = cell(rng, level, quantum)
-            print(f"| genuine | {level:.0f} W | {quantum} W | {c['not_decisive']:.4f} | {c['derived']:.5f} | {c['frozen']:.5f} | {c['refused']:.5f} |")
+    row = lambda label, level, q, c: print(                                        # noqa: E731
+        f"| {label} | {level:.0f} W | {q} W | {c['not_decisive']:.4f} | {c['derived']:.5f} | {c['frozen']:.5f} | {c['refused']:.5f} |")
+    # PWR saturates at 255 counts: 1 W per count reaches idle loads only, 10 W per count (NP 1000 W) up to 2540 W.
+    for level, quanta in ((40.0, (F(25), F(1))), (1000.0, (F(25), F(10))), (1850.0, (F(25), F(10))), (2400.0, (F(25), F(10))),
+                          (3000.0, (F(25),))):
+        for quantum in quanta:
+            row("genuine", level, quantum, cell(rng, level, quantum))
     live = (1, P.REFERENCE_DELIVERY_S)                       # an echo's reading may arrive as late as liveness allows
-    for echo in ("aligned:0", "rank:0", "rank:1", "rank:4", "rank:9", "dither:0"):
-        for quantum in (F(25), F(1)):
-            c = cell(rng, 1850.0, quantum, echo, meter_delay=live)
-            print(f"| echo {echo} | 1850 W | {quantum} W | {c['not_decisive']:.4f} | {c['derived']:.5f} | {c['frozen']:.5f} | "
-                  f"{c['refused']:.5f} |")
+    for echo in ("aligned:0", "rank:0", "rank:1", "rank:4", "rank:9", "lag:4", "lag:9", "early:0", "dither:0"):
+        for quantum in (F(25), F(10)):
+            row(f"echo {echo}", 1850.0, quantum, cell(rng, 1850.0, quantum, echo, meter_delay=live))
     slow = (1, P.SUBJECT_DELIVERY_BOUND_S)                   # CW-3 frames delivered anywhere within the vendor bound
-    for echo in ("rank:0", "rank:4"):
-        for quantum in (F(25), F(1)):
-            c = cell(rng, 1850.0, quantum, echo, meter_delay=live, subject_delay=slow)
-            print(f"| echo {echo}, CW-3 delivery up to 120 s | 1850 W | {quantum} W | {c['not_decisive']:.4f} | {c['derived']:.5f} | "
-                  f"{c['frozen']:.5f} | {c['refused']:.5f} |")
+    for echo in ("rank:0", "rank:4", "lag:4"):
+        for quantum in (F(25), F(10)):
+            row(f"echo {echo}, CW-3 delivery up to 120 s", 1850.0, quantum,
+                cell(rng, 1850.0, quantum, echo, meter_delay=live, subject_delay=slow))
 
 
 if __name__ == "__main__":
