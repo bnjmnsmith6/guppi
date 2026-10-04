@@ -313,13 +313,14 @@ def observation_key(ref: InputRef) -> tuple:
 def standing(key: tuple, assessments: Any) -> Standing:
     """What the given assessments together say about the observation with ``observation_key`` == ``key``.
 
-    CONTRADICTED beats everything; CORROBORATED needs a corroborating CONSISTENT outcome (impossible in this slice);
+    CONTRADICTED beats everything; CORROBORATED needs a corroborating CONSISTENT outcome whose *subject* is this observation
+    (impossible in this slice; a corroborating relation corroborates its subject sample only, never its other inputs);
     a CONSISTENT outcome alone leaves the interpretation UNCORROBORATED; with no evaluable assessment it is UNEVALUABLE.
     """
     involved = [a for a in assessments if any(observation_key(r) == key for r in a.implicates())]
     if any(a.outcome is Outcome.CONTRADICTED for a in involved):
         return Standing.CONTRADICTED
-    if any(a.outcome is Outcome.CONSISTENT and a.corroborates for a in involved):
+    if any(a.outcome is Outcome.CONSISTENT and a.corroborates and observation_key(a.subject) == key for a in involved):
         return Standing.CORROBORATED
     if any(a.outcome is Outcome.CONSISTENT for a in involved):
         return Standing.UNCORROBORATED

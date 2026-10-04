@@ -94,7 +94,7 @@ subject.
 | `CONTRADICTED` | At least one evaluable assessment that includes it is CONTRADICTED. This is an unresolved anomaly. |
 | `UNCORROBORATED` | Not contradicted. At least one assessment is CONSISTENT, but none can corroborate: each is one-sided, or all of its inputs come from one payload. It parallels the kernel's `MEANING_UNCORROBORATED` (nothing independent confirms what the value physically means) but is a separate judgement. It also applies to inputs, such as current and voltage, that the kernel does not mark. |
 | `UNEVALUABLE` | No assessment that includes it could be evaluated. |
-| `CORROBORATED` | Reserved. It requires a CONSISTENT outcome of a **two-sided** relation between **independent** sources (B-F2-3). Nothing in this slice can produce it, by construction. |
+| `CORROBORATED` | Reserved. It requires a CONSISTENT outcome of a **two-sided** relation between **independent** sources (B-F2-3), and the observation must be that assessment's **subject**: corroboration never spreads to the other inputs. Nothing in this slice can produce it, by construction. (The subject-only condition was added to `standing()` by B-F2-3 as defence in depth; no assessment id or Standing changed.) |
 
 Standing is computed from assessments and is never stored. It does not change the kernel's statuses or its `actionable` flag;
 that is B-F2-5.

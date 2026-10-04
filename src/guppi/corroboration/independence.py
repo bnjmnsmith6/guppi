@@ -1,0 +1,222 @@
+"""Independence, established from evidence (specification section 7, I-1 to I-10).
+
+Each check reads the ledger as known at the assessment's horizon (``EvidenceView``), the pair's IndependenceDeclaration in
+force and its case files.  A failing check adds a code; the level is the weakest any code implies, and only ``evidenced``
+is admissible.  Different source identifiers alone establish nothing.
+"""
+from __future__ import annotations
+
+import sys
+from datetime import datetime, timedelta
+from fractions import Fraction
+from types import ModuleType
+
+from guppi.expectations import InputRef
+
+from . import parameters as P
+from .derivation import decisive, values_derived
+from .evidence import EvidenceView, Proposal
+from .separation import REFERENCE, SUBJECT, Verdict, judge
+
+LEVEL_OF_CODE = {
+    "same_source": "same_source",
+    "common_response_failed": "different_measurand",
+    "shared_element": "shared_lineage", "adapter_shared": "shared_lineage", "target_shared": "shared_lineage",
+    "circular_calibration": "shared_lineage", "payload_shared": "shared_lineage", "values_derived": "shared_lineage",
+    "lineage_undeclared": "undetermined", "case_unverifiable": "undetermined", "r5_undetermined": "undetermined",
+    "separation_missing": "asserted", "common_response_missing": "asserted",
+}
+
+
+def level(codes: list[str]) -> str:
+    """The weakest level any failing check implies (I-10); ``evidenced`` when none fails."""
+    levels = [LEVEL_OF_CODE[c.split(":")[0]] for c in codes]
+    return min(levels, key=P.LEVELS.index) if levels else P.REQUIRED_INDEPENDENCE
+
+
+def declaration_in_force(context, resource_id: str, subject_source: str, reference_source: str, upto_seq: int) -> dict | None:
+    """C-6: the highest version registered at or before ``upto_seq`` for the pair."""
+    found = [d for d, seq in context.declarations.values()
+             if seq <= upto_seq and d.get("format") == "guppi.bf23.independence/1" and
+             (d.get("resource_id"), d.get("subject_source"), d.get("reference_source")) == (resource_id, subject_source, reference_source)]
+    return max(found, key=lambda d: d.get("version", 0)) if found else None
+
+
+# --------------------------------------------------------------------------- R-2: adapters
+
+
+def _generic(name: str) -> bool:
+    return any(name == g or name.startswith(g + ".") for g in P.GENERIC_MODULES)
+
+
+def _references(module_name: str) -> set[str]:
+    """The modules an identity module's globals come from (module objects, and the modules of functions and classes)."""
+    module = sys.modules.get(module_name)
+    out: set[str] = set()
+    if module is None:
+        return out
+    for value in vars(module).values():
+        if isinstance(value, ModuleType):
+            out.add(value.__name__)
+        else:
+            name = getattr(value, "__module__", None)
+            if isinstance(name, str):
+                out.add(name)
+    return out
+
+
+def _reach(modules: set[str]) -> set[str]:
+    """I-3: everything the identity modules' globals reach, and what the guppi.* modules they import reach in turn
+    (generic helpers excluded)."""
+    direct = set().union(*(_references(m) for m in modules)) if modules else set()
+    second = set()
+    for name in direct - modules:
+        if name.startswith("guppi.") and not _generic(name):
+            second |= _references(name)
+    return direct | second
+
+
+def adapters_shared(a: Proposal, b: Proposal) -> list[str]:
+    codes = []
+    ia, ib = a.adapter_identity, b.adapter_identity
+    classes_a = {tuple(c) for c in ia.get("classes", [])}
+    classes_b = {tuple(c) for c in ib.get("classes", [])}
+    hashes_a, hashes_b = ia.get("module_source_sha256", {}), ib.get("module_source_sha256", {})
+    if classes_a & classes_b or set(hashes_a.values()) & set(hashes_b.values()):           # I-2
+        codes.append(("I-2", "adapter_shared"))
+    modules_a, modules_b = set(hashes_a), set(hashes_b)
+    if _reach(modules_a) & modules_b or _reach(modules_b) & modules_a:                         # I-3
+        codes.append(("I-3", "adapter_shared"))
+    return codes
+
+
+# --------------------------------------------------------------------------- R-5: values not derived
+
+
+def _count(ref: InputRef) -> Fraction | None:
+    value = ref.reported_value
+    return value if isinstance(value, Fraction) else None
+
+
+def _on_grid(at: datetime) -> bool:
+    return at.second == 0 and at.microsecond == 0
+
+
+def r5(view: EvidenceView, resource_id: str, subject_source: str, subject_property: str, reference_source: str,
+       t_r: datetime) -> str | None:
+    """I-9: None if the reference's values are not derived from the subject's; else the code."""
+    by_instant: dict[datetime, InputRef] = {}
+    for s in view.of_source(resource_id, subject_property, subject_source):
+        if s.observed_at is not None and _count(s) is not None:
+            if s.observed_at not in by_instant or s.received_at < by_instant[s.observed_at].received_at:
+                by_instant[s.observed_at] = s
+    samples = sorted(by_instant.values(), key=lambda s: s.observed_at)
+    position = {s.observed_at: i for i, s in enumerate(samples)}
+    windows: dict[datetime, list[InputRef]] = {}
+    for r in view.of_source(resource_id, "meter_power_w", reference_source):
+        if r.observed_at is not None and _on_grid(r.observed_at) and r.observed_at <= t_r:
+            windows.setdefault(r.observed_at, []).append(r)
+    margin = P.CONTAINMENT_MARGIN_S
+    pairs = []
+    for end in sorted(windows, reverse=True):
+        readings = {r.payload_sha256: r for r in windows[end]}
+        if len(readings) != 1:
+            continue
+        reading = next(iter(readings.values()))
+        value = reading.value if isinstance(reading.value, Fraction) else reading.reported_value
+        if not isinstance(value, Fraction):
+            continue
+        aligned = [s for s in samples if timedelta(seconds=margin) <= end - s.observed_at <= timedelta(seconds=60 - margin)]
+        if not aligned:
+            continue
+        pairs.append((end, value, reading.received_at, aligned[-1]))
+        if len(pairs) == P.R5_PAIRS:
+            break
+    if len(pairs) < P.R5_PAIRS:
+        return "r5_undetermined"
+    ordered = sorted(samples, key=lambda s: (s.received_at, s.observed_at), reverse=True)
+    rows = []
+    for end, value, received, sample in pairs:
+        by: dict[str, list[Fraction]] = {"aligned": [_count(sample)]}
+        start = end - timedelta(seconds=P.REFERENCE_WINDOW_S + P.REFERENCE_CLOCK_OFFSET_S)
+        instants = [start] + sorted({s.received_at for s in samples if start < s.received_at <= received})
+        for lag in P.R5_RANK_LAGS:
+            found: list[Fraction] = []
+            for at in instants:
+                known = [s for s in ordered if s.received_at <= at]
+                if len(known) > lag and _count(known[lag]) not in found:
+                    found.append(_count(known[lag]))
+            if found:
+                by[f"rank{lag}"] = found
+        here = position[sample.observed_at]
+        for lag in P.R5_SAMPLE_LAGS:
+            if here - lag >= 0:
+                by[f"lag{lag}"] = [_count(samples[here - lag])]
+        rows.append((value, by))
+    if not decisive([v for v, _ in rows], distinct=P.R5_DISTINCT):
+        return "r5_undetermined"
+    if values_derived(rows, required=P.R5_REQUIRED, rho=P.R5_ROUNDING_W) is not None:
+        return "values_derived"
+    return None
+
+
+# --------------------------------------------------------------------------- all checks
+
+
+def assess(view: EvidenceView, context, *, resource_id: str, subject: InputRef, reference: InputRef,
+           subject_mapping: Proposal, reference_mapping: Proposal, subject_device: str, reference_device: str | None,
+           t_s: datetime, t_r: datetime) -> tuple[str, list[tuple[str, str]], list[Verdict]]:
+    """Steps 2 of the order of evaluation (E-2): the level, every failing (check, code), and every case's verdict."""
+    s_src, r_src = subject.source_id, reference.source_id
+    if s_src == r_src:                                                                         # I-1
+        return "same_source", [("I-1", "same_source")], []
+    failing: list[tuple[str, str]] = []
+    failing += adapters_shared(subject_mapping, reference_mapping)                             # I-2, I-3
+    subject_targets = set().union(*(set(p.targets()) for p in view.proposals_of(s_src))) if view.proposals_of(s_src) else set()
+    if set(reference_mapping.targets()) & subject_targets:                                     # I-4
+        failing.append(("I-4", "target_shared"))
+    if view.approval_case_hashes(s_src) & view.raw_hashes(r_src) or view.approval_case_hashes(r_src) & view.raw_hashes(s_src):
+        failing.append(("I-5", "circular_calibration"))                                        # I-5
+    declaration = declaration_in_force(context, resource_id, s_src, r_src, view.upto_seq)
+    partners = {subject_mapping.source_id: {r_src.lower()} | ({reference_device.lower()} if reference_device else set()),
+                reference_mapping.source_id: {s_src.lower(), subject_device.lower()}}
+    lineage = declaration.get("calibration_lineage", []) if declaration else []
+    for mapping in (subject_mapping, reference_mapping):                                       # I-6
+        entries = [e for e in lineage if (e.get("source_id"), str(e.get("schema_version")), e.get("revision")) ==
+                   (mapping.source_id, mapping.schema_version, mapping.revision)]
+        if not entries:
+            failing.append(("I-6", "lineage_undeclared"))
+        elif any(str(n).lower() in partners[mapping.source_id] for e in entries for n in e.get("names", [])):
+            failing.append(("I-6", "circular_calibration"))
+    verdicts: list[Verdict] = []
+    for sha in (declaration.get("cases", []) if declaration else []):                          # I-7
+        case = context.cases.get(sha)
+        if case is None:
+            verdicts.append(Verdict(sha, "?", None, None, "unverifiable", "S-1:missing"))
+            continue
+        verdicts.append(judge(view, dict(context.adapters), sha, case, resource_id=resource_id, device=subject_device,
+                              subject_instant=t_s, subject_received=subject.received_at, subject_mapping=subject_mapping,
+                              reference_received=reference.received_at, reference_mapping=reference_mapping))
+    if any(v.result == "unverifiable" for v in verdicts):
+        failing.append(("I-7", "case_unverifiable"))
+    declared = set(declaration.get("shared_elements", []) if declaration else [])
+    for instrument in (SUBJECT, REFERENCE):
+        for element in P.ELEMENTS:
+            slot = [v for v in verdicts if v.kind == "separation" and v.instrument == instrument and v.element == element
+                    and v.result in ("passes", "fails")]
+            if any(v.result == "fails" for v in slot) or f"{instrument}.{element}" in declared or element in declared:
+                failing.append(("I-7", f"shared_element:{instrument}.{element}"))
+            elif not any(v.result == "passes" for v in slot):
+                failing.append(("I-7", f"separation_missing:{instrument}.{element}"))
+    common = [v for v in verdicts if v.kind == "common_response" and v.result in ("passes", "fails")]
+    if any(v.result == "fails" for v in common):
+        failing.append(("I-7", "common_response_failed"))
+    elif not common:
+        failing.append(("I-7", "common_response_missing"))
+    if subject.payload_sha256 == reference.payload_sha256:                                    # I-8
+        failing.append(("I-8", "payload_shared"))
+    derived = r5(view, resource_id, s_src, subject.property, r_src, t_r)                       # I-9
+    if derived is not None:
+        failing.append(("I-9", derived))
+    return level([c for _, c in failing]), failing, verdicts
+
