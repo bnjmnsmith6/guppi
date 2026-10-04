@@ -6,12 +6,14 @@ is admissible.  Different source identifiers alone establish nothing.
 """
 from __future__ import annotations
 
+import hashlib
 import sys
 from datetime import datetime, timedelta
 from fractions import Fraction
 from types import ModuleType
 
 from guppi.expectations import InputRef
+from guppi.kernel.contract import canon_json
 
 from . import parameters as P
 from .derivation import decisive, values_derived
@@ -34,12 +36,70 @@ def level(codes: list[str]) -> str:
     return min(levels, key=P.LEVELS.index) if levels else P.REQUIRED_INDEPENDENCE
 
 
+def digest_matches(key: str, value) -> bool:
+    """A context entry counts only under the sha256 of its own canonical form: content swapped under a digest is not it."""
+    try:
+        return hashlib.sha256(canon_json(value)).hexdigest() == key
+    except Exception:
+        return False
+
+
 def declaration_in_force(context, resource_id: str, subject_source: str, reference_source: str, upto_seq: int) -> dict | None:
-    """C-6: the highest version registered at or before ``upto_seq`` for the pair."""
-    found = [d for d, seq in context.declarations.values()
-             if seq <= upto_seq and d.get("format") == "guppi.bf23.independence/1" and
-             (d.get("resource_id"), d.get("subject_source"), d.get("reference_source")) == (resource_id, subject_source, reference_source)]
-    return max(found, key=lambda d: d.get("version", 0)) if found else None
+    """C-6: the highest version registered at or before ``upto_seq`` for the pair.  Only an IndependenceDeclaration counts:
+    an object of the section 13 format, with an integer version, stored under its own digest."""
+    found = [d for key, (d, seq) in context.declarations.items()
+             if seq <= upto_seq and isinstance(d, dict) and d.get("format") == "guppi.bf23.independence/1"
+             and type(d.get("version")) is int and digest_matches(key, d)
+             and (d.get("resource_id"), d.get("subject_source"), d.get("reference_source")) == (resource_id, subject_source, reference_source)]
+    return max(found, key=lambda d: d["version"]) if found else None
+
+
+def declaration_cases(declaration: dict | None) -> list:
+    """The case digests a declaration lists; a field of the wrong type lists none (and lists only what it can name)."""
+    cases = (declaration or {}).get("cases")
+    return list(cases) if isinstance(cases, list) else []
+
+
+def _lineage(declaration: dict | None) -> list[dict]:
+    """The lineage entries, each with its names as a list of strings.  An entry of the wrong shape is no entry, so the
+    mapping it would have covered stays lineage_undeclared."""
+    entries = (declaration or {}).get("calibration_lineage")
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        names = e.get("names", [])
+        names = [names] if isinstance(names, str) else names
+        if isinstance(names, list) and all(isinstance(n, str) for n in names):
+            out.append(dict(e, names=names))
+    return out
+
+
+# Section 2's physical element names, and the I-7 spellings, for each (instrument, element) slot.
+SLOT_NAMES = {"cw3.ct": ("subject", "current_sensor"), "cw3.vt": ("subject", "voltage_sense"),
+              "rm.ct": ("reference", "current_sensor"), "rm.vt": ("reference", "voltage_sense")}
+
+
+def declared_shared(declaration: dict | None) -> set[tuple[str, str]]:
+    """The slots the declaration admits are shared.  An entry that names no slot, or a field of the wrong type, fails
+    closed: every slot is shared."""
+    every = {(i, e) for i in P.INSTRUMENTS for e in P.ELEMENTS}
+    entries = (declaration or {}).get("shared_elements", [])
+    if not isinstance(entries, list):
+        return every
+    out: set[tuple[str, str]] = set()
+    for entry in entries:
+        if not isinstance(entry, str):
+            return every
+        if entry in SLOT_NAMES:
+            out.add(SLOT_NAMES[entry])
+        elif entry in P.ELEMENTS:
+            out |= {(i, entry) for i in P.INSTRUMENTS}
+        elif entry.count(".") == 1 and tuple(entry.split(".")) in every:
+            out.add(tuple(entry.split(".")))
+        else:
+            return every
+    return out
 
 
 # --------------------------------------------------------------------------- R-2: adapters
@@ -192,7 +252,7 @@ def assess(view: EvidenceView, context, *, resource_id: str, subject: InputRef, 
     declaration = declaration_in_force(context, resource_id, s_src, r_src, view.upto_seq)
     partners = {subject_mapping.source_id: {r_src.lower()} | ({reference_device.lower()} if reference_device else set()),
                 reference_mapping.source_id: {s_src.lower(), subject_device.lower()}}
-    lineage = declaration.get("calibration_lineage", []) if declaration else []
+    lineage = _lineage(declaration)
     for mapping in (subject_mapping, reference_mapping):                                       # I-6
         entries = [e for e in lineage if (e.get("source_id"), str(e.get("schema_version")), e.get("revision")) ==
                    (mapping.source_id, mapping.schema_version, mapping.revision)]
@@ -201,22 +261,25 @@ def assess(view: EvidenceView, context, *, resource_id: str, subject: InputRef, 
         elif any(str(n).lower() in partners[mapping.source_id] for e in entries for n in e.get("names", [])):
             failing.append(("I-6", "circular_calibration"))
     verdicts: list[Verdict] = []
-    for sha in (declaration.get("cases", []) if declaration else []):                          # I-7
-        case = context.cases.get(sha)
+    for sha in declaration_cases(declaration):                                                 # I-7
+        case = context.cases.get(sha) if isinstance(sha, str) else None
         if case is None:
-            verdicts.append(Verdict(sha, "?", None, None, "unverifiable", "S-1:missing"))
+            verdicts.append(Verdict(str(sha), "?", None, None, "unverifiable", "S-1:missing"))
+            continue
+        if not isinstance(case, dict) or not digest_matches(sha, case):
+            verdicts.append(Verdict(sha, "?", None, None, "unverifiable", "S-1:digest"))
             continue
         verdicts.append(judge(view, dict(context.adapters), sha, case, resource_id=resource_id, device=subject_device,
                               subject_instant=t_s, subject_received=subject.received_at, subject_mapping=subject_mapping,
                               reference_received=reference.received_at, reference_mapping=reference_mapping))
     if any(v.result == "unverifiable" for v in verdicts):
         failing.append(("I-7", "case_unverifiable"))
-    declared = set(declaration.get("shared_elements", []) if declaration else [])
+    declared = declared_shared(declaration) if declaration else set()
     for instrument in (SUBJECT, REFERENCE):
         for element in P.ELEMENTS:
             slot = [v for v in verdicts if v.kind == "separation" and v.instrument == instrument and v.element == element
                     and v.result in ("passes", "fails")]
-            if any(v.result == "fails" for v in slot) or f"{instrument}.{element}" in declared or element in declared:
+            if any(v.result == "fails" for v in slot) or (instrument, element) in declared:
                 failing.append(("I-7", f"shared_element:{instrument}.{element}"))
             elif not any(v.result == "passes" for v in slot):
                 failing.append(("I-7", f"separation_missing:{instrument}.{element}"))

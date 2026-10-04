@@ -22,6 +22,7 @@ from datetime import timedelta
 import bf23_support as B
 import bf23_world as W
 from guppi.corroboration import independence
+from guppi.corroboration import parameters as P
 from guppi.corroboration.instruments import cw3_header
 from guppi.expectations import Outcome, Standing
 
@@ -258,3 +259,141 @@ def test_the_limit_probe_meter_is_never_a_reference_under_e1():
     W.extend(s, 30)
     _, a = W.ask(s, instant)
     assert (a.outcome, a.codes, a.level, a.corroborates) == (Outcome.UNEVALUABLE, ("input_missing",), None, False)
+
+
+# =========================================================================== the robustness lens
+
+def _repeat_last_sample(payload: bytes, delta: int, altered_first: bool) -> bytes:
+    """The frame with its newest sample item repeated at the same age, PWR changed by ``delta`` counts in the copy."""
+    from guppi.sources.compressor_monitor import parse_frame
+    frame = parse_frame(payload)
+    samples = [(age, list(v.items())) for age, v in frame.samples]
+    i = next(n for n, (age, _) in enumerate(samples) if age == 0)
+    copy = (0, [(k, str(int(v) + delta) if k == "PWR" else v) for k, v in samples[i][1]])
+    samples.insert(i if altered_first else i + 1, copy)
+    return B.encode_frame(frame.ftype, list(frame.header.items()), samples)
+
+
+def test_two_values_at_the_subject_instant_in_one_payload_are_ambiguous_whatever_their_order():
+    for altered_first in (False, True):
+        s = W.scenario()
+        frame = W.frames(s, s.subject_from + LATER, s.subject_from + LATER + timedelta(minutes=12))[0]
+        W.extend(s, 30, subject=lambda p: dict(p, payload=_repeat_last_sample(p["payload"], 9, altered_first))
+                 if p["instants"] == frame["instants"] else p)
+        result, a = W.ask(s, frame["instants"][-1])
+        assert (a.outcome, a.codes, a.corroborates) == (Outcome.UNEVALUABLE, ("input_ambiguous",), False), altered_first
+        assert result.standing is not Standing.CORROBORATED and result.standing is not Standing.CONTRADICTED
+
+
+def _with_declaration(**fields):
+    s = W.scenario()
+    instant, _ = _query(s)
+    s.world.context.register_declaration(dict(s.declaration, version=2, **fields), s.kernel.last_seq)
+    W.extend(s, 30)
+    return W.ask(s, instant)[1]
+
+
+def test_shared_elements_accept_the_physical_element_names_of_section_2():
+    a = _with_declaration(shared_elements=["cw3.ct"])
+    assert a.level == "shared_lineage" and not a.corroborates
+    assert [c for c in a.codes if c.startswith("shared_element")] == ["shared_element:subject.current_sensor"]
+    a = _with_declaration(shared_elements=["rm.vt"])
+    assert [c for c in a.codes if c.startswith("shared_element")] == ["shared_element:reference.voltage_sense"]
+
+
+def test_an_unrecognised_shared_element_entry_fails_closed():
+    for entries in (["the ct"], [{"element": "ct"}], None, "cw3.ct"):
+        a = _with_declaration(shared_elements=entries)
+        assert a.level == "shared_lineage" and not a.corroborates, entries
+        assert {f"shared_element:{i}.{e}" for i in ("subject", "reference") for e in P.ELEMENTS} <= set(a.codes), entries
+
+
+def test_lineage_names_given_as_one_string_still_name_the_partner():
+    lineage = [{"source_id": B.SUBJECT_SOURCE, "schema_version": "2", "revision": 1, "names": "rm1-7c41d9", "lineage": "fitted"},
+               {"source_id": "rm1-7c41d9", "schema_version": "1", "revision": 1, "names": [], "lineage": "bench"}]
+    a = _with_declaration(calibration_lineage=lineage)
+    assert "circular_calibration" in a.codes and not a.corroborates
+
+
+def test_malformed_declaration_fields_never_crash_and_never_corroborate():
+    for fields in ({"cases": None}, {"calibration_lineage": None}, {"calibration_lineage": ["bench"]},
+                   {"calibration_lineage": [{"source_id": B.SUBJECT_SOURCE, "schema_version": "2", "revision": 1, "names": [1]}]}):
+        a = _with_declaration(**fields)
+        assert a.outcome is Outcome.UNEVALUABLE and not a.corroborates and a.level in ("undetermined", "asserted"), fields
+
+
+def test_a_declaration_whose_version_is_not_an_integer_is_not_a_declaration():
+    s = W.scenario()
+    instant, _ = _query(s)
+    s.world.context.register_declaration(dict(s.declaration, version="2", shared_elements=["current_sensor"]), s.kernel.last_seq)
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    assert a.corroborates                                           # version 1 stays in force; the string version is ignored
+
+
+def test_malformed_case_files_are_unverifiable_never_a_crash():
+    s = W.scenario()
+    instant, _ = _query(s)
+    odd_revision = dict(s.cases[0], subject=dict(s.cases[0]["subject"], revision="one"))
+    _redeclare(s, s.cases + [odd_revision, ["not", "a", "case"]])
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    labels = [v for _, v in a.cases]
+    assert "unverifiable:S-1:format" in labels and "unverifiable:S-1:digest" in labels
+    assert "case_unverifiable" in a.codes and a.level == "undetermined"
+
+
+def test_a_plan_with_a_reference_that_is_not_a_source_id_is_invalid():
+    from guppi.corroboration import EvaluationContext, SubjectRef, standing_at
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    odd = dict(s.plan, references=[s.meter_source, None])
+    plans = dict(s.world.context.plans)
+    plans[B.canonical_sha256(odd)] = (odd, 0)
+    plans[B.canonical_sha256([1, 2])] = ([1, 2], 0)                          # not a plan at all, anywhere in the context
+    ctx = EvaluationContext(plans=plans, declarations=dict(s.world.context.declarations), cases=dict(s.world.context.cases),
+                            adapters=B.adapters())
+    subject = SubjectRef(B.SUBJECT_SOURCE, s.subject_property, instant)
+    ask = lambda digest: standing_at(s.kernel, s.resource, subject, now=s.delivered_to + timedelta(hours=1),   # noqa: E731
+                                     upto_seq=s.kernel.last_seq, plan=digest, context=ctx)
+    assert ask(B.canonical_sha256(odd)).refused in ("plan_invalid", "plan_superseded")
+    assert ask(B.canonical_sha256([1, 2])).refused == "plan_invalid"
+
+
+def test_context_content_swapped_under_its_digest_counts_for_nothing():
+    from guppi.corroboration import EvaluationContext, SubjectRef, standing_at
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    c = s.world.context
+    sha0 = B.canonical_sha256(s.cases[0])
+    cases = dict(c.cases, **{sha0: dict(s.cases[0], provenance="edited after the declaration named it")})
+    ctx = EvaluationContext(plans=dict(c.plans), declarations=dict(c.declarations), cases=cases, adapters=B.adapters())
+    subject = SubjectRef(B.SUBJECT_SOURCE, s.subject_property, instant)
+    now = s.delivered_to + timedelta(hours=1)
+    r = standing_at(s.kernel, s.resource, subject, now=now, upto_seq=s.kernel.last_seq, plan=s.plan_digest, context=ctx)
+    [a] = r.cross_assessments
+    assert (sha0, "unverifiable:S-1:digest") in a.cases and not a.corroborates
+    swapped_plan = {s.plan_digest: (dict(s.plan, nameplate=dict(s.plan["nameplate"], value="2400")), c.plans[s.plan_digest][1])}
+    ctx = EvaluationContext(plans=dict(c.plans, **swapped_plan), declarations=dict(c.declarations), cases=dict(c.cases),
+                            adapters=B.adapters())
+    assert standing_at(s.kernel, s.resource, subject, now=now, upto_seq=s.kernel.last_seq, plan=s.plan_digest,
+                       context=ctx).refused == "plan_not_registered"
+    [(dkey, (decl, seq))] = list(c.declarations.items())
+    ctx = EvaluationContext(plans=dict(c.plans), declarations={dkey: (dict(decl, accepted_common_modes=[]), seq)}, cases=dict(c.cases),
+                            adapters=B.adapters())
+    [a] = standing_at(s.kernel, s.resource, subject, now=now, upto_seq=s.kernel.last_seq, plan=s.plan_digest,
+                      context=ctx).cross_assessments
+    assert a.level == "undetermined" and "lineage_undeclared" in a.codes        # no declaration in force
+
+
+def test_an_h_frame_without_a_reset_reason_is_a_restart():
+    s = W.scenario()
+    instant, _ = _query(s)
+    at = s.delivered_to + timedelta(minutes=2)
+    hello = W.rewrite_frame(s.inst.hello(at), header=lambda h: {k: v for k, v in h.items() if k != "RR"})
+    assert not cw3_header(hello).reset_reason and cw3_header(hello).ftype == "H"
+    W.extend(s, 30, extra=[{"role": "subject", "received_at": at, "payload": hello}])
+    _, a = W.ask(s, instant)
+    assert [v for _, v in a.cases] == ["not_in_force:S-8:restart"] * 5 and not a.corroborates

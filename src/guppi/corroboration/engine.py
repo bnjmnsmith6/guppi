@@ -19,7 +19,7 @@ from guppi.kernel.contract import to_us
 from . import parameters as P
 from .contract import CrossAssessment, SubjectRef
 from .evidence import EvidenceView, Proposal
-from .independence import assess as assess_independence, declaration_in_force
+from .independence import assess as assess_independence, declaration_cases, declaration_in_force
 from .instruments import checked_adapter, cw3_header, decode, meter_identity
 
 PROPERTY_OF_BINDING = {"pct": "power_pct_of_nameplate", "w": "power_w"}
@@ -51,7 +51,8 @@ def resolve_subject(view: EvidenceView, resource_id: str, subject: SubjectRef) -
         return (bounded[0], "receipt_bounded") if bounded else (None, "input_missing")
     kept = _earliest_per_payload(at)
     chosen = kept[0]
-    if len({str(r.value) for r in kept}) > 1:
+    raws = {r.raw_seq for r in kept}                       # every value the kept payloads carry, not one per payload
+    if len({str(r.value) for r in at if r.raw_seq in raws}) > 1:
         return chosen, "input_ambiguous"
     if not _valid(chosen):
         return chosen, "input_invalid"
@@ -92,8 +93,10 @@ def _watts(r: InputRef) -> Fraction | None:
 def _captured(context, declaration: dict | None) -> set[str]:
     """sha256 of every payload captured by a case the pair's declaration lists."""
     out = set()
-    for sha in (declaration or {}).get("cases", []):
-        for entry in (context.cases.get(sha) or {}).get("payloads", []):
+    for sha in declaration_cases(declaration):
+        case = context.cases.get(sha)
+        payloads = case.get("payloads") if isinstance(case, dict) else None
+        for entry in payloads if isinstance(payloads, list) else []:
             try:
                 out.add(hashlib.sha256(base64.b64decode(entry["b64"])).hexdigest())
             except Exception:
@@ -213,6 +216,8 @@ def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, re
                 if not here or {_watts(r) for r in here} != {R}:                            # no reading, or another value
                     break
                 run += 1
+                if run >= P.FROZEN_RUN:                                                     # enough to decide
+                    break
                 end -= MINUTE
             if run >= P.FROZEN_RUN:
                 codes.append("reference_not_live")

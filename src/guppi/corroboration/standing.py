@@ -18,6 +18,7 @@ from . import parameters as P
 from .contract import EvaluationContext, StandingResult, SubjectRef
 from .engine import BINDING_OF_PROPERTY, assess_pair, resolve_subject
 from .evidence import EvidenceView
+from .independence import digest_matches
 
 B_F2_1 = {x.digest: x for x in BINDINGS}
 
@@ -30,7 +31,8 @@ def _plan_problem(plan: dict, resource_id: str, subject: SubjectRef) -> str | No
               and set(plan["b_f2_3"]) <= {P.relation_digest(b) for b in P.RELATIONS}
               and set(plan["b_f2_1"]) <= set(B_F2_1)
               and P.NAMEPLATE_RANGE_W[0] <= nameplate <= P.NAMEPLATE_RANGE_W[1]
-              and plan["nameplate"].get("unit") == "W" and isinstance(plan.get("references"), list))
+              and plan["nameplate"].get("unit") == "W" and isinstance(plan.get("references"), list)
+              and all(isinstance(r, str) for r in plan["references"]))
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         return "plan_invalid"
     if not ok:
@@ -46,12 +48,14 @@ def standing_at(kernel: EvidenceKernel, resource_id: str, subject: SubjectRef, *
     """The subject sample's Standing under a registered plan (digest ``plan``), with every assessment it rests on."""
     view = EvidenceView(kernel, upto_seq=upto_seq, now=now)
     registered = context.plans.get(plan)
-    if registered is None or registered[1] > view.upto_seq:
-        return StandingResult(None, "plan_not_registered")
+    if registered is None or registered[1] > view.upto_seq or not digest_matches(plan, registered[0]):
+        return StandingResult(None, "plan_not_registered")                 # not registered, or not the content registered
     the_plan, at_seq = registered
+    if not isinstance(the_plan, dict):
+        return StandingResult(None, "plan_invalid")
     rivals = [(seq, i) for i, (d, (p, seq)) in enumerate(context.plans.items())
-              if seq <= view.upto_seq and p.get("resource_id") == the_plan.get("resource_id")
-              and p.get("subject_source") == the_plan.get("subject_source")]
+              if seq <= view.upto_seq and isinstance(p, dict) and digest_matches(d, p)
+              and p.get("resource_id") == the_plan.get("resource_id") and p.get("subject_source") == the_plan.get("subject_source")]
     mine = next(i for i, d in enumerate(context.plans) if d == plan)
     if max(rivals) != (at_seq, mine):
         return StandingResult(None, "plan_superseded")

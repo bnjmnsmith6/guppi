@@ -140,13 +140,15 @@ def test_plan_invalid_and_reference_not_in_plan_and_now_before_horizon():
     W.extend(s, 30)
     ctx = EvaluationContext(plans={}, declarations=s.context().declarations, cases=s.context().cases, adapters=B.adapters())
     bad = dict(s.plan, parameters="0" * 64)
-    ctx.plans = {"bad": (bad, 0)}
+    ctx.plans = {B.canonical_sha256(bad): (bad, 0)}
     subject = SubjectRef(B.SUBJECT_SOURCE, s.subject_property, instant)
-    r = standing_at(s.kernel, s.resource, subject, now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq, plan="bad", context=ctx)
+    r = standing_at(s.kernel, s.resource, subject, now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq,
+                    plan=B.canonical_sha256(bad), context=ctx)
     assert r.refused == "plan_invalid"
-    ctx.plans = {"np": (dict(s.plan, nameplate=dict(s.plan["nameplate"], value="3000")), 0)}
+    np_ = dict(s.plan, nameplate=dict(s.plan["nameplate"], value="3000"))
+    ctx.plans = {B.canonical_sha256(np_): (np_, 0)}
     assert standing_at(s.kernel, s.resource, subject, now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq,
-                       plan="np", context=ctx).refused == "plan_invalid"
+                       plan=B.canonical_sha256(np_), context=ctx).refused == "plan_invalid"
     assert W.ask(s, instant, reference_source="rm1-elsewhere")[0].refused == "reference_not_in_plan"
     assert W.ask(s, instant, now=s.delivered_to - timedelta(minutes=5))[0].refused == "now_before_horizon"
     assert W.ask(s, instant)[0].refused is None
@@ -157,10 +159,11 @@ def test_the_plan_nameplate_range(nameplate):
     s = W.scenario()
     instant, _ = _query(s)
     W.extend(s, 30)
-    plans = {"p": (dict(s.plan, nameplate=dict(s.plan["nameplate"], value=nameplate)), 0)}
+    changed = dict(s.plan, nameplate=dict(s.plan["nameplate"], value=nameplate))
+    plans = {B.canonical_sha256(changed): (changed, 0)}
     ctx = EvaluationContext(plans=plans, declarations=s.context().declarations, cases=s.context().cases, adapters=B.adapters())
     r = standing_at(s.kernel, s.resource, SubjectRef(B.SUBJECT_SOURCE, s.subject_property, instant),
-                    now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq, plan="p", context=ctx)
+                    now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq, plan=B.canonical_sha256(changed), context=ctx)
     assert r.refused == "plan_invalid"
 
 

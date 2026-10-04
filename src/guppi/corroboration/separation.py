@@ -61,7 +61,9 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
         p_subj = view.proposal_named(subj["source_id"], subj["schema_version"], subj["revision"])
         p_ref = view.proposal_named(ref["source_id"], ref["schema_version"], ref["revision"])
         payloads = case["payloads"]
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None, "S-1:format"
+    if not isinstance(payloads, list) or not isinstance(subj, dict) or not isinstance(ref, dict):
         return None, "S-1:format"
     if case.get("format") != "guppi.bf23.case/1" or case.get("resource_id") != resource_id or p_subj is None or p_ref is None:
         return None, "S-1:identity"
