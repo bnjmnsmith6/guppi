@@ -551,7 +551,7 @@ separately.
 |---|---|
 | Tests | **968 passed**, 0 skipped (with the local freeze tag). The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
 | Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (40), boundaries (8), withheld (8) |
-| Mutation (Experiment 02 catalogue) | 24 new mutants (E01–E24) of the expectation contract, engine, evidence reader and declaration: **24 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 mutants (172 of the kernel, 11 of the CW-3 adapter) were not re-run, because neither changed. |
+| Mutation (Experiment 02 catalogue) | 26 mutants (E01–E26) of the expectation contract, engine, evidence reader and declaration, re-run on the final code: **26 of 26 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 mutants (172 of the kernel, 11 of the CW-3 adapter) were not re-run, because neither changed. |
 | Kernel | `git diff 14955bf -- src/guppi/kernel` is empty, and so is the committed patch. **No central change.** |
 | Regression fixture | Unchanged; B-F2-6 (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`) passes |
 | Report tool | `python3 tools/exp02_report.py` exits 0 |
