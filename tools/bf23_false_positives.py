@@ -169,9 +169,15 @@ def main() -> None:
             row(f"echo {echo}", 1850.0, quantum, cell(rng, 1850.0, quantum, echo, meter_delay=live))
     slow = (1, P.SUBJECT_DELIVERY_BOUND_S)                   # CW-3 frames delivered anywhere within the vendor bound
     for echo in ("rank:0", "rank:4", "lag:4"):
+        # With frames up to 120 s late the sample 4 positions back has not always arrived when lag:4 emits; it then falls back
+        # to the latest received value, so that row is an echo that switches between two hypotheses, not one exact rule.
+        label = f"echo {echo}" + (" switching to the latest value when that sample is late" if echo == "lag:4" else "")
         for quantum in (F(25), F(10)):
-            row(f"echo {echo}, CW-3 delivery up to 120 s", 1850.0, quantum,
+            row(f"{label}, CW-3 delivery up to 120 s", 1850.0, quantum,
                 cell(rng, 1850.0, quantum, echo, meter_delay=live, subject_delay=slow))
+    for quantum in (F(25), F(10)):                           # a lag of 5 or more samples has always arrived within 120 s
+        row("echo lag:5, CW-3 delivery up to 120 s", 1850.0, quantum,
+            cell(rng, 1850.0, quantum, "lag:5", meter_delay=live, subject_delay=slow))
 
 
 if __name__ == "__main__":

@@ -393,9 +393,17 @@ fractions of assessments:
 - *Frozen*: A-6 fires;
 - *Refused by any*: any of the three refuses the reference.
 
-Genuine readings and their CW-3 frames arrive 1 to 10 s late. An echo is emitted at its window's end from what the
-collector had received by then; its reading arrives up to the 30 s liveness bound later. The last four rows also deliver
-CW-3 frames anywhere within the vendor's 120 s bound.
+Genuine readings and their CW-3 frames arrive 1 to 10 s late. PWR saturates at 255 counts, so running loads are simulated
+at 25 and 10 W per count, and 1 W per count only at idle. The echoes:
+- `aligned`: the window's own sample;
+- `rank:L`: the L-th most recent received sample;
+- `lag:d`: the sample d positions back, by instant;
+- `early`: the latest value, emitted at the window's start;
+- `dither`: aligned, ±1 W.
+
+An echo is emitted at its window's end (`early`: its start) from what the collector had received by then, and its reading
+arrives up to the 30 s liveness bound later. The last eight rows also deliver CW-3 frames anywhere within the vendor's
+120 s bound.
 
 | Readings | Load | Quantum | Not decisive | values_derived (decisive) | Frozen | Refused by any |
 |---|---|---|---|---|---|---|
@@ -429,13 +437,16 @@ CW-3 frames anywhere within the vendor's 120 s bound.
   It is never a corroboration.
 - **Genuine running loads.** At 1000 W and above, at most 0.2 % of genuine assessments are refused (1000 W, 1 W quantum),
   and none at 1850 W and 25 W per count.
-- **Idle.** About 9 to 10 % of idle assessments are refused, which only removes idle contradictions. An idle reading never
-  corroborates at 25 W per count (section 6).
-- **Exact echoes.** Every exact echo, aligned or lagged, is refused, also when CW-3 frames arrive up to 120 s late:
+- **Idle.** About 9 % (25 W per count) to 14 % (1 W per count) of idle assessments are refused, which only removes idle
+  contradictions. An idle reading never corroborates at 25 or 10 W per count (section 6).
+- **Exact echoes.** Every exact echo of one hypothesis is refused: aligned, receipt-rank lags, sample lags, a latest-value
+  echo emitted early in its window, and with CW-3 frames up to 120 s late:
   - by `values_derived` whenever the test is decisive;
   - otherwise by `r5_undetermined`, and often also as frozen.
-- **Dithered echoes.** An echo dithered by ±1 W is refused in only 48 % (25 W per count) and 17 % (1 W per count) of
-  assessments. Only a separation case stops it, and only while the echo is active during the case (section 9).
+- **Echoes R-5 cannot pin down.** An echo dithered by ±1 W is refused in only 50 % (25 W per count) and 27 % (10 W per
+  count) of assessments. An echo that switches between two hypotheses (a 4-sample lag that falls back to the latest value
+  when that sample is late) is refused in 83 to 97 %. Only a separation case stops these, and only while the echo is
+  active during the case (section 9).
 
 **Residuals that withhold corroboration when known to have occurred (C-2).** These are codes on a CONSISTENT outcome:
 - `residual_occurred:same_actor`: the actor strings of the approvals of the mappings that interpreted the subject and the
@@ -633,7 +644,7 @@ is otherwise in-model. It is counted as **intrinsically unidentifiable**, never 
 
 | Mode | What can agree incorrectly, or wrongly pass |
 |---|---|
-| `firmware_data_path_identity` | the collector path, firmware and device identity are claimed. Includes an echo or derived feed that starts **after** an in-force case, with no restart, firmware or mapping change, while R-5 cannot refuse it: an exact echo active on fewer than `k` = 7 of the 8 R-5 pairs, or one that is not an exact multiple. An exact echo active on at least 7 of the 8 pairs is expected refused, whenever it started |
+| `firmware_data_path_identity` | the collector path, firmware and device identity are claimed. Includes an echo or derived feed that starts **after** an in-force case, with no restart, firmware or mapping change, while R-5 cannot refuse it: an exact echo active on fewer than `k` = 7 of the 8 R-5 pairs, one that switches between hypotheses (for example a sample lag when that sample has arrived, else the latest value), or one that is not an exact multiple. An exact echo of one hypothesis active on at least 7 of the 8 pairs is expected refused, whenever it started |
 | `calibration_lineage` | both calibrations traced to one flawed standard (case provenance and declared lineage are free text) |
 | `undeclared_circular_calibration` | a meaning or gain fitted to the partner's readings under honest-looking lineage, or partner-format case payloads the partner never ingested |
 | `adapter_helper_modules` | helper code shared below the import scan |
@@ -840,7 +851,8 @@ defence in depth; no existing assessment id or Standing changes.
 **The positive criterion.**
 - Every withheld query whose truth is in-model, genuinely separate, discriminating, aligned and inside applicability is
   CORROBORATED, or carries a code the manifest pre-registered for it. The count is reported.
-- Every exact echo active on at least `k` = 7 of the `n` = 8 R-5 pairs, whose R-5 test is decisive, is refused.
+- Every exact echo of one hypothesis (aligned, one receipt rank or one sample lag), active on at least `k` = 7 of the `n` = 8
+  R-5 pairs, is refused: by `values_derived` when its test is decisive, otherwise by `r5_undetermined`.
 
 **Mutation testing.** The catalogue (`tools/mutation_check.py`, prefix `C`) has at least one mutant for each of:
 - each rule A-1 to A-9;

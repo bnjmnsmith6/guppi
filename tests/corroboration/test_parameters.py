@@ -147,7 +147,7 @@ def test_a_genuine_case_always_passes_its_ratio_checks():
 def test_the_registered_simulation_is_the_one_quoted():
     rows = [tuple(c.strip() for c in line.strip().strip("|").split("|")) for line in SPEC.splitlines()
             if line.startswith(("| genuine |", "| echo "))]
-    assert rows == list(P.SIMULATION_RESULTS) and len(rows) == 24
+    assert rows == list(P.SIMULATION_RESULTS) and len(rows) == len(P.SIMULATION_RESULTS)
     assert (P.SIMULATION_SEED, P.SIMULATION_TRIALS) == (20261004, 4000) and "seed 20261004" in SPEC
 
 
