@@ -13,7 +13,7 @@ contract, not a production-certified system.
 |---|---|---|
 | 1 | **Vocabulary.** Keep the two-level split between an assessment's Outcome and an observation's Standing. CONSISTENT means a declared relation is satisfied under its assumptions; it is not proof of correct meaning. CORROBORATED is reserved for the separately specified independent, two-sided contract of B-F2-3. | "The contract" (unchanged) |
 | 2 | **B-F2-5 is the next slice, ahead of B-F2-3.** It is a pure, read-only, assessment-aware eligibility gate outside the kernel, and monotonic: it can only remove eligibility, so a kernel denial can never become permission. It denies on relevant unresolved contradictions, missing or unevaluable required assessments, and interpretations that still require corroboration. It never denies unrelated resources. The projection and its assessments must share the knowledge horizon and evaluation context; stale or mismatched assessments are not current evidence. It returns typed reasons and provenance, and it is a research signal with no action consumer. It must be tested against the contradicted-current-and-voltage limitation and with a property test showing it never turns a denial into permission. | "Next slices" below. It goes in a separate, bounded draft PR **after this one is merged**. |
-| 3 | **B-F2-3 stays outside the kernel.** Corroboration may improve evidence **Standing only**; it must never lift `projection.actionable = false` through the gate. Standing and eligibility are separate contracts. Not implemented yet: its independent-source requirements are proposed, and the authorization-boundary decision is described separately. | `docs/experiments/02-proposal-b-f2-3.md` |
+| 3 | **B-F2-3 stays outside the kernel.** Corroboration may improve evidence **Standing only**; it must never lift `projection.actionable = false` through the gate. Standing and eligibility are separate contracts. Not implemented yet: its independent-source requirements are proposed, and the authorization-boundary decision is described separately. | Proposal delivered for review **outside this PR**; where to commit it is an open owner decision |
 | 4 | **CI.** A separate, minimal GitHub Actions maintenance PR is approved: Python 3.11, pytest and pyflakes, full Git history, no live credentials, no broader workflow permissions. | "Repository maintenance: CI" |
 | 5 | **Experiment discipline.** This PR stays limited to B-F2-1 and B-F2-2. The regression fixture and the first-run withheld results are preserved. Evaluated and unevaluable controls are kept apart, as are in-scope detection errors and observations outside the declared error budget. A known violation of a rule's measurement-error assumption is reported explicitly, never treated silently as ordinary applicable evidence. | "Withheld validation" (re-tabulated), `docs/experiments/02-withheld-first-run.json`, and the rule under "Rules that bind every later engine" |
 
@@ -568,8 +568,16 @@ Each step stops for review.
 2. **B-F2-3: independent corroboration (owner decision 3).**
    - It stays outside the kernel.
    - Corroboration may improve Standing only. It never lifts `actionable = false` through the gate.
-   - Not implemented. The proposal, with its independent-source requirements and, separately, the eventual
-     authorization-boundary decision, is `docs/experiments/02-proposal-b-f2-3.md`.
+   - Not implemented. The proposal is delivered for review outside this PR, which stays limited to B-F2-1 and B-F2-2. It
+     covers the independent-source requirements and, separately, the eventual authorization-boundary decision.
+
+   **Open question for the B-F2-5 review, found while writing that proposal:**
+   - Milestone A's projection rule 9 already lets an agreeing source *without* the corroboration mark, on the same
+     (resource, property), remove `meaning_uncorroborated` and make the answer actionable. That source's independence is
+     only a different `source_id`.
+   - To deny "interpretations that still require corroboration", the gate would therefore read the mark on each supporting
+     observation, not only on the projection.
+   - Whether rule-9 lifts are denied unconditionally is put to you as decision 10 of the proposal.
 3. **B-F2-4: change-point bracket and a proposed split.**
    - Per (expectation, resource, mapping revision), order assessments by receipt time.
    - Report the bracket: the last CONSISTENT and the first CONTRADICTED receipt.
