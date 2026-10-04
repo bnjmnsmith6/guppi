@@ -70,7 +70,8 @@ def scenario(*, resource: str = B.R1, level: float = 1850.0, step: float = 2450.
              o_s: int = 2, o_m: int = -1, meter_source: str | None = None, cases: bool = True, declare: bool = True,
              lineage: list | None = None, same_actor: bool = False, end: datetime = END,
              meter_template: str = "rm1", meter_devices: list[str] | None = None, schedule: list | None = None,
-             deliver_meter: bool = True, db_path: str = ":memory:") -> Scenario:
+             deliver_meter: bool = True, db_path: str = ":memory:", perturb: tuple = (True, True, True, True),
+             extra_perturbations: list | None = None) -> Scenario:
     device = B.D1 if resource == B.R1 else B.D2
     meter = B.STANDARD_METER[resource]
     meter_source = meter_source or B.STANDARD_METER_SOURCE[resource]
@@ -83,8 +84,10 @@ def scenario(*, resource: str = B.R1, level: float = 1850.0, step: float = 2450.
     perturbations = []
     for i, (element, instrument, _) in enumerate(B.CASE_PLAN):
         start = T0 + i * (3 * PERIOD + GAP)
-        perturbations.append(Perturbation(element_of(topology, instrument, element), start + PERIOD, start + 2 * PERIOD,
-                                          P.PERTURBATION[element]))
+        if perturb[i]:
+            perturbations.append(Perturbation(element_of(topology, instrument, element), start + PERIOD, start + 2 * PERIOD,
+                                              P.PERTURBATION[element]))
+    perturbations += list(extra_perturbations or [])
     inst = Installation(device, meter, seed, fv=fv, nameplate_w=nameplate_device, pwr_meaning=meaning,
                         gains=gains or {"cw3.ct": 1.008, "cw3.vt": 0.998, "rm.ct": 1.001, "rm.vt": 0.999},
                         topology=topology, schedule=schedule, perturbations=perturbations, boot_at=B.T_TRAFFIC,

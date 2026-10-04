@@ -100,6 +100,26 @@ def _quantum(mapping: Proposal, resource_id: str, prop: str, nameplate: Fraction
     return scale * nameplate / 100 if prop == "power_pct_of_nameplate" else scale
 
 
+def discrimination(lhs: Fraction, R: Fraction, q_s: Fraction, count: Fraction | None,
+                   meanings: list[tuple[str, Fraction]]) -> tuple[bool, list[tuple[str, str]]]:
+    """D-1 and D-2: whether agreement could have told the declared alternatives and the rescalings by s_min apart.  Each
+    rescaling is tested at its own quantum, T(R, max(q_s, k q_s)); each alternative (watts per count) is classified by
+    k_alt = count x w / lhs.  Pure; returns (discriminating, the verdict for each hypothesis)."""
+    if lhs == 0:
+        return False, [("lhs", "zero")]
+    ok, detail = True, []
+    for k in (1 - P.S_MIN, 1 + P.S_MIN):
+        excluded = abs(k * lhs - R) > P.tolerance(R, max(q_s, k * q_s))
+        detail.append((f"k={k}", "contradicted" if excluded else "not_contradicted"))
+        ok = ok and excluded
+    for label, w in meanings if count is not None else ():
+        k_alt = count * w / lhs
+        verdict = "equivalent_here" if k_alt == 1 else "excluded_by_s_min" if abs(k_alt - 1) >= P.S_MIN else "not_discriminating"
+        detail.append((f"alt:{label}", verdict))
+        ok = ok and verdict != "not_discriminating"
+    return ok, detail
+
+
 def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, resource_id: str, subject: SubjectRef,
                 reference_source: str) -> CrossAssessment:
     binding = BINDING_OF_PROPERTY[subject.property]
@@ -226,35 +246,17 @@ def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, re
                                not_distinguished=tuple(relation["not_distinguished"]), **numbers)
 
     # ---------------------------------------------------------------- step 4: discrimination (D-0 to D-2)
-    out_codes: list[str] = []
-    detail: list[tuple[str, str]] = []
-    if lhs == 0:
-        out_codes.append("not_discriminating")
-        detail.append(("lhs", "zero"))
-    else:
-        for k in (1 - P.S_MIN, 1 + P.S_MIN):
-            excluded = abs(k * lhs - R) > P.tolerance(R, max(q_s, k * q_s))
-            detail.append((f"k={k}", "contradicted" if excluded else "not_contradicted"))
-            if not excluded and "not_discriminating" not in out_codes:
-                out_codes.append("not_discriminating")
-        count = subj.reported_value if isinstance(subj.reported_value, Fraction) else None
-        meanings = [(f"{w} W per count", Fraction(w)) for w in P.ALTERNATIVE_W_PER_COUNT]
-        meanings.append(("1 % of the plan NP per count", nameplate / 100))
-        for p in sorted(view.proposals_of(subject.source_id), key=lambda p: p.mapping_id):
-            if p.mapping_id not in view.approvals:
-                continue
+    meanings = [(f"{w} W per count", Fraction(w)) for w in P.ALTERNATIVE_W_PER_COUNT]
+    meanings.append(("1 % of the plan NP per count", nameplate / 100))
+    for p in sorted(view.proposals_of(subject.source_id), key=lambda p: p.mapping_id):
+        if p.mapping_id in view.approvals:                                  # approved at or before upto_seq
             for prop in PROPERTY_OF_BINDING.values():
                 w = _quantum(p, resource_id, prop, nameplate)
                 if w is not None:
                     meanings.append((f"revision {p.schema_version}/{p.revision} {prop}", w))
-        for label, w in meanings:
-            if count is None:
-                break
-            k_alt = count * w / lhs
-            verdict = "equivalent_here" if k_alt == 1 else "excluded_by_s_min" if abs(k_alt - 1) >= P.S_MIN else "not_discriminating"
-            detail.append((f"alt:{label}", verdict))
-            if verdict == "not_discriminating" and "not_discriminating" not in out_codes:
-                out_codes.append("not_discriminating")
+    count = subj.reported_value if isinstance(subj.reported_value, Fraction) else None
+    discriminating, detail = discrimination(lhs, R, q_s, count, meanings)
+    out_codes: list[str] = [] if discriminating else ["not_discriminating"]
 
     # ---------------------------------------------------------------- step 5: residuals (C-2)
     a_s, a_r = view.approvals.get(subj.mapping_id, {}), view.approvals.get(cand.mapping_id, {})

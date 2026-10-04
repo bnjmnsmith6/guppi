@@ -111,7 +111,6 @@ def r5(view: EvidenceView, resource_id: str, subject_source: str, subject_proper
             if s.observed_at not in by_instant or s.received_at < by_instant[s.observed_at].received_at:
                 by_instant[s.observed_at] = s
     samples = sorted(by_instant.values(), key=lambda s: s.observed_at)
-    position = {s.observed_at: i for i, s in enumerate(samples)}
     windows: dict[datetime, list[InputRef]] = {}
     for r in view.of_source(resource_id, "meter_power_w", reference_source):
         if r.observed_at is not None and _on_grid(r.observed_at) and r.observed_at <= t_r:
@@ -134,24 +133,35 @@ def r5(view: EvidenceView, resource_id: str, subject_source: str, subject_proper
             break
     if len(pairs) < P.R5_PAIRS:
         return "r5_undetermined"
-    ordered = sorted(samples, key=lambda s: (s.received_at, s.observed_at), reverse=True)
+    return r5_judge([(x.observed_at, x.received_at, _count(x)) for x in samples],
+                    [(end, value, received, sample.observed_at) for end, value, received, sample in pairs])
+
+
+def r5_judge(samples: list[tuple[datetime, datetime, Fraction]], pairs: list[tuple[datetime, Fraction, datetime, datetime]]) -> str | None:
+    """The pure part of I-9.  ``samples``: (instant, received, count) of every subject sample of the device, by instant;
+    ``pairs``: (window end, reading, received, aligned sample's instant), latest first.  Hypotheses: ``aligned``; ``rankL``,
+    every count that was the L-th most recent received sample at some instant from the window's start (less o_m) to the
+    reading's receipt; ``lagL``, the sample L positions before the aligned one, by instant."""
+    by_instant = sorted(samples, key=lambda x: x[0])
+    position = {x[0]: i for i, x in enumerate(by_instant)}
+    ordered = sorted(samples, key=lambda x: (x[1], x[0]), reverse=True)
     rows = []
-    for end, value, received, sample in pairs:
-        by: dict[str, list[Fraction]] = {"aligned": [_count(sample)]}
+    for end, value, received, instant in pairs:
+        by: dict[str, list[Fraction]] = {"aligned": [by_instant[position[instant]][2]]}
         start = end - timedelta(seconds=P.REFERENCE_WINDOW_S + P.REFERENCE_CLOCK_OFFSET_S)
-        instants = [start] + sorted({s.received_at for s in samples if start < s.received_at <= received})
+        instants = [start] + sorted({x[1] for x in samples if start < x[1] <= received})
         for lag in P.R5_RANK_LAGS:
             found: list[Fraction] = []
             for at in instants:
-                known = [s for s in ordered if s.received_at <= at]
-                if len(known) > lag and _count(known[lag]) not in found:
-                    found.append(_count(known[lag]))
+                known = [x for x in ordered if x[1] <= at]
+                if len(known) > lag and known[lag][2] not in found:
+                    found.append(known[lag][2])
             if found:
                 by[f"rank{lag}"] = found
-        here = position[sample.observed_at]
+        here = position[instant]
         for lag in P.R5_SAMPLE_LAGS:
             if here - lag >= 0:
-                by[f"lag{lag}"] = [_count(samples[here - lag])]
+                by[f"lag{lag}"] = [by_instant[here - lag][2]]
         rows.append((value, by))
     if not decisive([v for v, _ in rows], distinct=P.R5_DISTINCT):
         return "r5_undetermined"
