@@ -113,39 +113,43 @@ def _ids(result) -> dict[str, str]:
 
 
 def run(cases: list[dict], manifest: dict) -> list[dict]:
+    return [row for case in cases for row in run_case(case, manifest)]
+
+
+def run_case(case: dict, manifest: dict) -> list[dict]:
+    """Every query of one case, on one replay of its steps (plus a fresh replay per distinct horizon)."""
     rows = []
-    for case in cases:
-        world = B.replay(case)
-        prefixes: dict[int, object] = {}
-        for qi, query in enumerate(case["queries"]):
-            label = f"{case['id']}/{qi}"
-            truth = query.get("truth", {})
-            row = {"query": label, "case": case["id"], "category": case.get("category"), "truth": truth,
-                   "expected": query.get("expected"), "mapped_mode": mapped_mode(manifest, case, qi),
-                   "pre_registered": manifest["pre_registered_codes"].get(label), "refused_steps": sorted(world.notes["refused"])}
-            before = _ledger(world)
-            try:
-                got = B.evaluate(world, case, query)
-                result = _standing_result(world, case, query)
-                again = _standing_result(world, case, query)
-            except Exception as exc:                                    # recorded, never hidden
-                row.update(error=f"{type(exc).__name__}: {exc}", actual=None)
-                rows.append(row)
-                continue
-            row["actual"] = got
-            row["writes"] = _ledger(world) != before
-            row["ids"] = _ids(result)
-            row["ids_repeat_equal"] = _ids(again) == row["ids"]
-            step = query["after_step"]
-            if step not in prefixes:
-                prefixes[step] = B.replay(dict(case, steps=case["steps"][: step + 1]))
-            fresh = _standing_result(prefixes[step], case, query)
-            row["ids_prefix_equal"] = _ids(fresh) == row["ids"] and (fresh.standing == result.standing)
-            row["standing_recomputed"] = recomputed_standing(result)
-            mine = [a for a in result.cross_assessments if a.reference_source == query["reference_source"]]
-            row["admissible"] = mine[0].admissible if mine else None
-            row["inadmissible_levels"] = sorted(a.level or "none" for a in result.cross_assessments if not a.admissible)
-            rows.append(score(row))
+    world = B.replay(case)
+    prefixes: dict[int, object] = {}
+    for qi, query in enumerate(case["queries"]):
+        label = f"{case['id']}/{qi}"
+        truth = query.get("truth", {})
+        row = {"query": label, "case": case["id"], "category": case.get("category"), "truth": truth,
+               "expected": query.get("expected"), "mapped_mode": mapped_mode(manifest, case, qi),
+               "pre_registered": manifest["pre_registered_codes"].get(label), "refused_steps": sorted(world.notes["refused"])}
+        before = _ledger(world)
+        try:
+            got = B.evaluate(world, case, query)
+            result = _standing_result(world, case, query)
+            again = _standing_result(world, case, query)
+        except Exception as exc:                                    # recorded, never hidden
+            row.update(error=f"{type(exc).__name__}: {exc}", actual=None)
+            rows.append(row)
+            continue
+        row["actual"] = got
+        row["writes"] = _ledger(world) != before
+        row["ids"] = _ids(result)
+        row["ids_repeat_equal"] = _ids(again) == row["ids"]
+        step = query["after_step"]
+        if step not in prefixes:
+            prefixes[step] = B.replay(dict(case, steps=case["steps"][: step + 1]))
+        fresh = _standing_result(prefixes[step], case, query)
+        row["ids_prefix_equal"] = _ids(fresh) == row["ids"] and (fresh.standing == result.standing)
+        row["standing_recomputed"] = recomputed_standing(result)
+        mine = [a for a in result.cross_assessments if a.reference_source == query["reference_source"]]
+        row["admissible"] = mine[0].admissible if mine else None
+        row["inadmissible_levels"] = sorted(a.level or "none" for a in result.cross_assessments if not a.admissible)
+        rows.append(score(row))
     return rows
 
 
@@ -230,13 +234,49 @@ def _jsonable(value):
     return value
 
 
+def _case_file(work: Path, case: dict) -> Path:
+    return work / f"{case['id']}.json"
+
+
+def _run_and_keep(case: dict, manifest: dict, work: Path | None) -> list[dict]:
+    rows = _jsonable(run_case(case, manifest))
+    if work is not None:
+        tmp = _case_file(work, case).with_suffix(".tmp")
+        tmp.write_text(json.dumps(rows, sort_keys=True))
+        tmp.replace(_case_file(work, case))                              # atomic: a case is either finished or absent
+    return rows
+
+
+def run_all(cases: list[dict], manifest: dict, *, work: Path | None = None, jobs: int = 1) -> list[dict]:
+    """Every case once.  With ``work``, each case's rows are kept as it finishes, so a run interrupted by a restart resumes
+    without evaluating any query twice; the rows are in case order whatever the order of completion."""
+    done: dict[str, list[dict]] = {}
+    if work is not None:
+        work.mkdir(parents=True, exist_ok=True)
+        for case in cases:
+            if _case_file(work, case).exists():
+                done[case["id"]] = json.loads(_case_file(work, case).read_text())
+    todo = [c for c in cases if c["id"] not in done]
+    if jobs > 1 and todo:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            for case, rows in zip(todo, pool.map(_run_and_keep, todo, [manifest] * len(todo), [work] * len(todo))):
+                done[case["id"]] = rows
+    else:
+        for case in todo:
+            done[case["id"]] = _run_and_keep(case, manifest, work)
+    return [row for case in cases for row in done[case["id"]]]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", type=Path, help="write every row and the summary here")
+    parser.add_argument("--work", type=Path, help="keep each case's rows here as it finishes; a restarted run skips finished cases")
+    parser.add_argument("--jobs", type=int, default=1, help="cases evaluated in parallel processes")
     args = parser.parse_args()
     pinned = verify_bundle()
     cases, manifest = load()
-    rows = run(cases, manifest)
+    rows = run_all(cases, manifest, work=args.work, jobs=args.jobs)
     s = summary(rows)
     for key, value in s.items():
         print(f"{key}: {json.dumps(_jsonable(value), indent=1) if isinstance(value, (dict, list)) else value}")
