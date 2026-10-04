@@ -5,7 +5,7 @@ Builds Milestone A's worlds from the committed fixtures, evaluates the declared 
 1. B-F2-1: the regression fixture's 64 samples by segment and outcome, next to plain arithmetic over the fixture's own columns;
 2. B-F2-2: the synthetic W-to-kW frames, their outcomes and standings, and the kernel's projection;
 3. the withheld validation cases: contract conformance (expected vs actual) and detection quality (truth vs actual), per
-   category, and every disagreement in full.
+   category, as first reported and with known error-budget violations reported separately, and every disagreement in full.
 
     python3 tools/exp02_report.py              # markdown to stdout
     python3 tools/exp02_report.py --json out   # also write every withheld row (expected, actual record, verdict) as JSON
@@ -84,12 +84,32 @@ def withheld(out: Path | None) -> bool:
     print("## Withheld validation\n")
     print(f"cases.json sha256 {digest}; pre-registered {registered}; match: {digest == registered}\n")
     cats = sorted({r["category"] for r in rows})
-    keys = ("TP", "FP", "FP_outside_applicability", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct")
-    print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n" + "|---" * (3 + len(keys)) + "|")
-    for c in [*cats, None]:
-        sel = [r for r in rows if c is None or r["category"] == c]
-        q = Counter(r["quality"] for r in sel)
-        print(f"| {c or '**all**'} | {len(sel)} | {sum(r['conforms'] for r in sel)} | " + " | ".join(str(q[k]) for k in keys) + " |")
+    first = json.loads(E.FIRST_RUN.read_text())["rows"]
+    same = [(f["case"], f["frame"], f["age"], tuple(f["got"][0:1]) + tuple(tuple(x) for x in f["got"][1:])) for f in first] == \
+           [(r["case"], r["frame"], r["age"], r["got"]) for r in rows]
+    print(f"Outcomes identical to the preserved first run ({E.FIRST_RUN.name}): {same}\n")
+
+    def table(label: str, keys: tuple[str, ...]) -> None:
+        print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n" + "|---" * (3 + len(keys)) + "|")
+        for c in [*cats, None]:
+            sel = [r for r in rows if c is None or r["category"] == c]
+            q = Counter(r[label] for r in sel)
+            print(f"| {c or '**all**'} | {len(sel)} | {sum(r['conforms'] for r in sel)} | " + " | ".join(str(q[k]) for k in keys) + " |")
+
+    print("### As first reported\n")
+    table("first_run_quality", ("TP", "FP", "FP_outside_applicability", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong",
+                                "UNEVALUABLE_correct"))
+    print("\n### In scope, with known error-budget violations reported separately (owner decision 5)\n")
+    table("quality", ("TP", "FP", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct",
+                      "OUTSIDE_BUDGET_CONTRADICTED", "OUTSIDE_BUDGET_CONSISTENT"))
+    budget = [r for r in rows if r["known_violation"] == "error_budget"]
+    print(f"\nSamples with a known violation of the error_budget assumption (correct meanings; excluded from the in-scope "
+          f"counts): {len(budget)}")
+    for r in budget:
+        print(f"- {r['case']} {r['frame']}@{r['age']}: {r['got'][0]}. {(r['truth'] or {}).get('note', '')}")
+    meaning = Counter(r["quality"] for r in rows if r["known_violation"] == "declared_meaning")
+    print(f"\nSamples whose declared meaning (approved_scalings or nameplate_context) is known wrong, kept in the detection "
+          f"counts because detecting them is the expectation's job: {sum(meaning.values())} {dict(sorted(meaning.items()))}")
     bad = [r for r in rows if not r["conforms"]]
     print(f"\nRows that do not conform to the declared contract: {len(bad)} "
           f"({sum((r['case'], r['frame'], r['age']) in E.KNOWN_DISCREPANCIES for r in bad)} investigated and explained)")
@@ -101,7 +121,7 @@ def withheld(out: Path | None) -> bool:
               f"rhs {None if r['expected'] is None else r['expected'].get('rhs_w')}")
         if (r["case"], r["frame"], r["age"]) in E.KNOWN_DISCREPANCIES:
             print(f"  explained: {E.KNOWN_DISCREPANCIES[(r['case'], r['frame'], r['age'])]}")
-    fn = [r for r in rows if r["quality"] in ("FN", "FN_unidentifiable", "FP", "FP_outside_applicability")]
+    fn = [r for r in rows if r["quality"] in ("FN", "FN_unidentifiable", "FP")]
     print(f"\nFalse positives and false negatives: {len(fn)}")
     for r in fn:
         print(f"- {r['quality']}: {r['case']} {r['frame']}@{r['age']} ({r['category']}): {(r['truth'] or {}).get('note', '')}")
@@ -110,7 +130,7 @@ def withheld(out: Path | None) -> bool:
                                     "actual": None if r["actual"] is None else r["actual"].record(session=False)} for r in rows],
                                   indent=1, default=str))
     unexplained = [r for r in bad if (r["case"], r["frame"], r["age"]) not in E.KNOWN_DISCREPANCIES]
-    ok = digest == registered and not unexplained and not any(r["quality"] in ("FP", "FN") for r in rows)
+    ok = digest == registered and same and not unexplained and not any(r["quality"] in ("FP", "FN") for r in rows)
     print(f"\nWithheld validation holds: {ok}\n")
     return ok
 

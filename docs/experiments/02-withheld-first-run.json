@@ -1,0 +1,2892 @@
+{
+ "_about": "First run of the pre-registered withheld cases, preserved as reported (owner decision 5). Produced by `python3 tools/exp02_report.py --json` on the harness committed in a44e699, before any change made after seeing results; the same outcomes were reproduced after the review fixes (bfbc588). 'quality' uses the first-run classification; the experiment report also shows the re-tabulation that reports known error-budget violations separately. Rows are in harness order.",
+ "cases_sha256": "c23cc095092800c42b96c8dac5cecb15218b6a5a78974781918e2d4e3b78717b",
+ "rows": [
+  {
+   "case": "CT-01",
+   "category": "control",
+   "frame": "f1",
+   "age": 96,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-01",
+   "category": "control",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-01",
+   "category": "control",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-01",
+   "category": "control",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-01",
+   "category": "control",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-02",
+   "category": "control",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-02",
+   "category": "control",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-02",
+   "category": "control",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-02",
+   "category": "control",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-03",
+   "category": "control",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-03",
+   "category": "control",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-03",
+   "category": "control",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-03",
+   "category": "control",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-04",
+   "category": "control",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-04",
+   "category": "control",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-04",
+   "category": "control",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-04",
+   "category": "control",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-05",
+   "category": "control",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-05",
+   "category": "control",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CT-05",
+   "category": "control",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-01",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-01",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-01",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-02",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-02",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-03",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-03",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-04",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "FP_outside_applicability"
+  },
+  {
+   "case": "NL-04",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NL-05",
+   "category": "near_limit_correct",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NT-01",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "NT-01",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-02",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-03",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "NT-03",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-04",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NT-04",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "FP_outside_applicability"
+  },
+  {
+   "case": "NT-04",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NT-05",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NT-05",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "NT-06",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "NT-06",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "NT-07",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "FP_outside_applicability"
+  },
+  {
+   "case": "NT-08",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-08",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-08",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "NT-09",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "NT-09",
+   "category": "near_tolerance_violation",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "MS-01",
+   "category": "missing",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "MS-02",
+   "category": "missing",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "MS-02",
+   "category": "missing",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "MS-02",
+   "category": "missing",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "MS-03",
+   "category": "missing",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "MS-03",
+   "category": "missing",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "MS-03",
+   "category": "missing",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "MS-04",
+   "category": "missing",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-01",
+   "category": "stale",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-01",
+   "category": "stale",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-01",
+   "category": "stale",
+   "frame": "f2",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-01",
+   "category": "stale",
+   "frame": "f2",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-02",
+   "category": "stale",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-02",
+   "category": "stale",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-02",
+   "category": "stale",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-02",
+   "category": "stale",
+   "frame": "f2",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-03",
+   "category": "stale",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-03",
+   "category": "stale",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-03",
+   "category": "stale",
+   "frame": "f2",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-03",
+   "category": "stale",
+   "frame": "f2",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "ST-04",
+   "category": "stale",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-04",
+   "category": "stale",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-04",
+   "category": "stale",
+   "frame": "f2",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "ST-05",
+   "category": "stale",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "ST-05",
+   "category": "stale",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-01",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-01",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-01",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1r1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1r1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1r2",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-02",
+   "category": "delayed",
+   "frame": "f1r2",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-03",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "DL-03",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "DL-04",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "DL-04",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "DL-05",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-05",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-05",
+   "category": "delayed",
+   "frame": "f1r1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-05",
+   "category": "delayed",
+   "frame": "f1r1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-06",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "DL-06",
+   "category": "delayed",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "IV-01",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-01",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-01",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-01",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-02",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-02",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-03",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-03",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-03",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-04",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "IV-04",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-05",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-05",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-06",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": false,
+   "quality": null
+  },
+  {
+   "case": "IV-07",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "no_assessment",
+    []
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": true,
+   "quality": null
+  },
+  {
+   "case": "IV-07",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "no_assessment",
+    []
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": true,
+   "quality": null
+  },
+  {
+   "case": "IV-08",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "no_assessment",
+    []
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": true,
+   "quality": null
+  },
+  {
+   "case": "IV-08",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "no_assessment",
+    []
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": true,
+   "quality": null
+  },
+  {
+   "case": "IV-09",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "no_assessment",
+    []
+   ],
+   "got": [
+    "no_assessment",
+    []
+   ],
+   "conforms": true,
+   "quality": null
+  },
+  {
+   "case": "IV-09",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "IV-10",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-10",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-10",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "IV-11",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-11",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-12",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_ambiguous"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "IV-12",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "IV-13",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "IV-13",
+   "category": "invalid",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_invalid"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "NO-01",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-01",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-02",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-02",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-03",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-04",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 36,
+   "want": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_not_co_sampled"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "NO-05",
+   "category": "non_overlapping",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "input_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CX-01",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-01",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-02",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-02",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-03",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "CX-03",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-04",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-04",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-05",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "CX-05",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  },
+  {
+   "case": "CX-06",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-06",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-07",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CX-07",
+   "category": "correlated_same_device",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-01",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 96,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-01",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-01",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-01",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-01",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-02",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 96,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-02",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 72,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-02",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-02",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-02",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-03",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-03",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-04",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "DD-04",
+   "category": "downward_drift",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CN-01",
+   "category": "context",
+   "frame": "f1",
+   "age": 48,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CN-01",
+   "category": "context",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CN-01",
+   "category": "context",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CN-02",
+   "category": "context",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CN-02",
+   "category": "context",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CN-02",
+   "category": "context",
+   "frame": "f2",
+   "age": 24,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CN-02",
+   "category": "context",
+   "frame": "f2",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_correct"
+  },
+  {
+   "case": "CN-03",
+   "category": "context",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "got": [
+    "unevaluable",
+    [
+     "context_missing"
+    ]
+   ],
+   "conforms": true,
+   "quality": "UNEVALUABLE_wrong"
+  },
+  {
+   "case": "CN-04",
+   "category": "context",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CN-04",
+   "category": "context",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "TN"
+  },
+  {
+   "case": "CN-05",
+   "category": "context",
+   "frame": "f1",
+   "age": 24,
+   "want": [
+    "consistent",
+    []
+   ],
+   "got": [
+    "consistent",
+    []
+   ],
+   "conforms": true,
+   "quality": "FN_unidentifiable"
+  },
+  {
+   "case": "CN-05",
+   "category": "context",
+   "frame": "f1",
+   "age": 0,
+   "want": [
+    "contradicted",
+    []
+   ],
+   "got": [
+    "contradicted",
+    []
+   ],
+   "conforms": true,
+   "quality": "TP"
+  }
+ ]
+}

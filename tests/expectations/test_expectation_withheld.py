@@ -14,6 +14,7 @@ Two separate comparisons per sample:
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import Counter
 
 import pytest
@@ -73,3 +74,29 @@ def test_the_one_known_discrepancy_is_a_scope_choice_not_an_engine_disagreement(
     [a] = evaluate(world.kernel, REAL_POWER_W, resource_id="hvac.compressor.abcdef", now=E.EVALUATED_AT)
     assert a.outcome is Outcome.UNEVALUABLE and {w.value for _, w, _ in a.unevaluable} == set(case["expected"][0]["unevaluable_reasons"])
     assert a.subject.reasons == ("target_not_authorized",)
+
+
+def test_the_first_run_results_are_preserved_and_reproduced_exactly(rows):
+    """Owner decision 5: the first-run withheld results are preserved (docs/experiments/02-withheld-first-run.json) and the
+    current code reproduces every outcome and every first-run label exactly."""
+    first = json.loads(E.FIRST_RUN.read_text())
+    assert first["cases_sha256"] == E.WITHHELD_MANIFEST.read_text().split()[0]
+    assert [(f["case"], f["frame"], f["age"], f["got"][0], tuple(f["got"][1]), f["quality"]) for f in first["rows"]] == \
+           [(r["case"], r["frame"], r["age"], r["got"][0], r["got"][1], r["first_run_quality"]) for r in rows]
+
+
+def test_known_error_budget_violations_are_reported_separately_never_as_ordinary_evidence(rows):
+    """Owner decision 5: a sample whose author states the measurement-error budget is violated (right meanings, outside the
+    declared applicability) is reported as such, not counted as a true negative or an in-scope false positive."""
+    budget = [r for r in rows if r["known_violation"] == "error_budget"]
+    assert {(r["case"], r["frame"], r["age"]) for r in budget if r["actual"] is not None} == {
+        ("NL-04", "f1", 24), ("NL-04", "f1", 0), ("NL-05", "f1", 0), ("NT-04", "f1", 48), ("NT-04", "f1", 24),
+        ("NT-05", "f1", 0), ("NT-07", "f1", 0)}
+    assert all(r["quality"].startswith("OUTSIDE_BUDGET_") for r in budget if r["actual"] is not None)
+    assert Counter(r["quality"] for r in budget if r["actual"] is not None) == {"OUTSIDE_BUDGET_CONTRADICTED": 3,
+                                                                                "OUTSIDE_BUDGET_CONSISTENT": 4}
+    changed = [r for r in rows if r["quality"] != r["first_run_quality"]]
+    assert {(r["case"], r["frame"], r["age"]) for r in changed} == {(r["case"], r["frame"], r["age"]) for r in budget
+                                                                    if r["actual"] is not None}
+    in_scope = Counter(r["quality"] for r in rows if r["known_violation"] != "error_budget")
+    assert (in_scope["TP"], in_scope["FP"], in_scope["FN"], in_scope["FN_unidentifiable"], in_scope["TN"]) == (11, 0, 0, 30, 65)

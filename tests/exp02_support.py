@@ -210,25 +210,51 @@ def run_withheld_case(case: dict, t0: datetime) -> list[dict]:
     return rows
 
 
+FIRST_RUN = Path(__file__).resolve().parents[1] / "docs" / "experiments" / "02-withheld-first-run.json"
+
+
+def known_violation(truth: dict | None) -> str | None:
+    """Which declared assumption the case author states is known not to hold for a sample (owner decision 5: a known
+    violation is reported explicitly, never silently counted as ordinary applicable evidence), read from the pre-registered
+    truth fields alone:
+
+    * ``error_budget``: every meaning is right, yet the sample is outside the declared applicability, so the violated
+      assumption is a measurement one (the author's notes give errors of 26 to 60 W against the 25 W budget);
+    * ``declared_meaning``: some meaning is wrong (``approved_scalings`` or ``nameplate_context``), which is exactly what
+      the expectation exists to detect, so the sample stays in the detection matrix and is only annotated.
+    """
+    if not truth or truth.get("within_applicability", True):
+        return None
+    meanings_right = truth.get("pwr_interpretation_correct", True) and truth.get("other_inputs_correct", True)
+    return "error_budget" if meanings_right else "declared_meaning"
+
+
 def verdict(row: dict) -> dict:
-    """Contract conformance (expected vs actual) and detection quality (truth vs actual) for one row."""
+    """Contract conformance (expected vs actual) and detection quality (truth vs actual) for one row.
+
+    Quality labels: TP, FP, FN, FN_unidentifiable (a wrong meaning the declaration cannot see), TN, UNEVALUABLE_wrong,
+    UNEVALUABLE_correct, and OUTSIDE_BUDGET_<OUTCOME> for samples with a known error-budget violation, which are kept out
+    of the in-scope counts.  ``first_run_quality`` is the classification as first reported, which counted those samples as
+    FP_outside_applicability or TN."""
     exp, a, t = row["expected"], row["actual"], row["truth"]
     want = None if exp is None else (exp["outcome"], tuple(sorted(set(exp.get("unevaluable_reasons") or ()))))
     got = ("no_assessment", ()) if a is None else (a.outcome.value, tuple(sorted({w.value for _, w, _ in a.unevaluable})))
     binding_ok = a is None or exp is None or exp.get("binding") is None or a.expectation_id.endswith("." + exp["binding"])
     conforms = want == got and binding_ok
-    quality = None
+    violation = known_violation(t)
+    quality = first_run = None
     if a is not None and t is not None:
         wrong = not (t.get("pwr_interpretation_correct", True) and t.get("other_inputs_correct", True))
-        applicable = t.get("within_applicability", True)
         if a.outcome is Outcome.CONTRADICTED:
-            quality = "TP" if wrong else ("FP" if applicable else "FP_outside_applicability")
+            first_run = "TP" if wrong else ("FP" if t.get("within_applicability", True) else "FP_outside_applicability")
         elif a.outcome is Outcome.CONSISTENT:
             identifiable = (exp or {}).get("identifiable", True)
-            quality = ("FN" if identifiable else "FN_unidentifiable") if wrong else "TN"
+            first_run = ("FN" if identifiable else "FN_unidentifiable") if wrong else "TN"
         else:
-            quality = "UNEVALUABLE_wrong" if wrong else "UNEVALUABLE_correct"
-    return {"want": want, "got": got, "binding_ok": binding_ok, "conforms": conforms, "quality": quality}
+            first_run = "UNEVALUABLE_wrong" if wrong else "UNEVALUABLE_correct"
+        quality = f"OUTSIDE_BUDGET_{a.outcome.name}" if violation == "error_budget" else first_run
+    return {"want": want, "got": got, "binding_ok": binding_ok, "conforms": conforms, "quality": quality,
+            "first_run_quality": first_run, "known_violation": violation}
 
 
 def run_withheld() -> list[dict]:

@@ -1,10 +1,21 @@
 # Experiment 02: the expectation contract (Milestone B)
 
-**Status: first slice (B-F2-1, B-F2-2), stopped for review.** Synthetic data only. Nothing here talks to a device, a live
-integration or a language model, and nothing here can cause an action.
+**Status: first slice (B-F2-1, B-F2-2).** The owner accepted it as a successful first research slice, subject to normal
+review of PR #2. It is prepared for final review and is **not merged**. Synthetic data only. Nothing here talks to a device,
+a live integration or a language model, and nothing here can cause an action.
 
 Milestone A (`main` at `14955bf`, report `docs/experiments/01-evidence-contract.md`) is the baseline: an experimental evidence
 contract, not a production-certified system.
+
+## Owner's review decisions (after the first slice)
+
+| # | Decision | Where it shows |
+|---|---|---|
+| 1 | **Vocabulary.** Keep the two-level split between an assessment's Outcome and an observation's Standing. CONSISTENT means a declared relation is satisfied under its assumptions; it is not proof of correct meaning. CORROBORATED is reserved for the separately specified independent, two-sided contract of B-F2-3. | "The contract" (unchanged) |
+| 2 | **B-F2-5 is the next slice, ahead of B-F2-3.** It is a pure, read-only, assessment-aware eligibility gate outside the kernel, and monotonic: it can only remove eligibility, so a kernel denial can never become permission. It denies on relevant unresolved contradictions, missing or unevaluable required assessments, and interpretations that still require corroboration. It never denies unrelated resources. The projection and its assessments must share the knowledge horizon and evaluation context; stale or mismatched assessments are not current evidence. It returns typed reasons and provenance, and it is a research signal with no action consumer. It must be tested against the contradicted-current-and-voltage limitation and with a property test showing it never turns a denial into permission. | "Next slices" below. It goes in a separate, bounded draft PR **after this one is merged**. |
+| 3 | **B-F2-3 stays outside the kernel.** Corroboration may improve evidence **Standing only**; it must never lift `projection.actionable = false` through the gate. Standing and eligibility are separate contracts. Not implemented yet: its independent-source requirements are proposed, and the authorization-boundary decision is described separately. | `docs/experiments/02-proposal-b-f2-3.md` |
+| 4 | **CI.** A separate, minimal GitHub Actions maintenance PR is approved: Python 3.11, pytest and pyflakes, full Git history, no live credentials, no broader workflow permissions. | "Repository maintenance: CI" |
+| 5 | **Experiment discipline.** This PR stays limited to B-F2-1 and B-F2-2. The regression fixture and the first-run withheld results are preserved. Evaluated and unevaluable controls are kept apart, as are in-scope detection errors and observations outside the declared error budget. A known violation of a rule's measurement-error assumption is reported explicitly, never treated silently as ordinary applicable evidence. | "Withheld validation" (re-tabulated), `docs/experiments/02-withheld-first-run.json`, and the rule under "Rules that bind every later engine" |
 
 ## Mission
 
@@ -152,6 +163,10 @@ projection's buckets. Whether to persist them is a decision for B-F2-4.
 
 - **Unevaluable is explicit.** Missing, stale, invalid, temporally incompatible or ambiguous input gives UNEVALUABLE with a
   reason. It never gives a pass.
+- **A known assumption violation is reported explicitly** (owner decision 5). An observation known to break a declared
+  assumption is outside that rule's applicability. It is never counted as ordinary applicable evidence, in either direction.
+  In this slice the engine cannot know a measurement error; the withheld evaluation therefore reports the samples whose author
+  states the error budget is broken in their own rows, apart from every in-scope count.
 - **Scope is explicit.** An expectation is applied to named resources. Every observation of its subject property for such a
   resource, valid or not, gets exactly one assessment. Evidence about resources it is not applied to (including unregistered
   devices, whose claims the kernel holds invalid) gets none, and stays the kernel's business.
@@ -271,8 +286,9 @@ the tests.
 | control | in range | UNEVALUABLE (`input_invalid`: the kernel holds P, V and I invalid, `timestamp_ahead_of_receipt`, frames 22 and 25) | 10 |
 | silent change | out of range | UNEVALUABLE (`input_invalid`: PWR already invalid, `value_out_of_range`) | 23 |
 
-- **False positives: 0 of 34 controls.** 24 were evaluated and passed. 10 could not be evaluated. They are not counted as
-  passes, and the report says why.
+- **False positives: 0 of 34 controls**, made up of two separate groups:
+  - **24 evaluated controls:** all CONSISTENT, none flagged;
+  - **10 unevaluable controls:** not counted as passes, because their inputs were already held invalid by the kernel.
 - **Kernel-independent cross-check.** The same relation, as plain arithmetic over the fixture's own columns, flags 30 of 30
   silent-change samples and 0 of 34 controls. Wherever the engine could evaluate, it computed exactly the fixture's
   `documented_meaning_w` and `apparent_power_va`.
@@ -337,7 +353,7 @@ Other engine properties:
 - Reopened without the CW-3 adapter, the kernel restores derivations unverified. The assessments keep their outcomes and add
   `derivation_unverified`.
 
-### Withheld validation: first run
+### Withheld validation
 
 **Pre-registration.**
 - **Authoring.** A separate agent authored 68 cases, with 168 PWR-bearing samples, blind to the implementation (see
@@ -350,7 +366,13 @@ Other engine properties:
 the declaration. The one disagreement is explained below.
 
 **Detection against ground truth.** Rows are samples; "wrong" means some meaning (of PWR, current, voltage or the nameplate
-context) differs from what the mapping and context state.
+context) differs from what the mapping and context state. Two tabulations of the **same outcomes** follow.
+- **The first, as first reported, is preserved unchanged.** Its per-sample record is
+  `docs/experiments/02-withheld-first-run.json`, and a test checks that the current code reproduces every outcome and label
+  in it.
+- **The second follows owner decision 5.**
+
+**1. As first reported (preserved):**
 
 | Category | Rows | TP | FP | FP outside applicability | FN | FN unidentifiable by declaration | TN | Unevaluable (wrong / correct) |
 |---|---|---|---|---|---|---|---|---|
@@ -367,12 +389,34 @@ context) differs from what the mapping and context state.
 | context | 12 | 1 | 0 | 0 | 0 | 1 | 4 | 1 / 5 |
 | **all** | **168** | **11** | **0** | **3** | **0** | **30** | **69** | **11 / 38** |
 
-**Inside the declared applicability, the check produced 0 false positives and 0 false negatives it could see.** What it
-missed and what it falsely flagged was all declared in advance. Those cases are as important as the hits:
+**2. In scope, with known error-budget violations reported separately (owner decision 5).** The first tabulation counted
+four samples as true negatives although their author states the measurement error exceeds the 25 W budget. Those four were
+known violations treated as ordinary applicable evidence. Here, every sample whose meanings are right but which the
+pre-registered truth places outside the declared applicability gets its own row:
 
-- **3 false positives, all outside the declared error budget, on purpose:** NL-04, NT-04 and NT-07. These are correct
-  readings whose power measurement is 36 to 60 W high at a power factor near 1. This is exactly the declared limit of an
-  absolute 25 W allowance: the `error_budget` assumption does not hold.
+| | Contradicted | Consistent | No assessment | Samples |
+|---|---|---|---|---|
+| **Known `error_budget` violations** (measurement error 26 to 60 W against the 25 W budget) | 3 (NL-04@24, NT-04@24, NT-07@0) | 4 (NL-04@0, NL-05@0, NT-04@48, NT-05@0) | 1 (IV-09, saturated PWR) | 8 |
+
+| In scope (all other samples) | TP | FP | FN | FN unidentifiable by declaration | TN | Unevaluable (wrong / correct) | No assessment |
+|---|---|---|---|---|---|---|---|
+| **all** | **11** | **0** | **0** | **30** | **65** | **11 / 38** | 5 |
+
+`python3 tools/exp02_report.py` prints the per-category version.
+
+**19 samples break a declared *meaning* assumption** (`approved_scalings` or `nameplate_context`): a changed current scaling,
+or a nameplate the device has but the context does not. They are annotated, and they stay in the detection counts (6 TP, 13
+unidentifiable), because finding a wrong meaning is what the expectation is for.
+
+**In scope, the check produced 0 false positives and 0 false negatives it could see.** What it missed, and what it flagged
+outside its declared applicability, was all declared in advance. Those cases are as important as the hits:
+
+- **The known error-budget violations (7 assessed):**
+  - These are correct readings whose power measurement is 26 to 60 W high.
+  - Three are CONTRADICTED. All three are at a power factor near 1, exactly the declared limit of an absolute 25 W allowance.
+  - Four still pass, because the margin at their power factor absorbs the error.
+  - Neither group is evidence about the rule inside its applicability, so neither is counted as a false positive or a true
+    negative.
 - **30 false negatives the declaration cannot see by construction:**
   - downward drift: W to kW (B-F2-2 again), a gradual calibration drift of -2 % to -15 %, and kW read as %;
   - common-mode faults that scale both sides: a current-sensor ratio error (x0.8, x1.25), current and PWR changing meaning
@@ -448,8 +492,8 @@ The amendments touched nothing the cases exercise:
 
 | Check | Result |
 |---|---|
-| Tests | **963 passed**, 0 skipped. The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
-| Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (37), boundaries (8), withheld (6) |
+| Tests | **965 passed**, 0 skipped. The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
+| Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (37), boundaries (8), withheld (8) |
 | Mutation (Experiment 02 catalogue) | 24 new mutants (E01–E24) of the expectation contract, engine, evidence reader and declaration: **24 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 kernel mutants were not re-run, because the kernel is unchanged. |
 | Kernel | `git diff 14955bf -- src/guppi/kernel` is empty, and so is the committed patch. **No central change.** |
 | Regression fixture | Unchanged; B-F2-6 (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`) passes |
@@ -463,8 +507,8 @@ The amendments touched nothing the cases exercise:
   example. So does anything that lowers the reading or scales both sides.
 - **The allowance is absolute.**
   - It is right for this synthetic device's operating points.
-  - It is wrong where relative measurement error at a power factor near 1 can exceed 25 W. The withheld false positives
-    show this.
+  - It is wrong where relative measurement error at a power factor near 1 can exceed 25 W. The withheld samples with a known
+    error-budget violation show this, and they are reported separately.
   - A real deployment needs a declared accuracy class and a relative term. That would be a new expectation version.
 - **The nameplate is an operator-declared context.**
   - The kernel keeps the device's own NP claim unauthorised.
@@ -493,39 +537,39 @@ The kernel diff since the Milestone B baseline (`git diff 14955bf -- src/guppi/k
 
 ## Repository maintenance: CI (not part of this experiment)
 
-The repository has **no GitHub Actions CI** (`.github/` does not exist), so every number here comes from local runs. I propose
-a separate, small maintenance PR, kept out of this experiment, adding `.github/workflows/tests.yml`. It would:
-- run on `ubuntu-latest` with Python 3.11;
-- use `actions/checkout` with `fetch-depth: 0`, because the kernel-diff tests compare against `2c65b46` and `14955bf` and
-  skip without history;
-- install `pytest` and `pyflakes`;
-- run `pyflakes src tests tools`, then `python3 -m pytest -q -p no:cacheprovider`.
+`main` had **no GitHub Actions CI**, so every number here comes from local runs. Owner decision 4 approved a separate, minimal
+maintenance PR ([bnjmnsmith6/guppi#3](https://github.com/bnjmnsmith6/guppi/pull/3)), kept out of this experiment. It adds only `.github/workflows/tests.yml`, which:
+- runs on `ubuntu-latest` with Python 3.11;
+- uses `actions/checkout` with `fetch-depth: 0`, because the kernel-diff tests compare against `2c65b46` and `14955bf`;
+- installs `pytest` and `pyflakes`;
+- runs `pyflakes src tests tools`, then `python3 -m pytest -q -p no:cacheprovider`;
+- has read-only permissions (`contents: read`), no secrets and no credentials.
 
-A manual mutation run (`tools/mutation_check.py`, about 20 minutes) could be a separate `workflow_dispatch` job.
+## Next slices
 
-## Proposed next slices (not started)
+Each step stops for review.
 
-Smallest sequence to finish B-F2-3 to B-F2-6, then the broader contract. Each step stops for review.
-
-1. **B-F2-5 first: an actionability gate that can only remove.**
-   - A pure function outside the kernel over a projection and the assessments of the observations it rests on. It is not
-     actionable if any of them has standing CONTRADICTED, or carries `meaning_uncorroborated` without corroboration.
-   - A property test over every world here: no contradicted or uncorroborated interpretation is ever actionable.
-   - It comes before B-F2-3 because B-F2-3 adds the first path that could make something actionable. The gate must exist
-     before anything can pass through it.
-2. **B-F2-3: independent corroboration.**
-   - A second synthetic source (a revenue-grade meter, registered separately) for the same compressor.
-   - A declared **two-sided** cross-source relation, `pct x NP / 100 = meter_w +/- tolerance`, with its tolerance derived
-     from both resolutions.
-   - A new alignment rule, `within_window(max_skew)`, with the load-constancy assumption declared.
-   - Independence established from provenance: a different source registration and a different payload.
-   - Agreement gives CORROBORATED; disagreement gives CONTRADICTED, reported as a dispute.
-
-   **Decision needed:** whether CORROBORATED may lift the kernel's `meaning_uncorroborated` block.
-   - (a) Only through the B-F2-5 gate, outside the kernel. No central change.
-   - (b) Through a kernel change: corroboration records in the ledger.
-
-   I recommend (a), and would propose (b) separately only if (a) proves insufficient.
+1. **B-F2-5: the eligibility gate (approved, owner decision 2).** It goes in a separate, bounded draft PR after this PR is
+   merged, and is built to the approved specification:
+   - **Form.** A pure, read-only function outside the kernel over one projection and the assessments of the observations it
+     rests on.
+   - **Monotonic.** `eligible` can be true only if the kernel's `actionable` is true.
+   - **Denies on:**
+     - a relevant unresolved contradiction;
+     - a missing or unevaluable required assessment;
+     - an interpretation that still requires corroboration.
+   - **Never on unrelated resources.** An anomaly on one target never denies another.
+   - **Same horizon.** The projection and its assessments must share the knowledge horizon (`upto_seq`) and evaluation time.
+     A stale or mismatched assessment is not current evidence.
+   - **Typed output.** It returns typed reasons and provenance for each decision. It is a research signal with no consumer.
+   - **Tests:**
+     - the contradicted-current-and-voltage LIMIT case;
+     - a property test that it never turns a kernel denial into permission.
+2. **B-F2-3: independent corroboration (owner decision 3).**
+   - It stays outside the kernel.
+   - Corroboration may improve Standing only. It never lifts `actionable = false` through the gate.
+   - Not implemented. The proposal, with its independent-source requirements and, separately, the eventual
+     authorization-boundary decision, is `docs/experiments/02-proposal-b-f2-3.md`.
 3. **B-F2-4: change-point bracket and a proposed split.**
    - Per (expectation, resource, mapping revision), order assessments by receipt time.
    - Report the bracket: the last CONSISTENT and the first CONTRADICTED receipt.
