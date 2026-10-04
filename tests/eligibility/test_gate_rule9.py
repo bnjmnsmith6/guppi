@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from guppi.eligibility import AssessmentPlan, Denial, gate
+from guppi.eligibility import AssessmentPlan, Denial, PlanEntry, Requirement, gate
 from guppi.expectations import observation_key
 from guppi.expectations.evidence import observations
 from guppi.kernel import (
@@ -130,3 +130,25 @@ def test_B_F2_5_a_rule_9_lift_of_an_unvalidated_value_is_denied_too(modes):
     assert e.kernel_actionable and e.codes == {Denial.VALUE_NOT_VALIDATED}
     (f,) = e.findings
     assert "source m2" in f.detail and "lifted for the answer by rule 9" in f.detail and "m1" in f.detail
+
+
+def test_B_F2_5_a_corroboration_claim_does_not_undo_a_rule_9_denial(world):
+    """G-2 on the rule-9 path: a check applied by the plan that agrees with both readings, its assessments marked corroborating
+    and claiming independence.  The marked observation is still denied."""
+    from guppi.eligibility import decide
+    from guppi.expectations import Outcome, evaluate
+    import bf25_support as B
+    flag(world, "s2")
+    world.s2("75.2", "F")
+    world.s1()
+    k = world.kernel
+    x = B.temperature_at_most(world.ids, 25)
+    plan = AssessmentPlan("thermo-test", 1, (PlanEntry(x, world.ids.zone, {}),), (Requirement(world.ids.zone, world.ids.temperature, frozenset({x.expectation_id})),))
+    assessments = evaluate(k, x, resource_id=world.ids.zone, now=world.clock.now)
+    assert assessments and all(a.outcome is Outcome.CONSISTENT for a in assessments)
+    projection = k.project(world.ids.zone, world.ids.temperature, now=world.clock.now)
+    evidence = {r.obs_id: r for r in observations(k, world.ids.zone, world.ids.temperature, now=world.clock.now, upto_seq=k.last_seq)}
+    claims = [replace(a, corroborates=True, uncertainties=("independent_source",)) for a in assessments]
+    for supplied in (list(assessments), claims):
+        e = decide(projection, evidence, supplied, plan)
+        assert e.kernel_actionable and e.codes == {Denial.MEANING_UNCORROBORATED}

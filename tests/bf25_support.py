@@ -10,7 +10,7 @@ from typing import Any
 import exp02_support as E
 import s3_support as S
 from guppi.domains.electrical import REAL_POWER_PCT_OF_NAMEPLATE, REAL_POWER_W
-from guppi.eligibility import AssessmentPlan, PlanEntry  # noqa: F401  (PlanEntry is used by the tests through this module)
+from guppi.eligibility import AssessmentPlan, PlanEntry, Requirement  # noqa: F401  (also used by the tests through this module)
 from guppi.sources import compressor_monitor as cw3
 
 PCT, W = REAL_POWER_PCT_OF_NAMEPLATE, REAL_POWER_W
@@ -21,14 +21,19 @@ FRAMES = sorted(S.RECEIVED)
 def cw3_plan(*, context: dict | None = None, required: frozenset[str] | None = None, version: int = 1) -> AssessmentPlan:
     """The experiment's plan: the power law in both bindings on both compressors, each binding with only its declared context
     (the operator's nameplate goes to the % binding of 7C41D9; 2E90B4 has none).  It requires an evaluable assessment of every
-    supporting observation of real power, voltage and current: a reading the law could not check is never treated as a pass."""
+    supporting observation of real power (by its own binding), and of voltage and current (by either binding: a sample carries
+    the % reading or the W reading, not both): a reading the law could not check is never treated as a pass.  ``required``
+    narrows the required properties (for tests of the plan's role)."""
     context = E.CONTEXT if context is None else context
-    entries = []
+    needs = frozenset({POWER_PCT, POWER_W, VOLTAGE, CURRENT}) if required is None else required
+    entries, requirements = [], []
     for resource in (E.D1, E.D2):
-        for x, power in ((PCT, POWER_PCT), (W, POWER_W)):
-            needs = frozenset({power, VOLTAGE, CURRENT}) if required is None else required & {power, VOLTAGE, CURRENT}
-            entries.append(PlanEntry(x, resource, dict(context.get(resource, {})) if x is PCT else {}, needs))
-    return AssessmentPlan("exp02.cw3.power_law", version, tuple(entries))
+        for x in (PCT, W):
+            entries.append(PlanEntry(x, resource, dict(context.get(resource, {})) if x is PCT else {}))
+        for prop, any_of in ((POWER_PCT, {PCT}), (POWER_W, {W}), (VOLTAGE, {PCT, W}), (CURRENT, {PCT, W})):
+            if prop in needs:
+                requirements.append(Requirement(resource, prop, frozenset(x.expectation_id for x in any_of)))
+    return AssessmentPlan("exp02.cw3.power_law", version, tuple(entries), tuple(requirements))
 
 
 PLAN = cw3_plan()
@@ -76,3 +81,16 @@ def withheld_world(case: dict, t0: datetime) -> tuple[S.World, list[datetime], "
     if "nameplate_w" in case.get("context", {}):
         context = {E.D1: {"nameplate_w": E.ContextValue(E.Fraction(case["context"]["nameplate_w"]), "W", f"withheld case {case['id']}")}}
     return world, [f["received_at"] for f in frames], cw3_plan(context=context)
+
+
+def temperature_at_most(ids: Any, limit: int):
+    """A synthetic one-input expectation for the thermostat world of Milestone A: temperature <= limit (an upper bound).  Used to
+    put assessments, contradictions and corroboration claims on a target that two sources report."""
+    from fractions import Fraction
+    from guppi.expectations import Assumption, Expectation, ObservedInput, Sidedness, Term
+    return Expectation(
+        expectation_id="test.temperature_at_most", version=1, statement=f"temperature <= {limit}", subject="T",
+        inputs=(ObservedInput("T", ids.temperature, ids.canonical_unit),), context=(), lhs=(Term(Fraction(1), ("T",)),), rhs=(),
+        unit=ids.canonical_unit, sidedness=Sidedness.UPPER_BOUND, tolerance=Fraction(limit), tolerance_rationale="a test bound",
+        assumptions=(Assumption("test_only", "a synthetic bound for tests"),), applicability="tests only",
+        not_distinguished=("the reading is wrong", "the bound is wrong"))

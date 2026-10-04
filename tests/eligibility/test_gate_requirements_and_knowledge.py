@@ -2,7 +2,9 @@
 different states of knowledge is never combined.
 
 ``gate`` evaluates the plan itself, at the projection's horizon.  ``decide`` is the pure core and takes assessments from its
-caller, so the rejections are tested on it: each must deny, and none may be combined with current evidence.
+caller, so the rejections are tested on it: each must deny, and none may be combined with current evidence.  (``decide``
+cannot see an assessment its caller left out, nor check the values of inputs that are not supporting observations; ``gate``
+has neither gap.)
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ import pytest
 
 import bf25_support as B
 import exp02_support as E
-from guppi.eligibility import AssessmentPlan, Denial, PlanEntry, decide, gate
+from guppi.eligibility import AssessmentPlan, Denial, PlanEntry, Requirement, assessment_ref, decide, gate
 from guppi.expectations import ContextValue, Outcome, Why, evaluate, observation_key
 from guppi.expectations.evidence import input_ref, observations
 
@@ -23,19 +25,25 @@ def codes(e):
     return sorted(c.value for c in e.codes)
 
 
-def inputs(k, resource, prop, *, now, upto=None, plan=B.PLAN, evaluated_at=E.EVALUATED_AT):
-    """What ``gate`` would hand ``decide``: the projection, its evidence, and the plan's assessments, all at one horizon."""
+def inputs(k, resource, prop, *, now, upto=None, plan=B.PLAN, evaluated_at=E.EVALUATED_AT, assess_upto=None):
+    """What ``gate`` would hand ``decide``: the projection, its evidence, and the plan's assessments, all at one horizon (or the
+    assessments at ``assess_upto``, to test a mismatch)."""
     upto = k.last_seq if upto is None else upto
     projection = k.project(resource, prop, now=now, upto_seq=upto)
     evidence = {r.obs_id: r for r in observations(k, resource, prop, now=now, upto_seq=upto)}
     assessments = [a for e in plan.entries if e.resource_id == resource and prop in e.reads
-                   for a in evaluate(k, e.expectation, resource_id=resource, now=evaluated_at, context=dict(e.context), upto_seq=upto)]
+                   for a in evaluate(k, e.expectation, resource_id=resource, now=evaluated_at, context=dict(e.context),
+                                     upto_seq=upto if assess_upto is None else assess_upto)]
     return projection, evidence, assessments
 
 
 def covering(assessments, evidence, projection):
     keys = {tuple(observation_key(evidence[i])) for i in projection.supporting}
     return [a for a in assessments if any(tuple(observation_key(i)) in keys for i in a.inputs)]
+
+
+def with_entries(plan, *entries, requirements=()):
+    return AssessmentPlan(plan.plan_id, plan.version + 1, plan.entries + entries, plan.requirements + tuple(requirements))
 
 
 # ------------------------------------------------------------------ requirements, through the gate
@@ -45,6 +53,7 @@ def test_B_F2_5_consistent_coverage_satisfies_a_requirement(documented):
     e = gate(k, E.D1, B.VOLTAGE, now=B.received(17), plan=B.PLAN)
     assert e.eligible and e.findings == ()
     assert [a["outcome"] for a in e.assessments] == ["consistent"] and e.assessments[0]["expectation_id"] == B.PCT.expectation_id
+    assert {tuple(q["any_of"]) for q in e.requirements} == {tuple(sorted((B.PCT.expectation_id, B.W.expectation_id)))}
 
 
 def test_B_F2_5_a_reading_no_required_assessment_covers_is_missing_not_a_pass():
@@ -58,6 +67,27 @@ def test_B_F2_5_a_reading_no_required_assessment_covers_is_missing_not_a_pass():
         assert e.kernel_actionable and codes(e) == ["required_assessment_missing"], (prop, codes(e))
         assert e.assessments == ()
     assert gate(world.kernel, E.D1, B.VOLTAGE, now=at + timedelta(seconds=1), plan=B.cw3_plan(required=frozenset())).eligible
+
+
+def test_B_F2_5_each_requirement_must_be_met_on_its_own(documented):
+    """Requirements are not pooled: a second required check that does not cover the sample is missing, even though the first
+    one covers it; and a requirement naming only the binding the sample does not carry is missing too."""
+    k = documented[0].kernel
+    extra = replace(B.W, expectation_id=B.W.expectation_id + ".extra")
+    plan = with_entries(B.PLAN, PlanEntry(extra, E.D1, {}), requirements=[Requirement(E.D1, B.VOLTAGE, frozenset({extra.expectation_id}))])
+    assert gate(k, E.D1, B.VOLTAGE, now=B.received(17), plan=B.PLAN).eligible
+    e = gate(k, E.D1, B.VOLTAGE, now=B.received(17), plan=plan)
+    assert codes(e) == ["required_assessment_missing"] and extra.expectation_id in e.findings[0].detail
+    w_only = AssessmentPlan("w-only", 1, B.PLAN.entries, (Requirement(E.D1, B.VOLTAGE, frozenset({B.W.expectation_id})),))
+    assert codes(gate(k, E.D1, B.VOLTAGE, now=B.received(17), plan=w_only)) == ["required_assessment_missing"]
+
+
+def test_B_F2_5_an_unevaluable_required_check_denies_even_beside_a_consistent_one(documented):
+    k = documented[0].kernel
+    bare = replace(B.PCT, expectation_id=B.PCT.expectation_id + ".without_context")
+    plan = with_entries(B.PLAN, PlanEntry(bare, E.D1, {}), requirements=[Requirement(E.D1, B.VOLTAGE, frozenset({bare.expectation_id}))])
+    e = gate(k, E.D1, B.VOLTAGE, now=B.received(17), plan=plan)
+    assert codes(e) == ["required_assessment_unevaluable"] and {f.detail for f in e.findings} == {"context_missing"}
 
 
 @pytest.mark.parametrize("nameplate, why", [(None, "context_missing"), (Fraction(3000), "context_invalid")])
@@ -78,26 +108,36 @@ def test_B_F2_5_what_is_required_is_the_plans_to_say(documented):
     assert codes(gate(k, E.D1, B.VOLTAGE, now=B.received(35), plan=B.PLAN)) == ["contradicted", "required_assessment_unevaluable"]
 
 
-def test_B_F2_5_the_plan_is_explicit_versioned_and_checked():
+def test_B_F2_5_the_plan_is_explicit_versioned_checked_and_immutable():
     with pytest.raises(ValueError):
-        PlanEntry(B.W, E.D1, {}, frozenset({"discharge_line_temp_c"}))           # the law does not read it
+        PlanEntry(B.W, E.D1, {"nameplate_w": E.CONTEXT[E.D1]["nameplate_w"]})    # not a parameter of this binding
     with pytest.raises(ValueError):
-        PlanEntry(B.W, E.D1, {"nameplate_w": E.CONTEXT[E.D1]["nameplate_w"]}, frozenset())   # not a parameter of this binding
-    with pytest.raises(ValueError):
-        PlanEntry(B.PCT, E.D1, {"nameplate_w": 2500}, frozenset())               # not a ContextValue
-    with pytest.raises(ValueError):
-        PlanEntry(B.PCT, E.D1, {}, {B.POWER_PCT})                                # not a frozenset
-    entry = PlanEntry(B.W, E.D1, {}, frozenset())
+        PlanEntry(B.PCT, E.D1, {"nameplate_w": 2500})                            # not a ContextValue
+    for bad in (dict(resource_id=E.D1, property=B.VOLTAGE, any_of=frozenset()), dict(resource_id=E.D1, property=B.VOLTAGE, any_of={"x"}),
+                dict(resource_id="", property=B.VOLTAGE, any_of=frozenset({"x"}))):
+        with pytest.raises(ValueError):
+            Requirement(**bad)
+    entry = PlanEntry(B.W, E.D1, {})
     for bad in (dict(plan_id="", version=1, entries=()), dict(plan_id="p", version=0, entries=()),
                 dict(plan_id="p", version=True, entries=()), dict(plan_id="p", version=1, entries=(entry, entry)),
-                dict(plan_id="p", version=1, entries=(entry, PlanEntry(replace(B.W, statement="another declaration"), E.D2, {}, frozenset())))):
+                dict(plan_id="p", version=1, entries=(entry, PlanEntry(replace(B.W, statement="another declaration"), E.D2, {}))),
+                dict(plan_id="p", version=1, entries=(entry,), requirements=(Requirement(E.D1, "discharge_line_temp_c", frozenset({B.W.expectation_id})),)),
+                dict(plan_id="p", version=1, entries=(entry,), requirements=(Requirement(E.D2, B.VOLTAGE, frozenset({B.W.expectation_id})),))):
         with pytest.raises(ValueError):
             AssessmentPlan(**bad)
-    assert B.cw3_plan().digest == B.PLAN.digest != B.cw3_plan(version=2).digest != B.cw3_plan(required=frozenset()).digest
-    assert B.PLAN.entry(B.PCT.expectation_id, E.D1) is not None and B.PLAN.entry(B.PCT.expectation_id, "elsewhere") is None
+    assert B.cw3_plan().digest == B.PLAN.digest
+    assert len({B.PLAN.digest, B.cw3_plan(version=2).digest, B.cw3_plan(required=frozenset()).digest}) == 3
+    declared = {"nameplate_w": ContextValue(Fraction(2500), "W", "operator")}
+    frozen = PlanEntry(B.PCT, E.D1, declared)
+    declared["nameplate_w"] = ContextValue(Fraction(1000), "W", "edited later")
+    assert frozen.context["nameplate_w"].value == 2500                           # a copy: later edits do not reach the plan
+    with pytest.raises(TypeError):
+        frozen.context["nameplate_w"] = ContextValue(Fraction(1000), "W", "edited")
+    as_text = PlanEntry(B.PCT, E.D1, {"nameplate_w": ContextValue("2500", "W", "operator")})
+    assert as_text.record() != PlanEntry(B.PCT, E.D1, {"nameplate_w": ContextValue(Fraction(2500), "W", "operator")}).record()
 
 
-# ------------------------------------------------------------------ the pure core: what it is handed is checked, never trusted
+# ------------------------------------------------------------------ the pure core: what it is handed is checked
 
 def test_B_F2_5_decide_is_what_gate_does(documented):
     k = documented[0].kernel
@@ -106,55 +146,83 @@ def test_B_F2_5_decide_is_what_gate_does(documented):
             gate(k, E.D1, prop, now=B.received(n), plan=B.PLAN).decision_id
 
 
-def test_B_F2_5_assessments_from_another_horizon_are_rejected_not_combined(documented):
+@pytest.mark.parametrize("direction", ["older assessments", "newer assessments"])
+def test_B_F2_5_assessments_from_another_horizon_are_rejected_not_combined(documented, direction):
     k = documented[0].kernel
-    projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(17))
-    _, _, stale = inputs(k, E.D1, B.VOLTAGE, now=B.received(17), upto=k.last_seq - 1)
+    head = k.last_seq
+    upto, other = (head, head - 1) if direction == "older assessments" else (head - 1, head)
+    projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(17), upto=upto)
+    _, _, mismatched = inputs(k, E.D1, B.VOLTAGE, now=B.received(17), upto=upto, assess_upto=other)
     assert decide(projection, evidence, current, B.PLAN).eligible
-    for supplied in (stale, current + stale):
+    for supplied in (mismatched, current + mismatched):
         e = decide(projection, evidence, supplied, B.PLAN)
         assert not e.eligible and Denial.KNOWLEDGE_MISMATCH in e.codes
-        assert {a["upto_seq"] for a in e.assessments if a["id"] in {f.assessment for f in e.findings if f.code is Denial.KNOWLEDGE_MISMATCH}} \
-            == {k.last_seq - 1}
-    assert codes(decide(projection, evidence, stale, B.PLAN)) == ["knowledge_mismatch", "required_assessment_missing"]
+        rejected = {f.assessment for f in e.findings if f.code is Denial.KNOWLEDGE_MISMATCH}
+        assert {a["upto_seq"] for a in e.assessments if a["id"] in rejected} == {other}
+    assert codes(decide(projection, evidence, mismatched, B.PLAN)) == ["knowledge_mismatch", "required_assessment_missing"]
 
 
-def test_B_F2_5_assessments_of_another_version_or_context_are_rejected(documented):
+def test_B_F2_5_assessments_of_another_declaration_or_context_are_rejected(documented):
     k = documented[0].kernel
     now = B.received(17)
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=now)
     newer = replace(B.PCT, version=2)
-    other_version = list(evaluate(k, newer, resource_id=E.D1, now=E.EVALUATED_AT, context=E.CONTEXT[E.D1]))
-    other_context = list(evaluate(k, B.PCT, resource_id=E.D1, now=E.EVALUATED_AT,
-                                  context={"nameplate_w": ContextValue(2400, "W", "another declaration (test)")}))
-    for supplied in (current + other_version, current + other_context):
-        e = decide(projection, evidence, supplied, B.PLAN)
-        assert not e.eligible and Denial.PLAN_MISMATCH in e.codes
+    restated = replace(B.PCT, statement="the same law, stated differently")              # same version, another digest
+    for x, context in ((newer, E.CONTEXT[E.D1]), (restated, E.CONTEXT[E.D1]),
+                       (B.PCT, {"nameplate_w": ContextValue(2400, "W", "another declaration (test)")}),   # evaluable, another value
+                       (B.PCT, None)):                                                   # UNEVALUABLE: the plan's nameplate not used
+        supplied = list(evaluate(k, x, resource_id=E.D1, now=E.EVALUATED_AT, context=context))
+        for plan in (B.PLAN, B.cw3_plan(required=frozenset())):
+            e = decide(projection, evidence, current + supplied, plan)
+            assert not e.eligible and Denial.PLAN_MISMATCH in e.codes, (x.version, x.statement[:20], context)
     stale_plan = B.cw3_plan(version=2)
     stale_plan = AssessmentPlan(stale_plan.plan_id, 2, tuple(replace(x, expectation=newer) if x.expectation is B.PCT else x
-                                                            for x in stale_plan.entries))
+                                                            for x in stale_plan.entries), stale_plan.requirements)
     e = decide(projection, evidence, current, stale_plan)                     # the plan moved on; these assessments did not
     assert not e.eligible and Denial.PLAN_MISMATCH in e.codes and e.plan[:2] == ("exp02.cw3.power_law", 2)
 
 
 def test_B_F2_5_an_assessment_whose_record_does_not_follow_from_its_inputs_is_invalid(documented):
+    """Forgeries of the contradicted frame-32 assessment, each handed to ``decide`` instead of the real one: never accepted,
+    never an exception, always a typed ``assessment_invalid``."""
     k = documented[0].kernel
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(32))
     (a,) = [a for a in covering(current, evidence, projection) if a.outcome is Outcome.CONTRADICTED]
     v = next(i for i in a.inputs if i.name == "V")
-    forged = [
-        replace(a, outcome=Outcome.CONSISTENT),                                   # the outcome does not follow from the margin
-        replace(a, outcome=Outcome.CONSISTENT, margin=-a.margin),                  # nor do the numbers from the inputs
-        replace(a, evaluated_at=a.subject.received_at - timedelta(seconds=1)),     # evaluated before its evidence arrived
-        replace(a, tolerance=a.tolerance * 10),                                    # not the declaration's tolerance
-        replace(a, inputs=tuple(replace(i, reported_value=Fraction(1)) if i is v else i for i in a.inputs)),  # not as the kernel says
-        replace(a, outcome=Outcome.UNEVALUABLE),                                   # UNEVALUABLE with numbers and no reason
-        replace(a, lhs=a.lhs + 1, margin=a.margin - 1),                            # numbers that do not follow from the inputs
-    ]
-    for f in forged:
+    c = next(i for i in a.inputs if i.name == "I")
+    elsewhere = next(r for r in observations(k, E.D1, B.CURRENT, now=B.received(32), upto_seq=k.last_seq) if r.raw_seq != c.raw_seq)
+
+    def swap(old, new):
+        return tuple(new if i is old else i for i in a.inputs)
+
+    forged = {
+        "outcome": replace(a, outcome=Outcome.CONSISTENT),
+        "outcome and margin": replace(a, outcome=Outcome.CONSISTENT, margin=-a.margin),
+        "numbers": replace(a, lhs=a.lhs + 1, margin=a.margin - 1),
+        "evaluated before receipt": replace(a, evaluated_at=a.subject.received_at - timedelta(seconds=1)),
+        "tolerance": replace(a, tolerance=a.tolerance * 10),
+        "basis described otherwise": replace(a, inputs=swap(v, replace(v, reported_value=Fraction(1)))),
+        "UNEVALUABLE with numbers": replace(a, outcome=Outcome.UNEVALUABLE),
+        "inputs reordered": replace(a, inputs=tuple(reversed(a.inputs))),
+        "inputs about another resource": replace(a, subject=replace(a.subject, resource_id=E.D2),
+                                                 inputs=tuple(replace(i, resource_id=E.D2) for i in a.inputs)),
+        "inputs interpreted after the horizon": replace(a, subject=replace(a.subject, interpretation_seq=a.upto_seq + 1),
+                                                        inputs=tuple(replace(i, interpretation_seq=a.upto_seq + 1) for i in a.inputs)),
+        "input in another unit": replace(a, inputs=swap(c, replace(c, unit="mA"))),
+        "reason naming nothing declared": replace(a, outcome=Outcome.UNEVALUABLE, lhs=None, rhs=None, margin=None,
+                                                  unevaluable=(("Q", Why.INPUT_MISSING, "names no declared input"),)),
+        "invalid input in an evaluable outcome": replace(a, inputs=swap(c, replace(c, quality="invalid"))),
+        "input of another property": replace(a, inputs=swap(c, replace(c, property=B.VOLTAGE))),
+        "input from another sample": replace(a, inputs=swap(c, replace(elsewhere, name="I"))),
+        "reason that is not a declared reason": replace(a, outcome=Outcome.UNEVALUABLE, lhs=None, rhs=None, margin=None,
+                                                        unevaluable=(("I", "input_missing", "a string, not a reason"),)),
+        "digest that is not a digest": replace(a, expectation_digest=None),
+        "context that is not a ContextValue": replace(a, context=(("nameplate_w", 2500),)),
+    }
+    for name, f in forged.items():
         others = [x for x in current if x is not a]
         e = decide(projection, evidence, others + [f], B.PLAN)
-        assert not e.eligible and Denial.ASSESSMENT_INVALID in e.codes, f
+        assert not e.eligible and Denial.ASSESSMENT_INVALID in e.codes, name
 
 
 def test_B_F2_5_two_different_assessments_of_one_subject_are_ambiguous(documented):
@@ -164,8 +232,17 @@ def test_B_F2_5_two_different_assessments_of_one_subject_are_ambiguous(documente
     other = replace(a, outcome=Outcome.UNEVALUABLE, inputs=(a.subject,), lhs=None, rhs=None, margin=None, not_distinguished=(),
                     unevaluable=(("V", Why.INPUT_MISSING, "a second reading of the same sample (test)"),))
     e = decide(projection, evidence, current + [other], B.PLAN)
-    assert not e.eligible and Denial.ASSESSMENT_AMBIGUOUS in e.codes
+    assert not e.eligible and codes(e) == ["assessment_ambiguous"]                # ambiguous, not also "missing"
     assert decide(projection, evidence, current + current, B.PLAN).decision_id == decide(projection, evidence, current, B.PLAN).decision_id
+
+
+def test_B_F2_5_an_ambiguous_contradiction_is_still_a_contradiction(documented):
+    k = documented[0].kernel
+    projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(32))
+    shadows = [replace(a, outcome=Outcome.UNEVALUABLE, inputs=(a.subject,), lhs=None, rhs=None, margin=None, not_distinguished=(),
+                       unevaluable=(("V", Why.INPUT_MISSING, "shadow (test)"),)) for a in current if a.outcome is Outcome.CONTRADICTED]
+    e = decide(projection, evidence, current + shadows, B.PLAN)
+    assert {"contradicted", "assessment_ambiguous"} <= set(codes(e)) and "required_assessment_missing" not in codes(e)
 
 
 def test_B_F2_5_evidence_must_be_the_projections_own(documented):
@@ -173,6 +250,9 @@ def test_B_F2_5_evidence_must_be_the_projections_own(documented):
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(17))
     with pytest.raises(ValueError):
         decide(projection, {}, current, B.PLAN)
+    foreign = {i: next(iter(observations(k, E.D1, B.CURRENT, now=B.received(17), upto_seq=k.last_seq))) for i in projection.supporting}
+    with pytest.raises(ValueError):
+        decide(projection, {**evidence, **foreign}, current, B.PLAN)
     wrong_ordinals = {i: input_ref(k.explain(i)) for i in evidence}               # identities without their ordinals
     assert any(observation_key(wrong_ordinals[i]) != observation_key(evidence[i]) for i in projection.supporting)
     with pytest.raises(ValueError):
@@ -183,9 +263,9 @@ def test_B_F2_5_assessments_about_another_resource_never_deny_even_when_stale_or
     """Isolation holds for rejections too: what is wrong with an assessment of 2E90B4 is no reason to deny an answer about 7C41D9."""
     k = documented[0].kernel
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(17))
-    _, _, d2_stale = inputs(k, E.D2, B.VOLTAGE, now=B.received(17), upto=k.last_seq - 1)
+    _, _, d2_stale = inputs(k, E.D2, B.VOLTAGE, now=B.received(17), assess_upto=k.last_seq - 1)
     _, _, d2_current = inputs(k, E.D2, B.VOLTAGE, now=B.received(17))
-    d2_forged = [replace(a, tolerance=a.tolerance + 1) for a in d2_current]
+    d2_forged = [replace(a, tolerance=a.tolerance + 1) for a in d2_current] + [replace(a, expectation_digest=None) for a in d2_current]
     base = decide(projection, evidence, current, B.PLAN)
     assert base.eligible
     assert decide(projection, evidence, current + d2_stale + d2_forged, B.PLAN).decision_id == base.decision_id
@@ -194,7 +274,6 @@ def test_B_F2_5_assessments_about_another_resource_never_deny_even_when_stale_or
 def test_B_F2_5_at_one_horizon_an_assessments_content_does_not_depend_on_its_evaluation_time(documented, online):
     """Why "compatible evaluation context" compares the horizon, the declaration and the context, but not the evaluation time:
     at a fixed ``upto_seq`` the same assessments come out (by the gate's reference) whenever they are evaluated."""
-    from guppi.eligibility import assessment_ref
     later = E.EVALUATED_AT + timedelta(days=3)
     compared = 0
     for k, horizons in ((documented[0].kernel, (documented[0].kernel.last_seq - 1, documented[0].kernel.last_seq)),

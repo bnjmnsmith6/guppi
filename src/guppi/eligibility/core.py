@@ -1,9 +1,9 @@
 """The B-F2-5 eligibility gate: does a kernel projection remain eligible once the applicable assessments are considered?
 
 ``decide(projection, evidence, assessments, plan)`` is pure: a function of its arguments only.  ``gate`` and ``gate_all``
-gather those arguments read-only from the kernel at one knowledge horizon (``project``, ``explain`` and ``last_seq``, through
-``guppi.expectations``) and evaluate the plan's expectations themselves.  Nothing here writes, and the kernel never imports
-this package.
+gather those arguments read-only from the kernel at one knowledge horizon and evaluate the plan's expectations themselves; they
+read the kernel only through ``project``, ``project_all``, ``explain`` and ``last_seq`` (``explain`` through
+``guppi.expectations``).  Nothing here writes, and the kernel never imports this package.
 
 Rules (docs/experiments/02-eligibility-gate.md):
 
@@ -18,21 +18,23 @@ Marks (rule 9).  A supporting observation whose stored codes still carry ``meani
     corroboration) or ``value_not_validated`` denies, whether or not the kernel's rule 9 lifted the mark for the answer because
     another agreeing source carries neither.  Owner decision 10: rule-9 lifts are denied unconditionally.
 Currency.  An assessment bears on the answer if it is about the projection's resource and reads its property.  Each one that
-    bears is accepted only if it is of a plan entry for its resource (same expectation id, version and digest, and, when
-    evaluable, the entry's context), made at the projection's knowledge horizon (``upto_seq``), and internally valid (its
-    numbers follow from its inputs and the declaration; it was not evaluated before its evidence arrived; it describes each
-    supporting observation as the evidence does).  Otherwise it is rejected with a typed finding, which denies: evidence from
-    different states of knowledge is never combined.  Evaluation time is recorded, not compared: at a fixed horizon an
-    assessment's content does not depend on it.  Two different accepted assessments of one entry for one subject: ambiguous.
+    bears is accepted only if it is of a plan entry for its resource (same expectation id, version and digest), evaluated in
+    exactly the context that entry declares (the context it used, and the context problems it reports, are re-derived from the
+    entry), made at the projection's knowledge horizon (``upto_seq``), and internally valid (well formed; its inputs one
+    co-sampled set in the declared units; its numbers follow from its inputs and the declaration; it was not evaluated before
+    its evidence arrived; it describes each supporting observation as the evidence does).  Otherwise it is rejected with a
+    typed finding, which denies: evidence from different states of knowledge is never combined.  The evaluation time is carried
+    by the assessment but neither compared nor part of the decision: at a fixed horizon it does not change an assessment's
+    content.  Two different accepted assessments of one entry for one subject: ambiguous (and still a contradiction if one is).
 Relevance (contradictions).  An accepted CONTRADICTED assessment denies an answer when it implicates an observation of the same
-    resource and property, from the same source under the same mapping, that is not established to be later than the
-    supporting observation.  A contradiction implicates every input and every assumption, including the mapping's meaning,
-    which every later observation under that mapping shares; so a newer sample never resolves it.  It stops counting only when,
-    at the horizon, the implicated interpretation is no longer admissible (a recorded reinterpretation or a revocation).
-Requirements.  For a supporting observation of property p, the plan entries on its resource that list p in ``required_for``
-    must cover it: at least one accepted assessment of one of them implicates it (else ``required_assessment_missing``), and no
-    accepted one that does is UNEVALUABLE (else ``required_assessment_unevaluable``).  A missing, stale, invalid, ambiguous or
-    UNEVALUABLE assessment is never a pass.
+    resource and property, from the same source, that is not established to be later than the supporting observation.  A
+    contradiction implicates every input and every assumption, and cannot tell a changed meaning from a faulty sensor; so
+    neither a newer sample nor a report under another of the source's mappings resolves it.  It stops counting only when, at the
+    horizon, the implicated interpretation is no longer admissible: a recorded reinterpretation or a revocation.
+Requirements.  For each of the plan's requirements on the answer's (resource, property), every supporting observation must be
+    covered by an accepted assessment of one of its ``any_of`` expectations (else ``required_assessment_missing``), and no
+    accepted assessment of them that covers it may be UNEVALUABLE (else ``required_assessment_unevaluable``).  A missing, stale,
+    invalid, ambiguous or UNEVALUABLE assessment is never a pass.
 Isolation.  Assessments about other resources, or that do not read the property, never bear on the answer.
 """
 from __future__ import annotations
@@ -42,7 +44,9 @@ from datetime import datetime
 from fractions import Fraction
 from typing import Iterable, Mapping
 
-from guppi.expectations import Assessment, ContextValue, Expectation, InputRef, Outcome, Sidedness, evaluate, observation_key
+from guppi.expectations import (
+    UNEVALUABLE_REASONS, Assessment, ContextValue, Expectation, InputRef, Outcome, Sidedness, Why, evaluate, observation_key,
+)
 from guppi.expectations.evidence import observations
 from guppi.kernel import EvidenceKernel, Reason, StateProjection
 from guppi.kernel.contract import canon_json
@@ -50,6 +54,7 @@ from guppi.kernel.contract import canon_json
 from .contract import AssessmentPlan, Denial, Eligibility, Finding, PlanEntry
 
 MARKS = (Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED)
+_CONTEXT_PROBLEMS = frozenset({Why.CONTEXT_MISSING, Why.CONTEXT_INVALID, Why.UNIT_MISMATCH})
 
 
 # --------------------------------------------------------------------------- references
@@ -60,6 +65,10 @@ def _key(ref: InputRef) -> tuple:
 
 def _sortable(key: tuple) -> tuple:
     return tuple(-1 if x is None else x for x in key)
+
+
+def _without_ordinal(key: tuple) -> tuple:
+    return key[:4] + key[5:]
 
 
 def evidence_record(ref: InputRef) -> dict:
@@ -77,13 +86,62 @@ def assessment_ref(a: Assessment) -> dict:
     n = lambda x: None if x is None else str(x)                                   # noqa: E731
     ref = {
         "expectation_id": a.expectation_id, "expectation_version": a.expectation_version, "expectation_digest": a.expectation_digest,
-        "resource_id": a.resource_id, "outcome": a.outcome.value if isinstance(a.outcome, Outcome) else repr(a.outcome),
+        "resource_id": a.resource_id, "outcome": a.outcome.value,
         "subject": list(_key(a.subject)), "inputs": [[i.name, *_key(i)] for i in a.inputs],
         "lhs": n(a.lhs), "rhs": n(a.rhs), "margin": n(a.margin), "tolerance": n(a.tolerance), "unit": a.unit,
-        "unevaluable": [[name, getattr(why, "value", repr(why))] for name, why, _ in a.unevaluable],
+        "unevaluable": [[name, why.value] for name, why, _ in a.unevaluable],
         "context": [[name, str(c.value), c.unit, c.provenance] for name, c in a.context], "upto_seq": a.upto_seq,
     }
     return {"id": hashlib.sha256(canon_json(ref)).hexdigest(), **ref}
+
+
+def _malformed(a: object) -> str | None:
+    """Why this is not even a well-formed assessment record (None if it is)."""
+    if not isinstance(a, Assessment) or not isinstance(a.outcome, Outcome) or not all(
+            isinstance(x, str) for x in (a.expectation_id, a.expectation_digest, a.resource_id, a.unit)):
+        return "not a well-formed assessment"
+    if not isinstance(a.subject, InputRef) or not isinstance(a.inputs, tuple) or not all(isinstance(i, InputRef) for i in a.inputs):
+        return "its subject and inputs are not observation references"
+    if not isinstance(a.context, tuple) or not all(isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], str) and isinstance(c[1], ContextValue)
+                                                   for c in a.context):
+        return "its context is not (name, ContextValue) pairs"
+    if not isinstance(a.unevaluable, tuple) or not all(isinstance(u, tuple) and len(u) == 3 and isinstance(u[0], str) and isinstance(u[1], Why) and u[1] in UNEVALUABLE_REASONS
+                                                       and isinstance(u[2], str) for u in a.unevaluable):
+        return "its unevaluable reasons are not (name, declared reason, detail) triples"
+    if isinstance(a.upto_seq, bool) or not isinstance(a.upto_seq, int) or not isinstance(a.evaluated_at, datetime):
+        return "its horizon or evaluation time is not well formed"
+    return None
+
+
+# --------------------------------------------------------------------------- what the plan's context implies
+
+def _exact(value: object) -> object:
+    """A context value as the engine records it when it uses it: an exact Fraction; anything else stays as it is."""
+    return Fraction(value) if isinstance(value, (int, Fraction)) and not isinstance(value, bool) else value
+
+
+def _context_pairs(pairs: Iterable[tuple[str, ContextValue]]) -> list:
+    return [[name, _exact(c.value), c.unit, c.provenance] for name, c in sorted(pairs, key=lambda kv: kv[0])]
+
+
+def _expected_context(entry: PlanEntry) -> tuple[list, set[tuple[str, Why]]]:
+    """What evaluating ``entry`` must record about its context: the parameters it uses, and the problems it must report
+    (the expectation contract's rules, applied to the context the plan declares)."""
+    used, problems = [], set()
+    for c in entry.expectation.context:
+        supplied = entry.context.get(c.name)
+        if supplied is None:
+            problems.add((c.name, Why.CONTEXT_MISSING))
+        elif isinstance(supplied.value, bool) or not isinstance(supplied.value, (int, Fraction)) or \
+                not isinstance(supplied.provenance, str) or not supplied.provenance:
+            problems.add((c.name, Why.CONTEXT_INVALID))
+        elif supplied.unit != c.unit:
+            problems.add((c.name, Why.UNIT_MISMATCH))
+        elif (c.minimum is not None and supplied.value < c.minimum) or (c.maximum is not None and supplied.value > c.maximum):
+            problems.add((c.name, Why.CONTEXT_INVALID))
+        else:
+            used.append((c.name, supplied))
+    return _context_pairs(used), problems
 
 
 # --------------------------------------------------------------------------- validation of one assessment
@@ -106,12 +164,16 @@ def _margin(x: Expectation, lhs: Fraction, rhs: Fraction) -> Fraction:
     return x.tolerance - abs(lhs - rhs)
 
 
+def _sample(ref: InputRef) -> tuple:
+    """The declared alignment (CO_SAMPLED): one source, resource, payload and interpretation, one event-time statement."""
+    return (ref.source_id, ref.resource_id, ref.raw_seq, ref.interpretation_seq, ref.observed_at, ref.observed_earliest, ref.observed_latest)
+
+
 def _defect(a: Assessment, x: Expectation) -> str | None:
     """Why this assessment's record cannot be a correct evaluation of ``x`` (None if it can).  An independent re-derivation of
-    the relation from the recorded inputs and context; it cannot prove the inputs themselves were read from the ledger."""
+    the relation from the recorded inputs and context; it cannot prove that inputs which are not supporting observations were
+    read from the ledger, nor that no assessment was left out."""
     declared = {i.name: i for i in x.inputs}
-    if not isinstance(a.outcome, Outcome):
-        return "the outcome is not a declared Outcome"
     if not a.inputs or a.inputs[0] != a.subject or a.subject.name != x.subject:
         return "the subject is not the declared subject, first among the inputs"
     names = [i.name for i in a.inputs]
@@ -119,18 +181,24 @@ def _defect(a: Assessment, x: Expectation) -> str | None:
         return "the inputs are not the declared inputs"
     if any(i.resource_id != a.resource_id for i in a.inputs):
         return "an input is about another resource"
+    if any(_sample(i) != _sample(a.subject) for i in a.inputs):
+        return "the inputs are not one co-sampled set (the declared alignment)"
     if any(i.interpretation_seq > a.upto_seq for i in a.inputs):
         return "an input was interpreted after the assessment's knowledge horizon"
     if any(i.received_at > a.evaluated_at for i in a.inputs):
         return "evaluated before its evidence was received"
     if (a.tolerance, a.unit) != (x.tolerance, x.unit):
         return "the tolerance or unit is not the declaration's"
+    if any(name not in declared and name not in {c.name for c in x.context} for name, _, _ in a.unevaluable):
+        return "an unevaluable reason names neither a declared input nor a declared parameter"
     if a.outcome is Outcome.UNEVALUABLE:
         if not a.unevaluable or (a.lhs, a.rhs, a.margin) != (None, None, None):
             return "UNEVALUABLE without a reason, or with numbers"
         return None
     if a.unevaluable or set(names) != set(declared) or any(i.quality != "valid" for i in a.inputs):
         return "an evaluable outcome needs every declared input, valid, and no unevaluable reason"
+    if any(i.unit != declared[i.name].unit or not isinstance(i.value, Fraction) for i in a.inputs):
+        return "an evaluable outcome needs every input as an exact number in its declared unit"
     try:
         values = {**{i.name: i.value for i in a.inputs}, **{name: c.value for name, c in a.context}}
         lhs, rhs = _value(x.lhs, values), _value(x.rhs, values)
@@ -144,22 +212,17 @@ def _defect(a: Assessment, x: Expectation) -> str | None:
     return None
 
 
-def _exact(value: object) -> object:
-    """A context value as the engine records it when it uses it: an exact Fraction; anything else stays as it is."""
-    return Fraction(value) if isinstance(value, (int, Fraction)) and not isinstance(value, bool) else value
-
-
-def _context(pairs: Iterable[tuple[str, ContextValue]]) -> list:
-    return [[name, _exact(c.value), c.unit, c.provenance] for name, c in sorted(pairs, key=lambda kv: kv[0])]
-
-
 # --------------------------------------------------------------------------- the decision
 
 def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assessments: Iterable[Assessment],
            plan: AssessmentPlan) -> Eligibility:
     """Pure.  ``evidence`` maps obs_id to the ``InputRef`` of each of the projection's observations, as read by
     ``guppi.expectations.evidence.observations`` at the projection's horizon (it supplies the identities, with their
-    ordinals, that assessments use).  A missing or foreign ref is a caller error (ValueError), never a permission."""
+    ordinals, that assessments use).  A missing or foreign ref is a caller error (ValueError), never a permission.
+
+    It checks every assessment it is handed (see "Currency"), but it trusts its caller for two things it cannot see: that no
+    assessment was left out (omitting a CONTRADICTED one removes its denial), and the values of inputs that are not
+    supporting observations.  ``gate`` and ``gate_all`` evaluate the plan themselves and need no such trust."""
     r, p = projection.resource_id, projection.property
     basis: list[InputRef] = []
     for obs_id in projection.supporting:
@@ -186,12 +249,17 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
                 findings.append(Finding(Denial(mark.value), basis=_key(b), detail=f"source {b.source_id}, mapping {b.mapping_id} "
                                         f"revision {b.mapping_revision}: {how}"))
 
-    entries = [e for e in plan.entries if e.resource_id == r and p in e.reads]
     accepted: list[tuple[dict, Assessment]] = []
     for a in assessments:                                                # currency
+        malformed = _malformed(a)
+        if malformed is not None:
+            if getattr(a, "resource_id", None) == r:                     # it might bear on this answer: never ignore it
+                rid = hashlib.sha256(repr(a).encode()).hexdigest()
+                findings.append(Finding(Denial.ASSESSMENT_INVALID, assessment=rid, detail=malformed))
+                used[rid] = {"id": rid, "malformed": malformed}
+            continue
         entry = plan.entry(a.expectation_id, a.resource_id)
-        reads = entry.reads if entry is not None else {i.property for i in a.inputs}
-        if a.resource_id != r or p not in reads:
+        if a.resource_id != r or p not in ({i.property for i in a.inputs} | (entry.reads if entry is not None else set())):
             continue                                                     # isolation: it does not bear on this answer
         ref = assessment_ref(a)
         rejection = None
@@ -201,22 +269,25 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
         elif a.upto_seq != projection.upto_seq:
             rejection = Finding(Denial.KNOWLEDGE_MISMATCH, assessment=ref["id"],
                                 detail=f"made at upto_seq {a.upto_seq}; the projection is at upto_seq {projection.upto_seq}")
-        elif a.outcome is not Outcome.UNEVALUABLE and _context(a.context) != _context(entry.context.items()):
-            rejection = Finding(Denial.PLAN_MISMATCH, assessment=ref["id"], detail=f"evaluated in another context than plan "
-                                f"{plan.plan_id} v{plan.version} declares for {r}")
         else:
-            defect = _defect(a, entry.expectation)
-            if defect is None:
-                for i in a.inputs:
-                    b = basis_keys.get(_key(i))
-                    if b is None:
-                        if any(i.obs_id == x.obs_id for x in basis):
-                            raise ValueError(f"observation {i.obs_id} has another identity in the evidence than in an assessment "
-                                             "(read the evidence with guppi.expectations.evidence.observations)")
-                    elif evidence_record(i) != evidence_record(b):
-                        defect = f"it describes supporting observation {b.obs_id} differently than the evidence at the horizon"
-            if defect is not None:
-                rejection = Finding(Denial.ASSESSMENT_INVALID, assessment=ref["id"], detail=defect)
+            context, problems = _expected_context(entry)
+            reported = {(name, why) for name, why, _ in a.unevaluable if name in {c.name for c in entry.expectation.context}}
+            if _context_pairs(a.context) != context or reported != problems:
+                rejection = Finding(Denial.PLAN_MISMATCH, assessment=ref["id"], detail=f"evaluated in another context than plan "
+                                    f"{plan.plan_id} v{plan.version} declares for {r}")
+            else:
+                defect = _defect(a, entry.expectation)
+                if defect is None:
+                    for i in a.inputs:
+                        b = basis_keys.get(_key(i))
+                        if b is None:
+                            if any(i.obs_id == x.obs_id and _without_ordinal(_key(i)) == _without_ordinal(_key(x)) for x in basis):
+                                raise ValueError("an assessment and the evidence disagree on the ordinal of one observation (read the "
+                                                 "evidence with guppi.expectations.evidence.observations at the projection's horizon)")
+                        elif evidence_record(i) != evidence_record(b):
+                            defect = "it describes a supporting observation differently than the evidence at the horizon"
+                if defect is not None:
+                    rejection = Finding(Denial.ASSESSMENT_INVALID, assessment=ref["id"], detail=defect)
         if rejection is not None:
             findings.append(rejection)
             used[ref["id"]] = ref
@@ -227,21 +298,23 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
     for ref, a in accepted:                                              # ambiguity: one entry, one subject, one content
         by_subject.setdefault((a.expectation_id, _key(a.subject)), {})[ref["id"]] = (ref, a)
     current: list[tuple[dict, Assessment]] = []
+    ambiguous: list[tuple[dict, Assessment]] = []
     for (expectation_id, subject), group in sorted(by_subject.items(), key=lambda kv: (kv[0][0], _sortable(kv[0][1]))):
         if len(group) > 1:
-            for ref, _ in group.values():
+            for ref, a in group.values():
                 used[ref["id"]] = ref
+                ambiguous.append((ref, a))
                 findings.append(Finding(Denial.ASSESSMENT_AMBIGUOUS, assessment=ref["id"], implicated=subject,
                                         detail=f"{len(group)} different assessments of {expectation_id} for one subject observation"))
         else:
             current.extend(group.values())
 
     for b in basis:                                                      # relevance: contradictions of the same lineage
-        for ref, a in current:
+        for ref, a in current + ambiguous:
             if a.outcome is not Outcome.CONTRADICTED:
                 continue
             for o in a.inputs:
-                if (o.resource_id, o.property, o.source_id, o.mapping_id) != (b.resource_id, b.property, b.source_id, b.mapping_id):
+                if (o.resource_id, o.property, o.source_id) != (b.resource_id, b.property, b.source_id):
                     continue
                 if o.observed_earliest is not None and b.observed_latest is not None and o.observed_earliest > b.observed_latest:
                     continue                                             # established later than the supporting observation
@@ -250,27 +323,28 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
                                         detail=f"{a.expectation_id} v{a.expectation_version}, margin {a.margin} {a.unit}, under "
                                         f"mapping {o.mapping_id} revision {o.mapping_revision} of source {o.source_id}"))
 
+    requirements = [q for q in plan.requirements if (q.resource_id, q.property) == (r, p)]
     for b in basis:                                                      # requirements
-        required = [e for e in entries if b.property in e.required_for]
-        if not required:
-            continue
-        ids = {e.expectation.expectation_id for e in required}
-        covering = [(ref, a) for ref, a in current if a.expectation_id in ids and any(_key(i) == _key(b) for i in a.inputs)]
-        for ref, _ in covering:
-            used[ref["id"]] = ref
-        if not covering:
-            findings.append(Finding(Denial.REQUIRED_ASSESSMENT_MISSING, basis=_key(b),
-                                    detail=f"plan {plan.plan_id} v{plan.version} requires one of: {', '.join(sorted(ids))}"))
-        for ref, a in covering:
-            if a.outcome is Outcome.UNEVALUABLE:
-                findings.append(Finding(Denial.REQUIRED_ASSESSMENT_UNEVALUABLE, basis=_key(b), assessment=ref["id"],
-                                        detail=", ".join(sorted({why.value for _, why, _ in a.unevaluable}))))
+        for q in requirements:
+            covers = lambda pairs: [(ref, a) for ref, a in pairs if a.expectation_id in q.any_of and _key(b) in {_key(i) for i in a.inputs}]  # noqa: E731
+            covering = covers(current)
+            for ref, _ in covering:
+                used[ref["id"]] = ref
+            if not covering and not covers(ambiguous):                   # an ambiguous cover is already denied as ambiguous
+                findings.append(Finding(Denial.REQUIRED_ASSESSMENT_MISSING, basis=_key(b),
+                                        detail=f"plan {plan.plan_id} v{plan.version} requires one of: {', '.join(sorted(q.any_of))}"))
+            for ref, a in covering:
+                if a.outcome is Outcome.UNEVALUABLE:
+                    findings.append(Finding(Denial.REQUIRED_ASSESSMENT_UNEVALUABLE, basis=_key(b), assessment=ref["id"],
+                                            detail=", ".join(sorted({why.value for _, why, _ in a.unevaluable}))))
 
+    entries = [e for e in plan.entries if e.resource_id == r and p in e.reads]
     findings = sorted(set(findings), key=Finding.sort_key)
     return Eligibility(
         resource_id=r, property=p, now=projection.now, upto_seq=projection.upto_seq, plan=(plan.plan_id, plan.version, plan.digest),
         kernel_status=projection.status, kernel_actionable=projection.actionable, kernel_uncertainties=projection.uncertainties,
         basis=tuple(evidence_record(b) for b in basis), entries=tuple(sorted((e.record() for e in entries), key=lambda e: e["expectation_id"])),
+        requirements=tuple(q.record() for q in sorted(requirements, key=lambda q: sorted(q.any_of))),
         assessments=tuple(used[k] for k in sorted(used)), findings=tuple(findings), eligible=not findings,
     )
 

@@ -39,7 +39,7 @@ def test_nothing_under_src_imports_the_gate():
 
 
 def test_the_gate_depends_only_on_the_public_kernel_and_the_expectation_contract():
-    allowed = {"__future__", "enum", "hashlib", "dataclasses", "datetime", "fractions", "typing",
+    allowed = {"__future__", "enum", "hashlib", "dataclasses", "datetime", "fractions", "types", "typing",
                "guppi.kernel", "guppi.kernel.contract", "guppi.expectations", "guppi.expectations.evidence", ".contract", ".core"}
     for name, tree in _trees("eligibility"):
         assert _imports(tree) <= allowed, (name, _imports(tree) - allowed)

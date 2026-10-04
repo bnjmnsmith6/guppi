@@ -17,8 +17,8 @@ evaluated and consistent and 10 unevaluable, none contradicted); B-F2-2 holds; t
 sha256; the current run reproduces the preserved first run's outcomes and labels; every withheld row conforms to the
 declared contract or is an investigated discrepancy (IV-06); there is no in-scope false positive or false negative; and
 B-F2-5 holds (4.: the frame-32 voltage and current the kernel serves are denied as contradicted; no answer the kernel does
-not authorise is eligible; nothing about 2E90B4 is denied while actionable except by its own marks; every denial names its
-basis and what it rests on).
+not authorise is eligible; nothing about 2E90B4 is denied while actionable except by its own marks; every contradiction
+names its basis, the implicated observation and the assessment).
 """
 from __future__ import annotations
 
