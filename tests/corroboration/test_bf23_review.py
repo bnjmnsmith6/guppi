@@ -322,15 +322,6 @@ def test_malformed_declaration_fields_never_crash_and_never_corroborate():
         assert a.outcome is Outcome.UNEVALUABLE and not a.corroborates and a.level in ("undetermined", "asserted"), fields
 
 
-def test_a_declaration_whose_version_is_not_an_integer_is_not_a_declaration():
-    s = W.scenario()
-    instant, _ = _query(s)
-    s.world.context.register_declaration(dict(s.declaration, version="2", shared_elements=["current_sensor"]), s.kernel.last_seq)
-    W.extend(s, 30)
-    _, a = W.ask(s, instant)
-    assert a.corroborates                                           # version 1 stays in force; the string version is ignored
-
-
 def test_malformed_case_files_are_unverifiable_never_a_crash():
     s = W.scenario()
     instant, _ = _query(s)
@@ -392,8 +383,81 @@ def test_an_h_frame_without_a_reset_reason_is_a_restart():
     s = W.scenario()
     instant, _ = _query(s)
     at = s.delivered_to + timedelta(minutes=2)
-    hello = W.rewrite_frame(s.inst.hello(at), header=lambda h: {k: v for k, v in h.items() if k != "RR"})
-    assert not cw3_header(hello).reset_reason and cw3_header(hello).ftype == "H"
+    hello = W.rewrite_frame(s.inst.hello(at), header=lambda h: {**{k: v for k, v in h.items() if k != "RR"}, "SQ": "7"})
+    header = cw3_header(hello)
+    assert (header.ftype, header.reset_reason, header.sq) == ("H", False, 7)       # only the H rule can see it
     W.extend(s, 30, extra=[{"role": "subject", "received_at": at, "payload": hello}])
     _, a = W.ask(s, instant)
     assert [v for _, v in a.cases] == ["not_in_force:S-8:restart"] * 5 and not a.corroborates
+
+
+# =========================================================================== the check of the fix commits
+
+def test_a_malformed_lineage_entry_fails_closed_and_still_names_the_partner():
+    for names, level, code in ((["rm1-7c41d9", 5], "shared_lineage", "circular_calibration"),
+                               ({"partner": "rm1-7c41d9"}, "undetermined", "lineage_undeclared")):
+        lineage = [{"source_id": B.SUBJECT_SOURCE, "schema_version": "2", "revision": 1, "names": ["bench B-1"], "lineage": "b"},
+                   {"source_id": B.SUBJECT_SOURCE, "schema_version": "2", "revision": 1, "names": names, "lineage": "fitted"},
+                   {"source_id": "rm1-7c41d9", "schema_version": "1", "revision": 1, "names": ["bench M-1"], "lineage": "b"}]
+        a = _with_declaration(calibration_lineage=lineage)
+        assert not a.corroborates and a.level == level and code in a.codes, names
+
+
+def test_a_lineage_entry_that_is_not_an_object_leaves_the_lineage_undeclared():
+    lineage = list(B.declaration(B.R1, "rm1-7c41d9", [])["calibration_lineage"]) + ["fitted against the meter"]
+    a = _with_declaration(calibration_lineage=lineage)
+    assert not a.corroborates and a.level == "undetermined" and "lineage_undeclared" in a.codes
+
+
+def test_an_entry_claiming_the_pair_that_is_not_a_declaration_never_lets_an_older_version_stand():
+    s = W.scenario()
+    instant, _ = _query(s)
+    s.world.context.register_declaration(dict(s.declaration, version="2", shared_elements=["current_sensor"]), s.kernel.last_seq)
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    assert not a.corroborates and a.level == "undetermined"
+    assert {"lineage_undeclared", "case_unverifiable"} <= set(a.codes)
+
+
+def test_a_later_plan_whose_content_does_not_match_its_digest_still_supersedes():
+    from guppi.corroboration import EvaluationContext, SubjectRef, standing_at
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    c = s.world.context
+    later = dict(s.plan, nameplate=dict(s.plan["nameplate"], value="2400"))
+    plans = dict(c.plans, **{"0" * 64: (later, c.plans[s.plan_digest][1] + 1)})
+    ctx = EvaluationContext(plans=plans, declarations=dict(c.declarations), cases=dict(c.cases), adapters=B.adapters())
+    r = standing_at(s.kernel, s.resource, SubjectRef(B.SUBJECT_SOURCE, s.subject_property, instant),
+                    now=s.delivered_to + timedelta(hours=1), upto_seq=s.kernel.last_seq, plan=s.plan_digest, context=ctx)
+    assert r.refused == "plan_superseded"
+
+
+def test_a_declaration_listing_something_that_is_not_a_digest_never_crashes():
+    a = _with_declaration(cases=sorted(B.declaration(B.R1, "rm1-7c41d9", [])["cases"]) + [["not", "a", "digest"]])
+    assert a.outcome is Outcome.UNEVALUABLE and not a.corroborates and "case_unverifiable" in a.codes
+
+
+def test_payloads_appended_to_a_case_cannot_hide_a_receipt_gap_after_it():
+    """20 minutes without a CW-3 frame after the cases (a restart by S-8's gap rule), then the cases re-declared with the
+    ledger payloads received after the gap appended."""
+    s = W.scenario()
+    instant = s.inst.sample_instants(s.subject_from + timedelta(minutes=36), s.subject_from + timedelta(minutes=40))[0]
+    gap_end = s.delivered_to + timedelta(minutes=20)
+    W.extend(s, 30, subject=lambda p: None if p["received_at"] < gap_end else p)
+    appended = [{"source": "subject" if e["source_id"] == B.SUBJECT_SOURCE else "reference", "received_at": W.iso(e["at"]),
+                 "b64": W.b64(e["body"])} for e in s.kernel.events("raw") if e["at"] >= gap_end]
+    assert any(p["source"] == "subject" for p in appended)
+    _redeclare(s, [dict(c, payloads=c["payloads"] + appended) for c in s.cases])
+    W.extend(s, 20)
+    _, a = W.ask(s, instant)
+    assert [v for _, v in a.cases] == ["not_in_force:S-8:restart"] * 5 and not a.corroborates
+
+
+def test_a_malformed_case_without_payloads_is_unverifiable_not_an_assertion():
+    s = W.scenario()
+    instant, _ = _query(s)
+    _redeclare(s, [dict(s.cases[0], payloads=[], kappa="1/4")] + s.cases[1:])
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    assert "unverifiable:S-1:kappa" in [v for _, v in a.cases] and a.level == "undetermined"

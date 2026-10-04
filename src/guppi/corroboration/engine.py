@@ -94,7 +94,7 @@ def _captured(context, declaration: dict | None) -> set[str]:
     """sha256 of every payload captured by a case the pair's declaration lists."""
     out = set()
     for sha in declaration_cases(declaration):
-        case = context.cases.get(sha)
+        case = context.cases.get(sha) if isinstance(sha, str) else None
         payloads = case.get("payloads") if isinstance(case, dict) else None
         for entry in payloads if isinstance(payloads, list) else []:
             try:

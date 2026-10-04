@@ -19,6 +19,7 @@ from .evidence import EvidenceView, Proposal
 from .instruments import checked_adapter, cw3_header, decode, meter_identity, utc
 
 H = Fraction(1, 2)                                                   # half a count, or half a watt
+NO_PAYLOADS = "S-1:no_payloads"                                      # an otherwise well-formed case without payloads
 SUBJECT, REFERENCE = "subject", "reference"
 QUANTITY_UNIT = {"power": "PWR_count", "current": "IC_count", "voltage": "VL_count"}
 
@@ -48,6 +49,7 @@ class _Read:
     last_subject_receipt: datetime
     last_reference_receipt: datetime
     last_subject_sq: int | None
+    subject_receipts: tuple[datetime, ...]
 
 
 def _unverifiable(sha: str, case: dict, rule: str) -> Verdict:
@@ -71,11 +73,14 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
     a_ref = checked_adapter(adapters, p_ref.adapter_ref, p_ref.adapter_sha256)
     if a_subj is None or a_ref is None:
         return None, "S-1:adapter"
+    if payloads == []:
+        return None, NO_PAYLOADS
     samples: dict[datetime, dict[str, Fraction]] = {}
     readings: dict[datetime, Fraction] = {}
     fvs, fws, boots, devs = set(), set(), set(), set()
     last_s = last_r = None
     last_sq = None
+    receipts = []
     for entry in payloads:
         try:
             body = base64.b64decode(entry["b64"], validate=True)
@@ -95,6 +100,7 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
                 for quantity, unit in QUANTITY_UNIT.items():
                     if claim.unit == unit and claim.observed_at is not None and isinstance(claim.value, Fraction):
                         samples.setdefault(claim.observed_at, {})[quantity] = claim.value
+            receipts.append(received)
             if last_s is None or received >= last_s:
                 last_s, last_sq = received, header.sq
         elif role == REFERENCE:
@@ -115,7 +121,8 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
             return None, "S-1:format"
     if len(fvs) != 1 or len(fws) != 1 or len(boots) != 1 or last_s is None or last_r is None:
         return None, "S-1:identity"
-    return _Read(samples, readings, fvs.pop(), fws.pop(), boots.pop(), devs.pop(), last_s, last_r, last_sq), ""
+    return _Read(samples, readings, fvs.pop(), fws.pop(), boots.pop(), devs.pop(), last_s, last_r, last_sq,
+                 tuple(sorted(receipts))), ""
 
 
 def _periods(case: dict) -> dict[str, tuple[datetime, datetime]] | None:
@@ -143,7 +150,8 @@ def in_force(view: EvidenceView, adapters: dict, case: dict, read: _Read, *, sub
     # The CW-3: its frames received after the case ended (its last period end, or its last subject payload if earlier), up
     # to the subject's frame.  Payloads a case carries after its periods never move that start (section 8: they are ignored).
     start = min(end, read.last_subject_receipt)
-    previous_sq, previous_receipt = read.last_subject_sq, read.last_subject_receipt
+    previous_sq = read.last_subject_sq
+    previous_receipt = max((t for t in read.subject_receipts if t <= start), default=start)    # the gap chain's anchor
     frames = sorted((r for r in view.raws.values() if r.source_id == subject_mapping.source_id and r.received_at <= subject_received),
                     key=lambda r: (r.received_at, r.seq))
     for raw in frames:
@@ -157,10 +165,9 @@ def in_force(view: EvidenceView, adapters: dict, case: dict, read: _Read, *, sub
             return "restart"
         if header.sq == 0 and previous_sq != 65535:
             return "restart"
-        if raw.received_at > read.last_subject_receipt:                 # the receipt-gap chain runs from the case's last frame
-            if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
-                return "restart"
-            previous_receipt = raw.received_at
+        if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
+            return "restart"
+        previous_receipt = raw.received_at
         if header.fv != read.fv:
             return "firmware_change"
         previous_sq = header.sq
@@ -209,10 +216,8 @@ def judge(view: EvidenceView, adapters: dict, sha: str, case: dict, *, resource_
           reference_mapping: Proposal) -> Verdict:
     """One case for one sample, in the registered order; the first failing rule decides."""
     kind = case.get("kind")
-    if case.get("payloads") == []:                               # S-1: an assertion, neither evidence nor a failure
-        return Verdict(sha, kind, case.get("perturbed"), case.get("element"), "asserted", "S-1:no_payloads")
     read, why = _read(view, adapters, case, resource_id)
-    if read is None:
+    if read is None and why != NO_PAYLOADS:
         return _unverifiable(sha, case, why)
     periods = _periods(case)
     if periods is None:
@@ -228,6 +233,8 @@ def judge(view: EvidenceView, adapters: dict, sha: str, case: dict, *, resource_
             return _unverifiable(sha, case, "S-1:kappa")
         if element not in P.ELEMENTS or instrument not in P.INSTRUMENTS or kappa != P.PERTURBATION[element]:
             return _unverifiable(sha, case, "S-1:kappa")
+    if read is None:                                                   # S-1: an assertion, neither evidence nor a failure
+        return Verdict(sha, kind, case.get("perturbed"), case.get("element"), "asserted", NO_PAYLOADS)
     expired = in_force(view, adapters, case, read, subject_instant=subject_instant, subject_received=subject_received,
                        subject_mapping=subject_mapping, reference_received=reference_received,
                        reference_mapping=reference_mapping, device=device, periods=periods)

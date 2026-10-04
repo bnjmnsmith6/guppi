@@ -44,14 +44,23 @@ def digest_matches(key: str, value) -> bool:
         return False
 
 
+INVALID_DECLARATION: dict = {"invalid": "an entry claiming the pair is not a valid IndependenceDeclaration"}
+
+
 def declaration_in_force(context, resource_id: str, subject_source: str, reference_source: str, upto_seq: int) -> dict | None:
     """C-6: the highest version registered at or before ``upto_seq`` for the pair.  Only an IndependenceDeclaration counts:
-    an object of the section 13 format, with an integer version, stored under its own digest."""
-    found = [d for key, (d, seq) in context.declarations.items()
-             if seq <= upto_seq and isinstance(d, dict) and d.get("format") == "guppi.bf23.independence/1"
-             and type(d.get("version")) is int and digest_matches(key, d)
-             and (d.get("resource_id"), d.get("subject_source"), d.get("reference_source")) == (resource_id, subject_source, reference_source)]
-    return max(found, key=lambda d: d["version"]) if found else None
+    an object of the section 13 format, with an integer version, stored under its own digest.  Fail closed: if any entry
+    registered by then claims the pair but is not one, the pair's declaration is ``INVALID_DECLARATION`` (no lineage, no
+    verifiable case), never an older version."""
+    claims = [(key, d) for key, (d, seq) in context.declarations.items()
+              if seq <= upto_seq and isinstance(d, dict)
+              and (d.get("resource_id"), d.get("subject_source"), d.get("reference_source")) == (resource_id, subject_source, reference_source)]
+    if not claims:
+        return None
+    if any(d.get("format") != "guppi.bf23.independence/1" or type(d.get("version")) is not int or not digest_matches(key, d)
+           for key, d in claims):
+        return INVALID_DECLARATION
+    return max((d for _, d in claims), key=lambda d: d["version"])
 
 
 def declaration_cases(declaration: dict | None) -> list:
@@ -60,19 +69,28 @@ def declaration_cases(declaration: dict | None) -> list:
     return list(cases) if isinstance(cases, list) else []
 
 
-def _lineage(declaration: dict | None) -> list[dict]:
-    """The lineage entries, each with its names as a list of strings.  An entry of the wrong shape is no entry, so the
-    mapping it would have covered stays lineage_undeclared."""
+def _lineage(declaration: dict | None) -> tuple[list[dict], bool]:
+    """The lineage entries, each with its names as a list of strings, and whether any entry is malformed.  A malformed
+    entry (not an object, or names that are neither a string nor a list of strings) fails closed: no mapping's lineage counts
+    as declared, but every name it carries is still read against the partner."""
     entries = (declaration or {}).get("calibration_lineage")
-    out = []
-    for e in entries if isinstance(entries, list) else []:
+    if entries is None:
+        return [], False
+    if not isinstance(entries, list):
+        return [], True
+    out, malformed = [], False
+    for e in entries:
         if not isinstance(e, dict):
+            malformed = True
             continue
         names = e.get("names", [])
         names = [names] if isinstance(names, str) else names
-        if isinstance(names, list) and all(isinstance(n, str) for n in names):
-            out.append(dict(e, names=names))
-    return out
+        if not isinstance(names, list):
+            malformed, names = True, [names]
+        elif not all(isinstance(n, str) for n in names):
+            malformed = True
+        out.append(dict(e, names=[str(n) for n in names]))
+    return out, malformed
 
 
 # Section 2's physical element names, and the I-7 spellings, for each (instrument, element) slot.
@@ -252,14 +270,17 @@ def assess(view: EvidenceView, context, *, resource_id: str, subject: InputRef, 
     declaration = declaration_in_force(context, resource_id, s_src, r_src, view.upto_seq)
     partners = {subject_mapping.source_id: {r_src.lower()} | ({reference_device.lower()} if reference_device else set()),
                 reference_mapping.source_id: {s_src.lower(), subject_device.lower()}}
-    lineage = _lineage(declaration)
+    lineage, malformed = _lineage(declaration)
+    if declaration is INVALID_DECLARATION:
+        failing.append(("I-7", "case_unverifiable"))                    # the evidence the pair names does not verify
     for mapping in (subject_mapping, reference_mapping):                                       # I-6
         entries = [e for e in lineage if (e.get("source_id"), str(e.get("schema_version")), e.get("revision")) ==
                    (mapping.source_id, mapping.schema_version, mapping.revision)]
-        if not entries:
-            failing.append(("I-6", "lineage_undeclared"))
-        elif any(str(n).lower() in partners[mapping.source_id] for e in entries for n in e.get("names", [])):
+        names = [n for e in (lineage if malformed else entries) for n in e.get("names", [])]
+        if any(n.lower() in partners[mapping.source_id] for n in names):
             failing.append(("I-6", "circular_calibration"))
+        elif malformed or not entries:
+            failing.append(("I-6", "lineage_undeclared"))
     verdicts: list[Verdict] = []
     for sha in declaration_cases(declaration):                                                 # I-7
         case = context.cases.get(sha) if isinstance(sha, str) else None

@@ -54,7 +54,7 @@ def standing_at(kernel: EvidenceKernel, resource_id: str, subject: SubjectRef, *
     if not isinstance(the_plan, dict):
         return StandingResult(None, "plan_invalid")
     rivals = [(seq, i) for i, (d, (p, seq)) in enumerate(context.plans.items())
-              if seq <= view.upto_seq and isinstance(p, dict) and digest_matches(d, p)
+              if seq <= view.upto_seq and isinstance(p, dict)
               and p.get("resource_id") == the_plan.get("resource_id") and p.get("subject_source") == the_plan.get("subject_source")]
     mine = next(i for i, d in enumerate(context.plans) if d == plan)
     if max(rivals) != (at_seq, mine):
