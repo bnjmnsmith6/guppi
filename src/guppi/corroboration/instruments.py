@@ -36,7 +36,7 @@ def cw3_header(payload: bytes) -> FrameHeader | None:
     if h.get("TB") and h["TB"] != "00000000":
         try:
             tb = CW_EPOCH + timedelta(seconds=int(h["TB"], 16))
-        except ValueError:
+        except (ValueError, OverflowError):
             tb = None
     sq = int(h["SQ"]) if h.get("SQ", "").isdigit() else None
     return FrameHeader(frame.ftype, h.get("ID", ""), sq, h.get("FV"), tb, "RR" in h)

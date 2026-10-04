@@ -14,6 +14,7 @@ from fractions import Fraction
 
 from guppi.expectations import InputRef, Outcome
 from guppi.kernel import Quality
+from guppi.kernel.contract import to_us
 
 from . import parameters as P
 from .contract import CrossAssessment, SubjectRef
@@ -73,6 +74,14 @@ def _reading(view: EvidenceView, resource_id: str, source: str, end: datetime) -
 def _live(r: InputRef) -> bool:
     late = (r.received_at - r.observed_at).total_seconds()
     return late <= P.LIVE_AFTER_END_S and -late <= P.LIVE_BEFORE_END_S
+
+
+def _valid_at(mapping: Proposal | None, at: datetime | None) -> bool:
+    """E-1: the mapping's declared validity [valid_from, valid_until) contains the input's sample time."""
+    if mapping is None or at is None:
+        return False
+    lo, hi = mapping.mapping.get("valid_from_us"), mapping.mapping.get("valid_until_us")
+    return (lo is None or lo <= to_us(at)) and (hi is None or to_us(at) < hi)
 
 
 def _watts(r: InputRef) -> Fraction | None:
@@ -156,10 +165,10 @@ def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, re
         codes.append("input_ambiguous")
     elif not _valid(guard[0]):
         codes.append("input_invalid")
-    elif guard[0].value not in P.GUARD_STATES:
-        codes.append("outside_applicability:load_constancy")
-    else:                                                                                   # A-8
-        state = guard[0].value
+    else:
+        if guard[0].value not in P.GUARD_STATES:
+            codes.append("outside_applicability:load_constancy")
+        state = guard[0].value                                                              # A-8, for any valid guard
         instants = sorted({s.observed_at for s in states if s.observed_at is not None})
         before = [t for t in instants if t < t_s]
         after = [t for t in instants if t > t_s]
@@ -172,7 +181,7 @@ def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, re
     calibration = view.approval_case_hashes() | _captured(context, declaration)
 
     def i11(ref: InputRef) -> None:
-        if not view.approved(ref.mapping_id):
+        if not view.approved(ref.mapping_id) or not _valid_at(view.proposal(ref.mapping_id), ref.observed_at):
             codes.append("approval_not_in_force")
         if not ref.interpretation_verified:
             codes.append("derivation_unverified")
@@ -201,7 +210,7 @@ def assess_pair(view: EvidenceView, context, *, plan: dict, plan_digest: str, re
             run, end = 0, t_r                                                               # A-6
             while True:
                 here = _reading(view, resource_id, reference_source, end)
-                if len(here) != 1 or _watts(here[0]) != R:
+                if not here or {_watts(r) for r in here} != {R}:                            # no reading, or another value
                     break
                 run += 1
                 end -= MINUTE

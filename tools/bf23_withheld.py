@@ -86,7 +86,7 @@ def _standing_result(world, case: dict, query: dict):
                                 adapters=B.adapters())
     subject = SubjectRef(B.SUBJECT_SOURCE, B.PROPERTY_OF_BINDING[query["binding"]], B._at(query["subject_instant"]))
     return standing_at(world.kernel, query["resource"], subject, now=B._at(query["now"]), upto_seq=world.seqs[query["after_step"]],
-                       plan=B.query_plan_digest(world, case, query), context=context)
+                       plan=B.query_plan_digest(world, case, query), context=context, reference_source=query["reference_source"])
 
 
 def recomputed_standing(result) -> str | None:

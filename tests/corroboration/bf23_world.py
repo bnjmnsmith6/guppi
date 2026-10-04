@@ -71,7 +71,7 @@ def scenario(*, resource: str = B.R1, level: float = 1850.0, step: float = 2450.
              lineage: list | None = None, same_actor: bool = False, end: datetime = END,
              meter_template: str = "rm1", meter_devices: list[str] | None = None, schedule: list | None = None,
              deliver_meter: bool = True, db_path: str = ":memory:", perturb: tuple = (True, True, True, True),
-             extra_perturbations: list | None = None) -> Scenario:
+             extra_perturbations: list | None = None, meter_cases: list | None = None) -> Scenario:
     device = B.D1 if resource == B.R1 else B.D2
     meter = B.STANDARD_METER[resource]
     meter_source = meter_source or B.STANDARD_METER_SOURCE[resource]
@@ -102,7 +102,7 @@ def scenario(*, resource: str = B.R1, level: float = 1850.0, step: float = 2450.
     B.approve(world, B.SUBJECT_SOURCE, template, [device], actor=B.CW3_ACTOR, cases=B.cw3_bench_cases(device, version),
               rationale="bench B-1")
     B.approve(world, meter_source, meter_template, meter_devices or [meter], actor=B.CW3_ACTOR if same_actor else B.METER_ACTOR,
-              cases=B.meter_bench_cases(meter), rationale="bench M-1")
+              cases=meter_cases or B.meter_bench_cases(meter), rationale="bench M-1")
     clock.set(B.T_APPROVE + timedelta(minutes=5))
     the_plan = B.plan(resource, [meter_source], nameplate_w=nameplate_plan)
     digest = world.context.register_plan(the_plan, k.last_seq)

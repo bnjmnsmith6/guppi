@@ -118,7 +118,9 @@ def r5(view: EvidenceView, resource_id: str, subject_source: str, subject_proper
     margin = P.CONTAINMENT_MARGIN_S
     pairs = []
     for end in sorted(windows, reverse=True):
-        readings = {r.payload_sha256: r for r in windows[end]}
+        readings: dict[str, InputRef] = {}
+        for r in sorted(windows[end], key=lambda r: r.received_at):        # the earliest receipt of each payload, as in A-4
+            readings.setdefault(r.payload_sha256, r)
         if len(readings) != 1:
             continue
         reading = next(iter(readings.values()))

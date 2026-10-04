@@ -1099,9 +1099,11 @@ reported them as handled.
 ## 16. After registration (recorded, not changed)
 
 Two findings arrived from the pre-registration check's last verifiers after version 1 was registered (`af6959a`). Neither
-is changed here: version 1 stands as registered, and both are reported with the results.
+is changed here: version 1 stands as registered, and both are reported with the results. The implementation review found two more (PR-3, PR-4) before any withheld case was run; they are recorded the same way.
 
 | # | Kind | Finding |
 |---|---|---|
 | PR-1 | Erratum in prose | Section 7, 'Reading the table', says "at most 0.2 % of genuine assessments are refused (1000 W, 1 W quantum)". The registered table says 0.225 %, at 1000 W and 10 W per count. The table and `parameters.SIMULATION_RESULTS` are right; the sentence is wrong. |
 | PR-2 | Undeclared limit | R-5's hypotheses cover receipt ranks 0 to 9 and sample lags 1 to 9. An exact echo lagged 10 or more samples or ranks is not refused by R-5, and version 1 does not list it among the accepted modes. If a withheld case uses one and it is CORROBORATED, that counts against Headline 2 as registered. |
+| PR-3 | Conflict between sections | Section 9's second LIMIT probe expects "B-F2-3 refuses the pair as `target_shared`". Under E-1 that cannot happen. The probe meter writes the compressor's `power_w`, not `meter_power_w`, so A-4 finds no candidate. Step 1 then stops with `input_missing` before I-4 (step 2) runs. The implementation follows E-1. Either way the pair is UNEVALUABLE and never corroborates or contradicts. |
+| PR-4 | Harness correction | The fixed harness's `evaluate` (`tests/bf23_support.py`, committed before the withheld author started) did not pass the query's `reference_source` to `standing_at`. A query naming a reference outside the plan therefore raised an error instead of returning C-4's registered refusal, `reference_not_in_plan`. The harness now passes it. Every other query gets the same answer. Corrected before any withheld case was run. |

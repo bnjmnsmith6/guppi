@@ -29,7 +29,7 @@ class Verdict:
     kind: str                         # separation or common_response
     instrument: str | None            # the perturbed instrument
     element: str | None
-    result: str                       # passes, fails, unverifiable, not_in_force
+    result: str                       # passes, fails, unverifiable, not_in_force, asserted (no payloads)
     rule: str                         # the rule that decided
 
     def label(self) -> str:
@@ -138,29 +138,37 @@ def in_force(view: EvidenceView, adapters: dict, case: dict, read: _Read, *, sub
     if (reference_mapping.source_id, reference_mapping.schema_version, reference_mapping.revision) != \
             (ref["source_id"], str(ref["schema_version"]), int(ref["revision"])) or not view.approved(reference_mapping.mapping_id):
         return "mapping_change"
-    # The CW-3: its frames received after the case's last subject payload, up to the subject's frame.
+    # The CW-3: its frames received after the case ended (its last period end, or its last subject payload if earlier), up
+    # to the subject's frame.  Payloads a case carries after its periods never move that start (section 8: they are ignored).
+    start = min(end, read.last_subject_receipt)
     previous_sq, previous_receipt = read.last_subject_sq, read.last_subject_receipt
-    frames = sorted((r for r in view.raws.values() if r.source_id == subject_mapping.source_id
-                     and read.last_subject_receipt < r.received_at <= subject_received), key=lambda r: (r.received_at, r.seq))
+    frames = sorted((r for r in view.raws.values() if r.source_id == subject_mapping.source_id and r.received_at <= subject_received),
+                    key=lambda r: (r.received_at, r.seq))
     for raw in frames:
         header = cw3_header(raw.body)
         if header is None or header.device != device:
+            continue
+        if raw.received_at <= start:                                    # only the SQ it follows matters
+            previous_sq = header.sq
             continue
         if header.ftype == "H" or header.reset_reason:
             return "restart"
         if header.sq == 0 and previous_sq != 65535:
             return "restart"
-        if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
-            return "restart"
+        if raw.received_at > read.last_subject_receipt:                 # the receipt-gap chain runs from the case's last frame
+            if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
+                return "restart"
+            previous_receipt = raw.received_at
         if header.fv != read.fv:
             return "firmware_change"
-        previous_sq, previous_receipt = header.sq, raw.received_at
+        previous_sq = header.sq
     if (subject_received - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
         return "restart"
-    # The RM-1: readings of the reference source received after the case's last reference payload, up to the candidate.
+    # The RM-1: readings of the reference source received after the case ended, up to the candidate.
     adapter = checked_adapter(adapters, reference_mapping.adapter_ref, reference_mapping.adapter_sha256)
+    start = min(end, read.last_reference_receipt)
     readings = sorted((r for r in view.raws.values() if r.source_id == reference_mapping.source_id
-                       and read.last_reference_receipt < r.received_at <= reference_received), key=lambda r: (r.received_at, r.seq))
+                       and start < r.received_at <= reference_received), key=lambda r: (r.received_at, r.seq))
     for raw in readings:
         ident = meter_identity(decode(adapter, raw.body)) if adapter is not None else None
         if ident is None:
@@ -199,17 +207,14 @@ def judge(view: EvidenceView, adapters: dict, sha: str, case: dict, *, resource_
           reference_mapping: Proposal) -> Verdict:
     """One case for one sample, in the registered order; the first failing rule decides."""
     kind = case.get("kind")
+    if case.get("payloads") == []:                               # S-1: an assertion, neither evidence nor a failure
+        return Verdict(sha, kind, case.get("perturbed"), case.get("element"), "asserted", "S-1:no_payloads")
     read, why = _read(view, adapters, case, resource_id)
     if read is None:
         return _unverifiable(sha, case, why)
     periods = _periods(case)
     if periods is None:
         return _unverifiable(sha, case, "S-1:periods")
-    expired = in_force(view, adapters, case, read, subject_instant=subject_instant, subject_received=subject_received,
-                       subject_mapping=subject_mapping, reference_received=reference_received,
-                       reference_mapping=reference_mapping, device=device, periods=periods)
-    if expired is not None:
-        return Verdict(sha, kind, case.get("perturbed"), case.get("element"), "not_in_force", f"S-8:{expired}")
     names = ("A1", "B", "A2") if kind == "separation" else ("A", "B") if kind == "common_response" else None
     if names is None or set(periods) != set(names):
         return _unverifiable(sha, case, "S-1:periods")
@@ -221,6 +226,11 @@ def judge(view: EvidenceView, adapters: dict, sha: str, case: dict, *, resource_
             return _unverifiable(sha, case, "S-1:kappa")
         if element not in P.ELEMENTS or instrument not in P.INSTRUMENTS or kappa != P.PERTURBATION[element]:
             return _unverifiable(sha, case, "S-1:kappa")
+    expired = in_force(view, adapters, case, read, subject_instant=subject_instant, subject_received=subject_received,
+                       subject_mapping=subject_mapping, reference_received=reference_received,
+                       reference_mapping=reference_mapping, device=device, periods=periods)
+    if expired is not None:
+        return Verdict(sha, kind, case.get("perturbed"), case.get("element"), "not_in_force", f"S-8:{expired}")
     # S-2: period lengths, members, the reading floor
     members = {}
     for name in names:

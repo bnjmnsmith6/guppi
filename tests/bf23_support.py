@@ -496,7 +496,7 @@ def evaluate(world: World, case: dict, query: dict) -> dict:
     context = EvaluationContext(plans=dict(ctx.plans), declarations=dict(ctx.declarations), cases=dict(ctx.cases), adapters=adapters())
     subject = SubjectRef(SUBJECT_SOURCE, PROPERTY_OF_BINDING[query["binding"]], _at(query["subject_instant"]))
     result = standing_at(world.kernel, query["resource"], subject, now=_at(query["now"]), upto_seq=world.seqs[query["after_step"]],
-                         plan=query_plan_digest(world, case, query), context=context)
+                         plan=query_plan_digest(world, case, query), context=context, reference_source=query["reference_source"])
     if result.refused is not None:
         return {"outcome": "refused", "corroborates": False, "level": None, "codes": [result.refused], "standing": None}
     pair = [a for a in result.cross_assessments if a.reference_source == query["reference_source"]]
