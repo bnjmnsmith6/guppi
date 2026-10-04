@@ -18,6 +18,10 @@ jobs:
         with:
           fetch-depth: 0              # full history: the kernel-diff tests compare against earlier commits (2c65b46, 14955bf)
           persist-credentials: false  # no token is left in the checkout
+      - name: Recreate the local freeze tag
+        # tests/test_contract_stability.py compares the kernel with the tag evidence-kernel-freeze, which marks commit 2c65b46
+        # (FREEZE_COMMIT in that test). The tag was never pushed; without it, that one test skips. Runner-local, not pushed.
+        run: git rev-parse -q --verify refs/tags/evidence-kernel-freeze || git tag evidence-kernel-freeze 2c65b46
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
