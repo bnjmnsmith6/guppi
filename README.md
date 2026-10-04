@@ -1,7 +1,7 @@
 # guppi
 A local-first, evidence-driven personal AI orchestrator for household intelligence, automation, anomaly detection, and agent coordination.
 
-## Status: Experiment 02 - the expectation contract (Milestone B; B-F2-5 in review)
+## Status: Experiment 02 - the expectation contract (Milestone B; B-F2-5 complete)
 
 Experiment 02 adds, outside the kernel, a declared and versioned expectation ("real power cannot exceed V x I + 25 W"). Its
 typed assessments are CONSISTENT, CONTRADICTED or UNEVALUABLE, and they find a silent change of meaning that no single
@@ -9,7 +9,7 @@ observation reveals. Report: `docs/experiments/02-expectation-contract.md` (firs
 
 B-F2-5 adds an eligibility gate, also outside the kernel: a pure, read-only, monotonic research signal that reports when an
 answer the kernel serves as actionable rests on a contradicted, unchecked or uncorroborated interpretation. It can never make
-anything actionable, and nothing consumes it. Report: `docs/experiments/02-eligibility-gate.md` (draft, in review). The B-F2-3
+anything actionable, and nothing consumes it. Report: `docs/experiments/02-eligibility-gate.md` (complete as a synthetic research slice; merged in PR #4). The B-F2-3
 proposal (`docs/experiments/02-proposal-b-f2-3.md`) is a proposal only. Reproduce every number with
 `python3 tools/exp02_report.py`.
 
