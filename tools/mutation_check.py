@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 K = "src/guppi/kernel/"
 S3 = "src/guppi/sources/compressor_monitor.py"
 X = "src/guppi/expectations/"
+G = "src/guppi/eligibility/"
 
 # (name, file, exact text that must occur exactly once, replacement)
 MUTANTS: list[tuple[str, str, str, str]] = [
@@ -539,6 +540,50 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      'lhs=(Term(Fraction(1, 100), ("P_pct", "nameplate_w")),),', 'lhs=(Term(Fraction(1, 10), ("P_pct", "nameplate_w")),),'),
     ("E24 domains: the % binding accepts any nameplate", "src/guppi/domains/electrical.py",
      "minimum=Fraction(1), maximum=NAMEPLATE_MAXIMUM_W),),", "minimum=None, maximum=None),),"),
+    # --------------------------------------------------------------------- B-F2-5: the eligibility gate (outside the kernel)
+    ("G01 eligibility: a kernel denial is not reported (G-1 rests on the decision type alone)", G + "core.py",
+     "    if not projection.actionable:                                        # G-1", "    if False:"),
+    ("G02 eligibility: the decision type accepts an eligible answer the kernel does not authorise", G + "contract.py",
+     "        if self.eligible and not self.kernel_actionable:", "        if False:"),
+    ("G03 eligibility: the marks on supporting observations are ignored", G + "core.py",
+     "            if mark.value in b.uncertainties:", "            if False:"),
+    ("G04 eligibility: marks read from the projection, so a rule-9 lift passes", G + "core.py",
+     "            if mark.value in b.uncertainties:", "            if mark in projection.uncertainties:"),
+    ("G05 eligibility: only the meaning mark is read (an unvalidated value lifted by rule 9 passes)", G + "core.py",
+     "MARKS = (Reason.MEANING_UNCORROBORATED, Reason.VALUE_NOT_VALIDATED)", "MARKS = (Reason.MEANING_UNCORROBORATED,)"),
+    ("G06 eligibility: a contradiction denies only the observation it implicates (a newer sample resolves it)", G + "core.py",
+     "                if (o.resource_id, o.property, o.source_id, o.mapping_id) != (b.resource_id, b.property, b.source_id, b.mapping_id):",
+     "                if _key(o) != _key(b):"),
+    ("G07 eligibility: a later contradiction denies earlier answers (the lineage's time bound dropped)", G + "core.py",
+     "                if o.observed_earliest is not None and b.observed_latest is not None and o.observed_earliest > b.observed_latest:",
+     "                if False:"),
+    ("G08 eligibility: an UNEVALUABLE required assessment counts as coverage", G + "core.py",
+     "            if a.outcome is Outcome.UNEVALUABLE:\n                findings.append",
+     "            if False:\n                findings.append"),
+    ("G09 eligibility: a missing required assessment is not reported", G + "core.py", "        if not covering:", "        if False:"),
+    ("G10 eligibility: assessments from another knowledge horizon are accepted", G + "core.py",
+     "        elif a.upto_seq != projection.upto_seq:", "        elif False:"),
+    ("G11 eligibility: assessments of another version of an applied expectation are accepted", G + "core.py",
+     "        if entry is None or (entry.expectation.version, entry.expectation.digest) != (a.expectation_version, a.expectation_digest):",
+     "        if entry is None:"),
+    ("G12 eligibility: the evaluation context is not compared", G + "core.py",
+     "        elif a.outcome is not Outcome.UNEVALUABLE and _context(a.context) != _context(entry.context.items()):", "        elif False:"),
+    ("G13 eligibility: an assessment's numbers are not re-derived from its inputs", G + "core.py",
+     "    if (lhs, rhs, margin) != (a.lhs, a.rhs, a.margin):", "    if False:"),
+    ("G14 eligibility: an assessment evaluated before its evidence arrived is accepted", G + "core.py",
+     "    if any(i.received_at > a.evaluated_at for i in a.inputs):", "    if False:"),
+    ("G15 eligibility: an assessment may describe a supporting observation differently than the evidence", G + "core.py",
+     "                    elif evidence_record(i) != evidence_record(b):", "                    elif False:"),
+    ("G16 eligibility: two different assessments of one subject are not ambiguous", G + "core.py",
+     "        if len(group) > 1:", "        if False:"),
+    ("G17 eligibility: an assessment that does not bear on the answer can deny it (rejections are not isolated)", G + "core.py",
+     "        if a.resource_id != r or p not in reads:", "        if False:"),
+    ("G18 eligibility: plan entries evaluated at the instant asked about (the engine refuses hindsight)", G + "core.py",
+     "        at = max([self.now, *(ref.received_at for prop in sorted(entry.reads) for ref in self.refs(entry.resource_id, prop))])",
+     "        at = self.now"),
+    ("G19 eligibility: gate ignores the knowledge horizon asked for", G + "core.py",
+     "    upto = kernel.last_seq if upto_seq is None else min(upto_seq, kernel.last_seq)\n    reader = _Reader(kernel, now=now, upto=upto)\n    projection",
+     "    upto = kernel.last_seq\n    reader = _Reader(kernel, now=now, upto=upto)\n    projection"),
 ]
 
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.
