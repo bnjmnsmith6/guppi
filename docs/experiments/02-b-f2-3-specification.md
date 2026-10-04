@@ -1095,3 +1095,13 @@ reported them as handled.
 
 `meter_boot_count` moved into the adapter's unmapped data, so the experiment adds no new actionable target besides
 `meter_power_w`.
+
+## 16. After registration (recorded, not changed)
+
+Two findings arrived from the pre-registration check's last verifiers after version 1 was registered (`af6959a`). Neither
+is changed here: version 1 stands as registered, and both are reported with the results.
+
+| # | Kind | Finding |
+|---|---|---|
+| E-1 | Erratum in prose | Section 7, 'Reading the table', says "at most 0.2 % of genuine assessments are refused (1000 W, 1 W quantum)". The registered table says 0.225 %, at 1000 W and 10 W per count. The table and `parameters.SIMULATION_RESULTS` are right; the sentence is wrong. |
+| E-2 | Undeclared limit | R-5's hypotheses cover receipt ranks 0 to 9 and sample lags 1 to 9. An exact echo lagged 10 or more samples or ranks is not refused by R-5, and version 1 does not list it among the accepted modes. If a withheld case uses one and it is CORROBORATED, that counts against Headline 2 as registered. |
