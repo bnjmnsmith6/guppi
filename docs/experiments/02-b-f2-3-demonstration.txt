@@ -1,0 +1,56 @@
+
+Genuinely separate paths
+  % binding, 25 W per count, NP 2500 W                               consistent   CORROBORATED evidenced           corroborated    
+  W binding, 25 W per count                                          consistent   CORROBORATED evidenced           corroborated    
+  % binding, 10 W per count, NP 1000 W                               consistent   CORROBORATED evidenced           corroborated    
+
+Echo of PWR
+  exact echo, aligned, 10 W per count                                unevaluable               shared_lineage      uncorroborated  independence_shared_lineage, reference_not_admissible, values_derived
+  exact echo, lagged 5 samples, 10 W per count                       unevaluable               shared_lineage      uncorroborated  independence_shared_lineage, reference_not_admissible, values_derived
+  echo with copied off-grid timestamps                               unevaluable               None                uncorroborated  reference_off_grid
+  echo started 2 min before the sample (declared mode)               consistent   CORROBORATED evidenced           corroborated    
+
+Shared sensor
+  shared current transformer                                         unevaluable               shared_lineage      uncorroborated  independence_shared_lineage, reference_not_admissible, shared_element:reference.current_sensor, shared_element:subject.current_sensor
+  shared voltage sense                                               unevaluable               shared_lineage      uncorroborated  independence_shared_lineage, reference_not_admissible, shared_element:reference.voltage_sense, shared_element:subject.voltage_sense
+
+Shared adapter code
+  RM-1 parser importing CW-3 helpers                                 unevaluable               shared_lineage      uncorroborated  adapter_shared, independence_shared_lineage, reference_not_admissible
+
+Circular calibration
+  subject lineage names the meter                                    unevaluable               shared_lineage      uncorroborated  circular_calibration, independence_shared_lineage, reference_not_admissible
+  a CW-3 approval case equals a meter raw                            unevaluable               shared_lineage      uncorroborated  circular_calibration, independence_shared_lineage, reference_not_admissible
+
+Calibration sample reused
+  a case payload assessed as the subject                             unevaluable               None                uncorroborated  calibration_sample
+
+Common mode
+  meter on another feed (wrong feed)                                 unevaluable               different_measurand uncorroborated  common_response_failed, independence_different_measurand, reference_not_admissible
+  both CTs read 4 % high alike (declared mode shared_environment)    consistent   CORROBORATED evidenced           corroborated    
+
+Too imprecise to discriminate
+  idle compressor (50 W)                                             consistent                evidenced           uncorroborated  not_discriminating
+  plan NP 2400 W against 2500 W (within s_min)                       consistent                evidenced           uncorroborated  not_discriminating, residual_occurred:nameplate_claim_differs
+
+Wrong meaning
+  plan NP 2000 W against 2500 W (k = 1.25)                           contradicted              evidenced           contradicted    
+
+Genuine disagreement
+  meter CT gain 0.90: which instrument is wrong is not identifiable  contradicted              evidenced           contradicted    
+
+Reference unusable
+  missing                                                            unevaluable               None                uncorroborated  input_missing
+  stale (received 40 s late)                                         unevaluable               None                uncorroborated  reference_not_live
+  frozen for 4 windows                                               unevaluable               None                uncorroborated  reference_not_live
+  invalid (25 kW)                                                    unevaluable               None                uncorroborated  input_invalid
+  ambiguous (two readings for one window)                            unevaluable               None                uncorroborated  input_ambiguous
+  temporally incompatible (sample second 3)                          unevaluable               None                uncorroborated  not_aligned
+
+Independence evidence
+  no declaration (missing)                                           unevaluable               undetermined        uncorroborated  common_response_missing, independence_undetermined, lineage_undeclared, reference_not_admissible, separation_missing:reference.current_sensor, separation_missing:reference.voltage_sense, separation_missing:subject.current_sensor, separation_missing:subject.voltage_sense
+  CW-3 restart after the cases (expired)                             unevaluable               asserted            uncorroborated  common_response_missing, independence_asserted, reference_not_admissible, separation_missing:reference.current_sensor, separation_missing:reference.voltage_sense, separation_missing:subject.current_sensor, separation_missing:subject.voltage_sense
+  new meter mapping revision (invalidated)                           unevaluable               undetermined        uncorroborated  common_response_missing, independence_undetermined, lineage_undeclared, reference_not_admissible, separation_missing:reference.current_sensor, separation_missing:reference.voltage_sense, separation_missing:subject.current_sensor, separation_missing:subject.voltage_sense
+
+Later knowledge horizon
+  at the earlier horizon                                             unevaluable               None                unevaluable     input_missing
+  the same sample, at the later horizon                              contradicted              evidenced           contradicted    
