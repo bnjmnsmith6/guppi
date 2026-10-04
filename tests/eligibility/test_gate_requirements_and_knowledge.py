@@ -189,3 +189,22 @@ def test_B_F2_5_assessments_about_another_resource_never_deny_even_when_stale_or
     base = decide(projection, evidence, current, B.PLAN)
     assert base.eligible
     assert decide(projection, evidence, current + d2_stale + d2_forged, B.PLAN).decision_id == base.decision_id
+
+
+def test_B_F2_5_at_one_horizon_an_assessments_content_does_not_depend_on_its_evaluation_time(documented, online):
+    """Why "compatible evaluation context" compares the horizon, the declaration and the context, but not the evaluation time:
+    at a fixed ``upto_seq`` the same assessments come out (by the gate's reference) whenever they are evaluated."""
+    from guppi.eligibility import assessment_ref
+    later = E.EVALUATED_AT + timedelta(days=3)
+    compared = 0
+    for k, horizons in ((documented[0].kernel, (documented[0].kernel.last_seq - 1, documented[0].kernel.last_seq)),
+                        (online[0].kernel, (online[2][17], online[2][32], online[2][35]))):
+        for upto in horizons:
+            for resource in (E.D1, E.D2):
+                for x in (B.PCT, B.W):
+                    context = E.CONTEXT.get(resource) if x is B.PCT else None
+                    first = [assessment_ref(a) for a in evaluate(k, x, resource_id=resource, now=E.EVALUATED_AT, context=context, upto_seq=upto)]
+                    again = [assessment_ref(a) for a in evaluate(k, x, resource_id=resource, now=later, context=context, upto_seq=upto)]
+                    assert first == again, (upto, resource, x.expectation_id)
+                    compared += len(first)
+    assert compared > 300
