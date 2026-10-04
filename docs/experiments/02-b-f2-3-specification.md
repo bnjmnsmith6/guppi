@@ -387,12 +387,17 @@ cell, each with one assessment whose position in its frame is uniform, under the
 fractions of assessments:
 - *Not decisive*: the R-5 test cannot tell;
 - *values_derived*: the R-5 test fires, among decisive assessments;
-- *Frozen*: A-6 fires.
+- *Frozen*: A-6 fires;
+- *Refused by any*: any of the three refuses the reference.
+
+Genuine readings and their CW-3 frames arrive 1 to 10 s late. An echo is emitted at its window's end from what the
+collector had received by then; its reading arrives up to the 30 s liveness bound later. The last four rows also deliver
+CW-3 frames anywhere within the vendor's 120 s bound.
 
 | Readings | Load | Quantum | Not decisive | values_derived (decisive) | Frozen | Refused by any |
 |---|---|---|---|---|---|---|
 | genuine | 40 W | 25 W | 0.0143 | 0.06442 | 0.01350 | 0.08900 |
-| genuine | 40 W | 1 W | 0.0150 | 0.07259 | 0.01450 | 0.09875 |
+| genuine | 40 W | 1 W | 0.0150 | 0.07284 | 0.01450 | 0.09900 |
 | genuine | 1000 W | 25 W | 0.0000 | 0.00025 | 0.00050 | 0.00075 |
 | genuine | 1000 W | 1 W | 0.0000 | 0.00025 | 0.00175 | 0.00200 |
 | genuine | 1850 W | 25 W | 0.0000 | 0.00000 | 0.00000 | 0.00000 |
@@ -401,16 +406,20 @@ fractions of assessments:
 | genuine | 3000 W | 1 W | 0.0000 | 0.00000 | 0.00000 | 0.00000 |
 | echo aligned:0 | 1850 W | 25 W | 0.6328 | 1.00000 | 0.25800 | 1.00000 |
 | echo aligned:0 | 1850 W | 1 W | 0.0000 | 1.00000 | 0.00025 | 1.00000 |
-| echo rank:0 | 1850 W | 25 W | 0.9692 | 1.00000 | 0.80000 | 1.00000 |
-| echo rank:0 | 1850 W | 1 W | 0.6242 | 1.00000 | 0.60625 | 1.00000 |
-| echo rank:1 | 1850 W | 25 W | 0.9715 | 1.00000 | 0.80450 | 1.00000 |
-| echo rank:1 | 1850 W | 1 W | 0.6272 | 1.00000 | 0.60450 | 1.00000 |
-| echo rank:4 | 1850 W | 25 W | 0.9667 | 1.00000 | 0.79475 | 1.00000 |
-| echo rank:4 | 1850 W | 1 W | 0.6265 | 1.00000 | 0.61000 | 1.00000 |
-| echo rank:9 | 1850 W | 25 W | 0.9715 | 1.00000 | 0.80025 | 1.00000 |
-| echo rank:9 | 1850 W | 1 W | 0.6212 | 1.00000 | 0.60450 | 1.00000 |
-| echo dither:0 | 1850 W | 25 W | 0.3985 | 0.05902 | 0.10150 | 0.48025 |
-| echo dither:0 | 1850 W | 1 W | 0.0288 | 0.07490 | 0.07475 | 0.16425 |
+| echo rank:0 | 1850 W | 25 W | 0.9692 | 1.00000 | 0.80025 | 1.00000 |
+| echo rank:0 | 1850 W | 1 W | 0.6242 | 1.00000 | 0.60750 | 1.00000 |
+| echo rank:1 | 1850 W | 25 W | 0.9715 | 1.00000 | 0.80550 | 1.00000 |
+| echo rank:1 | 1850 W | 1 W | 0.6270 | 1.00000 | 0.60500 | 1.00000 |
+| echo rank:4 | 1850 W | 25 W | 0.9667 | 1.00000 | 0.79600 | 1.00000 |
+| echo rank:4 | 1850 W | 1 W | 0.6262 | 1.00000 | 0.61050 | 1.00000 |
+| echo rank:9 | 1850 W | 25 W | 0.9715 | 1.00000 | 0.80075 | 1.00000 |
+| echo rank:9 | 1850 W | 1 W | 0.6208 | 1.00000 | 0.60500 | 1.00000 |
+| echo dither:0 | 1850 W | 25 W | 0.3982 | 0.05858 | 0.10175 | 0.47975 |
+| echo dither:0 | 1850 W | 1 W | 0.0312 | 0.07535 | 0.07500 | 0.16700 |
+| echo rank:0, CW-3 delivery up to 120 s | 1850 W | 25 W | 0.9692 | 1.00000 | 0.85325 | 1.00000 |
+| echo rank:0, CW-3 delivery up to 120 s | 1850 W | 1 W | 0.6262 | 1.00000 | 0.71000 | 1.00000 |
+| echo rank:4, CW-3 delivery up to 120 s | 1850 W | 25 W | 0.9663 | 1.00000 | 0.84350 | 1.00000 |
+| echo rank:4, CW-3 delivery up to 120 s | 1850 W | 1 W | 0.6370 | 1.00000 | 0.70925 | 1.00000 |
 
 **Reading the table:**
 - **False refusals are safe.** A genuine reference wrongly refused is inadmissible or not live, so the result is UNEVALUABLE.
@@ -419,10 +428,10 @@ fractions of assessments:
   and none at 1850 W and 25 W per count.
 - **Idle.** About 9 to 10 % of idle assessments are refused, which only removes idle contradictions. An idle reading never
   corroborates at 25 W per count (section 6).
-- **Exact echoes.** Every exact echo, aligned or lagged, is refused:
+- **Exact echoes.** Every exact echo, aligned or lagged, is refused, also when CW-3 frames arrive up to 120 s late:
   - by `values_derived` whenever the test is decisive;
   - otherwise by `r5_undetermined`, and often also as frozen.
-- **Dithered echoes.** An echo dithered by ±1 W is refused in only 48 % (25 W per count) and 16 % (1 W per count) of
+- **Dithered echoes.** An echo dithered by ±1 W is refused in only 48 % (25 W per count) and 17 % (1 W per count) of
   assessments. Only a separation case stops it, and only while the echo is active during the case (section 9).
 
 **Residuals that withhold corroboration when known to have occurred (C-2).** These are codes on a CONSISTENT outcome:
@@ -714,8 +723,13 @@ The first failing step decides an UNEVALUABLE outcome. Every failing code of tha
 - **Steps 4 and 5.** On a CONSISTENT outcome both run, and every applicable code is listed (`not_discriminating` and any
   `residual_occurred:*`).
 
-**Revoked or lapsed mappings.** Candidates and the subject include observations whose mapping is no longer approved at
-`upto_seq`, or not valid at the sample time. Such an input gives `approval_not_in_force` (I-11), never `input_missing`.
+**Revoked or lapsed mappings.** Every evidence read includes observations whose mapping is no longer approved at
+`upto_seq`, or not valid at the sample time:
+- the subject, the guard and the candidates;
+- the A-6 run, the A-8 and A-9 neighbours, the R-5 pairs and the S-8 scan.
+
+Only the subject, the guard and the candidate give `approval_not_in_force` (I-11). Such an input never gives
+`input_missing`.
 
 **A-2 inside A-4.** When there is no candidate at `t_r*`, but the reference source has a `meter_power_w` observation known at
 `upto_seq` whose `observed_at` lies strictly between `t_r* − 60 s` and `t_r*` and is not on a whole minute, the code is
@@ -738,6 +752,8 @@ The first failing step decides an UNEVALUABLE outcome. Every failing code of tha
 - Observations from identical payloads (a vendor retransmission) collapse to the earliest received.
 - Different values at the instant give `input_ambiguous`. Equal values from different payloads collapse to the earliest
   received.
+- With no observation at that instant, a receipt-bounded observation of the property whose event-time interval contains
+  the instant makes the subject `receipt_bounded`. Without one either, it is `input_missing`.
 - The Standing reported is that of the remaining observation (its `observation_key`).
 
 **The plan** (`guppi.bf23.plan/1`); its digest is the sha256 of its canonical form:

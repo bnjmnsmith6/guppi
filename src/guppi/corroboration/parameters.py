@@ -85,7 +85,7 @@ WITHHOLDING_RESIDUALS = ("same_actor", "nameplate_claim_differs")
 SIMULATION_SEED, SIMULATION_TRIALS = 20261004, 4000
 SIMULATION_RESULTS = (
     ('genuine', '40 W', '25 W', '0.0143', '0.06442', '0.01350', '0.08900'),
-    ('genuine', '40 W', '1 W', '0.0150', '0.07259', '0.01450', '0.09875'),
+    ('genuine', '40 W', '1 W', '0.0150', '0.07284', '0.01450', '0.09900'),
     ('genuine', '1000 W', '25 W', '0.0000', '0.00025', '0.00050', '0.00075'),
     ('genuine', '1000 W', '1 W', '0.0000', '0.00025', '0.00175', '0.00200'),
     ('genuine', '1850 W', '25 W', '0.0000', '0.00000', '0.00000', '0.00000'),
@@ -94,16 +94,20 @@ SIMULATION_RESULTS = (
     ('genuine', '3000 W', '1 W', '0.0000', '0.00000', '0.00000', '0.00000'),
     ('echo aligned:0', '1850 W', '25 W', '0.6328', '1.00000', '0.25800', '1.00000'),
     ('echo aligned:0', '1850 W', '1 W', '0.0000', '1.00000', '0.00025', '1.00000'),
-    ('echo rank:0', '1850 W', '25 W', '0.9692', '1.00000', '0.80000', '1.00000'),
-    ('echo rank:0', '1850 W', '1 W', '0.6242', '1.00000', '0.60625', '1.00000'),
-    ('echo rank:1', '1850 W', '25 W', '0.9715', '1.00000', '0.80450', '1.00000'),
-    ('echo rank:1', '1850 W', '1 W', '0.6272', '1.00000', '0.60450', '1.00000'),
-    ('echo rank:4', '1850 W', '25 W', '0.9667', '1.00000', '0.79475', '1.00000'),
-    ('echo rank:4', '1850 W', '1 W', '0.6265', '1.00000', '0.61000', '1.00000'),
-    ('echo rank:9', '1850 W', '25 W', '0.9715', '1.00000', '0.80025', '1.00000'),
-    ('echo rank:9', '1850 W', '1 W', '0.6212', '1.00000', '0.60450', '1.00000'),
-    ('echo dither:0', '1850 W', '25 W', '0.3985', '0.05902', '0.10150', '0.48025'),
-    ('echo dither:0', '1850 W', '1 W', '0.0288', '0.07490', '0.07475', '0.16425'),
+    ('echo rank:0', '1850 W', '25 W', '0.9692', '1.00000', '0.80025', '1.00000'),
+    ('echo rank:0', '1850 W', '1 W', '0.6242', '1.00000', '0.60750', '1.00000'),
+    ('echo rank:1', '1850 W', '25 W', '0.9715', '1.00000', '0.80550', '1.00000'),
+    ('echo rank:1', '1850 W', '1 W', '0.6270', '1.00000', '0.60500', '1.00000'),
+    ('echo rank:4', '1850 W', '25 W', '0.9667', '1.00000', '0.79600', '1.00000'),
+    ('echo rank:4', '1850 W', '1 W', '0.6262', '1.00000', '0.61050', '1.00000'),
+    ('echo rank:9', '1850 W', '25 W', '0.9715', '1.00000', '0.80075', '1.00000'),
+    ('echo rank:9', '1850 W', '1 W', '0.6208', '1.00000', '0.60500', '1.00000'),
+    ('echo dither:0', '1850 W', '25 W', '0.3982', '0.05858', '0.10175', '0.47975'),
+    ('echo dither:0', '1850 W', '1 W', '0.0312', '0.07535', '0.07500', '0.16700'),
+    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9692', '1.00000', '0.85325', '1.00000'),
+    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '1 W', '0.6262', '1.00000', '0.71000', '1.00000'),
+    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9663', '1.00000', '0.84350', '1.00000'),
+    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '1 W', '0.6370', '1.00000', '0.70925', '1.00000'),
 )
 
 # --------------------------------------------------------------------------- separation and common response (section 8)
@@ -315,12 +319,14 @@ RULES = {
     "E-1": "step 1 checks a rule only when its inputs exist: the subject first (input_missing, input_ambiguous, input_invalid, "
            "receipt_bounded; if any applies it alone is reported); then A-1, A-3, A-7, A-8 (guard valid), I-11 for the subject; "
            "when A-3 holds A-4 with A-2; with one valid candidate in W, A-5, A-6, A-9 and I-11 for the reference; inputs whose "
-           "mapping is not approved at upto_seq or not valid at the sample time give approval_not_in_force, never input_missing",
+           "mapping is not approved at upto_seq or not valid at the sample time give approval_not_in_force, never input_missing; "
+           "every other evidence read (the A-6 run, A-8 and A-9 neighbours, R-5 pairs, S-8) includes such observations",
     "E-2": "step 2: when I-1 fails, same_source alone; otherwise I-2 to I-9 all run and every failing code is listed; steps 4 "
            "and 5 both run on a CONSISTENT outcome and every applicable code is listed",
     "E-3": "the subject sample: the subject source's observations of the property at the device-clock instant, latest "
            "interpretation known at upto_seq; identical payloads collapse to the earliest received; different values give "
-           "input_ambiguous; equal values from different payloads collapse to the earliest received",
+           "input_ambiguous; equal values from different payloads collapse to the earliest received; with none at the instant, a "
+           "receipt-bounded observation whose event-time interval contains it gives receipt_bounded, otherwise input_missing",
     "C-5": "no B-F2-3 output reaches B-F2-5; guppi.eligibility never imports guppi.corroboration",
 }
 
