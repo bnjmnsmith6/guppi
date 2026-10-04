@@ -1,4 +1,4 @@
-# Experiment 02, B-F2-3: experimental specification, version 1 (pre-registered)
+# Experiment 02, B-F2-3: experimental specification (draft under review; becomes version 1 when pre-registered)
 
 **Status: DRAFT under adversarial design review. Not yet pre-registered.** When the review's changes are made, this
 document becomes version 1 in a separate commit, before any withheld case is generated and before any B-F2-3 detection
