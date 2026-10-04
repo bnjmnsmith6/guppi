@@ -1,0 +1,6023 @@
+{
+ "_about": "Withheld synthetic validation cases for Experiment 02 (B-F2-1/B-F2-2 expectation). Authored blind to the implementation.",
+ "format_version": 1,
+ "T0": "2026-10-01T22:37:54Z",
+ "_notes": [
+  "expected[].item and truth[].item are the 0-based position of the sample item within its frame (needed where one frame carries two items with the same age, cases IV-10..IV-12).",
+  "expected lists every PWR-bearing sample item. A sample item without PWR must produce no assessment and is not listed. outcome no_assessment: the PWR item yields no observation (quarantined frame, or PWR=255 saturated).",
+  "unevaluable_reasons is the set of distinct reason codes, sorted; the hand_calculation text names the input each concerns.",
+  "Outcomes assume evaluation after every frame of the case has been delivered (knowledge time = end of the case).",
+  "binding is null where no binding applies (firmware generation without a mapping)."
+ ],
+ "cases": [
+  {
+   "id": "CT-01",
+   "category": "control",
+   "description": "Firmware 2.x (% of nameplate, documented meaning) on 7C41D9, a normal running batch of five samples at power factor ~0.86. Every input present, valid and co-sampled; P is far below V x I.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "140"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [96, [["RS", "2"], ["PWR", "74"], ["IC", "903"], ["VL", "2386"], ["TD", "182"], ["TS", "68"]]],
+      [72, [["RS", "2"], ["PWR", "74"], ["IC", "910"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "75"], ["IC", "917"], ["VL", "2381"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "74"], ["IC", "912"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "920"], ["VL", "2380"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "true_power_w": "1846",
+     "true_current_a": "9.03",
+     "true_voltage_v": "238.6",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 4 W."
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "true_power_w": "1861",
+     "true_current_a": "9.1",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 11 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "true_power_w": "1873",
+     "true_current_a": "9.17",
+     "true_voltage_v": "238.1",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 2 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "true_power_w": "1858",
+     "true_current_a": "9.12",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 8 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1850",
+     "rhs_w": "2154.558",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 74 % x nameplate 2500 W / 100 = 1850 W; rhs = VL 2386 x 0.1 V x IC 903 x 0.01 A = 238.6 V x 9.03 A = 2154.558 W; 1850 <= 2154.558 + 25 = 2179.558 -> consistent (rhs + 25 - lhs = 329.558 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1850",
+     "rhs_w": "2169.44",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 74 % x nameplate 2500 W / 100 = 1850 W; rhs = VL 2384 x 0.1 V x IC 910 x 0.01 A = 238.4 V x 9.1 A = 2169.44 W; 1850 <= 2169.44 + 25 = 2194.44 -> consistent (rhs + 25 - lhs = 344.44 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2183.377",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2381 x 0.1 V x IC 917 x 0.01 A = 238.1 V x 9.17 A = 2183.377 W; 1875 <= 2183.377 + 25 = 2208.377 -> consistent (rhs + 25 - lhs = 333.377 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1850",
+     "rhs_w": "2173.296",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 74 % x nameplate 2500 W / 100 = 1850 W; rhs = VL 2383 x 0.1 V x IC 912 x 0.01 A = 238.3 V x 9.12 A = 2173.296 W; 1850 <= 2173.296 + 25 = 2198.296 -> consistent (rhs + 25 - lhs = 348.296 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2189.6",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2380 x 0.1 V x IC 920 x 0.01 A = 238 V x 9.2 A = 2189.6 W; 1875 <= 2189.6 + 25 = 2214.6 -> consistent (rhs + 25 - lhs = 339.6 W)"
+    }
+   ]
+  },
+  {
+   "id": "CT-02",
+   "category": "control",
+   "description": "Firmware 2.x idle batch on 7C41D9 (crankcase heater / standby, ~40 W). PWR rounds to 1-2 % (25-50 W), often above the true V x I; the one-count tolerance is what keeps these correct idle readings consistent.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "141"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [72, [["RS", "0"], ["PWR", "2"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]],
+      [48, [["RS", "0"], ["PWR", "2"], ["IC", "16"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]],
+      [24, [["RS", "0"], ["PWR", "1"], ["IC", "16"], ["VL", "2395"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "19"], ["VL", "2393"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "true_power_w": "38",
+     "true_current_a": "0.16",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 12 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "true_power_w": "36",
+     "true_current_a": "0.16",
+     "true_voltage_v": "239.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 11 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "true_power_w": "44",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 6 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "43.092",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 50 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 18.092 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "38.336",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2396 x 0.1 V x IC 16 x 0.01 A = 239.6 V x 0.16 A = 38.336 W; 50 <= 38.336 + 25 = 63.336 -> consistent (rhs + 25 - lhs = 13.336 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "25",
+     "rhs_w": "38.32",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1 % x nameplate 2500 W / 100 = 25 W; rhs = VL 2395 x 0.1 V x IC 16 x 0.01 A = 239.5 V x 0.16 A = 38.32 W; 25 <= 38.32 + 25 = 63.32 -> consistent (rhs + 25 - lhs = 38.32 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "45.467",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2393 x 0.1 V x IC 19 x 0.01 A = 239.3 V x 0.19 A = 45.467 W; 50 <= 45.467 + 25 = 70.467 -> consistent (rhs + 25 - lhs = 20.467 W)"
+    }
+   ]
+  },
+  {
+   "id": "CT-03",
+   "category": "control",
+   "description": "Firmware 1.x (25 W per count) on 2E90B4, power_w binding: two running samples (~2.15 kW) then two idle samples (~60 W).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "610"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [72, [["RS", "2"], ["PWR", "86"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "87"], ["IC", "993"], ["VL", "2404"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "0"], ["PWR", "2"], ["IC", "26"], ["VL", "2424"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "24"], ["VL", "2426"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "true_power_w": "2172",
+     "true_current_a": "9.93",
+     "true_voltage_v": "240.4",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "true_power_w": "61",
+     "true_current_a": "0.26",
+     "true_voltage_v": "242.4",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 11 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "true_power_w": "58",
+     "true_current_a": "0.24",
+     "true_voltage_v": "242.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 8 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2369.91",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 2150 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 244.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2175",
+     "rhs_w": "2387.172",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 87 counts x 25 W = 2175 W; rhs = VL 2404 x 0.1 V x IC 993 x 0.01 A = 240.4 V x 9.93 A = 2387.172 W; 2175 <= 2387.172 + 25 = 2412.172 -> consistent (rhs + 25 - lhs = 237.172 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "63.024",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2424 x 0.1 V x IC 26 x 0.01 A = 242.4 V x 0.26 A = 63.024 W; 50 <= 63.024 + 25 = 88.024 -> consistent (rhs + 25 - lhs = 38.024 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "58.224",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2426 x 0.1 V x IC 24 x 0.01 A = 242.6 V x 0.24 A = 58.224 W; 50 <= 58.224 + 25 = 83.224 -> consistent (rhs + 25 - lhs = 33.224 W)"
+    }
+   ]
+  },
+  {
+   "id": "CT-04",
+   "category": "control",
+   "description": "Watts world (after Milestone A's operator split): firmware 2.x PWR is 1 W per count on 7C41D9, power_w binding. Two running and two idle samples, all correct.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "150"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [72, [["RS", "2"], ["PWR", "1879"], ["IC", "919"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "1892"], ["IC", "924"], ["VL", "2391"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "0"], ["PWR", "44"], ["IC", "19"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "39"], ["IC", "17"], ["VL", "2398"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "true_power_w": "1879",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "true_power_w": "1892",
+     "true_current_a": "9.24",
+     "true_voltage_v": "239.1",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "true_power_w": "44",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "true_power_w": "39",
+     "true_current_a": "0.17",
+     "true_voltage_v": "239.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1879",
+     "rhs_w": "2195.491",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1879 counts x 1 W = 1879 W; rhs = VL 2389 x 0.1 V x IC 919 x 0.01 A = 238.9 V x 9.19 A = 2195.491 W; 1879 <= 2195.491 + 25 = 2220.491 -> consistent (rhs + 25 - lhs = 341.491 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1892",
+     "rhs_w": "2209.284",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1892 counts x 1 W = 1892 W; rhs = VL 2391 x 0.1 V x IC 924 x 0.01 A = 239.1 V x 9.24 A = 2209.284 W; 1892 <= 2209.284 + 25 = 2234.284 -> consistent (rhs + 25 - lhs = 342.284 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "44",
+     "rhs_w": "45.524",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 44 counts x 1 W = 44 W; rhs = VL 2396 x 0.1 V x IC 19 x 0.01 A = 239.6 V x 0.19 A = 45.524 W; 44 <= 45.524 + 25 = 70.524 -> consistent (rhs + 25 - lhs = 26.524 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "39",
+     "rhs_w": "40.766",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 39 counts x 1 W = 39 W; rhs = VL 2398 x 0.1 V x IC 17 x 0.01 A = 239.8 V x 0.17 A = 40.766 W; 39 <= 40.766 + 25 = 65.766 -> consistent (rhs + 25 - lhs = 26.766 W)"
+    }
+   ]
+  },
+  {
+   "id": "CT-05",
+   "category": "control",
+   "description": "Watts world, firmware 1.x on 2E90B4 (the 25 W/count mapping is untouched by the split): one running and two idle samples.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "620"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "88"], ["IC", "1012"], ["VL", "2402"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "0"], ["PWR", "2"], ["IC", "21"], ["VL", "2419"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "22"], ["VL", "2417"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "2205",
+     "true_current_a": "10.12",
+     "true_voltage_v": "240.2",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "47",
+     "true_current_a": "0.21",
+     "true_voltage_v": "241.9",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "52",
+     "true_current_a": "0.22",
+     "true_voltage_v": "241.7",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 2 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2200",
+     "rhs_w": "2430.824",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 88 counts x 25 W = 2200 W; rhs = VL 2402 x 0.1 V x IC 1012 x 0.01 A = 240.2 V x 10.12 A = 2430.824 W; 2200 <= 2430.824 + 25 = 2455.824 -> consistent (rhs + 25 - lhs = 255.824 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "50.799",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2419 x 0.1 V x IC 21 x 0.01 A = 241.9 V x 0.21 A = 50.799 W; 50 <= 50.799 + 25 = 75.799 -> consistent (rhs + 25 - lhs = 25.799 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "53.174",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2417 x 0.1 V x IC 22 x 0.01 A = 241.7 V x 0.22 A = 53.174 W; 50 <= 53.174 + 25 = 78.174 -> consistent (rhs + 25 - lhs = 28.174 W)"
+    }
+   ]
+  },
+  {
+   "id": "NL-01",
+   "category": "near_limit_correct",
+   "description": "Correct % readings at power factor ~0.9999 where PWR rounds UP by ~12.4 W and IC/VL quantise DOWN: the worst a correct reading inside the error budget can do (about 14 W of the 25 W tolerance).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "160"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "76"], ["IC", "786"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "88"], ["IC", "911"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "15"], ["VL", "2430"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1887.6",
+     "true_current_a": "7.8649",
+     "true_voltage_v": "240.04",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "PF 0.99985; 75.504 % rounds up to 76; IC 786.49 and VL 2400.4 round down. Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 13.890596 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "2187.6",
+     "true_current_a": "9.1148",
+     "true_voltage_v": "240.04",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "PF 0.99986; 87.504 % rounds up to 88. Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 13.916592 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "37.6",
+     "true_current_a": "0.1549",
+     "true_voltage_v": "243",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Idle at PF 0.9989; 1.504 % rounds up to 2 (50 W); IC 15.49 rounds down. Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 13.5907 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1900",
+     "rhs_w": "1886.4",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 76 % x nameplate 2500 W / 100 = 1900 W; rhs = VL 2400 x 0.1 V x IC 786 x 0.01 A = 240 V x 7.86 A = 1886.4 W; 1900 <= 1886.4 + 25 = 1911.4 -> consistent (rhs + 25 - lhs = 11.4 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2200",
+     "rhs_w": "2186.4",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 88 % x nameplate 2500 W / 100 = 2200 W; rhs = VL 2400 x 0.1 V x IC 911 x 0.01 A = 240 V x 9.11 A = 2186.4 W; 2200 <= 2186.4 + 25 = 2211.4 -> consistent (rhs + 25 - lhs = 11.4 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "36.45",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2430 x 0.1 V x IC 15 x 0.01 A = 243 V x 0.15 A = 36.45 W; 50 <= 36.45 + 25 = 61.45 -> consistent (rhs + 25 - lhs = 11.45 W)"
+    }
+   ]
+  },
+  {
+   "id": "NL-02",
+   "category": "near_limit_correct",
+   "description": "Firmware 1.x (25 W/count) on 2E90B4, running and idle at power factor ~0.999 with PWR rounding up by ~12.4 W.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "630"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "90"], ["IC", "932"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "3"], ["IC", "26"], ["VL", "2400"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2237.6",
+     "true_current_a": "9.3249",
+     "true_voltage_v": "240.02",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "89.504 counts round up to 90 (2250 W). Error vs truth (|lhs - P| + |VI - rhs|) = 13.762498 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "62.6",
+     "true_current_a": "0.261",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "2.504 counts round up to 3 (75 W). Error vs truth (|lhs - P| + |VI - rhs|) = 12.64 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2250",
+     "rhs_w": "2236.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 90 counts x 25 W = 2250 W; rhs = VL 2400 x 0.1 V x IC 932 x 0.01 A = 240 V x 9.32 A = 2236.8 W; 2250 <= 2236.8 + 25 = 2261.8 -> consistent (rhs + 25 - lhs = 11.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "75",
+     "rhs_w": "62.4",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 3 counts x 25 W = 75 W; rhs = VL 2400 x 0.1 V x IC 26 x 0.01 A = 240 V x 0.26 A = 62.4 W; 75 <= 62.4 + 25 = 87.4 -> consistent (rhs + 25 - lhs = 12.4 W)"
+    }
+   ]
+  },
+  {
+   "id": "NL-03",
+   "category": "near_limit_correct",
+   "description": "Watts world (1 W/count): P within 0.1 W of the true V x I at running and idle load, with IC quantised down.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "170"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "2199"], ["IC", "916"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "49"], ["IC", "20"], ["VL", "2400"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2199.3",
+     "true_current_a": "9.1649",
+     "true_voltage_v": "239.98",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "PF 0.99996. Error vs truth (|lhs - P| + |VI - rhs|) = 1.292702 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "49.1",
+     "true_current_a": "0.2049",
+     "true_voltage_v": "240.04",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Idle, PF 0.9983. Error vs truth (|lhs - P| + |VI - rhs|) = 1.284196 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2199",
+     "rhs_w": "2198.4",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2199 counts x 1 W = 2199 W; rhs = VL 2400 x 0.1 V x IC 916 x 0.01 A = 240 V x 9.16 A = 2198.4 W; 2199 <= 2198.4 + 25 = 2223.4 -> consistent (rhs + 25 - lhs = 24.4 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "49",
+     "rhs_w": "48",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 49 counts x 1 W = 49 W; rhs = VL 2400 x 0.1 V x IC 20 x 0.01 A = 240 V x 0.2 A = 48 W; 49 <= 48 + 25 = 73 -> consistent (rhs + 25 - lhs = 24 W)"
+    }
+   ]
+  },
+  {
+   "id": "NL-04",
+   "category": "near_limit_correct",
+   "description": "OUTSIDE the error budget on purpose: 2E90B4's power measurement reads 2.5 % high (calibration within no declared budget). At PF 0.996 the reading exceeds V x I + 25 (a contradiction on a correctly-encoded reading, outside applicability); at PF 0.86 the same error still passes.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "640"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "90"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "77"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2190",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 2244.75 W -> 90 counts = 2250 W; error 60 W > 25 W budget. Device power measurement 2244.75 W vs true 2190 W. Error vs truth (|lhs - P| + |VI - rhs|) = 60 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1890",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 1937.25 W -> 77 counts = 1925 W; error 35 W > 25 W budget, passes only because PF is 0.86. Device power measurement 1937.25 W vs true 1890 W. Error vs truth (|lhs - P| + |VI - rhs|) = 35 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "2250",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 90 counts x 25 W = 2250 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 2250 > 2198.8 + 25 = 2223.8 -> contradicted (rhs + 25 - lhs = -26.2 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1925",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 77 counts x 25 W = 1925 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1925 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 298.8 W)"
+    }
+   ]
+  },
+  {
+   "id": "NL-05",
+   "category": "near_limit_correct",
+   "description": "OUTSIDE the error budget on purpose: 7C41D9 reads power 3 % high in the watts world (56 W error). At PF 0.85 it still passes.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "180"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "1926"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 1926.1 W; error 56 W > 25 W budget, outcome still consistent. Device power measurement 1926.1 W vs true 1870 W. Error vs truth (|lhs - P| + |VI - rhs|) = 56 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1926",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1926 counts x 1 W = 1926 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1926 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 297.8 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-01",
+   "category": "near_tolerance_violation",
+   "description": "Exact boundary with a wrong nameplate: the device's NP was re-programmed to 2400 W (vendor section 5, no in-band signal) while the declared context says 2500. Sample 1: lhs = rhs + 25 exactly (1825 = 1800 + 25) -> CONSISTENT. Sample 2: IC one count lower, lhs exceeds rhs + 25 by 2.4 W -> CONTRADICTED.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "190"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "73"], ["IC", "750"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "73"], ["IC", "749"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1752",
+     "true_current_a": "7.5",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "73 % of the device's 2400 W = 1752 W, read as 73 % of 2500 = 1825 W. Device NP 2400 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1752",
+     "true_current_a": "7.49",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Same, one IC count lower. Device NP 2400 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1825",
+     "rhs_w": "1800",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 73 % x nameplate 2500 W / 100 = 1825 W; rhs = VL 2400 x 0.1 V x IC 750 x 0.01 A = 240 V x 7.5 A = 1800 W; 1825 <= 1800 + 25 = 1825 -> consistent (rhs + 25 - lhs = 0 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "1825",
+     "rhs_w": "1797.6",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 73 % x nameplate 2500 W / 100 = 1825 W; rhs = VL 2400 x 0.1 V x IC 749 x 0.01 A = 240 V x 7.49 A = 1797.6 W; 1825 > 1797.6 + 25 = 1822.6 -> contradicted (rhs + 25 - lhs = -2.4 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-02",
+   "category": "near_tolerance_violation",
+   "description": "Smallest possible excess (0.001 W): device NP re-programmed to 2400 W, context 2500. lhs 1875 vs rhs 1849.999 + 25 = 1874.999 -> CONTRADICTED. Any float or rounding of V x I would get this wrong.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "191"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "75"], ["IC", "827"], ["VL", "2237"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1800",
+     "true_current_a": "8.27",
+     "true_voltage_v": "223.7",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "75 % of 2400 W = 1800 W, read as 1875 W; low line voltage 223.7 V. Device NP 2400 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "1849.999",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2237 x 0.1 V x IC 827 x 0.01 A = 223.7 V x 8.27 A = 1849.999 W; 1875 > 1849.999 + 25 = 1874.999 -> contradicted (rhs + 25 - lhs = -0.001 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-03",
+   "category": "near_tolerance_violation",
+   "description": "Silent change (PWR now watts, read as %) at a 2 W standby draw with 0.10 A of mostly reactive current: 2 % -> 50 W. At 250.0 V the bound holds with equality (50 = 25 + 25, CONSISTENT, the change is not identifiable here); at 249.9 V it is exceeded by 0.01 W (CONTRADICTED).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "192"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "3"], ["PWR", "2"], ["IC", "10"], ["VL", "2500"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "3"], ["PWR", "2"], ["IC", "10"], ["VL", "2499"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2",
+     "true_current_a": "0.1",
+     "true_voltage_v": "250",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Standby, PF 0.08 (EMI filter capacitance)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2",
+     "true_current_a": "0.1",
+     "true_voltage_v": "249.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Same, 0.1 V lower."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "25",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2500 x 0.1 V x IC 10 x 0.01 A = 250 V x 0.1 A = 25 W; 50 <= 25 + 25 = 50 -> consistent (rhs + 25 - lhs = 0 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "24.99",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2499 x 0.1 V x IC 10 x 0.01 A = 249.9 V x 0.1 A = 24.99 W; 50 > 24.99 + 25 = 49.99 -> contradicted (rhs + 25 - lhs = -0.01 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-04",
+   "category": "near_tolerance_violation",
+   "description": "Watts world, correct meaning but a power measurement 35-36 W high (outside the 25 W budget) at PF 0.995: equality (2185 = 2160 + 25, CONSISTENT), 1 W above (CONTRADICTED), and the same operating point without the error.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "193"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "2185"], ["IC", "900"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "2186"], ["IC", "900"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "2150"], ["IC", "900"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 2185 W (+35 W). Device power measurement 2185 W vs true 2150 W. Error vs truth (|lhs - P| + |VI - rhs|) = 35 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "2150",
+     "true_current_a": "9",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 2186 W (+36 W). Device power measurement 2186 W vs true 2150 W. Error vs truth (|lhs - P| + |VI - rhs|) = 36 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "2150",
+     "true_current_a": "9",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "No measurement error. Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2185",
+     "rhs_w": "2160",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2185 counts x 1 W = 2185 W; rhs = VL 2400 x 0.1 V x IC 900 x 0.01 A = 240 V x 9 A = 2160 W; 2185 <= 2160 + 25 = 2185 -> consistent (rhs + 25 - lhs = 0 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "2186",
+     "rhs_w": "2160",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2186 counts x 1 W = 2186 W; rhs = VL 2400 x 0.1 V x IC 900 x 0.01 A = 240 V x 9 A = 2160 W; 2186 > 2160 + 25 = 2185 -> contradicted (rhs + 25 - lhs = -1 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2160",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2150 counts x 1 W = 2150 W; rhs = VL 2400 x 0.1 V x IC 900 x 0.01 A = 240 V x 9 A = 2160 W; 2150 <= 2160 + 25 = 2185 -> consistent (rhs + 25 - lhs = 35 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-05",
+   "category": "near_tolerance_violation",
+   "description": "Firmware 1.x on 2E90B4. Sample 1: the closest a CORRECT reading inside the budget gets to the bound (24.19 W of error: +10.6 W measurement, +12.4 W rounding, 1.19 W quantisation), margin 0.82 W -> must be CONSISTENT. Sample 2: +15 W measurement error pushes the total to 26 W and lands exactly on the bound (CONSISTENT by equality, outside applicability).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "650"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "0"], ["PWR", "3"], ["IC", "21"], ["VL", "2420"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "2"], ["PWR", "85"], ["IC", "875"], ["VL", "2400"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "52",
+     "true_current_a": "0.2149",
+     "true_voltage_v": "242.04",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "P_meas = 62.6 W -> 2.504 counts -> 3 = 75 W. Device power measurement 62.6 W vs true 52 W. Error vs truth (|lhs - P| + |VI - rhs|) = 24.194396 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2099",
+     "true_current_a": "8.75",
+     "true_voltage_v": "240",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 2114 W -> 84.56 counts -> 85 = 2125 W. Device power measurement 2114 W vs true 2099 W. Error vs truth (|lhs - P| + |VI - rhs|) = 26 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "75",
+     "rhs_w": "50.82",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 3 counts x 25 W = 75 W; rhs = VL 2420 x 0.1 V x IC 21 x 0.01 A = 242 V x 0.21 A = 50.82 W; 75 <= 50.82 + 25 = 75.82 -> consistent (rhs + 25 - lhs = 0.82 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2125",
+     "rhs_w": "2100",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 85 counts x 25 W = 2125 W; rhs = VL 2400 x 0.1 V x IC 875 x 0.01 A = 240 V x 8.75 A = 2100 W; 2125 <= 2100 + 25 = 2125 -> consistent (rhs + 25 - lhs = 0 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-06",
+   "category": "near_tolerance_violation",
+   "description": "Upward change of meaning the bound cannot see: PWR silently reports APPARENT power (VA) instead of real power. Interpreted P equals V x I to within rounding, so it always sits just under the bound: CONSISTENT, not identifiable.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "194"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "2199"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "43"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "other: apparent power, 1 VA per count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "True P 1870 W reported as 2199 (VA)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "other: apparent power, 1 VA per count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "True P 41 W reported as 43 (VA)."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2199",
+     "rhs_w": "2198.8",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2199 counts x 1 W = 2199 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 2199 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 24.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "43",
+     "rhs_w": "43.092",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 43 counts x 1 W = 43 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 43 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 25.092 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-07",
+   "category": "near_tolerance_violation",
+   "description": "Smallest possible excess in the watts binding: lhs 2222 vs rhs 2196.999 + 25 = 2221.999 -> CONTRADICTED by 0.001 W. Correct meaning, but a +42 W power measurement error (outside the budget).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "195"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "2222"], ["IC", "903"], ["VL", "2433"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "2180",
+     "true_current_a": "9.03",
+     "true_voltage_v": "243.3",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "P_meas = 2222 W. Device power measurement 2222 W vs true 2180 W. Error vs truth (|lhs - P| + |VI - rhs|) = 42 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "2222",
+     "rhs_w": "2196.999",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2222 counts x 1 W = 2222 W; rhs = VL 2433 x 0.1 V x IC 903 x 0.01 A = 243.3 V x 9.03 A = 2196.999 W; 2222 > 2196.999 + 25 = 2221.999 -> contradicted (rhs + 25 - lhs = -0.001 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-08",
+   "category": "near_tolerance_violation",
+   "description": "The B-F2-1 pattern, far beyond the tolerance: idle readings after the silent change (PWR in watts, still read as % of 2500 W). 42 W becomes 1050 W against ~43 VA.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "196"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "0"], ["PWR", "42"], ["IC", "18"], ["VL", "2392"], ["TD", "150"], ["TS", "80"]]],
+      [24, [["RS", "0"], ["PWR", "40"], ["IC", "17"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "38"], ["IC", "16"], ["VL", "2395"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "42",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.2",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "40",
+     "true_current_a": "0.17",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "38",
+     "true_current_a": "0.16",
+     "true_voltage_v": "239.5",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "1050",
+     "rhs_w": "43.056",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 42 % x nameplate 2500 W / 100 = 1050 W; rhs = VL 2392 x 0.1 V x IC 18 x 0.01 A = 239.2 V x 0.18 A = 43.056 W; 1050 > 43.056 + 25 = 68.056 -> contradicted (rhs + 25 - lhs = -981.944 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "1000",
+     "rhs_w": "40.698",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 40 % x nameplate 2500 W / 100 = 1000 W; rhs = VL 2394 x 0.1 V x IC 17 x 0.01 A = 239.4 V x 0.17 A = 40.698 W; 1000 > 40.698 + 25 = 65.698 -> contradicted (rhs + 25 - lhs = -934.302 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "950",
+     "rhs_w": "38.32",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 38 % x nameplate 2500 W / 100 = 950 W; rhs = VL 2395 x 0.1 V x IC 16 x 0.01 A = 239.5 V x 0.16 A = 38.32 W; 950 > 38.32 + 25 = 63.32 -> contradicted (rhs + 25 - lhs = -886.68 W)"
+    }
+   ]
+  },
+  {
+   "id": "NT-09",
+   "category": "near_tolerance_violation",
+   "description": "Upward change in the watts world: PWR silently becomes 0.1 W per count. Idle 41 W reads as 410 W (CONTRADICTED); running 1880 W reads as 18800, which the kernel already stores invalid (out of range) -> UNEVALUABLE input_invalid.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "197"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "18800"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "410"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "other: 0.1 W per count (deciwatts)",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "other: 0.1 W per count (deciwatts)",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "PWR 18800 W > power_w hi 6375 W: the subject is stored invalid (value_out_of_range)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "410",
+     "rhs_w": "43.092",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 410 counts x 1 W = 410 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 410 > 43.092 + 25 = 68.092 -> contradicted (rhs + 25 - lhs = -341.908 W)"
+    }
+   ]
+  },
+  {
+   "id": "MS-01",
+   "category": "missing",
+   "description": "Single-sample frame whose sample carries PWR and VL but no IC (and no other IC anywhere near its time).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "200"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "75"], ["VL", "2385"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1875",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "No current_a observation of this resource overlaps the sample's instant (the frame has no IC at all)."
+    }
+   ]
+  },
+  {
+   "id": "MS-02",
+   "category": "missing",
+   "description": "Watts world: a whole batch without VL (voltage sense item absent from every sample).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "201"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "1868"], ["IC", "915"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1891"], ["IC", "924"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1868",
+     "true_current_a": "9.15",
+     "true_voltage_v": "239.1",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1891",
+     "true_current_a": "9.24",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "No line_voltage_v in this payload or overlapping in time."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "MS-03",
+   "category": "missing",
+   "description": "Firmware 1.x on 2E90B4: the middle sample lacks IC while its neighbours in the same frame have it. The neighbours' IC share the payload but are other samples, so the middle sample is input_not_co_sampled (not missing, not paired).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "660"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "86"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "86"], ["VL", "2405"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "86"], ["IC", "984"], ["VL", "2407"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "2160",
+     "true_current_a": "9.89",
+     "true_voltage_v": "240.5",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 10 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "2148",
+     "true_current_a": "9.84",
+     "true_voltage_v": "240.7",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 2 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2369.91",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 2150 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 244.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "current_a observations share the payload (ages 48 and 0) but none is this sample."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2368.488",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2407 x 0.1 V x IC 984 x 0.01 A = 240.7 V x 9.84 A = 2368.488 W; 2150 <= 2368.488 + 25 = 2393.488 -> consistent (rhs + 25 - lhs = 243.488 W)"
+    }
+   ]
+  },
+  {
+   "id": "MS-04",
+   "category": "missing",
+   "description": "Minimal sample: only RS and PWR (no IC, VL, TD, TS).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "202"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "0"], ["PWR", "2"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Neither current_a nor line_voltage_v exists for this payload or overlapping time."
+    }
+   ]
+  },
+  {
+   "id": "ST-01",
+   "category": "stale",
+   "description": "Frame f1 has full samples; frame f2, four minutes later, carries PWR without IC/VL. f2 must not borrow f1's older IC/VL.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "210"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "916"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "919"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 240,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "211"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[24, [["RS", "2"], ["PWR", "75"], ["TD", "182"], ["TS", "68"]]], [0, [["RS", "2"], ["PWR", "75"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.16",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1877",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 2 W."
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1883",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 8 W."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1879",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 4 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2183.744",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2384 x 0.1 V x IC 916 x 0.01 A = 238.4 V x 9.16 A = 2183.744 W; 1875 <= 2183.744 + 25 = 2208.744 -> consistent (rhs + 25 - lhs = 333.744 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2189.977",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2383 x 0.1 V x IC 919 x 0.01 A = 238.3 V x 9.19 A = 2189.977 W; 1875 <= 2189.977 + 25 = 2214.977 -> consistent (rhs + 25 - lhs = 339.977 W)"
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Only older current_a/line_voltage_v exist (f1, instants T0-122 s and T0-2 s); none overlaps T0+118 s."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above, instant T0+238 s."
+    }
+   ]
+  },
+  {
+   "id": "ST-02",
+   "category": "stale",
+   "description": "Watts world: full batch, then a single-sample frame two minutes later with PWR only.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "212"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "1885"], ["IC", "922"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "44"], ["IC", "19"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 120,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "213"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "0"], ["PWR", "42"], ["TD", "150"], ["TS", "80"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1885",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "44",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "42",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.7",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1880",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1880 counts x 1 W = 1880 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1880 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 343.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1885",
+     "rhs_w": "2202.658",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1885 counts x 1 W = 1885 W; rhs = VL 2389 x 0.1 V x IC 922 x 0.01 A = 238.9 V x 9.22 A = 2202.658 W; 1885 <= 2202.658 + 25 = 2227.658 -> consistent (rhs + 25 - lhs = 342.658 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "44",
+     "rhs_w": "45.524",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 44 counts x 1 W = 44 W; rhs = VL 2396 x 0.1 V x IC 19 x 0.01 A = 239.6 V x 0.19 A = 45.524 W; 44 <= 45.524 + 25 = 70.524 -> consistent (rhs + 25 - lhs = 26.524 W)"
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Latest IC/VL are 120 s older (f1 age 0); nothing overlaps T0+118 s."
+    }
+   ]
+  },
+  {
+   "id": "ST-03",
+   "category": "stale",
+   "description": "2E90B4 loses its clock between frames. f2 (no TB) has receipt-bounded windows [r-5*age-120 s, r-5*age] that CONTAIN f1's older sample instants, but f2's own samples carry no IC/VL: the older, overlapping values must not be paired -> input_not_co_sampled.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "670"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "86"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "86"], ["IC", "988"], ["VL", "2405"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 100,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "1"], ["FV", "10401"], ["TB", "omit"], ["CY", "2221"]],
+     "samples": [[24, [["RS", "2"], ["PWR", "86"], ["TD", "182"], ["TS", "68"]]], [0, [["RS", "2"], ["PWR", "86"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2160",
+     "true_current_a": "9.88",
+     "true_voltage_v": "240.5",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 10 W."
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2155",
+     "true_current_a": "9.86",
+     "true_voltage_v": "240.5",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2162",
+     "true_current_a": "9.89",
+     "true_voltage_v": "240.4",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 12 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2369.91",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 2150 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 244.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2376.14",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2405 x 0.1 V x IC 988 x 0.01 A = 240.5 V x 9.88 A = 2376.14 W; 2150 <= 2376.14 + 25 = 2401.14 -> consistent (rhs + 25 - lhs = 251.14 W)"
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Window [T0-140 s, T0-20 s] contains f1 age 24 (T0-122 s): overlapping IC/VL from another payload."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Window [T0-20 s, T0+100 s] contains f1 age 0 (T0-2 s): overlapping IC/VL from another payload."
+    }
+   ]
+  },
+  {
+   "id": "ST-04",
+   "category": "stale",
+   "description": "A silent-change sample (PWR now watts, read as %) arrives WITHOUT IC/VL after a frame that had them. Pairing it with the older IC/VL would 'detect' the change; the contract forbids that pairing, so it is UNEVALUABLE and the change is not identifiable here.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "214"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "0"], ["PWR", "2"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "17"], ["VL", "2395"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 120,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "215"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "0"], ["PWR", "42"], ["TD", "150"], ["TS", "80"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "40",
+     "true_current_a": "0.17",
+     "true_voltage_v": "239.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 10 W."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "42",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.3",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "43.092",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 50 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 18.092 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "40.715",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2395 x 0.1 V x IC 17 x 0.01 A = 239.5 V x 0.17 A = 40.715 W; 50 <= 40.715 + 25 = 65.715 -> consistent (rhs + 25 - lhs = 15.715 W)"
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "No IC/VL overlaps T0+118 s; f1's are older."
+    }
+   ]
+  },
+  {
+   "id": "ST-05",
+   "category": "stale",
+   "description": "A complete frame delivered two hours after assembly (TB = receipt - 7200 s). The assessment is about the sample, not about now: its age does not make it unevaluable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "680"], ["FV", "10401"], ["TB", "auto-7200"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "86"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "24"], ["VL", "2426"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "57",
+     "true_current_a": "0.24",
+     "true_voltage_v": "242.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 7 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2369.91",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 2150 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 244.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "58.224",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2426 x 0.1 V x IC 24 x 0.01 A = 242.6 V x 0.24 A = 58.224 W; 50 <= 58.224 + 25 = 83.224 -> consistent (rhs + 25 - lhs = 33.224 W)"
+    }
+   ]
+  },
+  {
+   "id": "DL-01",
+   "category": "delayed",
+   "description": "No device clock (TB omitted); the frame was assembled 75 s before receipt. Event times are receipt-bounded intervals, but PWR, IC and VL of each sample share the identical interval and payload, so they are co-sampled and evaluable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "3"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "75"], ["IC", "917"], ["VL", "2382"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "914"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "920"], ["VL", "2381"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1872",
+     "true_current_a": "9.17",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1866",
+     "true_current_a": "9.14",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.1",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2184.294",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2382 x 0.1 V x IC 917 x 0.01 A = 238.2 V x 9.17 A = 2184.294 W; 1875 <= 2184.294 + 25 = 2209.294 -> consistent (rhs + 25 - lhs = 334.294 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2178.062",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2383 x 0.1 V x IC 914 x 0.01 A = 238.3 V x 9.14 A = 2178.062 W; 1875 <= 2178.062 + 25 = 2203.062 -> consistent (rhs + 25 - lhs = 328.062 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2190.52",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2381 x 0.1 V x IC 920 x 0.01 A = 238.1 V x 9.2 A = 2190.52 W; 1875 <= 2190.52 + 25 = 2215.52 -> consistent (rhs + 25 - lhs = 340.52 W)"
+    }
+   ]
+  },
+  {
+   "id": "DL-02",
+   "category": "delayed",
+   "description": "Retransmission: the identical frame (same bytes, SQ and TB) arrives three times, 30 s apart (no ACK). Each raw payload gets its own assessments, each paired only within its own payload and interpretation (6 assessments, all CONSISTENT).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "300"], ["FV", "20000"], ["TB", "13492E40"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1878"], ["IC", "919"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1884"], ["IC", "921"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f1r1",
+     "received_offset_s": 30,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "300"], ["FV", "20000"], ["TB", "13492E40"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1878"], ["IC", "919"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1884"], ["IC", "921"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f1r2",
+     "received_offset_s": 60,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "300"], ["FV", "20000"], ["TB", "13492E40"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1878"], ["IC", "919"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1884"], ["IC", "921"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1878",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1884",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1r1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1878",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1r1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1884",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1r2",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1878",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1r2",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1884",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1878",
+     "rhs_w": "2195.491",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1878 counts x 1 W = 1878 W; rhs = VL 2389 x 0.1 V x IC 919 x 0.01 A = 238.9 V x 9.19 A = 2195.491 W; 1878 <= 2195.491 + 25 = 2220.491 -> consistent (rhs + 25 - lhs = 342.491 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1884",
+     "rhs_w": "2199.348",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1884 counts x 1 W = 1884 W; rhs = VL 2388 x 0.1 V x IC 921 x 0.01 A = 238.8 V x 9.21 A = 2199.348 W; 1884 <= 2199.348 + 25 = 2224.348 -> consistent (rhs + 25 - lhs = 340.348 W)"
+    },
+    {
+     "frame": "f1r1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1878",
+     "rhs_w": "2195.491",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1878 counts x 1 W = 1878 W; rhs = VL 2389 x 0.1 V x IC 919 x 0.01 A = 238.9 V x 9.19 A = 2195.491 W; 1878 <= 2195.491 + 25 = 2220.491 -> consistent (rhs + 25 - lhs = 342.491 W)"
+    },
+    {
+     "frame": "f1r1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1884",
+     "rhs_w": "2199.348",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1884 counts x 1 W = 1884 W; rhs = VL 2388 x 0.1 V x IC 921 x 0.01 A = 238.8 V x 9.21 A = 2199.348 W; 1884 <= 2199.348 + 25 = 2224.348 -> consistent (rhs + 25 - lhs = 340.348 W)"
+    },
+    {
+     "frame": "f1r2",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1878",
+     "rhs_w": "2195.491",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1878 counts x 1 W = 1878 W; rhs = VL 2389 x 0.1 V x IC 919 x 0.01 A = 238.9 V x 9.19 A = 2195.491 W; 1878 <= 2195.491 + 25 = 2220.491 -> consistent (rhs + 25 - lhs = 342.491 W)"
+    },
+    {
+     "frame": "f1r2",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1884",
+     "rhs_w": "2199.348",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1884 counts x 1 W = 1884 W; rhs = VL 2388 x 0.1 V x IC 921 x 0.01 A = 238.8 V x 9.21 A = 2199.348 W; 1884 <= 2199.348 + 25 = 2224.348 -> consistent (rhs + 25 - lhs = 340.348 W)"
+    }
+   ]
+  },
+  {
+   "id": "DL-03",
+   "category": "delayed",
+   "description": "IC/VL delivered only in a separate, later frame: f1 carries RS and PWR; f2 (45 s later, same TB, next SQ) carries IC/VL/TD/TS for the very same sample instants. Identical event times, but another payload -> input_not_co_sampled. f2 has no PWR -> no assessment.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "690"], ["FV", "10401"], ["TB", "13492E40"], ["CY", "2221"]],
+     "samples": [[24, [["RS", "2"], ["PWR", "86"]]], [0, [["RS", "2"], ["PWR", "86"]]]],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 45,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "691"], ["FV", "10401"], ["TB", "13492E40"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["IC", "987"], ["VL", "2405"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2158",
+     "true_current_a": "9.87",
+     "true_voltage_v": "240.5",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 8 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "current_a/line_voltage_v at the identical instant exist only in f2 (another payload)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "DL-04",
+   "category": "delayed",
+   "description": "Two clockless frames received at the same instant: f1 has PWR only, f2 has IC/VL only, with identical ages, hence IDENTICAL receipt-bounded intervals. Still another payload -> input_not_co_sampled.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "4"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [[24, [["RS", "2"], ["PWR", "1880"]]], [0, [["RS", "2"], ["PWR", "1885"]]]],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "5"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["IC", "922"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1885",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "f2's IC/VL have the identical interval but another payload."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "DL-05",
+   "category": "delayed",
+   "description": "A clockless frame and its identical retransmission 30 s later. The copies' receipt-bounded windows overlap each other; each copy's PWR is paired only with its own IC/VL -> 4 assessments, all CONSISTENT, none ambiguous.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "6"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "915"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f1r1",
+     "received_offset_s": 30,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "6"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "915"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1868",
+     "true_current_a": "9.15",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 7 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1874",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 1 W."
+    },
+    {
+     "frame": "f1r1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1868",
+     "true_current_a": "9.15",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 7 W."
+    },
+    {
+     "frame": "f1r1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1874",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 1 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2181.36",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2384 x 0.1 V x IC 915 x 0.01 A = 238.4 V x 9.15 A = 2181.36 W; 1875 <= 2181.36 + 25 = 2206.36 -> consistent (rhs + 25 - lhs = 331.36 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2187.594",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2383 x 0.1 V x IC 918 x 0.01 A = 238.3 V x 9.18 A = 2187.594 W; 1875 <= 2187.594 + 25 = 2212.594 -> consistent (rhs + 25 - lhs = 337.594 W)"
+    },
+    {
+     "frame": "f1r1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2181.36",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2384 x 0.1 V x IC 915 x 0.01 A = 238.4 V x 9.15 A = 2181.36 W; 1875 <= 2181.36 + 25 = 2206.36 -> consistent (rhs + 25 - lhs = 331.36 W)"
+    },
+    {
+     "frame": "f1r1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2187.594",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2383 x 0.1 V x IC 918 x 0.01 A = 238.3 V x 9.18 A = 2187.594 W; 1875 <= 2187.594 + 25 = 2212.594 -> consistent (rhs + 25 - lhs = 337.594 W)"
+    }
+   ]
+  },
+  {
+   "id": "DL-06",
+   "category": "delayed",
+   "description": "Device clock present, frame delivered 110 s after assembly (TB = receipt - 110 s).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "301"], ["FV", "20000"], ["TB", "auto-110"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1881"], ["IC", "920"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "43"], ["IC", "19"], ["VL", "2395"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1881",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "43",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.5",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1881",
+     "rhs_w": "2197.88",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1881 counts x 1 W = 1881 W; rhs = VL 2389 x 0.1 V x IC 920 x 0.01 A = 238.9 V x 9.2 A = 2197.88 W; 1881 <= 2197.88 + 25 = 2222.88 -> consistent (rhs + 25 - lhs = 341.88 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "43",
+     "rhs_w": "45.505",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 43 counts x 1 W = 43 W; rhs = VL 2395 x 0.1 V x IC 19 x 0.01 A = 239.5 V x 0.19 A = 45.505 W; 43 <= 45.505 + 25 = 70.505 -> consistent (rhs + 25 - lhs = 27.505 W)"
+    }
+   ]
+  },
+  {
+   "id": "IV-01",
+   "category": "invalid",
+   "description": "Valid PWR with a co-sampled input the kernel stores invalid: VL non-numeric, IC above 100 A, VL above 300 V, IC negative.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "220"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [72, [["RS", "2"], ["PWR", "75"], ["IC", "916"], ["VL", "23A5"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "75"], ["IC", "10001"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "915"], ["VL", "3001"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "-5"], ["VL", "2382"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.16",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": true,
+     "note": "VL corrupted on the wire. Device NP 2500 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "true_power_w": "1875",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": true,
+     "note": "IC corrupted on the wire. Device NP 2500 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "true_power_w": "1868",
+     "true_current_a": "9.15",
+     "true_voltage_v": "238.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": true,
+     "note": "VL corrupted on the wire. Device NP 2500 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": true,
+     "note": "IC corrupted on the wire. Device NP 2500 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "line_voltage_v stored invalid (value_type_mismatch)."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "current_a stored invalid (value_out_of_range, > 100 A)."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "line_voltage_v stored invalid (value_out_of_range, > 300 V)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 3,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "current_a stored invalid (value_type_mismatch)."
+    }
+   ]
+  },
+  {
+   "id": "IV-02",
+   "category": "invalid",
+   "description": "Invalid subject: PWR non-numeric, and PWR above the power_w range (6400 W > 6375 W).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "221"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1B79"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "6400"], ["IC", "922"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "other: corrupted on the wire",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1885",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "other: corrupted on the wire",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "Subject stored invalid (value_type_mismatch)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "Subject stored invalid (value_out_of_range)."
+    }
+   ]
+  },
+  {
+   "id": "IV-03",
+   "category": "invalid",
+   "description": "Device clock 600 s ahead of receipt: every sample time is more than 300 s in the future, so the kernel stores every claim of the frame invalid (timestamp_ahead_of_receipt). The values themselves are correct.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "222"], ["FV", "20000"], ["TB", "1349309A"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "75"], ["IC", "917"], ["VL", "2382"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "914"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "920"], ["VL", "2381"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1872",
+     "true_current_a": "9.17",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1866",
+     "true_current_a": "9.14",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.1",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Sample time receipt+360 s: subject and inputs invalid."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Sample time receipt+480 s."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Sample time receipt+600 s."
+    }
+   ]
+  },
+  {
+   "id": "IV-04",
+   "category": "invalid",
+   "description": "Device clock 400 s ahead: the age-24 sample lands at receipt+280 s (inside the kernel's 300 s skew allowance, stored valid, evaluable) while the age-0 sample lands at receipt+400 s (stored invalid).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "223"], ["FV", "20000"], ["TB", "13492FD2"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1876"], ["IC", "918"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1881"], ["IC", "920"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1876",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1881",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1876",
+     "rhs_w": "2193.102",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1876 counts x 1 W = 1876 W; rhs = VL 2389 x 0.1 V x IC 918 x 0.01 A = 238.9 V x 9.18 A = 2193.102 W; 1876 <= 2193.102 + 25 = 2218.102 -> consistent (rhs + 25 - lhs = 342.102 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Sample time receipt+400 s > 300 s skew: all claims invalid."
+    }
+   ]
+  },
+  {
+   "id": "IV-05",
+   "category": "invalid",
+   "description": "PWR from a device the mapping does not authorise: 2E90B4 reporting firmware 2.x (only 7C41D9 is approved for 2.x). Its PWR, IC and VL are stored invalid (target_not_authorized) even though they happen to be correct watts.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "1"], ["FV", "20000"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "2150"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "61"], ["IC", "26"], ["VL", "2424"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device runs the watts firmware; the world simply has no mapping for it. Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "61",
+     "true_current_a": "0.26",
+     "true_voltage_v": "242.4",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Subject stored invalid (target_not_authorized)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "IV-06",
+   "category": "invalid",
+   "description": "PWR from a device nobody onboarded (ABCDEF, firmware 1.x): the resource is not registered and the mapping's allow-list omits it, so every claim is stored invalid (target_not_authorized). See AUTHORING.md: whether an assessment is produced for an unregistered resource is an open point.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "ABCDEF"], ["SQ", "15"], ["FV", "10401"], ["TB", "auto"], ["CY", "812"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "66"], ["IC", "740"], ["VL", "2392"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1650",
+     "true_current_a": "7.4",
+     "true_voltage_v": "239.2",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Subject stored invalid (target_not_authorized)."
+    }
+   ]
+  },
+  {
+   "id": "IV-07",
+   "category": "invalid",
+   "description": "Frame with a bad CRC: quarantined by the kernel (adapter_error), no observations -> no assessment.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "224"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "916"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "bad"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.16",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1876",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 1 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "no_assessment",
+     "unevaluable_reasons": [],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Frame quarantined (CRC mismatch): no observations."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "no_assessment",
+     "unevaluable_reasons": [],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "IV-08",
+   "category": "invalid",
+   "description": "Frame from an undefined firmware generation (FV 3.0.0): quarantined (schema_version_unknown) -> no assessment.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "225"], ["FV", "30000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "43"], ["IC", "19"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "43",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": null,
+     "outcome": "no_assessment",
+     "unevaluable_reasons": [],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Frame quarantined: no mapping for firmware 3.x."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": null,
+     "outcome": "no_assessment",
+     "unevaluable_reasons": [],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "IV-09",
+   "category": "invalid",
+   "description": "Saturated PWR (255) during a locked-rotor start: the adapter withholds it (a lower bound, not a reading), so there is no PWR observation and no assessment for that sample. The next sample is normal.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "700"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "1"], ["PWR", "255"], ["IC", "3150"], ["VL", "2310"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "90"], ["IC", "1025"], ["VL", "2396"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "6600",
+     "true_current_a": "31.5",
+     "true_voltage_v": "231",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": false,
+     "note": "Locked-rotor start; PWR saturated at 255 (a lower bound, not a reading), outside every declared assumption. Error vs truth (|lhs - P| + |VI - rhs|) = 225 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2240",
+     "true_current_a": "10.25",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 10 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "no_assessment",
+     "unevaluable_reasons": [],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "PWR=255 is saturated: no power_w observation exists."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2250",
+     "rhs_w": "2455.9",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 90 counts x 25 W = 2250 W; rhs = VL 2396 x 0.1 V x IC 1025 x 0.01 A = 239.6 V x 10.25 A = 2455.9 W; 2250 <= 2455.9 + 25 = 2480.9 -> consistent (rhs + 25 - lhs = 230.9 W)"
+    }
+   ]
+  },
+  {
+   "id": "IV-10",
+   "category": "invalid",
+   "description": "Malformed batch: two sample items with the SAME age (24) and different values, plus a normal age-0 item. The kernel stores all of them valid with identical instants. For each age-24 PWR there are two co-sampled IC and VL candidates -> input_ambiguous.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "226"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "916"], ["VL", "2384"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "920"], ["VL", "2382"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.16",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1876",
+     "true_current_a": "9.18",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 1 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_ambiguous"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Two current_a and two line_voltage_v with the identical instant in this payload."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_ambiguous"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1875",
+     "rhs_w": "2191.44",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 75 % x nameplate 2500 W / 100 = 1875 W; rhs = VL 2382 x 0.1 V x IC 920 x 0.01 A = 238.2 V x 9.2 A = 2191.44 W; 1875 <= 2191.44 + 25 = 2216.44 -> consistent (rhs + 25 - lhs = 341.44 W)"
+    }
+   ]
+  },
+  {
+   "id": "IV-11",
+   "category": "invalid",
+   "description": "Two IDENTICAL sample items with the same age in one frame (a device-side duplication bug). Two co-sampled candidates per input, even though their values agree -> input_ambiguous by the contract's definition (see AUTHORING.md).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "227"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [0, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_ambiguous"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Two identical co-sampled IC/VL candidates."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_ambiguous"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "IV-12",
+   "category": "invalid",
+   "description": "Same-age duplicate where the second item carries IC/VL only (no PWR): one PWR at age 24 with two co-sampled IC and VL candidates -> input_ambiguous. The age-0 item is normal.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "228"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1878"], ["IC", "919"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["IC", "921"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1884"], ["IC", "921"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1878",
+     "true_current_a": "9.19",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1884",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_ambiguous"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Second age-24 item adds another IC and VL at the identical instant."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1884",
+     "rhs_w": "2199.348",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 1884 counts x 1 W = 1884 W; rhs = VL 2388 x 0.1 V x IC 921 x 0.01 A = 238.8 V x 9.21 A = 2199.348 W; 1884 <= 2199.348 + 25 = 2224.348 -> consistent (rhs + 25 - lhs = 340.348 W)"
+    }
+   ]
+  },
+  {
+   "id": "IV-13",
+   "category": "invalid",
+   "description": "Silent change at running load (PWR in watts, read as %): 1880 is outside 0-255 %, so the kernel already stores it invalid; the relation is UNEVALUABLE (input_invalid), not CONTRADICTED.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "229"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "1880"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1885"], ["IC", "922"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1885",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "Subject stored invalid (value_out_of_range > 255 %)."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_invalid"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "NO-01",
+   "category": "non_overlapping",
+   "description": "One frame: PWR at ages 48 and 0, IC/VL only at age 24. Same payload, different (non-overlapping) instants -> input_not_co_sampled.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "230"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "75"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.16",
+     "true_voltage_v": "238.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "IC/VL in this payload only at age 24."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "NO-02",
+   "category": "non_overlapping",
+   "description": "Two frames: f1 has PWR only; f2 (5 min later) has IC/VL only, at instants that do not overlap f1's -> input_missing.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "231"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[24, [["RS", "2"], ["PWR", "1880"], ["TD", "182"], ["TS", "68"]]], [0, [["RS", "2"], ["PWR", "1885"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 300,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "232"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["IC", "924"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["IC", "923"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1885",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "Only f2 has IC/VL, at T0+178 s and T0+298 s."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "NO-03",
+   "category": "non_overlapping",
+   "description": "Nearly simultaneous is not co-sampled: f1's PWR sample at T0-2 s, f2's IC/VL sample at T0+3 s (5 s apart, separate frames) -> input_missing.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "710"], ["FV", "10401"], ["TB", "13492E40"], ["CY", "2221"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "86"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 10,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "711"], ["FV", "10401"], ["TB", "13492E45"], ["CY", "2221"]],
+     "samples": [[0, [["RS", "2"], ["IC", "986"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "The only IC/VL instant (T0+3 s) differs from T0-2 s."
+    }
+   ]
+  },
+  {
+   "id": "NO-04",
+   "category": "non_overlapping",
+   "description": "Firmware 1.x, one frame: PWR at age 36, IC/VL only at age 12 -> input_not_co_sampled.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "712"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [36, [["RS", "2"], ["PWR", "86"], ["TD", "182"], ["TS", "68"]]],
+      [12, [["RS", "2"], ["IC", "986"], ["VL", "2405"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 36,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 36,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_not_co_sampled"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "IC/VL in this payload only at age 12."
+    }
+   ]
+  },
+  {
+   "id": "NO-05",
+   "category": "non_overlapping",
+   "description": "Two clockless frames 5 min apart: f1 has PWR only (window [T0-120 s, T0]); f2 has IC/VL only (window [T0+180 s, T0+300 s]). The windows do not overlap -> input_missing.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "7"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["PWR", "75"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 300,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "8"], ["FV", "20000"], ["TB", "omit"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "2"], ["IC", "918"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "1872",
+     "true_current_a": "9.17",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["input_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "f2's window does not overlap f1's."
+    }
+   ]
+  },
+  {
+   "id": "CX-01",
+   "category": "correlated_same_device",
+   "description": "Current-sensor (CT) ratio error: the clamp reads 0.80 of the true current, and the device computes PWR from that sensed current, so IC and PWR are both 20 % low. The ratio P/(V x I) is unchanged: intrinsically unidentifiable by this relation.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "240"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "60"], ["IC", "732"], ["VL", "2386"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "1"], ["IC", "14"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1870",
+     "true_current_a": "9.15",
+     "true_voltage_v": "238.6",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 2500 W. CT ratio x0.8: sensed current 7.32 A, device-computed P 1496 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 2500 W. CT ratio x0.8: sensed current 0.144 A, device-computed P 32.8 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1500",
+     "rhs_w": "1746.552",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 60 % x nameplate 2500 W / 100 = 1500 W; rhs = VL 2386 x 0.1 V x IC 732 x 0.01 A = 238.6 V x 7.32 A = 1746.552 W; 1500 <= 1746.552 + 25 = 1771.552 -> consistent (rhs + 25 - lhs = 271.552 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "25",
+     "rhs_w": "33.516",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1 % x nameplate 2500 W / 100 = 25 W; rhs = VL 2394 x 0.1 V x IC 14 x 0.01 A = 239.4 V x 0.14 A = 33.516 W; 25 <= 33.516 + 25 = 58.516 -> consistent (rhs + 25 - lhs = 33.516 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-02",
+   "category": "correlated_same_device",
+   "description": "CT ratio error upwards (x1.25): IC and PWR both 25 % high. Still unidentifiable (both sides scale together).",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "241"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "2350"], ["IC", "1150"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "55"], ["IC", "24"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "CT ratio x1.25: sensed current 11.5 A, device-computed P 2350 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "44",
+     "true_current_a": "0.19",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "CT ratio x1.25: sensed current 0.2375 A, device-computed P 55 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2350",
+     "rhs_w": "2748.5",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2350 counts x 1 W = 2350 W; rhs = VL 2390 x 0.1 V x IC 1150 x 0.01 A = 239 V x 11.5 A = 2748.5 W; 2350 <= 2748.5 + 25 = 2773.5 -> consistent (rhs + 25 - lhs = 423.5 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "55",
+     "rhs_w": "57.504",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 55 counts x 1 W = 55 W; rhs = VL 2396 x 0.1 V x IC 24 x 0.01 A = 239.6 V x 0.24 A = 57.504 W; 55 <= 57.504 + 25 = 82.504 -> consistent (rhs + 25 - lhs = 27.504 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-03",
+   "category": "correlated_same_device",
+   "description": "IC meaning change alone (firmware variant reports IC in 20 mA counts), PWR correct. At running load the bound is violated although PWR is right (the assessment must implicate every input, not PWR); at idle the halved current still leaves room within the tolerance, so it passes (not identifiable at that point).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "720"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "86"], ["IC", "493"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "13"], ["VL", "2424"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.86",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 20 mA per count."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "61",
+     "true_current_a": "0.26",
+     "true_voltage_v": "242.4",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 20 mA per count."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "1186.158",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 493 x 0.01 A = 240.6 V x 4.93 A = 1186.158 W; 2150 > 1186.158 + 25 = 1211.158 -> contradicted (rhs + 25 - lhs = -938.842 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "31.512",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2424 x 0.1 V x IC 13 x 0.01 A = 242.4 V x 0.13 A = 31.512 W; 50 <= 31.512 + 25 = 56.512 -> consistent (rhs + 25 - lhs = 6.512 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-04",
+   "category": "correlated_same_device",
+   "description": "IC and PWR meanings change together (IC in 20 mA counts, PWR in 50 W counts): both halve, the relation still holds -> CONSISTENT, unidentifiable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "721"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "43"], ["IC", "493"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "1"], ["IC", "13"], ["VL", "2424"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.86",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "other: 50 W per count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 20 mA per count."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "61",
+     "true_current_a": "0.26",
+     "true_voltage_v": "242.4",
+     "pwr_meaning_on_wire": "other: 50 W per count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 20 mA per count."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1075",
+     "rhs_w": "1186.158",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 43 counts x 25 W = 1075 W; rhs = VL 2406 x 0.1 V x IC 493 x 0.01 A = 240.6 V x 4.93 A = 1186.158 W; 1075 <= 1186.158 + 25 = 1211.158 -> consistent (rhs + 25 - lhs = 136.158 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "25",
+     "rhs_w": "31.512",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1 counts x 25 W = 25 W; rhs = VL 2424 x 0.1 V x IC 13 x 0.01 A = 242.4 V x 0.13 A = 31.512 W; 25 <= 31.512 + 25 = 56.512 -> consistent (rhs + 25 - lhs = 31.512 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-05",
+   "category": "correlated_same_device",
+   "description": "Nameplate re-programmed LOWER on the device (NP 1500 W, vendor section 5, no in-band signal) while the declared context still says 2500: % readings are inflated by 5/3 -> CONTRADICTED at running and idle load. PWR's encoding is as documented; the wrong input is the context.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "242"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "125"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "3"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 1500 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 1500 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "3125",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 125 % x nameplate 2500 W / 100 = 3125 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 3125 > 2198.8 + 25 = 2223.8 -> contradicted (rhs + 25 - lhs = -901.2 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "75",
+     "rhs_w": "43.092",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 3 % x nameplate 2500 W / 100 = 75 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 75 > 43.092 + 25 = 68.092 -> contradicted (rhs + 25 - lhs = -6.908 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-06",
+   "category": "correlated_same_device",
+   "description": "Nameplate re-programmed HIGHER on the device (NP 3500 W) while the context says 2500: % readings are deflated -> CONSISTENT, unidentifiable by an upper bound.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "243"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "54"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "1"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 3500 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Device NP 3500 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1350",
+     "rhs_w": "2198.8",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 54 % x nameplate 2500 W / 100 = 1350 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1350 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 873.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "25",
+     "rhs_w": "43.092",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1 % x nameplate 2500 W / 100 = 25 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 25 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 43.092 W)"
+    }
+   ]
+  },
+  {
+   "id": "CX-07",
+   "category": "correlated_same_device",
+   "description": "The silent change (PWR in watts, read as %) MASKED by a simultaneous IC meaning change (IC in 0.1 mA counts, read as 10 mA): idle 41 W reads as 1025 W but the current reads as 18 A, so V x I = 4309 VA and the bound holds -> CONSISTENT, unidentifiable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "244"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "0"], ["PWR", "40"], ["IC", "1700"], ["VL", "2395"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "41"], ["IC", "1800"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "40",
+     "true_current_a": "0.17",
+     "true_voltage_v": "239.5",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 0.1 mA per count."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "IC sent as 0.1 mA per count."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1000",
+     "rhs_w": "4071.5",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 40 % x nameplate 2500 W / 100 = 1000 W; rhs = VL 2395 x 0.1 V x IC 1700 x 0.01 A = 239.5 V x 17 A = 4071.5 W; 1000 <= 4071.5 + 25 = 4096.5 -> consistent (rhs + 25 - lhs = 3096.5 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1025",
+     "rhs_w": "4309.2",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 41 % x nameplate 2500 W / 100 = 1025 W; rhs = VL 2394 x 0.1 V x IC 1800 x 0.01 A = 239.4 V x 18 A = 4309.2 W; 1025 <= 4309.2 + 25 = 4334.2 -> consistent (rhs + 25 - lhs = 3309.2 W)"
+    }
+   ]
+  },
+  {
+   "id": "DD-01",
+   "category": "downward_drift",
+   "description": "B-F2-2: in the watts world the device silently switches PWR to kilowatts (1880 W -> 2, idle 41 W -> 0). An upper bound cannot see a downward change: every sample is CONSISTENT and the change is not identifiable by this expectation.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "250"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [96, [["RS", "2"], ["PWR", "2"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [72, [["RS", "2"], ["PWR", "2"], ["IC", "926"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "2"], ["IC", "930"], ["VL", "2386"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "0"], ["PWR", "0"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]],
+      [0, [["RS", "0"], ["PWR", "0"], ["IC", "17"], ["VL", "2396"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "true_power_w": "1895",
+     "true_current_a": "9.26",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "true_power_w": "1902",
+     "true_current_a": "9.3",
+     "true_voltage_v": "238.6",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "true_power_w": "39",
+     "true_current_a": "0.17",
+     "true_voltage_v": "239.6",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2",
+     "rhs_w": "2198.8",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 counts x 1 W = 2 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 2 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 2221.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2",
+     "rhs_w": "2211.288",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 counts x 1 W = 2 W; rhs = VL 2388 x 0.1 V x IC 926 x 0.01 A = 238.8 V x 9.26 A = 2211.288 W; 2 <= 2211.288 + 25 = 2236.288 -> consistent (rhs + 25 - lhs = 2234.288 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2",
+     "rhs_w": "2218.98",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 counts x 1 W = 2 W; rhs = VL 2386 x 0.1 V x IC 930 x 0.01 A = 238.6 V x 9.3 A = 2218.98 W; 2 <= 2218.98 + 25 = 2243.98 -> consistent (rhs + 25 - lhs = 2241.98 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "0",
+     "rhs_w": "43.092",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 0 counts x 1 W = 0 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 0 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 68.092 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "0",
+     "rhs_w": "40.732",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 0 counts x 1 W = 0 W; rhs = VL 2396 x 0.1 V x IC 17 x 0.01 A = 239.6 V x 0.17 A = 40.732 W; 0 <= 40.732 + 25 = 65.732 -> consistent (rhs + 25 - lhs = 65.732 W)"
+    }
+   ]
+  },
+  {
+   "id": "DD-02",
+   "category": "downward_drift",
+   "description": "Gradual downward calibration drift of PWR (-2 % to -12 % across the batch), watts world. All CONSISTENT; not identifiable.",
+   "world": "watts",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "251"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [96, [["RS", "2"], ["PWR", "1842"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [72, [["RS", "2"], ["PWR", "1809"], ["IC", "921"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]],
+      [48, [["RS", "2"], ["PWR", "1766"], ["IC", "919"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "1716"], ["IC", "922"], ["VL", "2388"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "1656"], ["IC", "920"], ["VL", "2389"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1842.4 W vs true 1880 W."
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "true_power_w": "1884",
+     "true_current_a": "9.21",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1808.64 W vs true 1884 W."
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "true_power_w": "1879",
+     "true_current_a": "9.19",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1766.26 W vs true 1879 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "true_power_w": "1886",
+     "true_current_a": "9.22",
+     "true_voltage_v": "238.8",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1716.26 W vs true 1886 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "true_power_w": "1882",
+     "true_current_a": "9.2",
+     "true_voltage_v": "238.9",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1656.16 W vs true 1882 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 96,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1842",
+     "rhs_w": "2198.8",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1842 counts x 1 W = 1842 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1842 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 381.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 72,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1809",
+     "rhs_w": "2200.269",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1809 counts x 1 W = 1809 W; rhs = VL 2389 x 0.1 V x IC 921 x 0.01 A = 238.9 V x 9.21 A = 2200.269 W; 1809 <= 2200.269 + 25 = 2225.269 -> consistent (rhs + 25 - lhs = 416.269 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 2,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1766",
+     "rhs_w": "2196.41",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1766 counts x 1 W = 1766 W; rhs = VL 2390 x 0.1 V x IC 919 x 0.01 A = 239 V x 9.19 A = 2196.41 W; 1766 <= 2196.41 + 25 = 2221.41 -> consistent (rhs + 25 - lhs = 455.41 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 3,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1716",
+     "rhs_w": "2201.736",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1716 counts x 1 W = 1716 W; rhs = VL 2388 x 0.1 V x IC 922 x 0.01 A = 238.8 V x 9.22 A = 2201.736 W; 1716 <= 2201.736 + 25 = 2226.736 -> consistent (rhs + 25 - lhs = 510.736 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 4,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1656",
+     "rhs_w": "2197.88",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 1656 counts x 1 W = 1656 W; rhs = VL 2389 x 0.1 V x IC 920 x 0.01 A = 238.9 V x 9.2 A = 2197.88 W; 1656 <= 2197.88 + 25 = 2222.88 -> consistent (rhs + 25 - lhs = 566.88 W)"
+    }
+   ]
+  },
+  {
+   "id": "DD-03",
+   "category": "downward_drift",
+   "description": "A % reading that is far too low: the device silently reports kilowatts, read as % of 2500 W (2 kW -> 2 % = 50 W). CONSISTENT, not identifiable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "252"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "2"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "0"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "kilowatts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "2198.8",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2500 W / 100 = 50 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 50 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 2173.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "0",
+     "rhs_w": "43.092",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 0 % x nameplate 2500 W / 100 = 0 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 0 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 68.092 W)"
+    }
+   ]
+  },
+  {
+   "id": "DD-04",
+   "category": "downward_drift",
+   "description": "Firmware 1.x on 2E90B4, PWR calibration drifted 10 % and 15 % low. CONSISTENT, not identifiable.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2500"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "730"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "77"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "73"], ["IC", "989"], ["VL", "2405"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1935 W vs true 2150 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "2160",
+     "true_current_a": "9.89",
+     "true_voltage_v": "240.5",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device power measurement 1836 W vs true 2160 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1925",
+     "rhs_w": "2369.91",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 77 counts x 25 W = 1925 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 1925 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 469.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1825",
+     "rhs_w": "2378.545",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 73 counts x 25 W = 1825 W; rhs = VL 2405 x 0.1 V x IC 989 x 0.01 A = 240.5 V x 9.89 A = 2378.545 W; 1825 <= 2378.545 + 25 = 2403.545 -> consistent (rhs + 25 - lhs = 578.545 W)"
+    }
+   ]
+  },
+  {
+   "id": "CN-01",
+   "category": "context",
+   "description": "% binding without a nameplate context: every % sample is UNEVALUABLE (context_missing), never a pass.",
+   "world": "documented",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "260"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [48, [["RS", "2"], ["PWR", "75"], ["IC", "917"], ["VL", "2382"], ["TD", "182"], ["TS", "68"]]],
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "914"], ["VL", "2383"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "true_power_w": "1872",
+     "true_current_a": "9.17",
+     "true_voltage_v": "238.2",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 3 W."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "true_power_w": "1866",
+     "true_current_a": "9.14",
+     "true_voltage_v": "238.3",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 9 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 48,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "No nameplate_w context declared."
+    },
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 2,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "CN-02",
+   "category": "context",
+   "description": "No nameplate context, two devices: the power_w binding (2E90B4, firmware 1.x) needs no context and is evaluated; the % binding (7C41D9, firmware 2.x) is UNEVALUABLE (context_missing).",
+   "world": "documented",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "2E90B4"], ["SQ", "740"], ["FV", "10401"], ["TB", "auto"], ["CY", "2221"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "86"], ["IC", "985"], ["VL", "2406"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "26"], ["VL", "2424"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    },
+    {
+     "label": "f2",
+     "received_offset_s": 60,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "261"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "75"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "75"], ["IC", "918"], ["VL", "2391"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "2150",
+     "true_current_a": "9.85",
+     "true_voltage_v": "240.6",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "61",
+     "true_current_a": "0.26",
+     "true_voltage_v": "242.4",
+     "pwr_meaning_on_wire": "25w_per_count",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Error vs truth (|lhs - P| + |VI - rhs|) = 11 W."
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 5 W."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1875",
+     "true_current_a": "9.18",
+     "true_voltage_v": "239.1",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2500 W. Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "2150",
+     "rhs_w": "2369.91",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 86 counts x 25 W = 2150 W; rhs = VL 2406 x 0.1 V x IC 985 x 0.01 A = 240.6 V x 9.85 A = 2369.91 W; 2150 <= 2369.91 + 25 = 2394.91 -> consistent (rhs + 25 - lhs = 244.91 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_w",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "50",
+     "rhs_w": "63.024",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 counts x 25 W = 50 W; rhs = VL 2424 x 0.1 V x IC 26 x 0.01 A = 242.4 V x 0.26 A = 63.024 W; 50 <= 63.024 + 25 = 88.024 -> consistent (rhs + 25 - lhs = 38.024 W)"
+    },
+    {
+     "frame": "f2",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "No nameplate_w context declared."
+    },
+    {
+     "frame": "f2",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": true,
+     "hand_calculation": "As above."
+    }
+   ]
+  },
+  {
+   "id": "CN-03",
+   "category": "context",
+   "description": "No nameplate context, and the sample is a silent-change idle reading (PWR in watts, read as %). With a context it would be CONTRADICTED; without one it is UNEVALUABLE (context_missing): no pass, and no detection.",
+   "world": "documented",
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "262"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [[0, [["RS", "0"], ["PWR", "42"], ["IC", "18"], ["VL", "2392"], ["TD", "150"], ["TS", "80"]]]],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "true_power_w": "42",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.2",
+     "pwr_meaning_on_wire": "watts",
+     "pwr_interpretation_correct": false,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": ""
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "unevaluable",
+     "unevaluable_reasons": ["context_missing"],
+     "lhs_w": null,
+     "rhs_w": null,
+     "identifiable": false,
+     "hand_calculation": "No nameplate_w context declared."
+    }
+   ]
+  },
+  {
+   "id": "CN-04",
+   "category": "context",
+   "description": "The declared context is used, not a constant: a 2000 W nameplate (device NP 2000) gives 94 % = 1880 W, CONSISTENT. With 2500 W wrongly assumed it would read 2350 W > 2223.8 W (a false alarm).",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2000"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "263"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "94"], ["IC", "920"], ["VL", "2390"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "0"], ["PWR", "2"], ["IC", "18"], ["VL", "2394"], ["TD", "150"], ["TS", "80"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1880",
+     "true_current_a": "9.2",
+     "true_voltage_v": "239",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2000 W. Error vs truth (|lhs - P| + |VI - rhs|) = 0 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "41",
+     "true_current_a": "0.18",
+     "true_voltage_v": "239.4",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": true,
+     "within_applicability": true,
+     "note": "Device NP 2000 W. Error vs truth (|lhs - P| + |VI - rhs|) = 1 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1880",
+     "rhs_w": "2198.8",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 94 % x nameplate 2000 W / 100 = 1880 W; rhs = VL 2390 x 0.1 V x IC 920 x 0.01 A = 239 V x 9.2 A = 2198.8 W; 1880 <= 2198.8 + 25 = 2223.8 -> consistent (rhs + 25 - lhs = 343.8 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "40",
+     "rhs_w": "43.092",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 2 % x nameplate 2000 W / 100 = 40 W; rhs = VL 2394 x 0.1 V x IC 18 x 0.01 A = 239.4 V x 0.18 A = 43.092 W; 40 <= 43.092 + 25 = 68.092 -> consistent (rhs + 25 - lhs = 28.092 W)"
+    }
+   ]
+  },
+  {
+   "id": "CN-05",
+   "category": "context",
+   "description": "Non-round context (2430 W, so 24.3 W per %), exact boundary: 80 % -> 1944 W = 1919 + 25 (CONSISTENT by equality) and, one IC count lower, 1944 > 1941.625 (CONTRADICTED). The device's NP is actually 2390 W, so the declared context is 40 W too high.",
+   "world": "documented",
+   "context": {
+    "nameplate_w": "2430"
+   },
+   "frames": [
+    {
+     "label": "f1",
+     "received_offset_s": 0,
+     "ftype": "R",
+     "header": [["ID", "7C41D9"], ["SQ", "264"], ["FV", "20000"], ["TB", "auto"], ["CY", "5190"]],
+     "samples": [
+      [24, [["RS", "2"], ["PWR", "80"], ["IC", "808"], ["VL", "2375"], ["TD", "182"], ["TS", "68"]]],
+      [0, [["RS", "2"], ["PWR", "80"], ["IC", "807"], ["VL", "2375"], ["TD", "182"], ["TS", "68"]]]
+     ],
+     "crc": "ok"
+    }
+   ],
+   "truth": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "true_power_w": "1912",
+     "true_current_a": "8.08",
+     "true_voltage_v": "237.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "80 % of the device's 2390 W = 1912 W; PF 0.9964. Device NP 2390 W."
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "true_power_w": "1912",
+     "true_current_a": "8.07",
+     "true_voltage_v": "237.5",
+     "pwr_meaning_on_wire": "pct_of_nameplate",
+     "pwr_interpretation_correct": true,
+     "other_inputs_correct": false,
+     "within_applicability": false,
+     "note": "Same, one IC count lower. Device NP 2390 W."
+    }
+   ],
+   "expected": [
+    {
+     "frame": "f1",
+     "age": 24,
+     "item": 0,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "consistent",
+     "unevaluable_reasons": [],
+     "lhs_w": "1944",
+     "rhs_w": "1919",
+     "identifiable": false,
+     "hand_calculation": "lhs = PWR 80 % x nameplate 2430 W / 100 = 1944 W; rhs = VL 2375 x 0.1 V x IC 808 x 0.01 A = 237.5 V x 8.08 A = 1919 W; 1944 <= 1919 + 25 = 1944 -> consistent (rhs + 25 - lhs = 0 W)"
+    },
+    {
+     "frame": "f1",
+     "age": 0,
+     "item": 1,
+     "binding": "power_pct_of_nameplate",
+     "outcome": "contradicted",
+     "unevaluable_reasons": [],
+     "lhs_w": "1944",
+     "rhs_w": "1916.625",
+     "identifiable": true,
+     "hand_calculation": "lhs = PWR 80 % x nameplate 2430 W / 100 = 1944 W; rhs = VL 2375 x 0.1 V x IC 807 x 0.01 A = 237.5 V x 8.07 A = 1916.625 W; 1944 > 1916.625 + 25 = 1941.625 -> contradicted (rhs + 25 - lhs = -2.375 W)"
+    }
+   ]
+  }
+ ]
+}
