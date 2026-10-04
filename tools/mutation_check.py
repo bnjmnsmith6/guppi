@@ -646,6 +646,13 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ('G35 eligibility: an unevaluable reason may name nothing the expectation declares', G + "core.py",
      '    if any(name not in declared and name not in {c.name for c in x.context} for name, _, _ in a.unevaluable):',
      '    if False:'),
+    ('G36 eligibility: a malformed record about the resource denies every one of its properties (isolation by property dropped)',
+     G + "core.py", '    return p in props or (entry is not None and p in entry.reads)', '    return True'),
+    ('G37 eligibility: a malformed record about the resource is ignored', G + "core.py",
+     '    return p in props or (entry is not None and p in entry.reads)', '    return False'),
+    ('G38 eligibility: an assessment that gives a supporting observation another ordinal is not rejected', G + "core.py",
+     '                                defect = ("it gives a supporting observation another ordinal than the evidence (the evidence must be "',
+     '                                pass; ("it gives a supporting observation another ordinal than the evidence (the evidence must be "'),
 ]
 
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.

@@ -162,7 +162,8 @@ def test_B_F2_5_G2_adding_corroboration_never_removes_a_denial(documented):
 def test_B_F2_5_G2_the_gate_names_no_corroboration_field():
     """It never names ``corroborates``, a Standing, an independence claim, ``can_corroborate`` or ``assessment_id`` (whose
     record includes ``corroborates``), not even as a string for ``getattr``; and it reads ``uncertainties`` only on the
-    supporting observations (``b``) and on the projection, never on an assessment."""
+    supporting observations (``b``), on the projection, and on an observation reference whose fields are type-checked
+    (``obs``, in ``_ref_malformed``): the kernel's stored codes, never an assessment's."""
     forbidden = {"corroborates", "can_corroborate", "CORROBORATED", "Standing", "standing", "Independence", "independence",
                  "assessment_id"}
     for path in sorted(SRC.glob("*.py")):
@@ -174,7 +175,7 @@ def test_B_F2_5_G2_the_gate_names_no_corroboration_field():
         assert all(isinstance(c, ast.Constant) and c.value in ("resource_id",) for n in dynamic for c in n.args[1:2]), path.name
         reads = {n.value.id if isinstance(n.value, ast.Name) else type(n.value).__name__
                  for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "uncertainties"}
-        assert reads <= {"b", "projection"}, (path.name, reads)
+        assert reads <= {"b", "obs", "projection"}, (path.name, reads)
 
 
 # ------------------------------------------------------------------ no feedback: gating changes nothing

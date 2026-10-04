@@ -23,9 +23,9 @@ Currency.  An assessment bears on the answer if it is about the projection's res
     entry), made at the projection's knowledge horizon (``upto_seq``), and internally valid (well formed; its inputs one
     co-sampled set in the declared units; its numbers follow from its inputs and the declaration; it was not evaluated before
     its evidence arrived; it describes each supporting observation as the evidence does).  Otherwise it is rejected with a
-    typed finding, which denies: evidence from different states of knowledge is never combined.  The evaluation time is carried
-    by the assessment but neither compared nor part of the decision: at a fixed horizon it does not change an assessment's
-    content.  Two different accepted assessments of one entry for one subject: ambiguous (and still a contradiction if one is).
+    typed finding, which denies: evidence from different states of knowledge is never combined.  The evaluation time is only
+    checked against the receipt of the assessment's inputs (internal validity); it is not compared with the projection's
+    instant and is not part of the reference, since at a fixed horizon it does not change an assessment's content.  Two different accepted assessments of one entry for one subject: ambiguous (and still a contradiction if one is).
 Relevance (contradictions).  An accepted CONTRADICTED assessment denies an answer when it implicates an observation of the same
     resource and property, from the same source, that is not established to be later than the supporting observation.  A
     contradiction implicates every input and every assumption, and cannot tell a changed meaning from a faulty sensor; so
@@ -35,7 +35,9 @@ Requirements.  For each of the plan's requirements on the answer's (resource, pr
     covered by an accepted assessment of one of its ``any_of`` expectations (else ``required_assessment_missing``), and no
     accepted assessment of them that covers it may be UNEVALUABLE (else ``required_assessment_unevaluable``).  A missing, stale,
     invalid, ambiguous or UNEVALUABLE assessment is never a pass.
-Isolation.  Assessments about other resources, or that do not read the property, never bear on the answer.
+Isolation.  Assessments about other resources, or that do not read the property, never bear on the answer.  A malformed record
+    about the resource is set aside only when both its observation references and the plan entry it names show that it does
+    not read the property; otherwise it is ``assessment_invalid``.
 """
 from __future__ import annotations
 
@@ -95,22 +97,59 @@ def assessment_ref(a: Assessment) -> dict:
     return {"id": hashlib.sha256(canon_json(ref)).hexdigest(), **ref}
 
 
+def _int(x: object) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _instant(x: object) -> bool:
+    return isinstance(x, datetime) and x.utcoffset() is not None
+
+
+def _ref_malformed(obs: object) -> bool:
+    """Whether an observation reference is not well formed (wrong types, or a time with no defined instant).  Its stored
+    kernel codes (``reasons``, ``uncertainties``) are only type-checked here."""
+    return not (isinstance(obs, InputRef)
+                and all(_int(x) for x in (obs.obs_id, obs.ordinal, obs.raw_seq, obs.interpretation_seq, obs.mapping_id))
+                and (obs.mapping_revision is None or _int(obs.mapping_revision)) and isinstance(obs.interpretation_verified, bool)
+                and all(isinstance(x, str) for x in (obs.name, obs.payload_sha256, obs.source_id, obs.resource_id, obs.property,
+                                                     obs.time_basis, obs.quality))
+                and all(x is None or isinstance(x, str) for x in (obs.adapter_sha256, obs.unit, obs.reported_unit, obs.observed_at_raw))
+                and _instant(obs.received_at) and all(x is None or _instant(x) for x in (obs.observed_at, obs.observed_earliest, obs.observed_latest))
+                and all(isinstance(t, tuple) and all(isinstance(c, str) for c in t) for t in (obs.reasons, obs.uncertainties)))
+
+
 def _malformed(a: object) -> str | None:
-    """Why this is not even a well-formed assessment record (None if it is)."""
-    if not isinstance(a, Assessment) or not isinstance(a.outcome, Outcome) or not all(
+    """Why this is not even a well-formed assessment record (None if it is).  Every field the gate reads is type-checked, so a
+    malformed record is a typed finding, never an exception."""
+    if not isinstance(a, Assessment) or not isinstance(a.outcome, Outcome) or not _int(a.expectation_version) or not all(
             isinstance(x, str) for x in (a.expectation_id, a.expectation_digest, a.resource_id, a.unit)):
         return "not a well-formed assessment"
-    if not isinstance(a.subject, InputRef) or not isinstance(a.inputs, tuple) or not all(isinstance(i, InputRef) for i in a.inputs):
-        return "its subject and inputs are not observation references"
+    if _ref_malformed(a.subject) or not isinstance(a.inputs, tuple) or any(_ref_malformed(i) for i in a.inputs):
+        return "its subject and inputs are not well-formed observation references"
     if not isinstance(a.context, tuple) or not all(isinstance(c, tuple) and len(c) == 2 and isinstance(c[0], str) and isinstance(c[1], ContextValue)
-                                                   for c in a.context):
+                                                   and isinstance(c[1].unit, str) and isinstance(c[1].provenance, str) for c in a.context):
         return "its context is not (name, ContextValue) pairs"
     if not isinstance(a.unevaluable, tuple) or not all(isinstance(u, tuple) and len(u) == 3 and isinstance(u[0], str) and isinstance(u[1], Why) and u[1] in UNEVALUABLE_REASONS
                                                        and isinstance(u[2], str) for u in a.unevaluable):
         return "its unevaluable reasons are not (name, declared reason, detail) triples"
-    if isinstance(a.upto_seq, bool) or not isinstance(a.upto_seq, int) or not isinstance(a.evaluated_at, datetime):
+    if not _int(a.upto_seq) or not _instant(a.evaluated_at):
         return "its horizon or evaluation time is not well formed"
+    try:
+        assessment_ref(a)
+    except (TypeError, ValueError, ArithmeticError) as exc:
+        return f"its record cannot be read ({type(exc).__name__})"
     return None
+
+
+def _may_read(a: object, p: str, plan: AssessmentPlan) -> bool:
+    """Whether a malformed record about the answer's resource might read property ``p``: it is set aside only when its own
+    observation references and the plan entry it names both say that it does not."""
+    try:
+        props = {i.property for i in (a.subject, *a.inputs)}
+        entry = plan.entry(a.expectation_id, a.resource_id)
+    except (TypeError, AttributeError):
+        return True
+    return p in props or (entry is not None and p in entry.reads)
 
 
 # --------------------------------------------------------------------------- what the plan's context implies
@@ -218,11 +257,13 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
            plan: AssessmentPlan) -> Eligibility:
     """Pure.  ``evidence`` maps obs_id to the ``InputRef`` of each of the projection's observations, as read by
     ``guppi.expectations.evidence.observations`` at the projection's horizon (it supplies the identities, with their
-    ordinals, that assessments use).  A missing or foreign ref is a caller error (ValueError), never a permission.
+    ordinals, that assessments use).  A supporting observation with no ref, or a ref for another observation handle, another
+    target or a later horizon, is a caller error (ValueError).
 
-    It checks every assessment it is handed (see "Currency"), but it trusts its caller for two things it cannot see: that no
-    assessment was left out (omitting a CONTRADICTED one removes its denial), and the values of inputs that are not
-    supporting observations.  ``gate`` and ``gate_all`` evaluate the plan themselves and need no such trust."""
+    It checks every assessment it is handed (see "Currency").  It takes as given what it cannot check: that ``projection`` and
+    ``evidence`` are the kernel's reads at that horizon (a doctored projection or evidence ref is not detected), that no
+    assessment was left out (omitting a CONTRADICTED one removes its denial), and the values of inputs that are not supporting
+    observations.  ``gate`` and ``gate_all`` read and evaluate everything themselves and need no such trust."""
     r, p = projection.resource_id, projection.property
     basis: list[InputRef] = []
     for obs_id in projection.supporting:
@@ -253,7 +294,7 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
     for a in assessments:                                                # currency
         malformed = _malformed(a)
         if malformed is not None:
-            if getattr(a, "resource_id", None) == r:                     # it might bear on this answer: never ignore it
+            if getattr(a, "resource_id", None) == r and _may_read(a, p, plan):    # it might bear on this answer: never ignore it
                 rid = hashlib.sha256(repr(a).encode()).hexdigest()
                 findings.append(Finding(Denial.ASSESSMENT_INVALID, assessment=rid, detail=malformed))
                 used[rid] = {"id": rid, "malformed": malformed}
@@ -282,8 +323,8 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
                         b = basis_keys.get(_key(i))
                         if b is None:
                             if any(i.obs_id == x.obs_id and _without_ordinal(_key(i)) == _without_ordinal(_key(x)) for x in basis):
-                                raise ValueError("an assessment and the evidence disagree on the ordinal of one observation (read the "
-                                                 "evidence with guppi.expectations.evidence.observations at the projection's horizon)")
+                                defect = ("it gives a supporting observation another ordinal than the evidence (the evidence must be "
+                                          "read with guppi.expectations.evidence.observations at the projection's horizon)")
                         elif evidence_record(i) != evidence_record(b):
                             defect = "it describes a supporting observation differently than the evidence at the horizon"
                 if defect is not None:

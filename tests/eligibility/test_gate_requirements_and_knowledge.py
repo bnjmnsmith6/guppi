@@ -9,7 +9,7 @@ has neither gap.)
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from fractions import Fraction
 
 import pytest
@@ -185,7 +185,8 @@ def test_B_F2_5_assessments_of_another_declaration_or_context_are_rejected(docum
 
 def test_B_F2_5_an_assessment_whose_record_does_not_follow_from_its_inputs_is_invalid(documented):
     """Forgeries of the contradicted frame-32 assessment, each handed to ``decide`` instead of the real one: never accepted,
-    never an exception, always a typed ``assessment_invalid``.  The last one is consistent in every other respect."""
+    never an exception, always a typed ``assessment_invalid`` (malformed records included).  The last one is consistent in
+    every respect but the declared alignment."""
     k = documented[0].kernel
     projection, evidence, current = inputs(k, E.D1, B.VOLTAGE, now=B.received(32))
     (a,) = [a for a in covering(current, evidence, projection) if a.outcome is Outcome.CONTRADICTED]
@@ -219,6 +220,14 @@ def test_B_F2_5_an_assessment_whose_record_does_not_follow_from_its_inputs_is_in
                                                         unevaluable=(("I", "input_missing", "a string, not a reason"),)),
         "digest that is not a digest": replace(a, expectation_digest=None),
         "context that is not a ContextValue": replace(a, context=(("nameplate_w", 2500),)),
+        "evaluation time with no defined instant": replace(a, evaluated_at=datetime(2030, 1, 1)),
+        "version that is not an integer": replace(a, expectation_version=Fraction(a.expectation_version)),
+        "input received at no time": replace(a, inputs=swap(c, replace(c, received_at=None))),
+        "input named by a list": replace(a, inputs=swap(c, replace(c, name=["I"]))),
+        "subject observed at no defined instant": replace(a, subject=replace(v, observed_at=v.observed_at.replace(tzinfo=None)),
+                                                          inputs=swap(v, replace(v, observed_at=v.observed_at.replace(tzinfo=None)))),
+        "supporting observation with another ordinal": replace(a, subject=replace(v, ordinal=v.ordinal + 7),
+                                                               inputs=swap(v, replace(v, ordinal=v.ordinal + 7))),
     }
     # The same swap with every number re-derived from the swapped inputs: only the declared alignment (CO_SAMPLED) refuses it.
     law = next(e.expectation for e in B.PLAN.entries if e.expectation.expectation_id == a.expectation_id)
@@ -268,8 +277,8 @@ def test_B_F2_5_evidence_must_be_the_projections_own(documented):
         decide(projection, {**evidence, **foreign}, current, B.PLAN)
     wrong_ordinals = {i: input_ref(k.explain(i)) for i in evidence}               # identities without their ordinals
     assert any(observation_key(wrong_ordinals[i]) != observation_key(evidence[i]) for i in projection.supporting)
-    with pytest.raises(ValueError):
-        decide(projection, wrong_ordinals, current, B.PLAN)
+    e = decide(projection, wrong_ordinals, current, B.PLAN)                      # never a pass, and the detail names the cause
+    assert not e.eligible and any("ordinal" in f.detail for f in e.findings if f.code is Denial.ASSESSMENT_INVALID)
 
 
 def test_B_F2_5_assessments_about_another_resource_never_deny_even_when_stale_or_forged(documented):
@@ -282,6 +291,25 @@ def test_B_F2_5_assessments_about_another_resource_never_deny_even_when_stale_or
     base = decide(projection, evidence, current, B.PLAN)
     assert base.eligible
     assert decide(projection, evidence, current + d2_stale + d2_forged, B.PLAN).decision_id == base.decision_id
+
+
+def test_B_F2_5_a_malformed_record_bears_only_on_what_it_may_read(documented):
+    """A malformed assessment of 7C41D9 denies the properties its references or its plan entry read (fail closed), and
+    nothing else about 7C41D9."""
+    k = documented[0].kernel
+    now = B.received(17)
+    _, _, d1 = inputs(k, E.D1, B.VOLTAGE, now=now)
+    malformed = [replace(a, expectation_digest=None) for a in d1] + [replace(a, outcome="contradicted") for a in d1]
+    for prop, bears in ((B.VOLTAGE, True), (B.CURRENT, True), ("discharge_temp_c", False), ("state", False)):
+        projection = k.project(E.D1, prop, now=now)
+        evidence = {r.obs_id: r for r in observations(k, E.D1, prop, now=now, upto_seq=k.last_seq)}
+        _, _, own = inputs(k, E.D1, prop, now=now)
+        base = decide(projection, evidence, own, B.PLAN)
+        e = decide(projection, evidence, own + malformed, B.PLAN)
+        if bears:
+            assert not e.eligible and Denial.ASSESSMENT_INVALID in e.codes, prop
+        else:
+            assert projection.actionable and base.eligible and e.decision_id == base.decision_id, prop
 
 
 def test_B_F2_5_at_one_horizon_an_assessments_content_does_not_depend_on_its_evaluation_time(documented, online):
