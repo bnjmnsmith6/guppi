@@ -1,6 +1,7 @@
 """B-F2-3 experimental parameters, version 1: the machine-readable form of docs/experiments/02-b-f2-3-specification.md.
 
-Pre-registered before any withheld case was generated and before any B-F2-3 detection code was written.  Every value is
+Pre-registered (by the commit that pins ``DIGEST`` in tests/corroboration/test_parameters.py as registered) before any
+withheld case was generated and before any B-F2-3 detection code was written.  Every value is
 derived from the declared synthetic instrument and load models (specification sections 2 to 8), never from a real vendor
 specification; the two false-positive rates are measured by the registered simulation (``tools/bf23_false_positives.py``).
 A changed value, formula or rule is a version 2, never an edit: ``DIGEST`` is pinned by a test, and the experiment report
@@ -85,30 +86,41 @@ WITHHOLDING_RESIDUALS = ("same_actor", "nameplate_claim_differs")
 # by any of the three.  Exactly as printed by ``python3 tools/bf23_false_positives.py``.
 SIMULATION_SEED, SIMULATION_TRIALS = 20261004, 4000
 SIMULATION_RESULTS = (
-    ('genuine', '40 W', '25 W', '0.0143', '0.06442', '0.01350', '0.08900'),
-    ('genuine', '40 W', '1 W', '0.0150', '0.07284', '0.01450', '0.09900'),
+    ('genuine', '40 W', '25 W', '0.0143', '0.06467', '0.01350', '0.08925'),
+    ('genuine', '40 W', '1 W', '0.0150', '0.11371', '0.01450', '0.13800'),
     ('genuine', '1000 W', '25 W', '0.0000', '0.00025', '0.00050', '0.00075'),
-    ('genuine', '1000 W', '1 W', '0.0000', '0.00025', '0.00175', '0.00200'),
+    ('genuine', '1000 W', '10 W', '0.0000', '0.00050', '0.00175', '0.00225'),
     ('genuine', '1850 W', '25 W', '0.0000', '0.00000', '0.00000', '0.00000'),
-    ('genuine', '1850 W', '1 W', '0.0000', '0.00000', '0.00025', '0.00025'),
-    ('genuine', '3000 W', '25 W', '0.0000', '0.00000', '0.00000', '0.00000'),
-    ('genuine', '3000 W', '1 W', '0.0000', '0.00000', '0.00000', '0.00000'),
-    ('echo aligned:0', '1850 W', '25 W', '0.6328', '1.00000', '0.25800', '1.00000'),
-    ('echo aligned:0', '1850 W', '1 W', '0.0000', '1.00000', '0.00025', '1.00000'),
-    ('echo rank:0', '1850 W', '25 W', '0.9692', '1.00000', '0.80025', '1.00000'),
-    ('echo rank:0', '1850 W', '1 W', '0.6242', '1.00000', '0.60750', '1.00000'),
-    ('echo rank:1', '1850 W', '25 W', '0.9715', '1.00000', '0.80550', '1.00000'),
-    ('echo rank:1', '1850 W', '1 W', '0.6270', '1.00000', '0.60500', '1.00000'),
-    ('echo rank:4', '1850 W', '25 W', '0.9667', '1.00000', '0.79600', '1.00000'),
-    ('echo rank:4', '1850 W', '1 W', '0.6262', '1.00000', '0.61050', '1.00000'),
-    ('echo rank:9', '1850 W', '25 W', '0.9715', '1.00000', '0.80075', '1.00000'),
-    ('echo rank:9', '1850 W', '1 W', '0.6208', '1.00000', '0.60500', '1.00000'),
-    ('echo dither:0', '1850 W', '25 W', '0.3982', '0.05858', '0.10175', '0.47975'),
-    ('echo dither:0', '1850 W', '1 W', '0.0312', '0.07535', '0.07500', '0.16700'),
-    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9692', '1.00000', '0.85325', '1.00000'),
-    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '1 W', '0.6262', '1.00000', '0.71000', '1.00000'),
-    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9663', '1.00000', '0.84350', '1.00000'),
-    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '1 W', '0.6370', '1.00000', '0.70925', '1.00000'),
+    ('genuine', '1850 W', '10 W', '0.0000', '0.00000', '0.00025', '0.00025'),
+    ('genuine', '2400 W', '25 W', '0.0000', '0.00000', '0.00025', '0.00025'),
+    ('genuine', '2400 W', '10 W', '0.0000', '0.00000', '0.00000', '0.00000'),
+    ('genuine', '3000 W', '25 W', '0.0000', '0.00000', '0.00025', '0.00025'),
+    ('echo aligned:0', '1850 W', '25 W', '0.6290', '1.00000', '0.25525', '1.00000'),
+    ('echo aligned:0', '1850 W', '10 W', '0.0165', '1.00000', '0.05525', '1.00000'),
+    ('echo rank:0', '1850 W', '25 W', '0.9740', '1.00000', '0.79075', '1.00000'),
+    ('echo rank:0', '1850 W', '10 W', '0.8245', '1.00000', '0.68350', '1.00000'),
+    ('echo rank:1', '1850 W', '25 W', '0.9685', '1.00000', '0.78775', '1.00000'),
+    ('echo rank:1', '1850 W', '10 W', '0.8193', '1.00000', '0.68575', '1.00000'),
+    ('echo rank:4', '1850 W', '25 W', '0.9675', '1.00000', '0.79675', '1.00000'),
+    ('echo rank:4', '1850 W', '10 W', '0.8193', '1.00000', '0.69825', '1.00000'),
+    ('echo rank:9', '1850 W', '25 W', '0.9698', '1.00000', '0.79850', '1.00000'),
+    ('echo rank:9', '1850 W', '10 W', '0.8175', '1.00000', '0.67725', '1.00000'),
+    ('echo lag:4', '1850 W', '25 W', '0.6160', '1.00000', '0.25975', '1.00000'),
+    ('echo lag:4', '1850 W', '10 W', '0.0165', '1.00000', '0.05025', '1.00000'),
+    ('echo lag:9', '1850 W', '25 W', '0.6210', '1.00000', '0.27100', '1.00000'),
+    ('echo lag:9', '1850 W', '10 W', '0.0138', '1.00000', '0.04875', '1.00000'),
+    ('echo early:0', '1850 W', '25 W', '0.9690', '1.00000', '0.89075', '1.00000'),
+    ('echo early:0', '1850 W', '10 W', '0.8107', '1.00000', '0.84400', '1.00000'),
+    ('echo dither:0', '1850 W', '25 W', '0.4155', '0.06630', '0.09950', '0.49875'),
+    ('echo dither:0', '1850 W', '10 W', '0.1603', '0.06698', '0.08025', '0.27350'),
+    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9680', '1.00000', '0.83725', '1.00000'),
+    ('echo rank:0, CW-3 delivery up to 120 s', '1850 W', '10 W', '0.8195', '1.00000', '0.77475', '1.00000'),
+    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.9685', '1.00000', '0.84275', '1.00000'),
+    ('echo rank:4, CW-3 delivery up to 120 s', '1850 W', '10 W', '0.8150', '1.00000', '0.75650', '1.00000'),
+    ('echo lag:4 switching to the latest value when that sample is late, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.6733', '0.90589', '0.30700', '0.97450'),
+    ('echo lag:4 switching to the latest value when that sample is late, CW-3 delivery up to 120 s', '1850 W', '10 W', '0.0318', '0.80403', '0.08150', '0.82825'),
+    ('echo lag:5, CW-3 delivery up to 120 s', '1850 W', '25 W', '0.6208', '1.00000', '0.26225', '1.00000'),
+    ('echo lag:5, CW-3 delivery up to 120 s', '1850 W', '10 W', '0.0127', '1.00000', '0.05050', '1.00000'),
 )
 
 # --------------------------------------------------------------------------- separation and common response (section 8)

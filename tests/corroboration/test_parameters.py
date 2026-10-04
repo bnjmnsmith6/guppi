@@ -17,7 +17,7 @@ from guppi.corroboration import parameters as P
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = (ROOT / "docs" / "experiments" / "02-b-f2-3-specification.md").read_text()
 
-REGISTERED_DIGEST = "8e80ced07c018661584502cef9064c497c9176aa37f6ed35c46aace6eb1af860"            # the version 1 candidate; re-pinned at registration
+REGISTERED_DIGEST = "269b7c7be11091662336dd268ac1ce3170149a94e068673574b20adc46f85a79"            # version 1, registered
 
 
 def test_the_registered_parameters_are_pinned():
@@ -147,7 +147,7 @@ def test_a_genuine_case_always_passes_its_ratio_checks():
 def test_the_registered_simulation_is_the_one_quoted():
     rows = [tuple(c.strip() for c in line.strip().strip("|").split("|")) for line in SPEC.splitlines()
             if line.startswith(("| genuine |", "| echo "))]
-    assert rows == list(P.SIMULATION_RESULTS) and len(rows) == len(P.SIMULATION_RESULTS)
+    assert rows == list(P.SIMULATION_RESULTS) and len(rows) == 35
     assert (P.SIMULATION_SEED, P.SIMULATION_TRIALS) == (20261004, 4000) and "seed 20261004" in SPEC
 
 
