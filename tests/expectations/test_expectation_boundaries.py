@@ -49,7 +49,9 @@ def test_the_kernel_imports_nothing_from_expectations_or_domains():
 def test_the_kernel_is_unchanged_since_milestone_a_and_the_committed_diff_says_so():
     if shutil.which("git") is None or _git("cat-file", "-e", f"{BASELINE}^{{commit}}").returncode != 0:
         pytest.skip("the Milestone B baseline commit is not available in this checkout")
-    diff = _git("diff", BASELINE, "--", "src/guppi/kernel").stdout
+    result = _git("diff", "--no-ext-diff", "--no-color", BASELINE, "--", "src/guppi/kernel")
+    assert result.returncode == 0, f"git diff failed: {result.stderr}"              # an empty diff must not come from a failure
+    diff = result.stdout
     assert PATCH.read_text() == diff, f"regenerate: git diff {BASELINE} -- src/guppi/kernel > {PATCH.relative_to(ROOT)}"
     assert diff == "", "a central change needs a row in the Experiment 02 central-change ledger and a stated reason"
 

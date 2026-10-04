@@ -6,6 +6,7 @@ Nothing here changes the regression fixture or Milestone A's support; both are o
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
@@ -213,17 +214,39 @@ def run_withheld_case(case: dict, t0: datetime) -> list[dict]:
 FIRST_RUN = Path(__file__).resolve().parents[1] / "docs" / "experiments" / "02-withheld-first-run.json"
 
 
-def known_violation(truth: dict | None) -> str | None:
-    """Which declared assumption the case author states is known not to hold for a sample (owner decision 5: a known
-    violation is reported explicitly, never silently counted as ordinary applicable evidence), read from the pre-registered
-    truth fields alone:
+# The pre-registered generator (tests/fixtures/exp02_withheld/generate.py) writes this marker into a sample's truth note exactly
+# when it injected a device measurement error (gain != 1 or an additive error), with both values.
+MEASUREMENT_MARKER = re.compile(r"Device power measurement (-?[0-9.]+) W vs true (-?[0-9.]+) W")
+ERROR_BUDGET_W = Fraction(25)
 
-    * ``error_budget``: every meaning is right, yet the sample is outside the declared applicability, so the violated
-      assumption is a measurement one (the author's notes give errors of 26 to 60 W against the 25 W budget);
-    * ``declared_meaning``: some meaning is wrong (``approved_scalings`` or ``nameplate_context``), which is exactly what
-      the expectation exists to detect, so the sample stays in the detection matrix and is only annotated.
+
+def stated_measurement_error(truth: dict | None) -> Fraction | None:
+    """|measured - true| power of the device, when the pre-registered truth states a measurement error; else None."""
+    found = MEASUREMENT_MARKER.search((truth or {}).get("note") or "")
+    return None if found is None else abs(Fraction(found.group(1)) - Fraction(found.group(2)))
+
+
+def known_violation(truth: dict | None) -> str | None:
+    """Which declared assumption the pre-registered truth states is known not to hold for a sample (owner decision 5: a known
+    violation of a rule's measurement-error assumption is reported explicitly, never counted as ordinary applicable evidence):
+
+    * ``error_budget``, a *measurement* assumption, when either
+      - the device's stated measurement error alone exceeds the 25 W budget, in either direction (an upward error can cause a
+        false contradiction; a downward one, such as the calibration drifts DD-02 and DD-04, is invisible to an upper bound),
+        whatever the author's meaning flags say; or
+      - every meaning is right, yet the author places the sample outside the declared applicability (rounding, quantisation
+        and measurement error together exceed the budget, or a saturated reading);
+    * ``declared_meaning`` when some meaning is wrong (``approved_scalings`` or ``nameplate_context``) and the sample is
+      outside the declared applicability for that reason only: finding a wrong meaning is what the expectation is for, so the
+      sample stays in the detection counts and is only annotated;
+    * None otherwise.
     """
-    if not truth or truth.get("within_applicability", True):
+    if not truth:
+        return None
+    measured = stated_measurement_error(truth)
+    if measured is not None and measured > ERROR_BUDGET_W:
+        return "error_budget"
+    if truth.get("within_applicability", True):
         return None
     meanings_right = truth.get("pwr_interpretation_correct", True) and truth.get("other_inputs_correct", True)
     return "error_budget" if meanings_right else "declared_meaning"
@@ -232,10 +255,11 @@ def known_violation(truth: dict | None) -> str | None:
 def verdict(row: dict) -> dict:
     """Contract conformance (expected vs actual) and detection quality (truth vs actual) for one row.
 
-    Quality labels: TP, FP, FN, FN_unidentifiable (a wrong meaning the declaration cannot see), TN, UNEVALUABLE_wrong,
-    UNEVALUABLE_correct, and OUTSIDE_BUDGET_<OUTCOME> for samples with a known error-budget violation, which are kept out
-    of the in-scope counts.  ``first_run_quality`` is the classification as first reported, which counted those samples as
-    FP_outside_applicability or TN."""
+    Quality labels: TP, FP, FN, FN_unidentifiable (a wrong reading the declaration cannot see), TN, UNEVALUABLE_wrong,
+    UNEVALUABLE_correct, NO_ASSESSMENT, and OUTSIDE_BUDGET_<OUTCOME or NO_ASSESSMENT> for samples with a known error-budget
+    violation, which are kept out of every in-scope count.  ``first_run_quality`` is the classification as first reported
+    (None where no assessment exists), which counted the known violations as FP_outside_applicability, TN or
+    FN_unidentifiable."""
     exp, a, t = row["expected"], row["actual"], row["truth"]
     want = None if exp is None else (exp["outcome"], tuple(sorted(set(exp.get("unevaluable_reasons") or ()))))
     got = ("no_assessment", ()) if a is None else (a.outcome.value, tuple(sorted({w.value for _, w, _ in a.unevaluable})))
@@ -253,6 +277,8 @@ def verdict(row: dict) -> dict:
         else:
             first_run = "UNEVALUABLE_wrong" if wrong else "UNEVALUABLE_correct"
         quality = f"OUTSIDE_BUDGET_{a.outcome.name}" if violation == "error_budget" else first_run
+    elif exp is not None:
+        quality = "OUTSIDE_BUDGET_NO_ASSESSMENT" if violation == "error_budget" else "NO_ASSESSMENT"
     return {"want": want, "got": got, "binding_ok": binding_ok, "conforms": conforms, "quality": quality,
             "first_run_quality": first_run, "known_violation": violation}
 

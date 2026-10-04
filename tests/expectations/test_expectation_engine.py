@@ -110,6 +110,12 @@ def test_a_context_that_is_not_an_exact_number_in_the_declared_range_is_unevalua
     assert a.outcome is Outcome.UNEVALUABLE and reasons(a) == [("nameplate_w", "context_invalid")] and a.lhs is None
 
 
+@pytest.mark.parametrize("provenance", [None, "", 42])
+def test_a_context_without_a_stated_provenance_is_unevaluable(provenance):
+    _, [a] = run([E.r_frame([(0, RUN)], T)], context={"nameplate_w": ContextValue(Fraction(2500), "W", provenance)})
+    assert a.outcome is Outcome.UNEVALUABLE and reasons(a) == [("nameplate_w", "context_invalid")]
+
+
 def test_an_exact_integer_context_is_accepted_and_recorded_exactly():
     _, [a] = run([E.r_frame([(0, RUN)], T)], context={"nameplate_w": ContextValue(2000, "W", "test")})
     assert a.outcome is Outcome.CONSISTENT and a.lhs == 1680 and a.context[0][1].value == Fraction(2000)
@@ -167,6 +173,9 @@ def test_a_declaration_is_checked_and_any_change_changes_its_digest():
         replace(base, inputs=(base.inputs[0], ObservedInput("V", "line_voltage_v", "V"), ObservedInput("V", "current_a", "A")))
     with pytest.raises(ValueError):
         replace(base, lhs=(Term(1.0, ("P",)),))                                  # a float coefficient
+    for field, value in (("independence", "independent_sources"), ("sidedness", "two_sided"), ("alignment", "anything")):
+        with pytest.raises(ValueError):                                          # the reserved CORROBORATED stays unreachable:
+            replace(base, **{field: value})                                      # no value outside the declared vocabularies
     with pytest.raises(ValueError):
         real_power_le_apparent_power("power_kw")
     variants = [replace(base, version=2), replace(base, tolerance=Fraction(26)), replace(base, sidedness=Sidedness.TWO_SIDED),

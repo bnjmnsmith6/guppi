@@ -86,17 +86,21 @@ def test_the_first_run_results_are_preserved_and_reproduced_exactly(rows):
 
 
 def test_known_error_budget_violations_are_reported_separately_never_as_ordinary_evidence(rows):
-    """Owner decision 5: a sample whose author states the measurement-error budget is violated (right meanings, outside the
-    declared applicability) is reported as such, not counted as a true negative or an in-scope false positive."""
+    """Owner decision 5: a sample with a known violation of the measurement-error budget is reported as such, in either
+    direction, never counted as an in-scope true negative, false positive or miss.  Known from the pre-registered truth: a
+    stated device measurement error above 25 W (the generator's marker), or right meanings placed outside the applicability."""
     budget = [r for r in rows if r["known_violation"] == "error_budget"]
-    assert {(r["case"], r["frame"], r["age"]) for r in budget if r["actual"] is not None} == {
+    assert {(r["case"], r["frame"], r["age"]) for r in budget} == {
         ("NL-04", "f1", 24), ("NL-04", "f1", 0), ("NL-05", "f1", 0), ("NT-04", "f1", 48), ("NT-04", "f1", 24),
-        ("NT-05", "f1", 0), ("NT-07", "f1", 0)}
-    assert all(r["quality"].startswith("OUTSIDE_BUDGET_") for r in budget if r["actual"] is not None)
-    assert Counter(r["quality"] for r in budget if r["actual"] is not None) == {"OUTSIDE_BUDGET_CONTRADICTED": 3,
-                                                                                "OUTSIDE_BUDGET_CONSISTENT": 4}
-    changed = [r for r in rows if r["quality"] != r["first_run_quality"]]
-    assert {(r["case"], r["frame"], r["age"]) for r in changed} == {(r["case"], r["frame"], r["age"]) for r in budget
-                                                                    if r["actual"] is not None}
+        ("NT-05", "f1", 0), ("NT-07", "f1", 0), ("IV-09", "f1", 24),                        # upward errors, and a saturated PWR
+        *(("DD-02", "f1", age) for age in (96, 72, 48, 24, 0)), ("DD-04", "f1", 24), ("DD-04", "f1", 0)}   # downward drifts
+    assert Counter(r["quality"] for r in budget) == {"OUTSIDE_BUDGET_CONTRADICTED": 3, "OUTSIDE_BUDGET_CONSISTENT": 11,
+                                                     "OUTSIDE_BUDGET_NO_ASSESSMENT": 1}
+    relabelled = {(r["case"], r["frame"], r["age"]) for r in rows if r["actual"] is not None and r["quality"] != r["first_run_quality"]}
+    assert relabelled == {(r["case"], r["frame"], r["age"]) for r in budget if r["actual"] is not None}    # labels only, there only
     in_scope = Counter(r["quality"] for r in rows if r["known_violation"] != "error_budget")
-    assert (in_scope["TP"], in_scope["FP"], in_scope["FN"], in_scope["FN_unidentifiable"], in_scope["TN"]) == (11, 0, 0, 30, 65)
+    assert (in_scope["TP"], in_scope["FP"], in_scope["FN"], in_scope["FN_unidentifiable"], in_scope["TN"],
+            in_scope["UNEVALUABLE_wrong"], in_scope["UNEVALUABLE_correct"], in_scope["NO_ASSESSMENT"]) == (11, 0, 0, 23, 65, 11, 38, 5)
+    assert not any(q.startswith("OUTSIDE_BUDGET_") for q in in_scope)
+    meaning = Counter(r["quality"] for r in rows if r["known_violation"] == "declared_meaning")
+    assert meaning == {"TP": 6, "FN_unidentifiable": 13}                                 # annotated, kept in the detection counts

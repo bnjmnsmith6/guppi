@@ -108,8 +108,8 @@ def _assess(x: Expectation, resource_id: str, subject: InputRef, known: Mapping[
         if supplied is None:
             problems.append((c.name, Why.CONTEXT_MISSING, f"no {c.name} declared for {resource_id}"))
         elif not isinstance(supplied, ContextValue) or isinstance(supplied.value, bool) or \
-                not isinstance(supplied.value, (int, Fraction)):
-            problems.append((c.name, Why.CONTEXT_INVALID, f"context {c.name} is not an exact number: {supplied!r}"))
+                not isinstance(supplied.value, (int, Fraction)) or not isinstance(supplied.provenance, str) or not supplied.provenance:
+            problems.append((c.name, Why.CONTEXT_INVALID, f"context {c.name} is not an exact number with a stated provenance: {supplied!r}"))
         elif supplied.unit != c.unit:
             problems.append((c.name, Why.UNIT_MISMATCH, f"context {c.name} is in {supplied.unit!r}, the declaration requires {c.unit!r}"))
         elif (c.minimum is not None and supplied.value < c.minimum) or (c.maximum is not None and supplied.value > c.maximum):

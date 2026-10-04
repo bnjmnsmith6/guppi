@@ -33,7 +33,7 @@ over Milestone A's unchanged CW-3 regression fixture.
 ## Hypothesis (this slice)
 
 **H2.1.** A declared, versioned expectation can be evaluated **outside the kernel**, reading evidence only through the kernel's
-public read interface (`project`, `explain`). It can find the silent in-range PWR change that Milestone A admitted, which no
+public read interface (`project`, `explain` and `last_seq`). It can find the silent in-range PWR change that Milestone A admitted, which no
 single observation reveals: all 7 in-range silent-change samples contradicted, none of the 34 controls. Each finding is a typed,
 reproducible assessment with provenance, and no evidence is changed.
 
@@ -163,10 +163,13 @@ projection's buckets. Whether to persist them is a decision for B-F2-4.
 
 - **Unevaluable is explicit.** Missing, stale, invalid, temporally incompatible or ambiguous input gives UNEVALUABLE with a
   reason. It never gives a pass.
-- **A known assumption violation is reported explicitly** (owner decision 5). An observation known to break a declared
-  assumption is outside that rule's applicability. It is never counted as ordinary applicable evidence, in either direction.
-  In this slice the engine cannot know a measurement error; the withheld evaluation therefore reports the samples whose author
-  states the error budget is broken in their own rows, apart from every in-scope count.
+- **A known violation of a measurement assumption is reported explicitly** (owner decision 5).
+  - An observation known to break a rule's measurement-error assumption is outside that rule's applicability. It is never
+    counted as ordinary applicable evidence, in either direction.
+  - In this slice the engine cannot know a measurement error. The withheld evaluation therefore puts every sample whose
+    pre-registered truth states one in its own rows, apart from every in-scope count.
+  - A wrong *meaning* (a changed scaling, or a wrong nameplate context) also breaks a declared assumption. But finding it is
+    the rule's job, so such samples are listed explicitly and counted as detection targets.
 - **Scope is explicit.** An expectation is applied to named resources. Every observation of its subject property for such a
   resource, valid or not, gets exactly one assessment. Evidence about resources it is not applied to (including unregistered
   devices, whose claims the kernel holds invalid) gets none, and stays the kernel's business.
@@ -227,7 +230,7 @@ is contradicted. A larger NP needs a new version with a tolerance that depends o
 | `rms_quantities` | IC and VL are RMS values over that window | Vendor section 4.2 ("RMS") | The bound need not hold |
 | `approved_scalings` | `current_a` is 10 mA per count and `line_voltage_v` is 0.1 V per count, as approved | Milestone A mapping and conformance | A changed IC or VL meaning is implicated as much as PWR |
 | `nameplate_context` (% binding only) | The context is the NP value *programmed into the monitoring device*: the divisor of PWR's percentage, not the compressor's label rating | Operator-declared. In this experiment its only sources are the device's own NP claim (H frame 15, which the kernel keeps unauthorised because no independently measured frame carries NP) and the ground truth. | Vendor section 5: NP can change without any in-band signal, and the context has no validity interval. A declared NP above the device's setting can cause a contradiction; one below it can hide one. Both happened in the withheld cases (CX-05, CX-06). |
-| `error_budget` | Rounding, quantisation and measurement error together stay within 25 W | Arithmetic above, plus the synthetic ground truth | Not established for real devices. A relative error of 1 % at 2500 VA and a power factor near 1 already exceeds it. At the fixture's running points (PF at least 0.85) the margin is about 300 W. At idle it is small: the smallest margin of a correct reading is 13.2 W, about half the allowance. |
+| `error_budget` | Rounding, quantisation and measurement error together stay within 25 W | Arithmetic above, plus the synthetic ground truth | Not established for real devices. A relative error of 1 % at 2500 VA and a power factor near 1 already exceeds it. At the fixture's running points (power factor about 0.85 and above) the margin is about 300 W. At idle it is small: the smallest margin of a correct reading is 13.2 W, about half the allowance. |
 
 **Applicability.** Only where all of the following hold:
 - the observed inputs are co-sampled;
@@ -273,9 +276,14 @@ seeing them is listed with its reason.
 
 ## Results
 
-**Reproduce everything:** `python3 tools/exp02_report.py` rebuilds every table below from the committed fixtures and exits 0
-only if B-F2-1, B-F2-2 and the withheld validation hold. `python3 -m pytest -q -p no:cacheprovider tests/expectations` runs
-the tests.
+**Reproduce:**
+- `python3 tools/exp02_report.py` rebuilds the B-F2-1, B-F2-2 and withheld-validation tables below from the committed
+  fixtures. It exits 0 only if all three hold, as its docstring defines.
+- `python3 -m pytest -q -p no:cacheprovider` runs the tests.
+- `python3 tools/mutation_check.py --only expectations: domains:` reproduces the mutation result.
+- The review counts come from review workflows whose outputs are not committed.
+- **On a clone from GitHub,** create the freeze tag first: `git tag evidence-kernel-freeze 2c65b46`. It was never pushed,
+  and without it one Milestone A test skips. The CI in PR #3 does the same.
 
 ### B-F2-1: the silent change is found, and nothing else is flagged
 
@@ -286,9 +294,9 @@ the tests.
 | control | in range | UNEVALUABLE (`input_invalid`: the kernel holds P, V and I invalid, `timestamp_ahead_of_receipt`, frames 22 and 25) | 10 |
 | silent change | out of range | UNEVALUABLE (`input_invalid`: PWR already invalid, `value_out_of_range`) | 23 |
 
-- **False positives: 0 of 34 controls**, made up of two separate groups:
-  - **24 evaluated controls:** all CONSISTENT, none flagged;
-  - **10 unevaluable controls:** not counted as passes, because their inputs were already held invalid by the kernel.
+- **No control is flagged.** The 34 controls are two separate groups:
+  - **24 evaluated controls:** all CONSISTENT; this is the false-positive test, and it gives 0 of 24;
+  - **10 unevaluable controls:** neither flagged nor passed, because the kernel already held their inputs invalid.
 - **Kernel-independent cross-check.** The same relation, as plain arithmetic over the fixture's own columns, flags 30 of 30
   silent-change samples and 0 of 34 controls. Wherever the engine could evaluate, it computed exactly the fixture's
   `documented_meaning_w` and `apparent_power_va`.
@@ -360,7 +368,11 @@ Other engine properties:
   `tests/fixtures/exp02_withheld/AUTHORING.md`).
 - **Hash first.** Their sha256 (`c23cc095...`) was committed in `9d78371` before any was run.
 - **Harness.** The harness (`tests/exp02_support.py`, `a44e699`) was committed before the cases existed.
-- **No tuning.** Nothing was changed after the run.
+- **Changes after the first run.** All are disclosed here, and none changed an outcome:
+  - `80ae03e` added the explanation of the one disagreement (IV-06, below). It changed the pass criterion of the report tool
+    and the tests so that an investigated discrepancy is accepted. The pre-registered tool at `9d78371` exits 1 on IV-06.
+  - `bfbc588` contains the review fixes. All 168 outcomes are unchanged.
+  - `76fa79a` and later re-tabulate under owner decision 5. Only labels changed; every outcome is the same.
 
 **Contract conformance.** 167 of 168 samples received exactly the outcome and reasons the author had worked out by hand from
 the declaration. The one disagreement is explained below.
@@ -389,18 +401,24 @@ context) differs from what the mapping and context state. Two tabulations of the
 | context | 12 | 1 | 0 | 0 | 0 | 1 | 4 | 1 / 5 |
 | **all** | **168** | **11** | **0** | **3** | **0** | **30** | **69** | **11 / 38** |
 
-**2. In scope, with known error-budget violations reported separately (owner decision 5).** The first tabulation counted
-four samples as true negatives although their author states the measurement error exceeds the 25 W budget. Those four were
-known violations treated as ordinary applicable evidence. Here, every sample whose meanings are right but which the
-pre-registered truth places outside the declared applicability gets its own row:
+**2. In scope, with known error-budget violations reported separately (owner decision 5).** The first tabulation treated
+11 samples with a known measurement-error violation as ordinary applicable evidence:
+- 4 were counted as true negatives;
+- 7 calibration drifts were counted as misses that the declaration cannot see.
+
+Here they get their own rows. The rule is mechanical, applied to the pre-registered truth alone (`known_violation` in
+`tests/exp02_support.py`). A sample is a known `error_budget` violation if either:
+- the truth states a device measurement error above 25 W, in either direction (the generator writes this, with both values,
+  whenever it injects one); or
+- every meaning is right, yet the author places the sample outside the declared applicability.
 
 | | Contradicted | Consistent | No assessment | Samples |
 |---|---|---|---|---|
-| **Known `error_budget` violations** (measurement error 26 to 60 W against the 25 W budget) | 3 (NL-04@24, NT-04@24, NT-07@0) | 4 (NL-04@0, NL-05@0, NT-04@48, NT-05@0) | 1 (IV-09, saturated PWR) | 8 |
+| **Known `error_budget` violations** | 3 (NL-04@24, NT-04@24, NT-07@0) | 11 (NL-04@0, NL-05@0, NT-04@48, NT-05@0; DD-02 x5, DD-04 x2) | 1 (IV-09, saturated PWR) | 15 |
 
 | In scope (all other samples) | TP | FP | FN | FN unidentifiable by declaration | TN | Unevaluable (wrong / correct) | No assessment |
 |---|---|---|---|---|---|---|---|
-| **all** | **11** | **0** | **0** | **30** | **65** | **11 / 38** | 5 |
+| **all** | **11** | **0** | **0** | **23** | **65** | **11 / 38** | 5 |
 
 `python3 tools/exp02_report.py` prints the per-category version.
 
@@ -411,24 +429,31 @@ unidentifiable), because finding a wrong meaning is what the expectation is for.
 **In scope, the check produced 0 false positives and 0 false negatives it could see.** What it missed, and what it flagged
 outside its declared applicability, was all declared in advance. Those cases are as important as the hits:
 
-- **The known error-budget violations (7 assessed):**
-  - These are correct readings whose power measurement is 26 to 60 W high.
-  - Three are CONTRADICTED. All three are at a power factor near 1, exactly the declared limit of an absolute 25 W allowance.
-  - Four still pass, because the margin at their power factor absorbs the error.
-  - Neither group is evidence about the rule inside its applicability, so neither is counted as a false positive or a true
-    negative.
-- **30 false negatives the declaration cannot see by construction:**
-  - downward drift: W to kW (B-F2-2 again), a gradual calibration drift of -2 % to -15 %, and kW read as %;
-  - common-mode faults that scale both sides: a current-sensor ratio error (x0.8, x1.25), current and PWR changing meaning
-    together, and the silent change masked by a simultaneous current change;
-  - a nameplate re-programmed *higher* on the device;
-  - PWR silently reporting *apparent* power. That is an upward change of meaning that sits exactly on the bound.
+- **The known error-budget violations, 14 assessed.** None counts as a false positive, a true negative or a miss.
+  - **Upward errors (7).** Device measurement errors of 35 to 56 W high. NT-05@0 is the exception: 15 W, which with rounding
+    makes 26 W in total.
+    - 3 are CONTRADICTED, all at a power factor near 1: this is the declared limit of an absolute 25 W allowance.
+    - 2 pass because a power factor of 0.85 to 0.86 leaves about 300 W of margin (NL-04@0, NL-05@0).
+    - 2 pass exactly at the bound, with margin 0 (NT-04@48, NT-05@0).
+  - **Downward calibration drifts (7).** DD-02 and DD-04 read 38 to 324 W low. An upper bound cannot see them, and they pass
+    with 380 to 580 W of margin.
+- **23 in-scope misses that the declaration cannot see by construction:**
+  - **7 downward changes of meaning:** W to kW (DD-01, the B-F2-2 case again), and kW read as % (DD-03);
+  - **6 common-mode faults that scale both sides:** a current-sensor ratio error, x0.8 or x1.25 (CX-01, CX-02); and current
+    and PWR changing meaning together (CX-04);
+  - **2 silent changes masked** by a simultaneous change of the current's meaning (CX-07);
+  - **2 with a nameplate re-programmed *higher*** on the device than the context says (CX-06);
+  - **6 upward faults that stay within the bound:**
+    - PWR silently reporting *apparent* power (NT-06, 2 samples);
+    - three exact-boundary samples at margin 0 (NT-01@24 and CN-05@24, a device NP lower than the context; NT-03@24, a 2 W
+      standby reading at a power factor of 0.08);
+    - the idle sample of CX-03, where only the current's meaning changed (margin 6.5 W).
 - **Detection is not diagnosis, shown by the data:**
-  - **CX-03 is CONTRADICTED although PWR is right.** Only the current changed meaning. The assessment implicates all three
-    inputs and lists "current understated" among the explanations it cannot tell apart. A rule that blamed PWR would have
-    been wrong.
-  - **CX-05 is CONTRADICTED because the declared nameplate is wrong.** The device's nameplate was re-programmed lower, and
-    "the nameplate context too high" is listed.
+  - **CX-03's running sample is CONTRADICTED although PWR is right.** Only the current changed meaning. The assessment
+    implicates all three inputs and lists "current understated" among the explanations it cannot tell apart. A rule that
+    blamed PWR would have been wrong.
+  - **CX-05 is CONTRADICTED because the declared nameplate is wrong.** The device's nameplate was re-programmed lower. "The
+    declared nameplate context higher than the NP programmed in the device" is listed.
 - **11 wrong samples were unevaluable.** Without valid co-sampled inputs nothing can be detected. ST-04 is the instructive
   one: a silent-change sample arrives without current and voltage. Pairing it with the previous frame's values would have
   "detected" the change. The engine refuses, by the declared alignment rule.
@@ -439,7 +464,9 @@ outside its declared applicability, was all declared in advance. Those cases are
 - Applied to that device's resource, the engine gives exactly `input_invalid` (`target_not_authorized`). A test checks this.
 
 It is a scope choice, now stated in the contract: **an assessment exists only for a resource an expectation is applied to.**
-Evidence about other resources stays the kernel's (invalid, or quarantined). The harness was not changed after the run.
+Evidence about other resources stays the kernel's (invalid, or quarantined). The harness's evaluation code was not changed
+after the run. Its pass criterion was changed, to accept this one investigated discrepancy (`80ae03e`; see "Changes after the
+first run").
 
 ### Internal adversarial review, and the amendments it caused
 
@@ -483,18 +510,48 @@ attack, and every mutant on the detection path was killed.
 - Amended digests: `f0de905d...` and `8335d156...`.
 - A test now pins each version to its digest. From this PR on, any change is a new version.
 
-**The withheld cases, run again after the amendments:** 168 of 168 rows are identical to the first run, including IV-06.
-The amendments touched nothing the cases exercise:
+**The withheld cases, run again after the amendments:** 168 of 168 outcomes and reason codes are identical to the first run,
+including IV-06. Why the amendments changed no outcome:
 - every case's nameplate is at most 2500 W;
 - no case has a PWR-only duplicate record.
+
+In IV-10 and IV-11 the subject is now also listed as ambiguous. The set of reason codes compared stays
+`{input_ambiguous}`. The first-run record (`docs/experiments/02-withheld-first-run.json`) was produced under the first-run
+declaration digests (`13487524...`, `e658092f...`).
+
+### Final independent verification (before final review)
+
+**Who verified.** Five agents:
+- one reproduced every number from a fresh clone, using only the documented commands;
+- one audited the experiment discipline (fixtures, pre-registration, the first-run record, scope);
+- one attacked the commits made after the first review;
+- one reviewed the CI workflow;
+- a skeptic re-ran every finding.
+
+**Findings.** 41 in total: 0 blockers, and 2 refuted. All the numbers above were reproduced. They included one real
+inconsistency: the calibration drifts were counted as in-scope misses, while upward measurement errors were reported
+separately.
+
+**Fixed in this PR:**
+- that inconsistency;
+- the reserved CORROBORATED can no longer be reached by passing a value outside the declared vocabularies;
+- a context's provenance must be stated (`context_invalid` otherwise);
+- the no-kernel-change test now fails when `git diff` fails, instead of passing on its empty output;
+- the report tool now checks evaluated and unevaluable controls separately, and compares first-run labels as well as
+  outcomes;
+- the wording above (error ranges, the breakdown of misses, CX-03, the changes after the first run, how to reproduce).
+
+**Fixed in PR #3:** see its description.
+
+**Recorded as limits below:** undeclared targets; small nameplates; same-age split samples.
 
 ### Verification
 
 | Check | Result |
 |---|---|
-| Tests | **965 passed**, 0 skipped. The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
-| Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (37), boundaries (8), withheld (8) |
-| Mutation (Experiment 02 catalogue) | 24 new mutants (E01–E24) of the expectation contract, engine, evidence reader and declaration: **24 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 kernel mutants were not re-run, because the kernel is unchanged. |
+| Tests | **968 passed**, 0 skipped (with the local freeze tag). The same under `PYTHONHASHSEED` 0, 1 and 2. pyflakes clean. Milestone A's 902 tests unchanged. |
+| Expectation tests | `tests/expectations`: B-F2-1 and B-F2-2 (10), engine (40), boundaries (8), withheld (8) |
+| Mutation (Experiment 02 catalogue) | 24 new mutants (E01–E24) of the expectation contract, engine, evidence reader and declaration: **24 killed**, 0 survived. E24 is first caught by the digest pin and is also killed by four behavioural tests with the pin test removed. Run: `python3 tools/mutation_check.py --only expectations: domains:`. Milestone A's 183 mutants (172 of the kernel, 11 of the CW-3 adapter) were not re-run, because neither changed. |
 | Kernel | `git diff 14955bf -- src/guppi/kernel` is empty, and so is the committed patch. **No central change.** |
 | Regression fixture | Unchanged; B-F2-6 (`test_F2_regression_fixture_for_the_silent_PWR_change_is_unchanged`) passes |
 | Report tool | `python3 tools/exp02_report.py` exits 0 |
@@ -523,6 +580,15 @@ The amendments touched nothing the cases exercise:
   does not change the kernel's `actionable` flag. The silent-change samples are non-actionable only because Milestone A
   marks PWR `requires_corroboration`. A field without that mark that is contradicted would still be actionable today
   (B-F2-5).
+- **Undeclared targets.** For a device nobody registered, the kernel cannot say which interpretations are current or
+  revoked, so the reader keeps each raw's latest one. Every such observation is invalid (`target_not_authorized`), so these
+  assessments are always UNEVALUABLE. They are never a pass.
+- **Small nameplates.** The % binding's context range starts at 1 W, which only excludes non-physical values. Below about
+  10 W the bound can never be violated, so a pass there carries no information. A later version should declare a plausible
+  lower bound.
+- **Same-age split samples.** Two sample items with the same age in one payload, one carrying PWR and the other only V and
+  I, are paired. Under the declared alignment they are the same sample: same payload, identical event time, one reading of
+  each input. Only more than one reading of an input makes a sample ambiguous.
 - **Scope.** The withheld cases were authored by another instance of the same model family, from the same declaration.
   Blind authoring removes tuning to the data, but not shared blind spots in reading the contract.
 

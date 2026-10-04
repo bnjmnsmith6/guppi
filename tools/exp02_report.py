@@ -10,8 +10,10 @@ Builds Milestone A's worlds from the committed fixtures, evaluates the declared 
     python3 tools/exp02_report.py              # markdown to stdout
     python3 tools/exp02_report.py --json out   # also write every withheld row (expected, actual record, verdict) as JSON
 
-Exit status 0 only if B-F2-1 and B-F2-2 hold, the withheld file matches its pre-registered sha256, and no withheld row
-breaks the contract or shows a false positive inside, or a false negative outside, the declared applicability.
+Exit status 0 only if: B-F2-1 holds (7 of 7 in-range silent-change samples contradicted; of the 34 controls, exactly 24
+evaluated and consistent and 10 unevaluable, none contradicted); B-F2-2 holds; the withheld file matches its pre-registered
+sha256; the current run reproduces the preserved first run's outcomes and labels; every withheld row conforms to the
+declared contract or is an investigated discrepancy (IV-06); and there is no in-scope false positive or false negative.
 """
 from __future__ import annotations
 
@@ -45,7 +47,12 @@ def bf2_1() -> bool:
     print("\nPlain arithmetic over the fixture's columns (documented_meaning_w > apparent_power_va + 25):")
     for (segment, flagged), n in sorted(arithmetic.items()):
         print(f"- {segment}: {'violates' if flagged else 'holds'}: {n}")
+    evaluated = sum(n for (seg, _, out, _), n in rows.items() if seg == "control" and out != "unevaluable")
+    unevaluable = sum(n for (seg, _, out, _), n in rows.items() if seg == "control" and out == "unevaluable")
+    print(f"\nControls: {evaluated} evaluated ({rows[('control', 'in range', 'consistent', '')]} consistent), "
+          f"{unevaluable} unevaluable (neither flagged nor passed)")
     ok = rows[("silent_change", "in range", "contradicted", "")] == 7 and \
+        rows[("control", "in range", "consistent", "")] == 24 == evaluated and unevaluable == 10 and \
         not any(seg == "control" and out == "contradicted" for seg, _, out, _ in rows)
     print(f"\nB-F2-1 holds: {ok}\n")
     return ok
@@ -85,9 +92,9 @@ def withheld(out: Path | None) -> bool:
     print(f"cases.json sha256 {digest}; pre-registered {registered}; match: {digest == registered}\n")
     cats = sorted({r["category"] for r in rows})
     first = json.loads(E.FIRST_RUN.read_text())["rows"]
-    same = [(f["case"], f["frame"], f["age"], tuple(f["got"][0:1]) + tuple(tuple(x) for x in f["got"][1:])) for f in first] == \
-           [(r["case"], r["frame"], r["age"], r["got"]) for r in rows]
-    print(f"Outcomes identical to the preserved first run ({E.FIRST_RUN.name}): {same}\n")
+    same = [(f["case"], f["frame"], f["age"], f["got"][0], tuple(f["got"][1]), f["quality"]) for f in first] == \
+           [(r["case"], r["frame"], r["age"], r["got"][0], r["got"][1], r["first_run_quality"]) for r in rows]
+    print(f"Outcomes and first-run labels identical to the preserved first run ({E.FIRST_RUN.name}): {same}\n")
 
     def table(label: str, keys: tuple[str, ...]) -> None:
         print("| Category | Rows | Conform to contract | " + " | ".join(keys) + " |\n" + "|---" * (3 + len(keys)) + "|")
@@ -100,13 +107,15 @@ def withheld(out: Path | None) -> bool:
     table("first_run_quality", ("TP", "FP", "FP_outside_applicability", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong",
                                 "UNEVALUABLE_correct"))
     print("\n### In scope, with known error-budget violations reported separately (owner decision 5)\n")
-    table("quality", ("TP", "FP", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct",
-                      "OUTSIDE_BUDGET_CONTRADICTED", "OUTSIDE_BUDGET_CONSISTENT"))
+    table("quality", ("TP", "FP", "FN", "FN_unidentifiable", "TN", "UNEVALUABLE_wrong", "UNEVALUABLE_correct", "NO_ASSESSMENT",
+                      "OUTSIDE_BUDGET_CONTRADICTED", "OUTSIDE_BUDGET_CONSISTENT", "OUTSIDE_BUDGET_UNEVALUABLE",
+                      "OUTSIDE_BUDGET_NO_ASSESSMENT"))
     budget = [r for r in rows if r["known_violation"] == "error_budget"]
-    print(f"\nSamples with a known violation of the error_budget assumption (correct meanings; excluded from the in-scope "
-          f"counts): {len(budget)}")
+    print(f"\nSamples with a known violation of the error_budget assumption (excluded from every in-scope count): {len(budget)}")
     for r in budget:
-        print(f"- {r['case']} {r['frame']}@{r['age']}: {r['got'][0]}. {(r['truth'] or {}).get('note', '')}")
+        err = E.stated_measurement_error(r["truth"])
+        print(f"- {r['case']} {r['frame']}@{r['age']}: {r['got'][0]}; stated device measurement error "
+              f"{'none' if err is None else f'{float(err):g} W'}. {(r['truth'] or {}).get('note', '')}")
     meaning = Counter(r["quality"] for r in rows if r["known_violation"] == "declared_meaning")
     print(f"\nSamples whose declared meaning (approved_scalings or nameplate_context) is known wrong, kept in the detection "
           f"counts because detecting them is the expectation's job: {sum(meaning.values())} {dict(sorted(meaning.items()))}")

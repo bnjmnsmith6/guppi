@@ -151,6 +151,9 @@ class Expectation:
         used = {f for term in (*self.lhs, *self.rhs) for f in term.factors}
         if used != set(names):
             raise ValueError(f"every input must be used by the relation, and only declared inputs: {sorted(used ^ set(names))}")
+        if not (isinstance(self.sidedness, Sidedness) and isinstance(self.alignment, Alignment)
+                and isinstance(self.independence, Independence)):
+            raise ValueError("sidedness, alignment and independence must be members of their declared vocabularies")
         if not isinstance(self.tolerance, Fraction) or self.tolerance < 0:
             raise ValueError("tolerance must be a non-negative Fraction")
         if not self.version >= 1:
