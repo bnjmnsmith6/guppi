@@ -615,8 +615,11 @@ maintenance PR ([bnjmnsmith6/guppi#3](https://github.com/bnjmnsmith6/guppi/pull/
 
 Each step stops for review.
 
-1. **B-F2-5: the eligibility gate (approved, owner decision 2).** It goes in a separate, bounded draft PR after this PR is
-   merged, and is built to the approved specification:
+1. **B-F2-5: the eligibility gate (approved, owner decision 2).** *Built in a separate draft PR after this one was merged; see
+   `02-eligibility-gate.md`, which records the owner's refined invariants (2026-10-04) and how each is met. There, "the same
+   evaluation context" is implemented as the same horizon, declaration and declared context: at a fixed horizon an assessment's
+   content does not depend on its evaluation time, and requiring equal times made the limit case untestable. Rule-9 lifts are
+   denied unconditionally (decision 10).* The specification as first recorded:
    - **Form.** A pure, read-only function outside the kernel over one projection and the assessments of the observations it
      rests on.
    - **Monotonic.** `eligible` can be true only if the kernel's `actionable` is true.
