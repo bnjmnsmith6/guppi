@@ -461,3 +461,28 @@ def test_a_malformed_case_without_payloads_is_unverifiable_not_an_assertion():
     W.extend(s, 30)
     _, a = W.ask(s, instant)
     assert "unverifiable:S-1:kappa" in [v for _, v in a.cases] and a.level == "undetermined"
+
+
+def test_a_case_that_leaves_out_a_frame_before_its_end_is_still_in_force():
+    """S-8's gap chain starts from the case's last subject payload with a sample in a period (here, the frame received after
+    the period end), not from an earlier one: leaving out the frame received just before the end is no restart."""
+    from guppi.corroboration import separation as SEP
+    from guppi.corroboration.evidence import EvidenceView
+    from guppi.corroboration.instruments import utc
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    view = EvidenceView(s.kernel, upto_seq=s.kernel.last_seq, now=s.delivered_to + timedelta(hours=1))
+    case = s.cases[0]
+    end = max(utc(b) for _, b in case["periods"].values())
+    fewer = dict(case, payloads=[p for p in case["payloads"] if not (
+        p["source"] == "subject" and end - timedelta(seconds=300) < utc(p["received_at"]) <= end)])
+    assert len(fewer["payloads"]) == len(case["payloads"]) - 1
+    kw = dict(subject_instant=a.subject.observed_at, subject_received=a.subject.received_at,
+              subject_mapping=view.proposal(a.subject.mapping_id), reference_received=a.reference.received_at,
+              reference_mapping=view.proposal(a.reference.mapping_id), device=s.inst.device)
+    for c in (case, fewer):
+        read, why = SEP._read(view, B.adapters(), c, s.resource)
+        assert read is not None, why
+        assert SEP.in_force(view, B.adapters(), c, read, periods=SEP._periods(c), **kw) is None

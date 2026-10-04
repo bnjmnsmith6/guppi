@@ -49,7 +49,7 @@ class _Read:
     last_subject_receipt: datetime
     last_reference_receipt: datetime
     last_subject_sq: int | None
-    subject_receipts: tuple[datetime, ...]
+    subject_payloads: tuple[tuple[datetime, tuple[datetime, ...]], ...]      # (receipt, sample instants) per CW-3 payload
 
 
 def _unverifiable(sha: str, case: dict, rule: str) -> Verdict:
@@ -80,7 +80,7 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
     fvs, fws, boots, devs = set(), set(), set(), set()
     last_s = last_r = None
     last_sq = None
-    receipts = []
+    subject_payloads = []
     for entry in payloads:
         try:
             body = base64.b64decode(entry["b64"], validate=True)
@@ -94,13 +94,14 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
             if header is None or parsed is None or header.device != subj.get("device"):
                 return None, "S-1:identity"
             fvs.add(header.fv)
+            instants = {claim.observed_at for claim in parsed.claims if claim.observed_at is not None}
             for claim in parsed.claims:
                 if claim.resource_id != resource_id:
                     return None, "S-1:identity"
                 for quantity, unit in QUANTITY_UNIT.items():
                     if claim.unit == unit and claim.observed_at is not None and isinstance(claim.value, Fraction):
                         samples.setdefault(claim.observed_at, {})[quantity] = claim.value
-            receipts.append(received)
+            subject_payloads.append((received, tuple(sorted(instants))))
             if last_s is None or received >= last_s:
                 last_s, last_sq = received, header.sq
         elif role == REFERENCE:
@@ -122,7 +123,7 @@ def _read(view: EvidenceView, adapters: dict, case: dict, resource_id: str) -> t
     if len(fvs) != 1 or len(fws) != 1 or len(boots) != 1 or last_s is None or last_r is None:
         return None, "S-1:identity"
     return _Read(samples, readings, fvs.pop(), fws.pop(), boots.pop(), devs.pop(), last_s, last_r, last_sq,
-                 tuple(sorted(receipts))), ""
+                 tuple(sorted(subject_payloads))), ""
 
 
 def _periods(case: dict) -> dict[str, tuple[datetime, datetime]] | None:
@@ -151,24 +152,29 @@ def in_force(view: EvidenceView, adapters: dict, case: dict, read: _Read, *, sub
     # to the subject's frame.  Payloads a case carries after its periods never move that start (section 8: they are ignored).
     start = min(end, read.last_subject_receipt)
     previous_sq = read.last_subject_sq
-    previous_receipt = max((t for t in read.subject_receipts if t <= start), default=start)    # the gap chain's anchor
+    # The receipt-gap chain starts from the case's last subject payload that carries a sample inside a period: payloads
+    # outside every period are ignored (section 8), so appended payloads cannot move it.  Every ledger frame received after
+    # it is gap-checked against the one before.
+    in_period = [received for received, instants in read.subject_payloads
+                 if any(a <= t <= b for t in instants for a, b in periods.values())]
+    anchor = max(in_period, default=start)
+    previous_receipt = anchor
     frames = sorted((r for r in view.raws.values() if r.source_id == subject_mapping.source_id and r.received_at <= subject_received),
                     key=lambda r: (r.received_at, r.seq))
     for raw in frames:
         header = cw3_header(raw.body)
         if header is None or header.device != device:
             continue
-        if raw.received_at <= start:                                    # only the SQ it follows matters
-            previous_sq = header.sq
-            continue
-        if header.ftype == "H" or header.reset_reason:
+        after = raw.received_at > start                                 # restart signals count only after the case ended
+        if after and (header.ftype == "H" or header.reset_reason):
             return "restart"
-        if header.sq == 0 and previous_sq != 65535:
+        if after and header.sq == 0 and previous_sq != 65535:
             return "restart"
-        if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
-            return "restart"
-        previous_receipt = raw.received_at
-        if header.fv != read.fv:
+        if raw.received_at > anchor:
+            if (raw.received_at - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
+                return "restart"
+            previous_receipt = raw.received_at
+        if after and header.fv != read.fv:
             return "firmware_change"
         previous_sq = header.sq
     if (subject_received - previous_receipt).total_seconds() > P.CASE_FRAME_GAP_S:
