@@ -486,3 +486,37 @@ def test_a_case_that_leaves_out_a_frame_before_its_end_is_still_in_force():
         read, why = SEP._read(view, B.adapters(), c, s.resource)
         assert read is not None, why
         assert SEP.in_force(view, B.adapters(), c, read, periods=SEP._periods(c), **kw) is None
+
+
+def test_lineage_names_given_as_one_string_count_as_one_declared_name():
+    """A bare string is read as one name: lineage naming only a bench is declared, so the genuine pair still corroborates."""
+    lineage = [{"source_id": B.SUBJECT_SOURCE, "schema_version": "2", "revision": 1, "names": "bench B-1", "lineage": "bench"},
+               {"source_id": "rm1-7c41d9", "schema_version": "1", "revision": 1, "names": "bench M-1", "lineage": "bench"}]
+    a = _with_declaration(calibration_lineage=lineage)
+    assert a.corroborates and a.level == "evidenced" and "lineage_undeclared" not in a.codes
+
+
+def test_the_gap_chain_starts_at_the_case_tail_frame_even_when_the_ledger_never_received_it():
+    """S-8 anchors the receipt-gap chain at the case's last subject payload with a sample in a period. Here that frame,
+    received after the period end, is in the case file but not in the ledger: measuring from it, the case is in force."""
+    from guppi.corroboration import separation as SEP
+    from guppi.corroboration.evidence import EvidenceView
+    from guppi.corroboration.instruments import utc
+    import base64
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    _, a = W.ask(s, instant)
+    view = EvidenceView(s.kernel, upto_seq=s.kernel.last_seq, now=s.delivered_to + timedelta(hours=1))
+    case = s.cases[0]
+    end = max(utc(b) for _, b in case["periods"].values())
+    tail = max((p for p in case["payloads"] if p["source"] == "subject"), key=lambda p: utc(p["received_at"]))
+    assert utc(tail["received_at"]) > end
+    body = base64.b64decode(tail["b64"])
+    view.raws = {k: r for k, r in view.raws.items() if r.body != body}             # the ledger never received the tail frame
+    kw = dict(subject_instant=a.subject.observed_at, subject_received=a.subject.received_at,
+              subject_mapping=view.proposal(a.subject.mapping_id), reference_received=a.reference.received_at,
+              reference_mapping=view.proposal(a.reference.mapping_id), device=s.inst.device)
+    read, why = SEP._read(view, B.adapters(), case, s.resource)
+    assert read is not None, why
+    assert SEP.in_force(view, B.adapters(), case, read, periods=SEP._periods(case), **kw) is None
