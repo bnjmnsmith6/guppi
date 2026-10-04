@@ -5,7 +5,9 @@ Builds Milestone A's worlds from the committed fixtures, evaluates the declared 
 1. B-F2-1: the regression fixture's 64 samples by segment and outcome, next to plain arithmetic over the fixture's own columns;
 2. B-F2-2: the synthetic W-to-kW frames, their outcomes and standings, and the kernel's projection;
 3. the withheld validation cases: contract conformance (expected vs actual) and detection quality (truth vs actual), per
-   category, as first reported and with known error-budget violations reported separately, and every disagreement in full.
+   category, as first reported and with known error-budget violations reported separately, and every disagreement in full;
+4. B-F2-5: the eligibility gate over every answer at every frame's receipt, in the documented, approve-first and split
+   worlds, by reason, with the closed kernel limit.
 
     python3 tools/exp02_report.py              # markdown to stdout
     python3 tools/exp02_report.py --json out   # also write every withheld row (expected, actual record, verdict) as JSON
@@ -13,7 +15,10 @@ Builds Milestone A's worlds from the committed fixtures, evaluates the declared 
 Exit status 0 only if: B-F2-1 holds (7 of 7 in-range silent-change samples contradicted; of the 34 controls, exactly 24
 evaluated and consistent and 10 unevaluable, none contradicted); B-F2-2 holds; the withheld file matches its pre-registered
 sha256; the current run reproduces the preserved first run's outcomes and labels; every withheld row conforms to the
-declared contract or is an investigated discrepancy (IV-06); and there is no in-scope false positive or false negative.
+declared contract or is an investigated discrepancy (IV-06); there is no in-scope false positive or false negative; and
+B-F2-5 holds (4.: the frame-32 voltage and current the kernel serves are denied as contradicted; no answer the kernel does
+not authorise is eligible; nothing about 2E90B4 is denied while actionable except by its own marks; every denial names its
+basis and what it rests on).
 """
 from __future__ import annotations
 
@@ -28,8 +33,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
+import bf25_support as B                                                     # noqa: E402
 import exp02_support as E                                                    # noqa: E402
 from guppi.domains.electrical import REAL_POWER_PCT_OF_NAMEPLATE          # noqa: E402
+from guppi.eligibility import Denial, gate, gate_all                          # noqa: E402
 from guppi.expectations import Outcome, Standing, observation_key, standing  # noqa: E402
 
 
@@ -144,11 +151,55 @@ def withheld(out: Path | None) -> bool:
     return ok
 
 
+def bf2_5() -> bool:
+    """The gate over every answer, at each frame's receipt (+1 s), in three worlds, under the experiment's plan."""
+    print(f"## B-F2-5: the eligibility gate (plan {B.PLAN.plan_id} v{B.PLAN.version}, {B.PLAN.digest[:12]})\n")
+    ok = True
+    documented, _, _ = E.documented_world()
+    online, _, horizon = B.online_world()
+    split, _, _, _ = B.split_world()
+    worlds = (("documented (traffic released after approval)", documented.kernel, {}),
+              ("approve-first (each frame interpreted on arrival, asked at that horizon)", online.kernel, horizon),
+              ("after the operator's split (head)", split.kernel, {}))
+    print("| World | Answers | Kernel actionable | Eligible | Actionable but denied | Denial reasons (count of answers) |\n|---|---|---|---|---|---|")
+    lifts = 0
+    for label, k, upto in worlds:
+        tally: Counter = Counter()
+        reasons: Counter = Counter()
+        for n in B.FRAMES:
+            for e in gate_all(k, now=B.received(n), plan=B.PLAN, upto_seq=upto.get(n)):
+                tally["answers"] += 1
+                tally["actionable"] += e.kernel_actionable
+                tally["eligible"] += e.eligible
+                if e.eligible and not e.kernel_actionable:
+                    ok = False                                                          # G-1
+                if e.kernel_actionable and not e.eligible:
+                    tally["denied"] += 1
+                    reasons.update(c.value for c in e.codes)
+                    if e.resource_id == E.D2 and e.codes - {Denial.MEANING_UNCORROBORATED, Denial.VALUE_NOT_VALIDATED}:
+                        ok = False                                                      # isolation: 2E90B4 had no anomaly
+                for f in e.findings:
+                    lifts += "lifted for the answer by rule 9" in f.detail
+                    if f.code is Denial.CONTRADICTED and (f.basis is None or f.implicated is None or f.assessment is None):
+                        ok = False                                                      # every contradiction names what it rests on
+        print(f"| {label} | {tally['answers']} | {tally['actionable']} | {tally['eligible']} | {tally['denied']} | "
+              f"{', '.join(f'{c} {m}' for c, m in sorted(reasons.items())) or 'none'} |")
+    print(f"\nRule-9 lifts met in these worlds: {lifts} (the fixture has none; tests/eligibility/test_gate_rule9.py covers them)")
+    print("\nThe kernel limit, closed (documented world, frame 32, asked at receipt + 1 s):\n")
+    print("| Target | Kernel status | Kernel actionable | Eligible | Reasons |\n|---|---|---|---|---|")
+    for prop in (B.VOLTAGE, B.CURRENT):
+        e = gate(documented.kernel, E.D1, prop, now=B.received(32), plan=B.PLAN)
+        print(f"| {prop} | {e.kernel_status.value} | {e.kernel_actionable} | {e.eligible} | {', '.join(sorted(c.value for c in e.codes))} |")
+        ok = ok and e.kernel_actionable and e.codes == {Denial.CONTRADICTED}
+    print(f"\nB-F2-5 holds: {ok}\n")
+    return ok
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--json", type=Path, default=None)
     args = parser.parse_args()
-    results = [bf2_1(), bf2_2(), withheld(args.json)]
+    results = [bf2_1(), bf2_2(), withheld(args.json), bf2_5()]
     return 0 if all(results) else 1
 
 
