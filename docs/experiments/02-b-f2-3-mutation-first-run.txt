@@ -1,0 +1,84 @@
+B-F2-3 mutation check, first run (commit 4c1514b; python3 tools/mutation_check.py --only C0 C1 C2 C3 C4 C5 C6 C7 C8 --jobs 4)
+baseline: 1159 passed, 4 skipped in 276.61s (0:04:36)
+KILLED   C01 A-1: a device clock far ahead of receipt is accepted
+KILLED   C02 A-3: the containment margin is ignored
+SURVIVED C03 A-7: the co-sampled state is not checked
+KILLED   C04 A-8: a neighbouring state change is accepted
+SURVIVED C05 A-8: a missing neighbour sample passes
+KILLED   C06 A-2: an off-grid reading is reported as missing
+KILLED   C07 A-4: two different readings at the window are accepted
+KILLED   C08 A-4: an invalid reading is accepted
+KILLED   C09 A-5: liveness is not checked
+KILLED   C10 A-6: the frozen rule is dropped
+KILLED   C11 A-9: the step bound is not applied
+KILLED   C12 A-9: a missing neighbour window passes
+KILLED   C13 I-11: a revoked mapping is accepted
+KILLED   C14 I-11: an unverified derivation is accepted
+KILLED   C15 I-11: calibration samples are accepted as evidence
+KILLED   C16 E-3: different values at the subject's instant are not ambiguous
+KILLED   C17 E-3: a receipt-bounded subject is reported missing
+KILLED   C18 T-1: the tolerance is doubled
+KILLED   C19 T-1: the % binding ignores the plan's nameplate
+KILLED   C20 D-1: rescalings tested at the pair's T, not their own
+KILLED   C21 D-1: only the upper rescaling is tested
+KILLED   C22 D-2: a close alternative does not withhold corroboration
+KILLED   C23 D-1: a zero reading counts as discriminating
+KILLED   C24 C-2: one actor on both approvals is accepted
+KILLED   C25 C-2: a device nameplate claim that differs is ignored
+KILLED   C26 C-1: corroborates ignores the codes
+KILLED   C27 I-10: an inadmissible reference is evaluated
+KILLED   C28 I-1: the same source is not refused
+KILLED   C29 I-2: overlapping adapter identities are accepted
+KILLED   C30 I-3: the import scan is dropped
+KILLED   C31 I-3: the scan does not follow guppi.* modules one level
+KILLED   C32 I-4: shared targets are accepted
+KILLED   C33 I-5: approval cases equal to partner raws are accepted
+KILLED   C34 I-6: missing lineage passes
+KILLED   C35 I-6: lineage naming the partner passes
+KILLED   C36 I-7: an unverifiable case is ignored
+KILLED   C37 I-7: a failing separation case is ignored
+KILLED   C38 I-7: a declared shared element is ignored
+KILLED   C39 I-7: a missing separation case is not reported
+KILLED   C40 I-7: a failing common-response case is ignored
+SURVIVED C41 I-7: a missing common-response case is not reported
+KILLED   C42 I-8: a shared payload is accepted
+KILLED   C43 I-9: R-5 is not run
+KILLED   C44 I-9: the decisiveness gate is dropped
+KILLED   C45 I-9: no receipt-rank hypotheses
+KILLED   C46 I-9: no sample-lag hypotheses
+KILLED   C47 I-9: values_derived can never reach k
+KILLED   C48 I-9: the rank span starts at the window's end
+KILLED   C49 S-1: case adapters are not checked against the pinned fingerprint
+KILLED   C50 S-1: several firmware versions in one case are accepted
+KILLED   C51 S-1: a case of another device is accepted
+KILLED   C52 S-1: a claimed kappa other than the registered one is accepted
+KILLED   C53 S-8: cases never age out
+KILLED   C54 S-8: a reference mapping change keeps cases in force
+KILLED   C55 S-8: an H frame is not a restart
+KILLED   C56 S-8: SQ = 0 is not a restart
+KILLED   C57 S-8: an SQ wrap counts as a restart
+KILLED   C58 S-8: frame gaps are not restarts
+KILLED   C59 S-8: a CW-3 firmware change keeps cases in force
+KILLED   C60 S-8: a meter device swap keeps cases in force
+KILLED   C61 S-8: a meter reboot keeps cases in force
+KILLED   C62 S-8: a meter firmware change keeps cases in force
+KILLED   C63 S-2: short periods are accepted
+KILLED   C64 S-2: too few members are accepted
+KILLED   C65 S-2: readings below the floor are accepted
+KILLED   C66 S-3: stationarity is not checked
+KILLED   C67 S-6: a perturbation reaching the other instrument passes
+KILLED   C68 S-4: the perturbed instrument need not move
+KILLED   C69 S-5: the CW-3's other property may move
+KILLED   C70 S-7: a small step is a valid common-response case
+KILLED   C71 S-7: disjoint intervals pass
+KILLED   C72 C-4: a plan registered after the horizon is used
+KILLED   C73 C-4: a superseded plan is used
+KILLED   C74 C-4: a plan registered after readings is used
+KILLED   C75 C-4: the nameplate range is not checked
+KILLED   C76 C-4: another parameters digest is accepted
+KILLED   C77 C-4: a reference the plan does not name is accepted
+KILLED   C78 C-4: an evaluation time before the horizon is accepted
+KILLED   C79 C-3: a B-F2-1 contradiction does not make the subject contradicted
+KILLED   C80 C-3: corroboration spreads to every input (expectations.standing)
+KILLED   C81 C-5: the eligibility gate imports B-F2-3
+81 mutants: 78 killed, 0 equivalent (survived as expected), 3 unexpected

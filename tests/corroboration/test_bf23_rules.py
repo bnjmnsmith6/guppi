@@ -11,7 +11,7 @@ import pytest
 import bf23_support as B
 import bf23_world as W
 from bf23_sim import Perturbation, Segment
-from guppi.corroboration import EvaluationContext
+from guppi.corroboration import EvaluationContext, parameters as P
 from guppi.corroboration.engine import discrimination
 from guppi.corroboration.independence import r5_judge
 from guppi.expectations import Outcome, Standing
@@ -279,3 +279,45 @@ def test_the_import_scan_follows_guppi_modules_one_level():
     finally:
         for name in (helper.__name__, adapter_module.__name__):
             sys.modules.pop(name, None)
+
+
+# --------------------------------------------------------------------------- survivors of the first mutation run (C03, C05, C41)
+
+def test_a_starting_state_is_outside_applicability_even_when_its_neighbours_agree():
+    """A-7 on its own: three starting samples in a row, so the neighbours (A-8) agree with the guard."""
+    s = W.scenario()
+    instant, _ = _query(s)
+    around = {instant - timedelta(seconds=P.SUBJECT_PERIOD_S), instant, instant + timedelta(seconds=P.SUBJECT_PERIOD_S)}
+
+    def starting(p):
+        ages = {int((p["instants"][-1] - t).total_seconds()) // 5 for t in around if t in p["instants"]}
+        if not ages:
+            return p
+        return dict(p, payload=W.rewrite_frame(p["payload"], sample=lambda a, v: dict(v, RS="1") if a in ages else v))
+    W.extend(s, 30, subject=starting)
+    _, a = W.ask(s, instant)
+    assert set(a.codes) == {"outside_applicability:load_constancy"}
+
+
+def test_a_neighbour_state_not_yet_received_leaves_steadiness_unverified():
+    """A-8: the subject is its frame's last sample, and the horizon ends before the next frame arrives."""
+    s = W.scenario()
+    frames = W.frames(s, s.subject_from, s.subject_from + timedelta(minutes=30))
+    instant = frames[1]["instants"][-1]
+    W.extend(s, 30)
+    next_frame = frames[2]["received_at"]
+    t_r = W.next_minute(instant)
+    horizon = max(e["seq"] for e in s.kernel.events("raw") if e["at"] < next_frame)
+    assert all(e["at"] > t_r + timedelta(minutes=1) for e in s.kernel.events("raw") if e["seq"] == horizon)
+    _, a = W.ask(s, instant, upto_seq=horizon, now=s.delivered_to + timedelta(hours=1))
+    assert set(a.codes) == {"steadiness_unverified"}
+
+
+def test_a_declaration_without_a_common_response_case_is_asserted():
+    s = W.scenario()
+    instant, _ = _query(s)
+    W.extend(s, 30)
+    separation = [W.B.canonical_sha256(c) for c in s.cases if c["kind"] == "separation"]
+    s.world.context.register_declaration(dict(s.declaration, version=2, cases=sorted(separation)), s.kernel.last_seq)
+    _, a = W.ask(s, instant)
+    assert a.level == "asserted" and "common_response_missing" in a.codes
