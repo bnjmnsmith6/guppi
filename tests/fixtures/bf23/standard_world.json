@@ -303,7 +303,7 @@
      "wrong_feed_same_steps",
      "chance_agreement_within_s_min",
      "dithered_or_smoothed_echo",
-     "short_excursion",
+     "undetected_level_change",
      "clock_behind",
      "lost_h_frame",
      "commissioning_change",
@@ -345,7 +345,8 @@
     "subject_source": "cw3-collector",
     "version": 1
    },
-   "digest": "880803079d147ee0df46efee7d712a087d9de78805c5ecad63422887e59ee630"
+   "digest": "75c39b169c8d369c10152f546e5efb033856c9362e49a862ca379e7f295d6d33",
+   "registered_at_seq": 941
   },
   {
    "declaration": {
@@ -363,7 +364,7 @@
      "wrong_feed_same_steps",
      "chance_agreement_within_s_min",
      "dithered_or_smoothed_echo",
-     "short_excursion",
+     "undetected_level_change",
      "clock_behind",
      "lost_h_frame",
      "commissioning_change",
@@ -405,7 +406,8 @@
     "subject_source": "cw3-collector",
     "version": 1
    },
-   "digest": "1a1cec2d99caa2d11e62f705fb99df66da722c0cc434a20f4a5b2a427272c419"
+   "digest": "b4b534e095c85f612dd4a245470d5641d2aa480517449cee1f021ca56e645342",
+   "registered_at_seq": 941
   }
  ],
  "decoded_state_codes": [
@@ -492,10 +494,10 @@
   "RM-00419": "hvac.compressor.7c41d9",
   "RM-00420": "hvac.compressor.2e90b4"
  },
- "parameters_digest": "18defebeaf176446a124c32ff89c64e8662da0c2fbfd32f8e3c247d4c7c5bb71",
+ "parameters_digest": "fd2a091015a98fd58554492bd25e7ae6141b6591ca09adcb4c065083811dcca8",
  "plans": [
   {
-   "digest": "8a12967f84b231a3e64f4828fb69098cb081c79bccbda1d7d200e97c75bf84a5",
+   "digest": "a0b5c41633873ae44c78189612cfcd6ce4738fcf166153c5e8c18f395ceac34b",
    "plan": {
     "b_f2_1": [
      "f0de905d787200ac43441ce5f71c4995e92f5fc4525883a56b54ebdf493f91f5"
@@ -509,7 +511,7 @@
      "unit": "W",
      "value": "2500"
     },
-    "parameters": "18defebeaf176446a124c32ff89c64e8662da0c2fbfd32f8e3c247d4c7c5bb71",
+    "parameters": "fd2a091015a98fd58554492bd25e7ae6141b6591ca09adcb4c065083811dcca8",
     "references": [
      "rm1-7c41d9"
     ],
@@ -519,7 +521,7 @@
    "registered_at_seq": 13
   },
   {
-   "digest": "a5d067a3da9742f46bd236b874ba10bad3940103d2314129fdc00c85611d6ab5",
+   "digest": "db4b2983dcf8e9509a4399e1cc34958807fb3c2f65abdfdb546c7b806e92701d",
    "plan": {
     "b_f2_1": [
      "8335d15695f74a441fe35ebe3b4c42ad6d1e725ae4d03f22371a3f124ae1847e"
@@ -533,7 +535,7 @@
      "unit": "W",
      "value": "2500"
     },
-    "parameters": "18defebeaf176446a124c32ff89c64e8662da0c2fbfd32f8e3c247d4c7c5bb71",
+    "parameters": "fd2a091015a98fd58554492bd25e7ae6141b6591ca09adcb4c065083811dcca8",
     "references": [
      "rm1-2e90b4"
     ],

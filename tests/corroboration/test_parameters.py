@@ -17,7 +17,7 @@ from guppi.corroboration import parameters as P
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = (ROOT / "docs" / "experiments" / "02-b-f2-3-specification.md").read_text()
 
-REGISTERED_DIGEST = "18defebeaf176446a124c32ff89c64e8662da0c2fbfd32f8e3c247d4c7c5bb71"            # the version 1 candidate; re-pinned at registration
+REGISTERED_DIGEST = "fd2a091015a98fd58554492bd25e7ae6141b6591ca09adcb4c065083811dcca8"            # the version 1 candidate; re-pinned at registration
 
 
 def test_the_registered_parameters_are_pinned():
@@ -45,19 +45,35 @@ def test_the_tolerance_table(reading, coarse, fine):
 def _floor(quantum: F, guaranteed: bool) -> int:
     reading = 1
     while True:
-        t = P.tolerance(F(reading), quantum)
-        if (P.S_MIN * (reading - t) > 2 * t) if guaranteed else (P.S_MIN * reading > t):
+        t, t_up = P.tolerance(F(reading), quantum), P.tolerance(F(reading), (1 + P.S_MIN) * quantum)
+        if (P.S_MIN * (reading - t) > 2 * t + P.S_MIN * quantum / 2) if guaranteed else (P.S_MIN * reading > t_up):
             return reading
         reading += 1
 
 
 def test_the_discrimination_floors_and_the_choice_of_s_min():
-    assert (_floor(F(25), False), _floor(F(25), True), _floor(F(1), False), _floor(F(1), True)) == (249, 1314, 64, 334)
-    assert "| Possible (gap 0): `s_min·R > T(R)` | 249 W | 64 W |" in SPEC
-    assert "| Guaranteed for any gap within T: `s_min·(R − T) > 2T` | 1314 W | 334 W |" in SPEC
+    assert (_floor(F(25), False), _floor(F(25), True), _floor(F(1), False), _floor(F(1), True)) == (269, 1362, 64, 336)
+    assert "| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 64 W |" in SPEC
+    assert "| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 336 W |" in SPEC
     t = P.tolerance(F(1850), F(25))
-    assert f"{float(2 * t / (1850 - t)) * 100:.2f}" == "9.22" and 2 * t / (1850 - t) < P.S_MIN
+    needed = 2 * t / (1850 - t - F(25, 2))
+    assert f"{float(needed) * 100:.2f}" == "9.29" and needed < P.S_MIN
     assert all(P.tolerance(F(r), F(25)) >= P.S_MIN * r for r in range(30, 71))          # idle never corroborates
+
+
+def test_contradicting_both_endpoints_contradicts_every_larger_rescaling():
+    """Section 6: with each hypothesis at its own quantum, contradicting k = 1 +- s_min contradicts every |k - 1| >= s_min."""
+    for q in (F(25), F(1), F(2272, 100)):
+        for count in range(1, 140, 3):
+            lhs = count * q
+            for reading in range(max(1, int(lhs * F(8, 10))), int(lhs * F(12, 10)) + 2, 7):
+                r = F(reading)
+                t = lambda k: P.tolerance(r, max(q, k * q))                                    # noqa: E731
+                if abs(lhs - r) > t(F(1)):
+                    continue
+                if all(abs(k * lhs - r) > t(k) for k in (1 - P.S_MIN, 1 + P.S_MIN)):
+                    for k in (F(1, 25), F(1, 2), F(8, 10), F(89, 100), F(111, 100), F(5, 4), F(25), F(1000)):
+                        assert abs(k * lhs - r) > t(k), (q, count, reading, k)
 
 
 def test_the_alternative_band_for_25_w_per_count_under_the_pct_binding():

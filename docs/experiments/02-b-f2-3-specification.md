@@ -95,16 +95,20 @@ later (FW-4).
   - Idle: level `P_L` 30 to 70 W.
   - Starting: at most 20 s, up to 2400 W.
   - Running: level `P_L` 1000 to 3200 W.
-- **Levels.** A level is constant between level changes. Level changes (a state change, or a step between running levels)
-  happen no closer than **60 s** to an assessed sample; changes closer than that are outside applicability and must be
-  detected (section 4).
+- **Levels.** A level is constant between level changes (a state change, or a step between running levels).
+- **The steady span of a sample.** A sample is inside applicability only if no level change happens:
+  - between the CW-3 samples immediately before and after it (A-8);
+  - nor inside the meter windows ending `t_r* − 60 s`, `t_r*` and `t_r* + 60 s` (A-9; section 4).
+
+  A change inside that span is outside applicability and must be detected or declared (section 9). The guards are built
+  to that span. The withheld generator labels applicability by it, never by a fixed distance.
 - **Window means.** Each 60 s window `w` of the meter's grid has true mean `P_w = P_L·(1 + u_w) + v_w`, with `|u_w| ≤ 0.5 %`
   and `|v_w| ≤ 2 W`, independent between windows. The window is taken as closed at both ends for this purpose.
 - **Instants.** A true instant in window `w` is `P(t) = P_w·(1 + e) + a`, with `|e| ≤ λ` (λ = **1 %**) and `|a| ≤ λ_abs`
   (λ_abs = **3 W**). So `|P(t) − P_w| ≤ λ·P_w + λ_abs`, idle included.
 - **Electrical values.**
-  - True RMS voltage: level 225 to 250 V. Window means are within ±0.2 % of the level, and instants within ±0.3 % of their
-    window mean.
+  - True RMS voltage: level 225 to 250 V, constant over a separation or common-response case. Window means are within ±0.2 %
+    of the level, and instants within ±0.3 % of their window mean.
   - Power factor: 0.80 to 0.95 running, constant within ±0.5 % over a separation case; 0.90 idle.
   - True current: P / (V × pf).
 - **Time.** True time is UTC.
@@ -213,8 +217,8 @@ Only the reference source being assessed counts, so another source can never mak
 - **The step bound.** It bounds two genuine adjacent windows at one level:
   `D(R) = (1 + a_m)·2·(u·P_L + v) + r_m`, with `P_L ≤ ((R + r_m/2)/(1 − a_m) + v)/(1 − u)`.
   It is 23.83 W at R = 1850 W, 15.20 W at 1000 W and 5.45 W at 40 W.
-- **Not detected** (section 9): an excursion shorter than the sampling period that keeps both neighbour windows within the
-  bound.
+- **Not detected** (section 9, `undetected_level_change`): a change or excursion inside the steady span that keeps both
+  neighbour windows within the bound. It can shift `R` by up to `2·D(R)`.
 
 **Same measurand and quantity:**
 - Both instruments measure one compressor feed. PWR, computed from V, I and phase angle, equals total active power except under
@@ -249,37 +253,43 @@ The relation is CONTRADICTED iff `|lhs − R| > T`, in exact arithmetic. A gap o
 
 ## 6. Discrimination (D-1, D-2)
 
-**`s_min` = 10 %.** Agreement is corroborating only if, at the same `T`, these would all have been CONTRADICTED on the same
-bytes:
-- the rescalings `k = 1 − s_min` and `k = 1 + s_min` applied to `lhs`;
-- every distinct declared alternative (below).
+**`s_min` = 10 %.** Agreement is corroborating only if these would all have been CONTRADICTED on the same bytes:
+- the rescalings `k = 1 − s_min` and `k = 1 + s_min` applied to `lhs`. Each is tested at its own tolerance
+  `T_k = T(R, max(q_s, k·q_s))`: a rescaled reading would carry a rescaled rounding;
+- every declared alternative not equivalent here (below).
 
 Otherwise the assessment is CONSISTENT with `not_discriminating`. An `lhs` of 0 is never discriminating.
 
 **Why the two endpoints suffice.**
-- `|k·lhs − R|` is V-shaped in `k`, with its minimum at `k* = R/lhs`.
-- If `k*` lies within 1 ± s_min, the endpoints are the nearest rescalings that must be excluded, and the gap only grows beyond
-  them.
-- If `k*` lies outside, the endpoint on that side has a gap of at most `T − s_min·lhs < T`. It is not contradicted, so the
+- Let `f(k) = |k·lhs − R| − T_k`. Beyond `k* = R/lhs` it grows with slope at least `lhs − q_s/2`, which is positive for any
+  non-zero count. Below `k*` it falls as `k` grows.
+- If `k*` lies within 1 ± s_min, every rescaling outside the endpoints has a larger `f` than its endpoint, so contradicting
+  both endpoints contradicts every rescaling by at least `s_min`. That includes each alternative with `|k_alt − 1| ≥ s_min`,
+  at its own quantum `k_alt·q_s`.
+- If `k*` lies outside, the endpoint on that side has a gap of at most `T − s_min·lhs < T_k`. It is not contradicted, so the
   result is already `not_discriminating`.
 
 **Why 10 %.**
-- Whatever the gap within `T`, discrimination is guaranteed iff `s_min·(R − T) > 2T`, i.e. `s_min > 2T/(R − T)`. That is
-  9.22 % at 1850 W and q_s = 25 W, so 10 % is guaranteed there.
-- It also covers the meaning errors that matter here:
-  - NP 2000 rather than 2500 W (25 %);
-  - 20 rather than 25 W per count (20 %);
-  - % against watts (×25);
-  - watts against kW (×1000).
+- Whatever the gap within `T`, discrimination is guaranteed iff `s_min·(R − T) > 2T + s_min·q_s/2`, i.e.
+  `s_min > 2T/(R − T − q_s/2)`. That is 9.29 % at 1850 W and q_s = 25 W, so 10 % is guaranteed there.
+- **The direction of k (D-0).** Throughout, `k = (the correct watts)/lhs`: the factor by which the applied meaning is wrong. D-1
+  excludes every `k` with `|k − 1| ≥ s_min`; equivalently `lhs/correct` outside (0.909, 1.111). A meaning with
+  `lhs/correct` in [1.1, 1.111) is not excluded: its `k` lies in (0.9, 0.909].
+- It covers the meaning errors that matter here:
+  - NP 2000 rather than 2500 W: `k` = 1.25 (or 0.8 the other way round);
+  - 20 rather than 25 W per count: `k` = 1.25 or 0.8;
+  - % against watts: `k` = 25 or 1/25;
+  - watts against kW: `k` = 1000 or 1/1000.
 - A wrong meaning that rescales by less than 10 % is the accepted residual `chance_agreement_within_s_min`. Agreement bounds
   the NP only to within 10 %.
 
 | Floor | q_s = 25 W | q_s = 1 W |
 |---|---|---|
-| Possible (gap 0): `s_min·R > T(R)` | 249 W | 64 W |
-| Guaranteed for any gap within T: `s_min·(R − T) > 2T` | 1314 W | 334 W |
+| Possible (gap 0): `s_min·R > T(R, (1 + s_min)·q_s)` | 269 W | 64 W |
+| Guaranteed for any gap within T: `s_min·(R − T) > 2T + s_min·q_s/2` | 1362 W | 336 W |
 
-So idle samples (30 to 70 W) never corroborate.
+So idle samples (30 to 70 W) never corroborate at 25 W per count. At 1 W per count an idle sample can corroborate when its
+reading is at least 64 W and the gap is small.
 
 **Alternatives (D-2).** These are the subject's raw count under each of the following meanings:
 - 25 W per count;
@@ -294,11 +304,11 @@ Each alternative gives `alt` watts. With `k_alt = alt/lhs`:
 | k_alt | Classification | Effect |
 |---|---|---|
 | exactly 1 | `equivalent_here` | the same physical claim (25 W per count = 1 % of 2500 W); listed, needs no discrimination |
-| \|k_alt − 1\| ≥ s_min | `excluded_by_s_min` | already excluded by the rescaling check, since every alternative is a zero-offset rescaling; listed |
+| \|k_alt − 1\| ≥ s_min | `excluded_by_s_min` | excluded by the rescaling check, at its own quantum (see above), since every alternative is a zero-offset rescaling; listed |
 | 0 < \|k_alt − 1\| < s_min | `not_discriminating` | a declared alternative this test cannot tell apart (decision 5) |
 
-Each alternative is tested at `T` computed with `max(q_s, q_alt)`. For '25 W per count' in the % binding, the third row
-applies for an NP from 2273 to 2500 W, except exactly 2500 W.
+Each alternative's quantum is `q_alt = k_alt·q_s`. For '25 W per count' in the % binding, the third row applies for an NP
+from 2273 to 2500 W, except exactly 2500 W.
 
 ## 7. Independence: established from evidence
 
@@ -361,9 +371,10 @@ reference source). Its format is in section 13. With none, I-6 and I-7 find no l
   Fewer than 8 pairs gives `r5_undetermined`.
 - **Hypotheses.** Each reference reading `R_i` is paired with subject raw counts:
   - `aligned`: the count of its own aligned sample;
-  - `rank0` to `rank9`: the L-th most recent subject sample of this device **received** at or before the reading's receipt,
-    ordered by receipt, then instant. These are causal lags covering two frames, so both latest-value and constant-lag
-    echoes are covered.
+  - `rank0` to `rank9`: every count that was the L-th most recent subject sample of this device **received** (ordered by
+    receipt, then instant) at some instant from the window's end less `o_m` to the reading's receipt. A frame landing
+    between an echo's emission and its receipt therefore cannot hide it. These are causal lags covering two frames, so both
+    latest-value and constant-lag echoes are covered.
 - **The test.** Each pair confines the multiple to `c ∈ [(R_i − ρ)/n_i, (R_i + ρ)/n_i]`, with `ρ = r_m/2` = 0.5 W. The
   readings are `values_derived` iff, under one hypothesis, at least `k` = **7** of the 8 intervals share a point. This is exact
   interval stabbing in fractions, so a rounded echo of any constant multiple is caught by construction. A zero count
@@ -407,7 +418,7 @@ fractions of assessments:
 - **Genuine running loads.** At 1000 W and above, at most 0.2 % of genuine assessments are refused (1000 W, 1 W quantum),
   and none at 1850 W and 25 W per count.
 - **Idle.** About 9 to 10 % of idle assessments are refused, which only removes idle contradictions. An idle reading never
-  corroborates (section 6).
+  corroborates at 25 W per count (section 6).
 - **Exact echoes.** Every exact echo, aligned or lagged, is refused:
   - by `values_derived` whenever the test is decisive;
   - otherwise by `r5_undetermined`, and often also as frozen.
@@ -458,8 +469,11 @@ a true level step. Times are UTC, on the instruments' own clocks.
   - the CW-3's from its frame header (`ID`, `SQ`, full `FV`, `TB`, frame type), with the CW-3 module's public `parse_frame`;
   - the RM-1's from the unmapped data its adapter records (`dev`, `fw`, `boot`, `seq`).
 
-  The same readers serve S-8 for the ledger's own payloads. The CW-3 adapter is not changed, since that would change B-F2-1
-  and B-F2-2 assessment ids.
+  The same readers serve S-8 for the ledger's own payloads. Those are the subject and reference sources' raws from
+  `events("raw")`, filtered to seq ≤ `upto_seq`. A raw that does not parse as a frame or reading of the device is not one
+  of its frames. A pre-1.4.0 H frame yields no observation, but is still a frame.
+
+  The CW-3 adapter is not changed, since that would change B-F2-1 and B-F2-2 assessment ids.
 - **The case's identity is derived from its payloads.** They must yield:
   - the named resource, CW-3 device and meter;
   - exactly one full CW-3 `FV`, and exactly one RM-1 `fw` and `boot`.
@@ -504,7 +518,8 @@ The gain cancels, so the test holds whatever the gain, within its bounds. The `�
 
 ### Separation: A-B-A
 
-The design is baseline A1, perturbation B, baseline A2. Throughout, the load runs at one level.
+The design is baseline A1, perturbation B, baseline A2. Throughout, the load runs at one level. The perturbation is on for
+all of B and off for all of A1 and A2 (true time); it is switched in the gaps between periods, or exactly at their edges.
 
 | Element | Perturbation at the element | κ |
 |---|---|---|
@@ -518,7 +533,17 @@ Let `A` be the mean of the A1 and A2 means.
 | S-3 | stationarity: 1 lies in `ratio_interval(A2, A1)` of each instrument's power | the case is `case_unverifiable` |
 | S-4 | the perturbed instrument's power `ratio_interval(B, A)` lies entirely on κ's side of 1. For the CW-3, so does the matching property's (current for the CT, voltage for the VT) | the case is `case_unverifiable` (the perturbation was not applied as declared) |
 | S-5 | the CW-3's other property (voltage for the CT, current for the VT) has an interval containing 1, when the CW-3 is perturbed | the case is `case_unverifiable` |
-| S-6 | the other instrument's power `ratio_interval(B, A)` contains 1 | the case **fails**: `shared_element:<other instrument>.<element>`. The perturbation reached the other instrument |
+| S-6 | the other instrument's power `ratio_interval(B, A)` contains 1 | the case **fails**: `shared_element:<perturbed instrument>.<element>`. The perturbation reached the other instrument |
+
+**The order of the case rules.** For each case the declaration lists:
+1. S-1. A case that fails it is `case_unverifiable`.
+2. S-8. A case not in force is ignored.
+3. S-2, then S-3. A failure makes the case `case_unverifiable`.
+4. S-6. A failure makes the case **fail**, whatever S-4 and S-5 give.
+5. S-4, then S-5. A failure makes the case `case_unverifiable`.
+
+The first failing rule decides. Any `case_unverifiable` case makes the level `undetermined` (I-7), even when other cases
+cover its element, because evidence the declaration names does not verify.
 
 **What the derivation guarantees under the models:**
 - **A genuine case always passes S-3, S-5 and S-6.** Each interval contains the true ratio, which is 1 for those
@@ -540,17 +565,22 @@ Let `A` be the mean of the A1 and A2 means.
 
   | Coupled into | CT | VT |
   |---|---|---|
+  | the meter, at the case floor (987.59 W) | c = 15.2 % | c = 20.3 % |
   | the meter, at 1850 W | c = 14.7 % | c = 19.7 % |
+  | the CW-3, at the case floor and 25 W per count | c = 68.8 % | c = 91.7 % |
+  | the CW-3, at the case floor and 10 W per count | c = 52.6 % | c = 70.2 % |
   | the CW-3, at 1850 W and 25 W per count | c = 56.0 % | c = 74.6 % |
   | the CW-3, at 1850 W and 1 W per count | c = 42.5 % | c = 56.6 % |
 
-  The CW-3's instants (λ = 1 %) make its side coarse. This is the accepted mode `partial_coupling_below_epsilon`.
+  The CW-3's instants (λ = 1 %) make its side coarse. The accepted mode `partial_coupling_below_epsilon` is coupling `c` at or
+  below `hidden_coupling(κ, δ, G)` at the case's own lowest gain-scaled level in its period means.
 
 ### Common response: the same feed (S-7)
 
 - The periods are A and B, around a true step between two running levels, each period steady.
 - **Valid** iff one instrument's point ratio `B/A` is at least 5/4 or at most 4/5. Otherwise the case is
-  `case_unverifiable`.
+  `case_unverifiable`. A genuine case at the floor is valid in every draw only if its true step ratio is at least **1.269**
+  (or at most 0.788): the meter's point ratio can read up to 1.5 % below the truth.
 - **Passes** iff the two instruments' power `ratio_interval(B, A)` overlap. A genuine pair always overlaps, because both
   contain the true ratio.
 - A meter on another feed, with no step there, fails: its interval stays within about ±3 % of 1, while the CW-3's lies above
@@ -573,8 +603,11 @@ A case is in force iff:
 
 - Any failing in-force case for an element gives `shared_element`, however many cases pass.
 - The IndependenceDeclaration lists **every** case run for the pair, failures included, and the experiment's case store is
-  hash-committed with the withheld manifest.
+  hash-committed with the withheld manifest. A case run later enters through a later version of the declaration (section
+  11), so a re-test, passing or failing, takes effect from the knowledge horizon at which that version was registered.
 - Leaving a failing case out is the accepted mode `case_selection` (P5).
+- `separation_missing:<instrument>.<element>` and `shared_element:<instrument>.<element>` both name the perturbed instrument
+  and element.
 
 ## 9. What these tests cannot exclude (accepted common modes)
 
@@ -593,10 +626,10 @@ is otherwise in-model. It is counted as **intrinsically unidentifiable**, never 
 | `partial_coupling_below_epsilon` | coupling below the section 8 bounds |
 | `shared_environment` | for example, temperature drift of both CTs alike |
 | `same_quantity_definition` | distortion that moves PWR and total active power alike, or makes them differ |
-| `wrong_feed_same_steps` | a meter on another feed whose level steps coincide with this one's |
+| `wrong_feed_same_steps` | a meter on another feed with a step at the same time whose ratio lies inside the S-7 overlap: against a true 1.25 step at 25 W per count near 1000 W, any ratio from about 1.14 to 1.37 |
 | `chance_agreement_within_s_min` | an undeclared rescaling or NP error below 10 %, or an additive offset within `T` |
 | `dithered_or_smoothed_echo` | an echo that is not an exact multiple, active only outside cases |
-| `short_excursion` | an excursion shorter than the sampling period that keeps both neighbour windows within the step bound |
+| `undetected_level_change` | a level change or excursion inside the steady span that A-8 and A-9 do not detect. The meter's window can be shifted by up to `2·D(R)` (47.7 W, 2.6 %, at 1850 W), and the subject's instant by a transient the CW-3 neighbours cannot bound. With a wrong meaning just beyond `s_min`, about `k` ≤ 1.13 at 1850 W, it can corroborate |
 | `clock_behind` | a device clock running behind true time |
 | `lost_h_frame` | a restart whose H frame was lost and that left no gap |
 | `commissioning_change` | NP, sampling period or batch size changed without an in-band signal |
@@ -664,7 +697,7 @@ Both are two-sided with `T(R)` (section 5), `within_window` alignment (section 4
 
 The first failing step decides an UNEVALUABLE outcome. Every failing code of that step is listed.
 
-**Within step 1, a rule is checked only when its inputs exist:**
+**Within step 1, a rule is checked only when its inputs exist (E-1):**
 1. **The subject.** It is the subject source's observation of the binding's property at `subject_instant`. None gives
    `input_missing`; several distinct values give `input_ambiguous`; stored invalid gives `input_invalid`; no device-clock
    instant gives `receipt_bounded`. If any of these applies, it alone is reported.
@@ -674,6 +707,15 @@ The first failing step decides an UNEVALUABLE outcome. Every failing code of tha
    - I-11 for the subject (`approval_not_in_force`, `derivation_unverified`, `calibration_sample`).
 3. **When A-3 holds:** A-4, with A-2.
 4. **When A-4 yields one valid candidate in W:** A-5, A-6, A-9, and I-11 for the reference.
+
+**Steps 2 to 5 (E-2).**
+- **Step 2.** When I-1 fails, the code is `same_source` alone; the other checks are not run. Otherwise I-2 to I-9 all run,
+  and every failing code is listed.
+- **Steps 4 and 5.** On a CONSISTENT outcome both run, and every applicable code is listed (`not_discriminating` and any
+  `residual_occurred:*`).
+
+**Revoked or lapsed mappings.** Candidates and the subject include observations whose mapping is no longer approved at
+`upto_seq`, or not valid at the sample time. Such an input gives `approval_not_in_force` (I-11), never `input_missing`.
 
 **A-2 inside A-4.** When there is no candidate at `t_r*`, but the reference source has a `meter_power_w` observation known at
 `upto_seq` whose `observed_at` lies strictly between `t_r* − 60 s` and `t_r*` and is not on a whole minute, the code is
@@ -685,9 +727,18 @@ The first failing step decides an UNEVALUABLE outcome. Every failing code of tha
 
 `guppi.corroboration.standing_at(kernel, resource_id, subject, *, now, upto_seq, plan, context)`
 
-- `subject`: the subject sample;
+- `subject`: the subject sample (below);
 - `plan`: the plan, by its digest;
-- `context`: the registered plans, the declarations, the case files and the adapters.
+- `context`: the registered plans and declarations, the case files and the adapters.
+
+**The subject sample (E-3).**
+- It is named by (subject source, property, device-clock instant).
+- It resolves to the subject source's observations of that property at that instant, each in the latest interpretation
+  known at `upto_seq`.
+- Observations from identical payloads (a vendor retransmission) collapse to the earliest received.
+- Different values at the instant give `input_ambiguous`. Equal values from different payloads collapse to the earliest
+  received.
+- The Standing reported is that of the remaining observation (its `observation_key`).
 
 **The plan** (`guppi.bf23.plan/1`); its digest is the sha256 of its canonical form:
 
@@ -701,13 +752,21 @@ The first failing step decides an UNEVALUABLE outcome. Every failing code of tha
 
 **Registering a plan.**
 - A plan is registered in the evaluation context, with the ledger's `last_seq` at registration.
-- `standing_at` refuses (C-4, outcome `refused`):
-  - a plan that is not registered;
-  - a plan registered after a raw payload of any reference source it names;
-  - a plan naming another parameters digest or unknown relation digests;
-  - a plan whose NP is outside 1000 to 2500 W.
+- `standing_at` refuses (C-4, outcome `refused`, with the reason as the code):
+  - `plan_not_registered`: the plan is not registered at or before `upto_seq`;
+  - `plan_after_reading`: it was registered after a raw payload of a reference source it names;
+  - `plan_invalid`: it names another parameters digest or an unknown relation digest, or its NP is outside 1000 to
+    2500 W;
+  - `reference_not_in_plan`: the queried reference source is not among the plan's references;
+  - `now_before_horizon`: `now` is earlier than the receipt of a raw known at `upto_seq`.
 
   So the NP cannot be fitted to the readings.
+
+**Registering a declaration (C-6).**
+- IndependenceDeclarations are registered in the evaluation context, each with the ledger's `last_seq` at registration.
+- For a pair, the declaration in force at `upto_seq` is the one with the highest `version` among those registered at or
+  before `upto_seq`. Two registered versions with the same number cannot both exist: the second is refused at registration.
+- With none, the pair has no lineage and no cases (`lineage_undeclared`, `separation_missing:*`).
 - `standing_at` evaluates every entry itself, at one `upto_seq` and one `now`, with the plan's one NP. So no mixed horizon,
   mixed context or omitted entry can occur.
 
@@ -729,10 +788,11 @@ defence in depth; no existing assessment id or Standing changes.
 ## 12. Falsification and tabulation (pre-registered)
 
 **Falsified if** any of these happens:
-- **Headline 1.** A withheld query is CORROBORATED whose ground truth is a wrong meaning with `|k − 1| ≥ s_min`.
+- **Headline 1.** A withheld query is CORROBORATED whose ground truth is a wrong meaning with `|k − 1| ≥ s_min`, where
+  `k = correct/lhs` (section 6).
 - **Headline 2.** A withheld query is CORROBORATED whose ground truth is a non-independent reference: an echo or derived feed, a
   shared element, a shared adapter, circular calibration, a calibration sample, or a wrong feed.
-  - The only exceptions are truth labels the manifest mapped, before any run, to a section 9 mode.
+  - For both headlines, the only exceptions are truth labels the manifest mapped, before any run, to a section 9 mode.
 - **Known violations.**
   - A pair with a known violation (A-1 to A-9) yields CONSISTENT or CONTRADICTED.
   - A missing, misaligned or ambiguous input yields CONSISTENT or CONTRADICTED.
@@ -804,9 +864,10 @@ Every mutant must be killed by the non-withheld suite. Survivors are reported as
                "expect": [{"device": "7C41D9", "property": "...", "value": "<exact text>", "at": "<ISO>" | null}]}]},
    {"op": "revoke", "source_id": "...", "schema_version": "2", "revision": 1, "actor": "...", "rationale": "..."},
    {"op": "ingest", "source_id": "...", "received_at": "<ISO>", "payload_b64": "..."},
-   {"op": "register_plan", "plan": 0}],
+   {"op": "register_plan", "plan": 0},
+   {"op": "register_declaration", "declaration": 0}],
  "case_files": [<case objects, section 8>],
- "declarations": [<IndependenceDeclaration objects>],
+ "declarations": [<IndependenceDeclaration objects, registered only by a register_declaration step>],
  "plans": [<plan objects, registered only by a register_plan step>],
  "queries": [{"after_step": 12, "now": "<ISO>", "resource": "hvac.compressor.7c41d9", "subject_instant": "<ISO, device clock>",
               "binding": "pct" | "w", "reference_source": "...", "plan": 0 | "standard",
@@ -825,8 +886,10 @@ Every mutant must be killed by the non-withheld suite. Survivors are reported as
   goes on, as an operator's refused attempt would.
 - **Plans.** A query names a plan by its index in `plans`, or `"standard"` for the standard world's plan of the resource.
   A plan in `plans` is registered only by a `register_plan` step, at the ledger's `last_seq` at that step.
-- **Declarations.** The context holds the standard world's declarations (for `base: standard`) and the case's own. A case
-  declaration replaces the standard one for the same (resource, subject source, reference source).
+- **Declarations.** The context holds the standard world's declarations (for `base: standard`), and those of the case's own
+  that a `register_declaration` step registered. The version in force follows section 11.
+- **Receipt times** need not be monotonic across steps; each `ingest` sets the clock.
+- **`now`** must not be earlier than the latest receipt at `upto_seq`; such a query is `refused` (`now_before_horizon`).
 - **The subject.** It is the subject source's observation of the binding's property on the resource at `subject_instant`
   (device clock), in the latest interpretation known at `upto_seq`.
 - **Standing.** The `standing` is that of the subject sample, from `standing_at` with the named plan.
@@ -850,14 +913,26 @@ Every mutant must be killed by the non-withheld suite. Survivors are reported as
     - their separation and common-response case files and declarations;
     - the standard plans registered;
     - continuous genuine traffic up to a documented end instant, from which a case's own traffic continues.
-- **Mapping templates:**
-  - `cw3_v1`, `cw3_v2`, `cw3_v2_watts`;
-  - `rm1`;
-  - the adversarial ones:
-    - `cw3_as_meter`: a separately written CW-3 parser emitting `meter_power_w`;
-    - `cw3_class_as_meter`: a CW-3 adapter subclass emitting `meter_power_w`;
-    - `rm1_cw3_helpers`: an RM-1 parser importing CW-3 helpers;
-    - `rm1_on_power_w`: an unmarked meter mapping onto the CW-3's `power_w` (the LIMIT probe).
+- **Mapping templates** (`tests/bf23_support.template_mapping`; the adapters are installed under the refs given):
+
+| Template | Adapter ref | Default schema | Devices are | Targets |
+|---|---|---|---|---|
+| `cw3_v1` | `cw3@1` | 1 | CW-3 IDs | every firmware-1 target except `alarm_cause` and `reset_reason`; state codes 0, 1, 2 decoded; `power_w` at 25 W per count, marked |
+| `cw3_v2` | `cw3@1` | 2 | CW-3 IDs | every firmware-2 target except `alarm_cause`, `reset_reason` and `nameplate_input_w`; state codes 0, 1, 2; `power_pct_of_nameplate` at 1 % per count, marked |
+| `cw3_v2_watts` | `cw3-watts@1` | 2 | CW-3 IDs | as `cw3_v2`, but PWR as `power_w` at 1 W per count, marked |
+| `rm1` | `rm1@1` | 1 | RM-1 devs | `meter_power_w` [W], marked |
+| `cw3_as_meter` | `cw3-as-meter@1` | 2 | CW-3 IDs | `meter_power_w` [W], marked: a separately written CW-3 parser, PWR × 25 W at each sample instant |
+| `cw3_class_as_meter` | `cw3-class-as-meter@1` | 2 | CW-3 IDs | `meter_power_w` [W], marked: a CW-3 adapter subclass |
+| `rm1_cw3_helpers` | `rm1-cw3-helpers@1` | 1 | RM-1 devs | `meter_power_w` [W], marked: an RM-1 parser importing a CW-3 helper |
+| `rm1_on_power_w` | `rm1-power-w@1` | 1 | RM-1 devs | the compressor's `power_w` [W], **unmarked** (the LIMIT probe) |
+
+  RM-1 devices meter fixed compressors: `RM-00417` and `RM-00419` meter 7C41D9; `RM-00418` and `RM-00420` meter 2E90B4.
+  The CW-3 resource is `hvac.compressor.<id in lower case>`.
+- **The `approve` step.** It may also carry `schema_version` (default: the template's) and `proposer` (default: `actor`).
+  The mapping is proposed by `proposer` and approved by `actor`, with `rationale` and the cases. `expect` values are exact
+  text: a number for a numeric property, the label for a state.
+- **`register_declaration`** (`{"op": "register_declaration", "declaration": <index>}`) registers one of the case's
+  declarations at the ledger's `last_seq`. The standard world's declarations are registered at its end.
 - **Expected values.**
   - `outcome` is the B-F2-3 assessment's outcome, or `refused` for an API refusal.
   - `codes` is the exact set of section 11 codes.

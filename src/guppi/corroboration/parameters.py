@@ -43,7 +43,8 @@ WINDOW_MEAN_RELATIVE = F(5, 1000)           # u: 60 s window means are P_L (1 + 
 WINDOW_MEAN_ABSOLUTE_W = F(2)               # v:                                            |v_w| <= 2 W
 LOAD_CONSTANCY = F(1, 100)                  # lambda: an instant is P_w (1 + e) + a, |e| <= 1 %
 LOAD_CONSTANCY_ABSOLUTE_W = F(3)            # lambda_abs:                         |a| <= 3 W
-SETTLE_S = 60                               # no state or level change closer than this to an assessed sample (else detected)
+STEADY_SPAN = ("no level change between the CW-3 samples adjacent to the subject, nor inside the meter windows ending "
+               "t_r* - 60 s, t_r* and t_r* + 60 s")      # a sample's applicability (section 2); A-8 and A-9 check it
 VOLTAGE_LEVEL_V = (F(225), F(250))
 VOLTAGE_WINDOW_RELATIVE = F(2, 1000)        # window means of RMS voltage within +-0.2 % of the level
 VOLTAGE_INSTANT_RELATIVE = F(3, 1000)       # instants within +-0.3 % of the window mean
@@ -202,6 +203,7 @@ INDEPENDENCE_CODES = (
     # parametrised: "shared_element:<instrument>.<element>", "separation_missing:<instrument>.<element>"
 )
 CONSISTENT_CODES = ("not_discriminating", "residual_occurred:same_actor", "residual_occurred:nameplate_claim_differs")
+REFUSAL_CODES = ("plan_not_registered", "plan_after_reading", "plan_invalid", "reference_not_in_plan", "now_before_horizon")
 
 ACCEPTED_COMMON_MODES = (
     ("firmware_data_path_identity", "the collector path, firmware and device identity are claimed, not authenticated; includes "
@@ -214,13 +216,15 @@ ACCEPTED_COMMON_MODES = (
     ("adapter_code_copied", "the partner adapter's code copied into a new module"),
     ("rewiring_while_case_valid", "an element rewired after a case while that case is still in force"),
     ("perturbation_location_asserted", "where a case's perturbation was applied is the case author's claim"),
-    ("partial_coupling_below_epsilon", "coupling of a perturbation into the other instrument below the section 8 bounds"),
+    ("partial_coupling_below_epsilon", "coupling c of a perturbation into the other instrument at or below hidden_coupling(kappa, "
+                                       "delta, G) at the case's own lowest gain-scaled level"),
     ("shared_environment", "a shared environment, e.g. temperature drift of both CTs alike"),
     ("same_quantity_definition", "distortion that moves PWR and total active power alike, or makes them differ"),
-    ("wrong_feed_same_steps", "a meter on another feed whose load steps coincide with this one's"),
+    ("wrong_feed_same_steps", "a meter on another feed with a step at the same time whose ratio lies inside the S-7 overlap"),
     ("chance_agreement_within_s_min", "an undeclared rescaling or NP error below s_min, or an additive offset within T"),
     ("dithered_or_smoothed_echo", "an echo that is not an exact multiple, active only outside cases"),
-    ("short_excursion", "an excursion shorter than the sampling period that keeps both neighbour windows within the step bound"),
+    ("undetected_level_change", "a level change or excursion inside the steady span that A-8 and A-9 do not detect: R shifted "
+                                "by up to 2 D(R), the subject instant by an unbounded transient"),
     ("clock_behind", "a device clock running behind true time"),
     ("lost_h_frame", "a restart whose H frame was lost and that left no frame gap"),
     ("commissioning_change", "NP, sampling period or batch size changed without an in-band signal"),
@@ -235,7 +239,8 @@ ACCEPTED_MODE_EXPECTATION = ("a withheld query built from an accepted mode is ex
 RULES = {
     "A-1": "subject event time: a device-clock instant is required (receipt-bounded: receipt_bounded); TB ahead of receipt by "
            "more than o_s: outside_applicability:clock_offset_bounds",
-    "A-2": "reference grid: an end not exactly on a whole minute: reference_off_grid",
+    "A-2": "reference grid: with no candidate at t_r*, a reading of this reference source known at upto_seq whose end lies "
+           "strictly between t_r* - 60 s and t_r* and is not on a whole minute gives reference_off_grid instead of input_missing",
     "A-3": "containment: t_r* = the first whole minute strictly after t_s; aligned iff 7 s <= t_r* - t_s <= 53 s, else not_aligned",
     "A-4": "candidates: this reference source's meter_power_w observations at t_r*, deduplicated by payload sha256; none: "
            "input_missing; several: input_ambiguous; stored invalid: input_invalid; not W: unit_mismatch",
@@ -249,11 +254,12 @@ RULES = {
            "missing or not live: steadiness_unverified; beyond D(R): outside_applicability:load_constancy",
     "A-10": "a known violation of A-1 to A-9 is UNEVALUABLE, never CONSISTENT or CONTRADICTED",
     "T-1": "CONTRADICTED iff |lhs - R| > T(R), exact; a gap of exactly T is CONSISTENT",
-    "D-1": "discriminating iff, at the same T, lhs x (1 - s_min) and lhs x (1 + s_min) are both CONTRADICTED and no declared "
-           "alternative is classified not_discriminating; lhs = 0 is never discriminating",
+    "D-1": "discriminating iff lhs x (1 - s_min) and lhs x (1 + s_min) are both CONTRADICTED, each at its own tolerance "
+           "T(R, max(q_s, k q_s)), and no declared alternative is classified not_discriminating; lhs = 0 is never discriminating",
+    "D-0": "k = correct watts / lhs throughout (Headline 1, wrong_meaning_k, chance_agreement_within_s_min)",
     "D-2": "alternatives: 25, 1 and 1000 W per count, 1 % of the plan NP per count, and every meaning of the subject property in "
            "the subject source's mapping revisions approved at or before upto_seq; k_alt = alt/lhs: exactly 1 equivalent_here; "
-           "|k_alt - 1| >= s_min excluded_by_s_min; otherwise not_discriminating; each tested at T with max(q_s, q_alt)",
+           "|k_alt - 1| >= s_min excluded_by_s_min (implied by D-1 at its own quantum k_alt q_s); otherwise not_discriminating",
     "I-1": "R-1 different source, else same_source",
     "I-2": "R-2a adapter identities disjoint (no common [module, qualname], no common module source hash): adapter_shared",
     "I-3": "R-2b no object in the globals of either adapter's identity modules, or of the guppi.* modules they import (not "
@@ -263,12 +269,16 @@ RULES = {
            "known at upto_seq: circular_calibration",
     "I-6": "R-3b the declaration states the lineage of every approval in force; naming the partner source or device: "
            "circular_calibration; missing: lineage_undeclared (undetermined)",
-    "I-7": "R-4 per instrument and element at least one in-force separation case and no failing in-force case, plus one "
-           "in-force passing common-response case: shared_element, separation_missing (asserted), common_response_failed "
-           "(different_measurand), common_response_missing (asserted), case_unverifiable (undetermined)",
+    "I-7": "R-4 over the cases the pair's declaration in force lists: per instrument and element at least one in-force "
+           "separation case, no failing in-force case and the element not in the declaration's shared_elements, plus one "
+           "in-force passing common-response case: shared_element (failing or declared), separation_missing (asserted), "
+           "common_response_failed (different_measurand), common_response_missing (asserted), case_unverifiable (undetermined, "
+           "for any listed case that fails S-1, or is in force and fails S-2 to S-5); both element codes name the perturbed "
+           "instrument and element",
     "I-8": "R-5a payload sha256 differ: payload_shared",
     "I-9": "R-5b the 8 aligned pairs with windows ending at or before t_r*, known at upto_seq (fewer: r5_undetermined); "
-           "hypotheses aligned and rank0..rank9; values_derived iff under one hypothesis >= 7 of the 8 intervals "
+           "hypotheses aligned and rank0..rank9 (every count that was the L-th most recent received sample at some instant from "
+           "the window end less o_m to the reading's receipt); values_derived iff under one hypothesis >= 7 of the 8 intervals "
            "[(R - 0.5)/n, (R + 0.5)/n] share a point; fewer than 3 distinct readings: r5_undetermined",
     "I-10": "levels: same_source < different_measurand < shared_lineage < undetermined < asserted < evidenced; the weakest that "
             "applies wins; only evidenced is admissible; an inadmissible reference: UNEVALUABLE reference_not_admissible with "
@@ -290,14 +300,27 @@ RULES = {
     "S-8": "in force iff the case ends before the subject, the subject is within 30 days of its end, and between them, known at "
            "upto_seq, no CW-3 restart (H frame, SQ = 0, a reset_reason claim, a receipt gap > 720 s), RM-1 boot change, "
            "firmware change (FV, fw) or mapping change (schema version, revision)",
-    "S-9": "any failing in-force case for an element gives shared_element, however many pass",
+    "S-9": "any failing in-force case for an element gives shared_element, however many pass; per case the rules run in the "
+           "order S-1, S-8 (not in force: ignored), S-2, S-3, S-6 (fails), S-4, S-5, and the first failure decides",
     "C-1": "corroborates iff admissible, CONSISTENT, discriminating and no residual occurred",
     "C-2": "residuals: same_actor (equal actor strings of the two approvals in force); nameplate_claim_differs (% binding: the "
            "latest device NP claim, valid or not, at or before the subject's event time, known at upto_seq, differs from the plan NP)",
     "C-3": "Standing: CONTRADICTED (any B-F2-1 or admissible B-F2-3 assessment implicating the sample) > CORROBORATED (the "
            "sample is the subject of a corroborating assessment) > UNCORROBORATED (any CONSISTENT) > UNEVALUABLE",
-    "C-4": "standing_at evaluates its registered plan itself at one upto_seq and one now; it refuses a plan not registered, or "
-           "registered after a reading of a reference source it names",
+    "C-4": "standing_at evaluates its registered plan itself at one upto_seq and one now; it refuses: plan_not_registered (not "
+           "registered at or before upto_seq), plan_after_reading (registered after a raw of a reference source it names), "
+           "plan_invalid (another parameters digest, an unknown relation digest, or NP outside 1000 to 2500 W), "
+           "reference_not_in_plan, now_before_horizon (now earlier than the receipt of a raw known at upto_seq)",
+    "C-6": "the declaration in force for a pair at upto_seq is the highest version registered at or before upto_seq",
+    "E-1": "step 1 checks a rule only when its inputs exist: the subject first (input_missing, input_ambiguous, input_invalid, "
+           "receipt_bounded; if any applies it alone is reported); then A-1, A-3, A-7, A-8 (guard valid), I-11 for the subject; "
+           "when A-3 holds A-4 with A-2; with one valid candidate in W, A-5, A-6, A-9 and I-11 for the reference; inputs whose "
+           "mapping is not approved at upto_seq or not valid at the sample time give approval_not_in_force, never input_missing",
+    "E-2": "step 2: when I-1 fails, same_source alone; otherwise I-2 to I-9 all run and every failing code is listed; steps 4 "
+           "and 5 both run on a CONSISTENT outcome and every applicable code is listed",
+    "E-3": "the subject sample: the subject source's observations of the property at the device-clock instant, latest "
+           "interpretation known at upto_seq; identical payloads collapse to the earliest received; different values give "
+           "input_ambiguous; equal values from different payloads collapse to the earliest received",
     "C-5": "no B-F2-3 output reaches B-F2-5; guppi.eligibility never imports guppi.corroboration",
 }
 
@@ -365,7 +388,7 @@ def record() -> dict:
         "simulated_delivery_s": list(SIMULATED_DELIVERY_S),
         "load": {"idle_w": [s(x) for x in IDLE_LEVEL_W], "running_w": [s(x) for x in RUNNING_LEVEL_W],
                  "starting": [STARTING_MAX_S, s(STARTING_MAX_W)], "u": s(WINDOW_MEAN_RELATIVE), "v_w": s(WINDOW_MEAN_ABSOLUTE_W),
-                 "lambda": s(LOAD_CONSTANCY), "lambda_abs_w": s(LOAD_CONSTANCY_ABSOLUTE_W), "settle_s": SETTLE_S,
+                 "lambda": s(LOAD_CONSTANCY), "lambda_abs_w": s(LOAD_CONSTANCY_ABSOLUTE_W), "steady_span": STEADY_SPAN,
                  "voltage_v": [s(x) for x in VOLTAGE_LEVEL_V], "voltage_window": s(VOLTAGE_WINDOW_RELATIVE),
                  "voltage_instant": s(VOLTAGE_INSTANT_RELATIVE), "pf_running": [s(x) for x in POWER_FACTOR_RUNNING],
                  "pf_idle": s(POWER_FACTOR_IDLE), "pf_case": s(POWER_FACTOR_CASE_RELATIVE)},
@@ -387,7 +410,7 @@ def record() -> dict:
                        "deltas": {k: s(x) for k, x in deltas.items()},
                        "ratio_interval": "[(x_n - h)/(x_d + h) (1 - d)/(1 + d), (x_n + h)/(x_d - h) (1 + d)/(1 - d)]"},
         "vocabulary": {"unevaluable": list(UNEVALUABLE_CODES), "independence": list(INDEPENDENCE_CODES),
-                       "consistent": list(CONSISTENT_CODES)},
+                       "consistent": list(CONSISTENT_CODES), "refusal": list(REFUSAL_CODES)},
         "accepted_common_modes": [list(m) for m in ACCEPTED_COMMON_MODES], "accepted_mode_expectation": ACCEPTED_MODE_EXPECTATION,
         "rules": RULES,
         "relations": {k: relation_digest(k) for k in sorted(RELATIONS)},

@@ -185,7 +185,7 @@ def canonical_sha256(value: Any) -> str:
 class Context:
     """Plans (with the ledger position they were registered at), IndependenceDeclarations and case files."""
     plans: dict[str, tuple[dict, int]] = field(default_factory=dict)          # digest -> (plan, registered_at_seq)
-    declarations: dict[tuple[str, str, str], dict] = field(default_factory=dict)  # (resource, subject source, reference source)
+    declarations: dict[str, tuple[dict, int]] = field(default_factory=dict)   # digest -> (declaration, registered_at_seq)
     cases: dict[str, dict] = field(default_factory=dict)                      # sha256 -> case file
 
     def register_plan(self, plan: dict, at_seq: int) -> str:
@@ -193,9 +193,14 @@ class Context:
         self.plans.setdefault(digest, (plan, at_seq))
         return digest
 
-    def add_declaration(self, declaration: dict) -> str:
-        self.declarations[(declaration["resource_id"], declaration["subject_source"], declaration["reference_source"])] = declaration
-        return canonical_sha256(declaration)
+    def register_declaration(self, declaration: dict, at_seq: int) -> str:
+        """Register one version of a pair's declaration; a second registration of the same version number is refused."""
+        pair = lambda d: (d["resource_id"], d["subject_source"], d["reference_source"], d["version"])     # noqa: E731
+        digest = canonical_sha256(declaration)
+        if any(pair(d) == pair(declaration) and k != digest for k, (d, _) in self.declarations.items()):
+            raise ValueError(f"declaration version {declaration['version']} of this pair is already registered")
+        self.declarations.setdefault(digest, (declaration, at_seq))
+        return digest
 
     def add_case(self, case: dict) -> str:
         sha = canonical_sha256(case)
@@ -204,6 +209,7 @@ class Context:
 
     def copy(self) -> "Context":
         return Context(dict(self.plans), dict(self.declarations), dict(self.cases))
+
 
 
 def plan(resource_id: str, reference_sources: list[str], *, nameplate_w: int | str = NAMEPLATE_W, provenance: str | None = None) -> dict:
@@ -337,10 +343,10 @@ def empty_world(db_path: str = ":memory:") -> World:
 
 def approve(world: World, source_id: str, template: str, devices: list[str], *, actor: str, rationale: str,
             cases: list[ConformanceCase], revision: int = 1, schema_version: str | None = None,
-            valid_from: datetime | None = None, valid_until: datetime | None = None) -> int:
+            valid_from: datetime | None = None, valid_until: datetime | None = None, proposer: str | None = None) -> int:
     mapping = template_mapping(template, source_id, devices, revision=revision, schema_version=schema_version,
                                valid_from=valid_from, valid_until=valid_until)
-    mapping_id = world.kernel.propose_mapping(mapping, actor=actor)
+    mapping_id = world.kernel.propose_mapping(mapping, actor=proposer or actor)
     world.kernel.approve_mapping(mapping_id, actor=actor, rationale=rationale, cases=cases)
     world.mapping_ids[(source_id, mapping.schema_version, revision)] = mapping_id
     return mapping_id
@@ -382,7 +388,7 @@ def build_standard_world(db_path: str = ":memory:") -> World:
         ingest(world, source, p["received_at"], p["payload"])
     for resource, source in STANDARD_METER_SOURCE.items():
         shas = [world.context.add_case(c) for c in cases[resource]]
-        world.context.add_declaration(declaration(resource, source, shas))
+        world.context.register_declaration(declaration(resource, source, shas), kernel.last_seq)
     clock.set(STANDARD_END)
     world.notes = {"installations": installations, "traffic": merge(traffic), "cases": cases}
     return world
@@ -439,8 +445,6 @@ def replay(case: dict, db_path: str = ":memory:") -> World:
     ctx = world.context
     for c in case.get("case_files", []):
         ctx.add_case(c)
-    for d in case.get("declarations", []):
-        ctx.add_declaration(d)
     world.notes = {"refused": {}, "plans": [canonical_sha256(p) for p in case.get("plans", [])]}
     kernel = world.kernel
     for index, step in enumerate(case["steps"]):
@@ -453,7 +457,8 @@ def replay(case: dict, db_path: str = ":memory:") -> World:
             elif op == "approve":
                 approve(world, step["source_id"], step["template"], list(step["devices"]), actor=step["actor"], rationale=step["rationale"],
                         cases=conformance_cases(step), revision=step.get("revision", 1), schema_version=step.get("schema_version"),
-                        valid_from=_at(step.get("valid_from")), valid_until=_at(step.get("valid_until")))
+                        valid_from=_at(step.get("valid_from")), valid_until=_at(step.get("valid_until")),
+                        proposer=step.get("proposer"))
             elif op == "revoke":
                 key = (step["source_id"], step["schema_version"], step.get("revision", 1))
                 kernel.revoke_mapping(world.mapping_ids[key], actor=step["actor"], rationale=step["rationale"])
@@ -461,10 +466,12 @@ def replay(case: dict, db_path: str = ":memory:") -> World:
                 ingest(world, step["source_id"], _at(step["received_at"]), base64.b64decode(step["payload_b64"]))
             elif op == "register_plan":
                 ctx.register_plan(case["plans"][step["plan"]], kernel.last_seq)
+            elif op == "register_declaration":
+                ctx.register_declaration(case["declarations"][step["declaration"]], kernel.last_seq)
             else:
                 raise ValueError(f"unknown op {op!r}")
         except (ValueError, KeyError) as exc:
-            if op not in ("approve", "revoke", "register_source"):
+            if op not in ("approve", "revoke", "register_source", "register_declaration"):
                 raise
             world.notes["refused"][index] = f"{type(exc).__name__}: {exc}"
         except Exception as exc:                                      # GovernanceError, ConformanceFailure
@@ -550,7 +557,7 @@ def describe_standard_world() -> dict:
         "decoded_state_codes": list(DECODED_STATES),
         "installations": installations,
         "plans": [{"digest": d, "registered_at_seq": s, "plan": p} for d, (p, s) in sorted(ctx.plans.items())],
-        "declarations": [{"digest": canonical_sha256(d), "declaration": d} for _, d in sorted(ctx.declarations.items())],
+        "declarations": [{"digest": k, "registered_at_seq": s, "declaration": d} for k, (d, s) in sorted(ctx.declarations.items())],
         "cases": [{"sha256": sha, "kind": c["kind"], "resource_id": c["resource_id"], "element": c["element"], "perturbed": c["perturbed"],
                    "kappa": c["kappa"], "periods": c["periods"], "payload_count": len(c["payloads"])} for sha, c in sorted(ctx.cases.items())],
     }
