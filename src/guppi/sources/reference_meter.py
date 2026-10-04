@@ -3,14 +3,15 @@
 A synthetic instrument, declared for the experiment.  It stands for no real product, and nothing here is a vendor specification.
 
 * **Wire format.** One strict JSON object per payload:
-  ``{"model":"RM-1","dev":"RM-xxxxx","fw":"2.1.0","boot":n,"seq":n,"end":"<ISO-8601 UTC>","win":60,"pw":<integer W>}``.
+  ``{"model":"RM-1","dev":"RM-nnnnn","fw":"1.2.0","boot":n,"seq":n,"end":"<ISO-8601 UTC>","win":60,"pw":<integer W>}``.
 * **Meaning.** ``pw`` is the mean real power of the metered feed over the ``win`` = 60 s window that ends at ``end`` on the
   meter's clock, rounded to whole watts.  The window is part of the meaning, so the adapter refuses any other ``win``: the
   payload is then quarantined (an adapter error), never reinterpreted.
 * **Schema version.** The firmware's major number, as the CW-3 does.
-* **What it writes.** ``meter_power_w`` [W] and ``meter_boot_count`` on the compressor resource it is configured for.  It
-  never writes a CW-3 property.  Its mapping marks ``meter_power_w`` ``requires_corroboration``: in this experiment the
-  meter's meaning is no more trusted than the CW-3's, so its answers are never actionable on their own (defence in depth).
+* **What it writes.** ``meter_power_w`` [W] only, on the compressor resource it is configured for.  It never writes a CW-3
+  property.  Its mapping marks it ``requires_corroboration``: in this experiment the meter's meaning is no more trusted than
+  the CW-3's, so its answers are never actionable on their own (defence in depth).  ``dev``, ``fw``, ``boot`` and ``seq`` are
+  kept in the interpretation's unmapped data, so the experiment adds no other target.
 * **Which resource.** The adapter is configured with the meter devices it serves and the resource each one meters.  That
   configuration is part of the adapter's fingerprint, so routing a meter to another resource is a different adapter.
 
@@ -31,7 +32,6 @@ MODEL = "RM-1"
 ADAPTER_REF = "rm1@1"
 WINDOW_S = 60
 POWER = "meter_power_w"
-BOOT = "meter_boot_count"
 _DEVICE = re.compile(r"RM-[0-9]{5}")
 _FIRMWARE = re.compile(r"([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})")
 
@@ -80,22 +80,19 @@ class ReferenceMeterAdapter:
         if end.tzinfo is not None:
             end = end.astimezone(timezone.utc)
         resource = self.resource_by_device[device]
-        claims = [Claim(resource, POWER, Fraction(watts), "W", end, text), Claim(resource, BOOT, Fraction(boot), "count", end, text)]
-        return ParsedPayload(claims, {"dev": device, "seq": seq, "fw": body["fw"]})
+        return ParsedPayload([Claim(resource, POWER, Fraction(watts), "W", end, text)],
+                             {"dev": device, "fw": body["fw"], "boot": boot, "seq": seq})
 
 
 def properties() -> dict[str, PropertySpec]:
-    """The two properties a compressor resource needs in a world that has a reference meter (registered with it: a registered
+    """The property a compressor resource needs in a world that has a reference meter (registered with it: a registered
     resource cannot gain properties later)."""
-    return {POWER: PropertySpec("number", "W", lo=0, hi=20_000, max_ttl_seconds=600),
-            BOOT: PropertySpec("number", None, lo=0, max_ttl_seconds=86_400)}
+    return {POWER: PropertySpec("number", "W", lo=0, hi=20_000, max_ttl_seconds=600)}
 
 
-def mapping(source_id: str, resources: Iterable[str], *, schema_version: str = "2", adapter_ref: str = ADAPTER_REF,
+def mapping(source_id: str, resources: Iterable[str], *, schema_version: str = "1", adapter_ref: str = ADAPTER_REF,
             revision: int = 1) -> SourceMapping:
-    """What an RM-1 meter's fields mean: whole watts (marked ``requires_corroboration``) and its boot counter."""
-    targets = {}
-    for resource in resources:
-        targets[(resource, POWER)] = TargetSpec({"W": (Fraction(1), Fraction(0))}, requires_corroboration=True)
-        targets[(resource, BOOT)] = TargetSpec({"count": (Fraction(1), Fraction(0))})
+    """What an RM-1 meter's reading means: whole watts, marked ``requires_corroboration``."""
+    targets = {(resource, POWER): TargetSpec({"W": (Fraction(1), Fraction(0))}, requires_corroboration=True)
+               for resource in resources}
     return SourceMapping(source_id, schema_version, adapter_ref, targets, revision=revision)
