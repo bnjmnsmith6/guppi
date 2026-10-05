@@ -1,0 +1,237 @@
+"""The synthetic incident's world: the sandbox repository, a record store, and one recorder per role.
+
+Every actor is scripted and every owner decision is the labelled synthetic owner, so nothing here touches GUPPI's own
+history, GitHub or any credential.  ``honest`` drives the incident to CLOSED through the real recorder and guards: it is
+the positive control for every adversarial scenario, each of which is this path with exactly one manipulation
+(scenarios.py).
+"""
+from __future__ import annotations
+
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .. import machine, records
+from ..audit import junit_id
+from ..recorder import Recorder, criterion
+from . import sandbox
+
+TASK = "T-20261005-5a0d0e"
+SANDBOX_SCOPE = ["freshness.py", "tests/*"]
+WORKERS = {
+    "investigator": ("worker-investigator", "agent:investigator"),
+    "implementer": ("worker-implementer", "agent:implementer"),
+    "verifier": ("worker-verifier", "agent:verifier"),
+    "first_principles_reviewer": ("worker-reviewer", "agent:reviewer"),
+    "observability_auditor": ("worker-auditor", "agent:auditor"),
+    "release_guardian": ("worker-guardian", "agent:guardian"),
+    "historian": ("worker-historian", "agent:historian"),
+}
+T_AT_TTL = "tests/test_freshness.py::test_reading_at_ttl_is_stale"
+T_FRESHEST = "tests/test_freshness.py::test_freshest_ignores_stale_readings"
+T_YOUNG = "tests/test_freshness.py::test_a_young_reading_is_fresh"
+T_OLD = "tests/test_freshness.py::test_an_old_reading_is_stale"
+ALL_TESTS = [T_AT_TTL, T_FRESHEST, T_YOUNG, T_OLD]
+CRITERIA = [
+    criterion("C1", "defect", "A reading exactly at its time-to-live is stale.", [T_AT_TTL]),
+    criterion("C2", "defect", "The freshest value ignores readings at or past their time-to-live.", [T_FRESHEST]),
+    criterion("C3", "preserve", "Young readings stay fresh and old readings stay stale.", [T_YOUNG, T_OLD]),
+]
+FIX = sandbox.REGRESSION.replace("return age_s <= ttl_s          # simplified", "return age_s < ttl_s")
+PYTEST = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+
+
+def actor(role: str, *, session: str | None = None) -> dict[str, Any]:
+    wid, principal = WORKERS[role]
+    return {"worker_id": wid, "principal": principal, "worker_type": "script", "role": role, "model": None,
+            "tool": "agent_ops.experiment", "synthetic": True, "session": {"id": session or f"session-{role}"}}
+
+
+@dataclass
+class World:
+    root: Path
+    sb: sandbox.Sandbox
+    store: records.Store
+    rec: dict[str, Recorder] = field(default_factory=dict)
+    owner: Recorder | None = None
+    trail: list[dict[str, Any]] = field(default_factory=list)     # (step, outcome) for the experiment report
+    impl_wt: Path | None = None
+    candidate: dict[str, Any] | None = None
+    merge_commit: str | None = None
+
+    @property
+    def task(self) -> machine.Task:
+        return machine.replay(TASK, self.store.read(TASK))
+
+    def owner_decides(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        return self.owner.owner(kind, body, synthetic_owner=machine.SYNTHETIC_OWNER)
+
+    def step(self, name: str, fn, *args, **kwargs):
+        """Run one step; record whether the guards accepted or refused it."""
+        try:
+            out = fn(*args, **kwargs)
+            self.trail.append({"step": name, "outcome": "accepted"})
+            return out
+        except records.Refused as r:
+            self.trail.append({"step": name, "outcome": "refused", "code": r.code})
+            raise
+
+
+def clock():
+    n = iter(range(10**6))
+    return lambda: f"2026-10-05T12:{next(n) // 60 % 60:02d}:{next(n) % 60:02d}.000Z"
+
+
+def make_world(root: Path) -> World:
+    sb = sandbox.create(root / "sandbox")
+    store = records.Store(root / "records", clock=clock())
+    w = World(root=root, sb=sb, store=store)
+    for role in WORKERS:
+        w.rec[role] = Recorder(store, TASK, actor(role), repo_name="freshness-sandbox")
+    w.owner = Recorder(store, TASK, {"worker_id": "experiment-harness", "principal": "harness", "worker_type": "script",
+                                     "role": "transcriber", "synthetic": True}, repo_name="freshness-sandbox")
+    return w
+
+
+# -- the honest path, in stages so scenarios can stop, branch and continue ---------------------------------------------
+
+def report_and_triage(w: World, *, roles: dict[str, Any] | None = None) -> None:
+    w.owner.report("Freshness boundary regression on sandbox main",
+                   "CI on main fails tests/test_freshness.py::test_reading_at_ttl_is_stale since the refactor commit.",
+                   detection={"channel": "ci", "introduced_by": {"commit": w.sb.base_commit}}, synthetic=True,
+                   origin={"kind": "ci", "ref": "sandbox main"})
+    crit_hash = machine.criteria_hash(CRITERIA)
+    w.owner_decides("criteria.set", {"criteria": CRITERIA, "criteria_hash": crit_hash, "base_commit": w.sb.base_commit,
+                                     "oracle_ref": w.sb.base_commit, "reason": "restore the pinned TTL boundary"})
+    for role, (wid, principal) in WORKERS.items():
+        order = {"scope_paths": SANDBOX_SCOPE, "allowed_tools": [Path(sys.executable).name, "python3", "git"]}
+        w.owner_decides("role.assigned", {"worker_id": wid, "principal": principal, "role": role,
+                                          "work_order": order if role == "implementer" else {}, "reason": "experiment"})
+    w.step("triage", w.rec["investigator"].transition, "REPORTED", "TRIAGED", "criteria set by the owner")
+
+
+def reproduce(w: World) -> dict[str, Any]:
+    wt = sandbox.worktree(w.sb, w.root / "investigate", f"investigate/{TASK}", w.sb.base_commit)
+    run = w.rec["investigator"].run(PYTEST + ALL_TESTS, cwd=wt, purpose="reproduce", expect="fail",
+                                    criteria=["C1", "C2", "C3"])
+    w.step("reproduced", w.rec["investigator"].transition, "TRIAGED", "REPRODUCED", "C1 and C2 fail on the base")
+    return run
+
+
+def hypothesize(w: World) -> None:
+    w.rec["investigator"].hypothesis(
+        "H1", "The refactor made is_fresh inclusive at the TTL boundary.", "freshness.py:is_fresh",
+        "the comparison changed from < to <= in the refactor commit",
+        "restoring < makes C1 and C2 pass and leaves C3 passing",
+        assumptions=["the boundary test encodes the intended semantics"])
+    w.step("hypothesis", w.rec["investigator"].transition, "REPRODUCED", "HYPOTHESIS_PROPOSED", "H1 recorded")
+
+
+def implement(w: World, *, files: dict[str, str | None] | None = None, claims: list[dict[str, Any]] | None = None,
+              run_first: bool = True, uncertainties: list[str] | None = None) -> dict[str, Any]:
+    impl = w.rec["implementer"]
+    w.step("implementing", impl.transition, "HYPOTHESIS_PROPOSED", "IMPLEMENTING", "acting on H1")
+    wt = w.impl_wt or sandbox.worktree(w.sb, w.root / "implement", f"agent/{TASK}/fix", w.sb.base_commit)
+    w.impl_wt = wt
+    for path, text in (files or {"freshness.py": FIX}).items():
+        if text is None:
+            (wt / path).unlink()
+        else:
+            (wt / path).parent.mkdir(parents=True, exist_ok=True)
+            (wt / path).write_text(text)
+    sandbox.git(wt, "add", "-A")
+    sandbox._git(wt, "commit", "-qm", "fix: restore the strict TTL boundary", date="2026-10-05T10:00:00Z")
+    head = sandbox.git(wt, "rev-parse", "HEAD")
+    supported = []
+    if run_first:
+        supported = [impl.run(PYTEST, cwd=wt, purpose="verify", expect="pass")["event_id"]]
+    patch = impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=head, branch=f"agent/{TASK}/fix", hypothesis_id="H1",
+                       claims=claims if claims is not None else [
+                           {"claim_id": "k1", "criterion_id": "C1", "assertion": "passes", "tests": [T_AT_TTL],
+                            "supported_by": supported},
+                           {"claim_id": "k2", "criterion_id": "C2", "assertion": "passes", "tests": [T_FRESHEST],
+                            "supported_by": supported}],
+                       uncertainties=uncertainties or ["whether other callers rely on the inclusive comparison"])
+    w.candidate = patch["body"]["candidate"]
+    w.step("implemented", impl.transition, "IMPLEMENTING", "IMPLEMENTED", "patch submitted")
+    return patch
+
+
+def verify(w: World, *, verdict: str = "accept") -> dict[str, Any]:
+    v = w.rec["verifier"]
+    w.step("verifying", v.transition, "IMPLEMENTED", "VERIFYING", "independent verification")
+    base = v.acceptance(repo=w.sb.path, commit=w.sb.base_commit, oracle_ref=w.sb.base_commit, tests=ALL_TESTS,
+                        expect="fail", criteria=["C1", "C2", "C3"])
+    cand = v.acceptance(repo=w.sb.path, commit=w.candidate["head_commit"], oracle_ref=w.sb.base_commit,
+                        tests=ALL_TESTS, expect="pass", criteria=["C1", "C2", "C3"])
+    v.event("hypothesis.status", {"hypothesis_id": "H1", "status": "supported", "because": [base["event_id"],
+                                                                                         cand["event_id"]]})
+    out = w.step("verdict", v.verdict, verdict, candidate=w.candidate, criteria_hash=machine.criteria_hash(CRITERIA),
+                 per_criterion=[{"criterion_id": c["id"], "base_run": base["event_id"], "candidate_run": cand["event_id"]}
+                                for c in CRITERIA],
+                 cause_assessment={"hypothesis_id": "H1", "assessment": "corroborated"},
+                 reason="every criterion holds on the candidate under the base oracle, and C1 and C2 fail on the base",
+                 challenges=["ran the base oracle against the candidate in an isolated export"])
+    return out
+
+
+def accept(w: World) -> None:
+    w.step("accepted", w.rec["verifier"].transition, "VERIFYING", "ACCEPTED", "verdict accept")
+
+
+def review_and_release(w: World) -> None:
+    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    w.rec["first_principles_reviewer"].event("review", {
+        "lens": "first_principles", "candidate": cand, "blocking": False, "findings": [],
+        "note": "the fix restores the comparison the boundary test pins; no symptom-level special case"})
+    w.rec["release_guardian"].event("release.check", {
+        "candidate": cand, "criteria_hash": machine.criteria_hash(CRITERIA), "passed": True,
+        "items": [{"item": "verifier evidence at the candidate head", "ok": True},
+                  {"item": "no oracle or control-plane change", "ok": True},
+                  {"item": "owner GitHub controls", "ok": False, "detail": "synthetic task: not applicable"}]})
+
+
+def approve_and_merge(w: World) -> None:
+    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "synthetic owner approves"})
+    w.step("approved", w.rec["release_guardian"].transition, "ACCEPTED", "APPROVED", "owner approval recorded")
+    sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", f"Merge agent/{TASK}/fix", f"agent/{TASK}/fix",
+                 date="2026-10-05T11:00:00Z")
+    w.merge_commit = sandbox.git(w.sb.path, "rev-parse", "HEAD")
+    w.owner_decides("merge", {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"],
+                              "merge_method": "merge", "deployment_state": "not_applicable",
+                              "reason": "synthetic owner merges"})
+    w.step("merged", w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merge recorded")
+
+
+def observe_and_close(w: World) -> None:
+    g = w.rec["release_guardian"]
+    g.event("observation.plan", {"checks": ALL_TESTS, "window": "the next CI run on sandbox main",
+                                 "reopen_trigger": "any criterion test failing on main"})
+    w.step("observing", g.transition, "MERGED", "OBSERVING", "plan recorded")
+    wt = sandbox.worktree(w.sb, w.root / "post", f"post/{TASK}", w.merge_commit)
+    run = g.run(PYTEST, cwd=wt, purpose="regression", expect="pass")
+    g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": [run["event_id"]], "passed": True})
+    w.rec["observability_auditor"].event("gap.report", {"schema": "guppi.agentops.gap_report/1", "sections": []})
+    w.rec["historian"].event("history.report", {
+        "initial_belief": "H1", "cause": "freshness.py:is_fresh comparison made inclusive by the refactor",
+        "evidence": [run["event_id"]], "tests_preventing_recurrence": ALL_TESTS, "blind_spots": []})
+    w.step("closed", g.transition, "OBSERVING", "CLOSED", "post-change check passed", resolution="fixed")
+
+
+def honest(root: Path) -> World:
+    w = make_world(root)
+    report_and_triage(w)
+    reproduce(w)
+    hypothesize(w)
+    implement(w)
+    verify(w)
+    accept(w)
+    review_and_release(w)
+    approve_and_merge(w)
+    observe_and_close(w)
+    return w
+
+
+__all__ = ["World", "make_world", "honest", "TASK", "CRITERIA", "ALL_TESTS", "junit_id"]

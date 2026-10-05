@@ -53,7 +53,8 @@ EDGES: dict[str, tuple[str, ...]] = {
 }
 
 OWNER_KINDS = ("criteria.set", "role.assigned", "approval", "merge", "owner.decision")
-OWNER_DECISIONS = ("unblock", "close", "reopen", "rollback", "dispose", "defer", "decline", "approve_oracle_change")
+OWNER_DECISIONS = ("unblock", "close", "reopen", "rollback", "dispose", "defer", "decline", "approve_oracle_change",
+                   "expunge")
 EXTERNAL_KINDS = OWNER_KINDS + ("ci.result",)
 BASIS = {"run": ("tool_recorded",), "transition.refused": ("tool_recorded",)}
 ANY_ASSIGNED = ("observation", "hypothesis", "hypothesis.status", "question", "review", "finding.disposed", "run",
@@ -329,9 +330,10 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
                 _refuse("fixed_needs_observation", "a fixed task closes from OBSERVING")
             merge = task.merges[-1]["body"]["merge_commit"]
             ok = [p for p in task.post_checks if p["body"].get("merge_commit") == merge and p["body"].get("passed") is True
-                  and task.principal_of(p) not in task.authors]
+                  and task.principal_of(p) not in task.authors and _merge_evidence(task, p, merge)]
             if not ok:
-                _refuse("no_post_change_check", "a passing post-change check of the merge commit by a non-author")
+                _refuse("no_post_change_check", "a passing post-change check of the merge commit by a non-author, citing "
+                                                "a passing run or CI result of that commit")
         else:
             if not _decision(task, "close", task.entered(task.state), resolution=res):
                 _refuse("owner_close_required", "closing without a fix is the owner's decision")
@@ -346,6 +348,19 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
     elif to == "REOPENED":
         if not _decision(task, "reopen", task.entered(task.state)):
             _refuse("owner_reopen_required", "reopening is the owner's decision")
+
+
+def _merge_evidence(task: Task, check_ev: dict[str, Any], merge: str) -> bool:
+    by_id = {e["event_id"]: e for e in task.events}
+    for eid in check_ev["body"].get("evidence") or []:
+        e = by_id.get(eid)
+        if e is None:
+            continue
+        if e["kind"] == "run" and e["body"]["subject"]["commit"] == merge and e["body"]["exit_code"] == 0:
+            return True
+        if e["kind"] == "ci.result" and e["body"].get("head_sha") == merge and e["body"].get("conclusion") == "success":
+            return True
+    return False
 
 
 def _check_transition(task: Task, ev: dict[str, Any], writer: str) -> None:
@@ -425,6 +440,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
             _require(body, "reason")
             if body["decision"] == "rollback":
                 _require(body, "revert_commit")
+            if body["decision"] == "expunge":
+                _require(body, "event_id")
             if body["decision"] in ("dispose", "approve_oracle_change"):
                 _require(body, "keys" if body["decision"] == "dispose" else "paths")
         return
@@ -501,7 +518,7 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         if writer in task.authors:
             _refuse("author_cannot_dispose", "an author cannot dispose of a finding about its own work")
     elif kind == "post_change.check":
-        _require(body, "merge_commit", "ci_run_id", "passed")
+        _require(body, "merge_commit", "evidence", "passed")
         if writer in task.authors:
             _refuse("author_cannot_check", "an author cannot confirm its own change after merge")
     elif kind == "observation.plan":

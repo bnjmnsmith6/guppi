@@ -224,3 +224,39 @@ def worktree_cleanliness(path: Path) -> dict[str, Any]:
     return {"stray": stray}
 
 
+
+
+def merge_matches(repo: Path, merge_commit: str, approved_head: str) -> dict[str, Any]:
+    """Whether ``merge_commit`` brought in exactly the approved change: its code tree must equal a clean merge of
+    ``approved_head`` onto the merge's first parent (``git merge-tree --write-tree``), and must differ from that first
+    parent (a no-op merge, such as re-merging a reverted change, brings in nothing).  Works for merge commits, squash
+    merges and rebases alike, since it compares trees, not diffs."""
+    merge_commit, approved_head = resolve(repo, merge_commit), resolve(repo, approved_head)
+    parent = resolve(repo, f"{merge_commit}^1")
+    try:
+        tree = _git(repo, "merge-tree", "--write-tree", "--no-messages", parent, approved_head).split()[0]
+    except subprocess.CalledProcessError:
+        return {"matches": False, "problem": "the approved head does not merge cleanly onto the first parent"}
+    expected = _tree_hash_of_tree(repo, tree)
+    actual = code_tree_hash(repo, merge_commit)
+    if actual == code_tree_hash(repo, parent):
+        return {"matches": False, "problem": "the merge changes nothing (a no-op merge)"}
+    if actual != expected:
+        return {"matches": False, "problem": "the merged tree differs from a clean merge of the approved head"}
+    return {"matches": True, "problem": None}
+
+
+def _tree_hash_of_tree(repo: Path, tree: str) -> str:
+    """code_tree_hash for a bare tree object (as merge-tree writes it)."""
+    out = _git(repo, "ls-tree", "-r", "-z", "--full-tree", tree)
+    h = hashlib.sha256()
+    entries = []
+    for item in out.split("\0"):
+        if item:
+            meta, path = item.split("\t", 1)
+            mode, _type, sha = meta.split(" ")
+            entries.append((path, mode, sha))
+    for path, mode, sha in sorted(entries):
+        if not path.startswith(RECORDS_PREFIX):
+            h.update(f"{mode} {sha}\t{path}\n".encode())
+    return h.hexdigest()

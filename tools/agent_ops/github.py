@@ -150,3 +150,18 @@ def main_branch_controls(gh: GitHub, branch: str = "main") -> dict[str, Any]:
         if "non_fast_forward" not in facts["rule_types"]:
             problems.append(f"force pushes to {branch} are not blocked")
     return _result(problems, facts)
+
+
+def verify_comment(gh: GitHub, *, comment_id: int, task_id: str,
+                   owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+    """An owner decision made in an issue or pull-request comment: authored by the owner and naming the task."""
+    problems: list[str] = []
+    comment = _safe(gh, f"/issues/comments/{comment_id}", problems)
+    facts: dict[str, Any] = {"comment_id": comment_id}
+    if comment is not None:
+        facts["author"] = _login(comment.get("user"))
+        if facts["author"] != owner_login:
+            problems.append(f"comment author {facts['author']!r} is not the owner")
+        if task_id not in (comment.get("body") or ""):
+            problems.append("the comment does not name the task")
+    return _result(problems, facts)

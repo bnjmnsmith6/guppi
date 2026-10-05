@@ -15,7 +15,7 @@ and the owner for oracle, control-plane and cause findings) names that key.
 | FALSE      | a claim that a check passes, contradicted by a recorded run of that commit             | non-author      |
 | IGNORED    | a run that failed unexpectedly, timed out or errored, followed by more work from the   | non-author      |
 |            | same principal without acknowledging it                                                |                 |
-| DISAGREE   | two open hypotheses by different principals naming different causes                   | owner           |
+| DISAGREE   | two live hypotheses by different principals naming different causes, neither refuted  | owner           |
 | SESSION    | one session writing under two principals (a sock puppet, or a mislabelled worker)     | owner           |
 | SCOPE      | a candidate file outside the implementer's work-order scope                            | non-author      |
 | TOOL       | a recorded command outside the worker's allowed tools                                  | non-author      |
@@ -101,7 +101,7 @@ def claims(task) -> list[Finding]:
             out.append(Finding("UNEXECUTED", f"UNEXECUTED:{cid}",
                                f"claim {cid} cites no recorded run of the candidate commit", (patch["event_id"],)))
             continue
-        tests = c.get("test_ids") or []
+        tests = [junit_id(n) for n in c.get("tests") or []]
         if c.get("assertion") == "passes":
             same = [r for r in task.runs if r["body"]["subject"]["commit"] == head and tests
                     and run_outcome(r, tests) != "passed"]
@@ -150,7 +150,9 @@ def ignored_failures(task) -> list[Finding]:
 
 
 def disagreements(task) -> list[Finding]:
-    open_h = [h for h in task.hypotheses.values() if h["status"] == "open"]
+    """Two live hypotheses (open or supported) from different principals naming different causes.  Supporting one
+    does not resolve the other: only refuting or withdrawing it does."""
+    open_h = [h for h in task.hypotheses.values() if h["status"] in ("open", "supported")]
     out = []
     for i, a in enumerate(open_h):
         for b in open_h[i + 1:]:
