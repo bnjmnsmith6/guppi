@@ -1,9 +1,9 @@
-# Minimal CI: pyflakes and the full pytest suite, as run for the experiment reports.  Read-only, no secrets, no deployment.
+# Minimal CI: pyflakes, the full pytest suite, and the agent-ops record check.  Read-only, no secrets, no deployment.
 name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, "agent-ops/records/**"]
   pull_request:
 
 permissions:
@@ -18,10 +18,11 @@ jobs:
         with:
           fetch-depth: 0              # full history: the kernel-diff tests compare against earlier commits (2c65b46, 14955bf)
           persist-credentials: false  # no token is left in the checkout
-      - name: Recreate the local freeze tag
-        # tests/test_contract_stability.py compares the kernel with the tag evidence-kernel-freeze, which marks commit 2c65b46
-        # (FREEZE_COMMIT in that test). The tag was never pushed; without it, that one test skips. Runner-local, not pushed.
-        run: git rev-parse -q --verify refs/tags/evidence-kernel-freeze || git tag evidence-kernel-freeze 2c65b46
+      - name: Pin the freeze tag to its full commit
+        # tests/test_contract_stability.py compares the kernel with the tag evidence-kernel-freeze (commit 2c65b46). The
+        # tag is (re)created runner-locally at the full SHA, so a tag pushed to the repository can never redefine
+        # "unchanged".
+        run: git tag -f evidence-kernel-freeze 2c65b4661f1b339b04f478037483204f80ce5a43
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -31,8 +32,31 @@ jobs:
         run: python -c "import sys, sqlite3; print('Python', sys.version); print('SQLite', sqlite3.sqlite_version)"
       - name: pyflakes
         run: python -m pyflakes src tests tools
-      - name: pytest (any skipped test fails the job, so no integrity check can silently not run)
+      - name: pytest (any skipped, xfailed, xpassed or deselected test fails the job, as does an empty run)
         shell: bash                   # bash -eo pipefail: a pytest failure fails the step despite the tee
         run: |
-          python -m pytest -q -p no:cacheprovider -rs | tee pytest.log
-          if grep -qE "[0-9]+ skipped" pytest.log; then echo "::error::tests were skipped (see the summary above)"; exit 1; fi
+          python -m pytest -q -p no:cacheprovider -rsxX | tee pytest.log
+          if grep -qE "[0-9]+ (skipped|xfailed|xpassed|deselected)" pytest.log; then
+            echo "::error::tests were skipped, deselected or marked xfail (see the summary above)"; exit 1
+          fi
+          if grep -q "no tests ran" pytest.log; then echo "::error::no tests ran"; exit 1; fi
+      - name: Agent-ops record check (offline, no token; validator taken from the merge base)
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          base="${PR_BASE:-$PUSH_BEFORE}"
+          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then base="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
+          merge_base="$(git merge-base "$base" HEAD)"
+          validator="$RUNNER_TEMP/agentops-validator"
+          mkdir -p "$validator"
+          if git cat-file -e "$merge_base:tools/agent_ops/machine.py" 2>/dev/null; then
+            git archive "$merge_base" tools/agent_ops tools/agentops.py | tar -x -C "$validator"
+            echo "Validating with the merge base's agent-ops validator."
+          else
+            git archive HEAD tools/agent_ops tools/agentops.py | tar -x -C "$validator"
+            echo "The merge base has no agent-ops validator (this change introduces it): validating with its own copy."
+          fi
+          python -I "$validator/tools/agentops.py" ci-check --repo . --base "$merge_base" --head HEAD > agentops-ci.json

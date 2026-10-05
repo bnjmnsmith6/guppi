@@ -61,6 +61,7 @@ SECRET_FLAGS = frozenset({"--password", "--passwd", "--token", "--api-key", "--a
                           "--auth", "--access-key", "--private-key"})
 
 _SECRET_VAR = re.compile(r"(?i)(TOKEN|SECRET|PASS|KEY|AUTH|CRED|COOKIE|SESSION|PRIVATE)")
+OWN_VARS = ("GUPPI_AGENT_",)          # the tooling's own identity variables (worker, session, task): not credentials
 _known: list[tuple[str, str]] | None = None
 
 
@@ -83,7 +84,7 @@ def load_known_values(env: dict[str, str] | None = None, extra: Iterable[str] = 
     """Collect credential values from the environment (and ``extra``) once; returns how many forms are held."""
     global _known
     env = dict(os.environ) if env is None else env
-    values = {v for k, v in env.items() if _SECRET_VAR.search(k) and len(v) >= 8}
+    values = {v for k, v in env.items() if _SECRET_VAR.search(k) and len(v) >= 8 and not k.startswith(OWN_VARS)}
     values.update(v for v in extra if len(v) >= 8)
     _known = [(form, "known_value") for v in sorted(values) for form in _encodings(v)]
     return len(_known)

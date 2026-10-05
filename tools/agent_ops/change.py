@@ -148,9 +148,10 @@ def classify(cwd: Path, base: str, head: str) -> dict[str, Any]:
         if policy.is_oracle(path):
             kind = "oracle_change"
             name = path.rsplit("/", 1)[-1]
-            if path.endswith(".py") and name.startswith("test_") and status in ("A", "M"):
-                before = _blob(cwd, base, path) if status == "M" else ""
-                after = _blob(cwd, head, path)
+            if path.endswith(".py") and name.startswith("test_") and status == "A":
+                kind = "test_addition"                       # a new test module: it adds tests, changes none
+            elif path.endswith(".py") and name.startswith("test_") and status == "M":
+                before, after = _blob(cwd, base, path), _blob(cwd, head, path)
                 if before is not None and after is not None and only_added_tests(before, after):
                     kind = "test_addition"
             entry["oracle"] = kind

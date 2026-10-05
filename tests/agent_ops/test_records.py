@@ -281,3 +281,46 @@ def test_export_refuses_a_symbolic_link_destination(tmp_path):
     with pytest.raises(OSError):
         records.export(s, T, repo)
     assert not target.exists()
+
+
+def test_a_seeded_secret_printed_by_a_recorded_command_never_reaches_the_log(tmp_path, monkeypatch):
+    """End to end: a fake credential in the worker's environment, printed by the command the recorder runs, appears in
+    no event, neither raw nor encoded, and the output hash is of the scrubbed text, not of the raw bytes."""
+    import base64
+    import hashlib
+    import sys
+    from agent_ops import redact
+    from agent_ops.experiment import world as W
+    value = "fakeHubToken-" + "Q9z" * 8
+    monkeypatch.setenv("HUB_ACCESS_TOKEN", value)
+    redact.load_known_values()
+    try:
+        s = store(tmp_path)
+        rec = W.Recorder(s, T, ACTOR)
+        rec.report("t", "o", synthetic=True)
+        owner = W.Recorder(s, T, {"worker_id": "h", "principal": "harness", "worker_type": "script"})
+        owner.owner("role.assigned", {"worker_id": "w1", "principal": "agent:w1", "role": "investigator"},
+                    synthetic_owner="synthetic-owner")
+        worker = W.Recorder(s, T, {"worker_id": "w1", "principal": "agent:w1", "worker_type": "script"})
+        ev = worker.run([sys.executable, "-c", "import os; print('token is', os.environ['HUB_ACCESS_TOKEN'])"],
+                        cwd=tmp_path, purpose="explore", expect="pass", junit=False)
+        raw = s.path(T).read_text()
+        for form in (value, base64.b64encode(value.encode()).decode()[4:-4], value.encode().hex()):
+            assert form not in raw
+        assert "[REDACTED]" in ev["body"]["stdout"]["tail"]
+        assert ev["body"]["stdout"]["sha256"] != hashlib.sha256(f"token is {value}\n".encode()).hexdigest()
+    finally:
+        redact.load_known_values()
+
+
+def test_export_rescans_and_refuses_a_log_holding_a_secret(tmp_path):
+    s = store(tmp_path)
+    note(s)
+    lines = s.path(T).read_text().splitlines()
+    ev = json.loads(lines[0])
+    ev["body"] = {"i": 0, "leak": FAKE}                       # written around the recorder, chain recomputed
+    ev["body_sha256"] = schema.body_sha256(ev["body"])
+    ev["event_id"] = schema.event_id(ev)
+    s.path(T).write_text(schema.canonical(ev).decode() + "\n")
+    with pytest.raises(records.LogError, match="sensitive content"):
+        records.export(s, T, tmp_path / "repo")

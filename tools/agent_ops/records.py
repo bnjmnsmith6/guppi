@@ -299,7 +299,11 @@ def export(store: Store, task_id: str, repo: Path) -> Path:
     """Copy a task's log into ``dev-records/agent-ops/tasks/`` of ``repo``.  Refuses to shorten or alter a log that is
     already there (the committed copy may only be extended), and never writes through a symbolic link."""
     src = read_log_bytes(store.path(task_id))
-    validate(split_lines(src, task_id), task_id)
+    for ev in validate(split_lines(src, task_id), task_id):
+        found = scan(ev)
+        if found:
+            raise LogError(f"{task_id} seq {ev['seq']}: sensitive content ({', '.join(sorted({d for _, d in found}))}); "
+                           f"refusing to export it")
     dest_dir = (repo / EXPORT_DIR)
     dest_dir.mkdir(parents=True, exist_ok=True)
     for parent in (repo / "dev-records", repo / "dev-records" / "agent-ops", dest_dir):

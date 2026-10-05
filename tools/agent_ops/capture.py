@@ -45,14 +45,16 @@ def normalize(text: str, cwd: Path | None = None) -> str:
     return text
 
 
-def _tail(data: bytes, cwd: Path | None = None) -> tuple[str, int]:
+def _tail(data: bytes, cwd: Path | None = None) -> tuple[str, int, str]:
     """Scrub the whole output first, then keep a bounded tail cut at a line boundary, so a credential can never be
-    split across the cut and survive half-redacted."""
-    text, n = scrub(normalize(data.decode("utf-8", errors="replace"), cwd))
+    split across the cut and survive half-redacted.  Returns the tail, the redaction count, and the sha256 of the whole
+    scrubbed output (recorded instead of a hash of the raw bytes, which would let a short secret be brute-forced)."""
+    full, n = scrub(normalize(data.decode("utf-8", errors="replace"), cwd))
+    text = full
     if len(text) > TAIL_BYTES:
         text = text[-TAIL_BYTES:]
         text = text.split("\n", 1)[1] if "\n" in text else ""
-    return text, n
+    return text, n, sha256_bytes(full.encode("utf-8"))
 
 
 # Environment variables that change test outcomes and are not secret: their (scrubbed) values are recorded.  Every other
@@ -250,8 +252,8 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     if isolate and confinement["net"] == "off":
         shown_argv = shown_argv[2:]
     shown_argv, n_argv = scrub_argv([normalize(a, cwd) for a in shown_argv])
-    out_tail, n_out = _tail(out, cwd)
-    err_tail, n_err = _tail(err, cwd)
+    out_tail, n_out, out_hash = _tail(out, cwd)
+    err_tail, n_err, err_hash = _tail(err, cwd)
     parsed, outputs = None, {"stdout": out, "stderr": err}
     if junit_path is not None:
         try:
@@ -265,8 +267,8 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     shutil.rmtree(scratch, ignore_errors=True)
     meaning = PYTEST_EXIT.get(code) if junit and code is not None else None
     return Captured(argv=shown_argv, cwd=str(cwd), exit_code=code, exit_meaning=meaning, started_at=started_at,
-                    ended_at=ended_at, duration_ms=duration, stdout_sha256=sha256_bytes(out),
-                    stderr_sha256=sha256_bytes(err), stdout_bytes=len(out), stderr_bytes=len(err), stdout_tail=out_tail,
+                    ended_at=ended_at, duration_ms=duration, stdout_sha256=out_hash,
+                    stderr_sha256=err_hash, stdout_bytes=len(out), stderr_bytes=len(err), stdout_tail=out_tail,
                     stderr_tail=err_tail, redactions=n_argv + n_out + n_err, timed_out=timed_out, error=error,
                     env=environment(env), env_dropped=dropped, confinement=confinement, git=git_state(cwd),
                     junit=parsed, outputs=outputs)
