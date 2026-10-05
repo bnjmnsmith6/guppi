@@ -1,0 +1,129 @@
+# The development event, `guppi.agentops.event/1`
+
+One event per line of a task's log: canonical JSON (UTF-8, sorted keys, no insignificant whitespace, integers only, no
+NaN), so the stored bytes are the hashed bytes. Parsing is strict: duplicate keys, NaN, floats and non-canonical lines are
+refused (`schema.parse_line`). `tests/agent_ops/test_docs.py` checks the kinds listed here against the code.
+
+## Envelope
+
+| Field | Meaning |
+|---|---|
+| `schema` | `guppi.agentops.event/1` |
+| `task_id` | the correlation id `T-YYYYMMDD-xxxxxx`, the same in every event of the task |
+| `seq` | position in the log, from 0; a gap, a fork or a reordering fails validation |
+| `prev` | the `event_id` before it (null for the first): the hash chain |
+| `ts` | UTC write time from the recorder's clock (a claim; the order is `seq`) |
+| `kind` | the operation type (below) |
+| `actor` | the writer: `worker_id`, `principal` (whom the worker acts for, bound by the owner's assignment), `worker_type` (`human`, `agent`, `ci`, `tool`, `script`), `role`, `model`, `tool`, `session` {`id`, `parent_id`, `launcher`}, `synthetic` |
+| `basis` | `self_reported`, `tool_recorded` or `external` (architecture.md, section 1) |
+| `origin` | who asked for the action: {`kind`: `owner`, `agent`, `script`, `self`, `ci`; `ref`} |
+| `repo` | the checkout it was taken in: {`name`, `branch`, `worktree_id` (a label, never a path), `head_commit`} |
+| `recorder` | the software that wrote it: {`name`, `schema_version`, `code_sha256` of the tool's source} |
+| `refs` | `acknowledges` (failed runs the writer has seen), `based_on` (the last event it read), `github` {`type`, `id`, `pr`} for an owner decision, `synthetic`, `idempotency_key` |
+| `body_sha256` | sha256 of the canonical body |
+| `body` | the kind-specific content |
+| `event_id` | sha256 of the canonical envelope without `event_id` and `body` (it commits to the body through `body_sha256`) |
+
+Because the id commits to the body only through its hash, an owner-approved expunge can replace a body that leaked a
+secret with `{"expunged": true}` while every id and the chain still verify (procedures.md, "If a secret leaks").
+
+## Kinds
+
+Who may write each kind, and its basis (`state-machine.md` has the rules about when).
+
+```kinds
+task.reported: first event of a task; anyone; self_reported
+criteria.set: owner decision, transcribed; external
+role.assigned: owner decision, transcribed; external
+approval: owner decision, transcribed; external
+merge: owner decision, transcribed; external
+owner.decision: owner decision, transcribed; external
+ci.result: any assigned worker; external
+transition.refused: written by the store itself; tool_recorded
+observation: any assigned worker; self_reported
+hypothesis: any assigned worker; self_reported
+hypothesis.status: any assigned worker (not for its own hypothesis, except withdraw or supersede); self_reported
+question: any assigned worker; self_reported
+review: any assigned worker; self_reported
+finding.disposed: a non-author (not for owner-only findings); self_reported
+run: any assigned worker, through the recorder; tool_recorded
+task.transition: any assigned worker, subject to the guards; self_reported
+external.verified: a non-author; external
+patch.submitted: implementer; self_reported
+verification.verdict: verifier; self_reported
+release.check: release_guardian; self_reported
+observation.plan: release_guardian; self_reported
+post_change.check: release_guardian; self_reported
+gap.report: observability_auditor; self_reported
+instrumentation.proposed: observability_auditor; self_reported
+history.report: historian; self_reported
+```
+
+## Bodies of the main kinds
+
+- **`task.reported`**: `title`, `observation` (the symptom), `detection` {`channel`, `introduced_by`}, `synthetic`,
+  `data_class` (`synthetic` or `repository`; household data is refused), `repository_root` (the root commit, which binds a
+  synthetic task to its sandbox).
+- **`criteria.set`** (owner): `criteria` [{`id`, `type`: `defect` | `preserve`, `statement`, `check` {`tests`: pytest node
+  ids under `tests/`}}], `criteria_hash`, `base_commit`, `oracle_ref` (default the base), `approved_oracle_paths`,
+  `require_first_principles_review`, `decided_by` {`login`}. A new `criteria.set` replaces the criteria and their hash, which
+  voids every verdict on the old ones.
+- **`role.assigned`** (owner): `worker_id`, `principal`, `role`, `work_order` {`scope_paths`, `allowed_tools`, ...}.
+- **`hypothesis`**: `hypothesis_id`, `claim`, `cause` {`location`, `mechanism`}, `falsifier` {`check`,
+  `expected_if_false`}, `competes_with`, `assumptions`. **`hypothesis.status`**: `hypothesis_id`, `status` (`supported`,
+  `refuted`, `withdrawn`, `superseded`), `because` (event ids of recorded runs).
+- **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
+  `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
+  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray`,
+  `modified`, `clean`}; `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
+  `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;
+  `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]}; `env` (interpreter, platform, git and pytest versions, a hash of
+  the installed distributions, allow-listed variable values); `confinement` {`env`: `allowlist` | `inherited`, `net`: `off` |
+  `unavailable` | `inherited`}; `env_dropped_count`.
+- **`patch.submitted`**: `hypothesis_id`; `candidate` {`base_commit`, `head_commit`, `code_tree`, `change_id`, `branch`}
+  (computed from git, never declared); `classification` (control plane, oracle, records, code, oracle changes, test
+  additions, persistent state, violations; computed); `files`; `test_awareness` hits; `claims` [{`claim_id`,
+  `criterion_id`, `assertion`, `tests`, `supported_by`: run event ids}]; `uncertainties` (non-empty); `rollback`
+  {`persistent_state`, `instructions`}. No `status` or `done` field is accepted.
+- **`verification.verdict`**: `verdict` (`accept` | `reject`), `candidate` {`head_commit`, `code_tree`}, `criteria_hash`,
+  `per_criterion` [{`criterion_id`, `base_run`, `candidate_run`}], `cause_assessment` {`hypothesis_id`, `assessment`:
+  `corroborated` | `untested` | `refuted` | `disagree`, `alternative_cause`}, `challenges`, `uncertainties`, `reason`.
+- **`approval`** (owner): `decision` (`approve` | `decline`), `candidate`. **`merge`** (owner): `merge_commit`,
+  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed by the recorder, recomputed by CI),
+  `deployment_state` (`not_applicable` until a deployment exists).
+- **`owner.decision`**: `decision` (`unblock`, `close` with `resolution`, `reopen`, `rollback` with `revert_commit`,
+  `dispose` with `keys`, `defer`, `decline`, `approve_oracle_change` with `paths`, `expunge` with `event_id`), `reason`.
+- **`ci.result`**: `run_id`, `workflow`, `event`, `head_sha`, `tested_sha`, `conclusion`, `attempts` [{`n`, `conclusion`}].
+- **`external.verified`**: `subject` (an external event's id, or `main_branch_controls`), `verified`, `problems`,
+  `facts`, `verified_at`.
+- **`gap.report`**: `guppi.agentops.gap_report/1` (gap-report.md). **`history.report`**: `guppi.agentops.history/1`.
+
+## The mission's fields, and where each is recorded
+
+| Field the owner listed | Where |
+|---|---|
+| event id, timestamp, task id | `event_id`, `ts`, `task_id` |
+| worker identity, worker type, model or tool | `actor` |
+| repository and base commit, branch or worktree, current commit | `repo`; `criteria.set.base_commit`; `patch.submitted.candidate` |
+| operation type; user or request origin | `kind`; `origin` |
+| objective; acceptance criteria | `task.reported`; `criteria.set` |
+| hypothesis; assumptions | `hypothesis` (`claim`, `cause`, `assumptions`) |
+| evidence inspected | `observation` (by reference), `hypothesis.status.because` |
+| commands executed; files changed; diff hash | `run`; `patch.submitted.files`; `candidate.change_id` and `code_tree` |
+| tests requested; tests executed; exact results | claims' `tests` and criteria; `run.junit.cases` with each outcome |
+| CI run and check ids, results | `ci.result` |
+| mutation results | `run` with `intent.purpose` `mutation` (and the mutation report in experiment-01.md) |
+| reviewer findings | `review`, `finding.disposed`; detector findings are recomputed, never stored |
+| unresolved questions; known blind spots | `question`; `blind_spots` and `unresolved_questions` on any body; the historian's report |
+| approval state; merge commit; deployment state | `approval` and its `external.verified`; `merge.merge_commit`; `merge.deployment_state` |
+| rollback information | `patch.submitted.rollback`; `owner.decision` `rollback` |
+| post-change verification result | `observation.plan`, `post_change.check`, `ci.result` |
+
+## Never recorded
+
+Credentials (an event holding one is refused, and the refusal keeps only JSON paths and detector names); environment
+variable values outside the allow-list (PYTEST_ADDOPTS, PYTHONPATH, PYTHONHASHSEED, PYTHONWARNINGS, PYTHONSTARTUP,
+PYTHONDONTWRITEBYTECODE, TZ, LANG, LC_ALL, CI, GUPPI_AGENT_TASK; values scrubbed); full output (raw output stays on the
+worker's machine); host names, home directories and checkout paths (replaced by `<HOST>`, `<HOME>`, `<WT>`); personal data
+(e-mail addresses other than no-reply and example domains, private and link-local addresses, MAC addresses); free text
+over 4096 characters.

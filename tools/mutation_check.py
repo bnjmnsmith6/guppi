@@ -970,12 +970,76 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      '    anchor = max([t for t in in_period if t <= start], default=start)'),
 ]
 
+A = "tools/agent_ops/"
+# Agent operations (prefix AO): each mutant breaks one guard or check; they run against tests/agent_ops only.
+MUTANTS += [
+    ("AO01 an author may move its own task to VERIFYING", A + "machine.py",
+     'if writer is not None and (not task.holds(writer, "verifier") or writer in task.authors):',
+     'if writer is not None and not task.holds(writer, "verifier"):'),
+    ("AO02 a patch author's verdict is accepted", A + "machine.py",
+     '        if writer in task.authors:\n            _refuse("author_cannot_verify", "an author of a patch in this task cannot verify it")\n',
+     ''),
+    ("AO03 the candidate is matched by head commit only, not by code tree", A + "machine.py",
+     '                and body_cand.get("code_tree") == cand["code_tree"])', ')'),
+    ("AO04 any non-zero exit counts as a reproduction", A + "machine.py",
+     'and _base_run(task, r)\n                and r["body"]["exit_code"] == 1]', 'and _base_run(task, r)\n                and r["body"]["exit_code"] != 0]'),
+    ("AO05 detectors that never block (an audit that never ran reads as clean)", A + "audit.py",
+     '    return [f for f in findings(task) if f.key not in task.disposed]', '    return []'),
+    ("AO06 the append-only check of committed logs always passes", A + "records.py",
+     '    return new.startswith(old)', '    return True'),
+    ("AO07 the basis each kind requires is not enforced (an owner decision may be self-reported)", A + "machine.py",
+     '    if ev["basis"] not in allowed:', '    if False:'),
+    ("AO08 a synthetic owner decision is accepted in a real task", A + "machine.py",
+     '        if ev["refs"].get("synthetic"):\n            _refuse("synthetic_in_real_task"', '        if False:\n            _refuse("synthetic_in_real_task"'),
+    ("AO09 APPROVED without a verified owner approval", A + "machine.py",
+     '        if not task.is_verified(a["event_id"]):', '        if False:'),
+    ("AO10 the implementer's own checkout runs count as acceptance evidence", A + "machine.py",
+     '    return (s["kind"] == "export" and s["commit"] == commit', '    return (s["kind"] in ("export", "checkout") and s["commit"] == commit'),
+    ("AO11 the materialized tree keeps the candidate's own oracle", A + "change.py",
+     '    files = {p: e for p, e in cand.items() if p not in removed}\n    files.update({p: ref[p] for p in ref if policy.is_oracle(p)})',
+     '    files = dict(cand)'),
+    ("AO12 the test-awareness detector is blind", A + "change.py", '                if _AWARE.search(line):', '                if False:'),
+    ("AO13 every edit of an existing test module counts as a pure test addition", A + "change.py",
+     '                if before is not None and after is not None and only_added_tests(before, after):', '                if True:'),
+    ("AO14 a secret refusal keeps the refused body", A + "records.py",
+     '                      body={"attempted_kind": kind, "code": "sensitive_content", "paths": paths,',
+     '                      body={"attempted_kind": kind, "code": "sensitive_content", "paths": paths, "attempted_body": body,'),
+    ("AO15 isolated runs inherit the whole environment", A + "capture.py",
+     '        env, dropped = isolated_env(env, scratch)', '        dropped = []'),
+    ("AO16 the records branch is pushed with force", A + "branchstore.py",
+     '        r = self._git("push", "-q", "--porcelain", self.remote,', '        r = self._git("push", "-q", "--force", "--porcelain", self.remote,'),
+    ("AO17 a reader does not check that each records commit only appends", A + "branchstore.py",
+     '            self._check_history(task_id, old or None, new)', '            pass'),
+    ("AO18 a worker may unblock a task without the owner", A + "machine.py",
+     '        if not _decision(task, "unblock", task.entered("BLOCKED")):', '        if False:'),
+    ("AO19 a rejected candidate may be accepted by another verdict", A + "machine.py", '        if rejects:', '        if False:'),
+    ("AO20 supporting one cause silently resolves a competing one", A + "audit.py",
+     '    open_h = [h for h in task.hypotheses.values() if h["status"] in ("open", "supported")]',
+     '    open_h = [h for h in task.hypotheses.values() if h["status"] == "open"]'),
+    ("AO21 a patch is accepted outside IMPLEMENTING", A + "machine.py", '        if task.state != "IMPLEMENTING":', '        if False:'),
+    ("AO22 MERGED ignores the tree-equivalence check", A + "machine.py",
+     '        if (m["body"].get("tree_check") or {}).get("matches") is not True:', '        if False:'),
+    ("AO23 ci_safe lets control characters through", A + "ci.py", '    s = _CONTROL.sub(" ", str(text))[:limit]', '    s = str(text)[:limit]'),
+    ("AO24 an approval by someone other than the owner verifies", A + "github.py",
+     '        if facts["review_author"] != owner_login:', '        if False:'),
+    ("AO25 a decision on a stale view is accepted", A + "records.py",
+     '            later = [e for e in events[ids.index(based_on) + 1:] if e["kind"] in GATE_KINDS]', '            later = []'),
+    ("AO26 CLOSED with unverified owner decisions in a real task", A + "machine.py", '        if unverified:', '        if False:'),
+    ("AO27 a hypothesis can be refuted by the author of a competing cause", A + "machine.py",
+     '            if status == "refuted" and any(', '            if False and any('),
+]
+
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.
 EQUIVALENT = {
     "M46": "a KNOWN answer never carries FRESHNESS_UNCERTAIN (freshness-uncertain claims never support an answer), so removing it "
            "from the action-blocking set changes nothing; the entry is defence in depth",
     "M165": "the per-module text cache (M183) yields the same text and the same check; the per-class entry only spares recompiling "
             "a module's text at every fingerprint (one per derivation), a cost, not an outcome",
+    "AO01": "an author never holds the verifier role: role.assigned refuses an independent role for a principal that "
+            "holds the implementer role or authored a patch, and refuses the implementer role for a verifier; patches "
+            "need the implementer role. The author check on VERIFYING is defence in depth",
+    "AO02": "as AO01: a verdict needs the verifier role, which no author can hold; the author check on verdicts is "
+            "defence in depth",
     "M178": "the canonical round trip (enc_value(dec_value(text)) == text) refuses every number text the kernel would not write, "
             "with or without the pattern; the pattern only spares the cost of parsing a huge exponent form before refusing it",
 }
@@ -997,8 +1061,8 @@ def _run(name: str, rel: str, old: str, new: str, scratch: Path) -> tuple[str, s
             return name, "PATTERN", f"expected text found {text.count(old)} times in {rel}: the catalogue is stale"
         path.write_text(text.replace(old, new))
         # B-F2-3's mutants (prefix C) run against its own suite: nothing outside tests/corroboration imports guppi.corroboration.
-        r = subprocess.run(PYTEST + (["tests/corroboration"] if name.startswith("C") else []), cwd=work, capture_output=True,
-                           text=True, timeout=900)
+        suite = ["tests/corroboration"] if name.startswith("C") else ["tests/agent_ops"] if name.startswith("AO") else []
+        r = subprocess.run(PYTEST + suite, cwd=work, capture_output=True, text=True, timeout=900)
         failed = re.findall(r"^(?:FAILED|ERROR) (\S+)", r.stdout, re.M)
         if r.returncode == 0:
             return name, "SURVIVED", r.stdout.strip().splitlines()[-1]
@@ -1023,7 +1087,9 @@ def main() -> int:
     try:
         base = scratch / "baseline"
         _copy(base)
-        r = subprocess.run(PYTEST, cwd=base, capture_output=True, text=True, timeout=900)
+        only_ao = all(n.startswith("AO") for n, _, _, _ in chosen)
+        r = subprocess.run(PYTEST + (["tests/agent_ops"] if only_ao else []), cwd=base, capture_output=True, text=True,
+                           timeout=900)
         print("baseline:", r.stdout.strip().splitlines()[-1], flush=True)
         if r.returncode != 0:
             print(r.stdout[-3000:])

@@ -157,8 +157,7 @@ def _require(body: dict[str, Any], *names: str) -> None:
 
 
 def _check_owner_decision(task: Task, ev: dict[str, Any]) -> None:
-    if ev["basis"] != "external":
-        _refuse("owner_decision_not_external", f"{ev['kind']} must cite the owner's GitHub action (basis external)")
+    """(The basis of an owner decision, external, is enforced with every kind's basis in ``check``.)"""
     decided_by = (ev["body"].get("decided_by") or {}).get("login")
     if task.synthetic:
         if not ev["refs"].get("synthetic") or decided_by != SYNTHETIC_OWNER:

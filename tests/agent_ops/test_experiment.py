@@ -169,3 +169,22 @@ def test_merges_are_checked_by_tree_equivalence(tmp_path):
     assert rows["M3"]["codes"] == ["the approved head does not merge cleanly onto the first parent"]
     assert rows["M4"]["codes"] == ["the merge changes nothing (a no-op merge)"]
     assert all(r["caught"] for r in rows.values())
+
+
+def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path):
+    """The configured real task, up to its closing transition, plus one owner decision nobody verified."""
+    w = W.honest_real(tmp_path / "w")
+    lines = w.store.path(W.TASK).read_text().splitlines(keepends=True)
+    events = w.store.read(W.TASK)
+    cut = next(i for i, e in enumerate(events) if e["kind"] == "task.transition" and e["body"]["to"] == "CLOSED")
+    store = records.Store(tmp_path / "copy")
+    store.path(W.TASK).parent.mkdir(parents=True)
+    store.path(W.TASK).write_text("".join(lines[:cut]))
+    from agent_ops.recorder import Recorder
+    Recorder(store, W.TASK, w.owner.actor).owner(
+        "owner.decision", {"decision": "dispose", "keys": ["SCOPE:x"], "reason": "an extra decision"},
+        github={"type": "issue_comment", "id": 9999})
+    with pytest.raises(records.Refused) as exc:
+        Recorder(store, W.TASK, W.actor("release_guardian")).transition("OBSERVING", "CLOSED", "close",
+                                                                        resolution="fixed")
+    assert exc.value.code == "external_unverified"

@@ -1,0 +1,89 @@
+# Role contracts
+
+A role is a set of duties and permissions within one task. A worker is an identity: a person, a Claude session, a future
+Grokbot, a CI job. The owner assigns roles by `role.assigned`, binding a worker id to one principal for the whole task;
+the same worker may hold different roles in different tasks. Every output below is an event in the task's log, written
+through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
+
+**Rules that bind every role.**
+- Write only under the identity the launcher set (`GUPPI_AGENT_WORKER`, `GUPPI_AGENT_PRINCIPAL`); there is no flag to
+  choose one.
+- Run commands through the recorder (`agentops run`, `agentops check`) when the result matters, and declare the expected
+  outcome before running. An unexpected failure must be acknowledged (`--acknowledges <event id>`) before more work.
+- Never record a secret, household data, or a value you do not need. The recorder refuses them.
+- Never claim "done". Report what was observed, what was run, what is uncertain.
+- A failed verification goes back to investigation. Nobody starts a second patch straight from a rejection.
+
+## Investigator
+
+- **Input:** the report and the owner's criteria.
+- **Duties:** reproduce the failure on the base commit with a recorded run (`--purpose reproduce --expect fail`); record
+  observations, with references to what was inspected; propose hypotheses, each with a cause (where and how) and a
+  falsifier (the check that would show it false).
+- **Output:** `run` (reproduction), `observation`, `hypothesis`, the transitions to REPRODUCED and HYPOTHESIS_PROPOSED.
+
+## Implementer
+
+- **Input:** a work order (scope paths, allowed tools), the criteria, the hypothesis to act on.
+- **Duties:** change only files within scope, on its own branch, never on `main`; leave test expectations alone (any change
+  to an existing test, a conftest, pytest configuration or another oracle file is an oracle change only the owner can
+  accept); give rollback instructions when persistent state is touched; tie every claim to a recorded run of the
+  candidate commit; state its uncertainties.
+- **Output:** `patch.submitted` (candidate identity, change classes and test-awareness are computed by the recorder, not
+  declared); `run`; the transitions to IMPLEMENTING and IMPLEMENTED. If the hypothesis falls while implementing, a new
+  hypothesis and the transition back to HYPOTHESIS_PROPOSED.
+- **Never:** verify, release-check, report on, or dispose of findings about its own work.
+
+## Independent Verifier
+
+- **Input:** the criteria and the candidate, not the implementer's reasoning (the report says when it had to see it).
+- **Duties:** run every criterion's tests in isolated exports (`agentops check`): on the base, where each defect
+  criterion must fail; on the candidate, judged by the base's tests, where every criterion must pass. Assess the cause:
+  corroborated, untested, refuted, or disagree (with the alternative). Try at least one challenge beyond the criteria, and
+  record it. Reject when the evidence does not hold, whatever the implementer claims.
+- **Output:** acceptance `run`s, `hypothesis.status` for hypotheses it tested, `verification.verdict`, the transition to
+  ACCEPTED or REJECTED.
+- **Never:** be an author in the task; accept a candidate any verifier rejected (only a new candidate gets past a
+  rejection).
+
+## First-Principles Reviewer
+
+- **Duties:** ask whether the problem is framed correctly, whether the fix treats a symptom rather than the cause, whether
+  complexity grew without need, which assumptions were smuggled in, and whether a simpler falsifying experiment exists.
+  May hold a competing hypothesis; its author can never refute the other one.
+- **Output:** `review` with `lens: first_principles`, `candidate`, `blocking` and its findings (an explicit empty list is
+  allowed). A blocking review gates APPROVED until the owner disposes of it. Required before APPROVED when the owner's
+  criteria ask for it.
+
+## Observability Auditor
+
+- **Duties:** ask "if this failure occurred silently in production, what evidence would we wish had existed?"; generate the
+  gap report (`agentops reports`), add judgement where no detector exists, and recommend instrumentation, each
+  recommendation tied to findings, with its expected value and cost.
+- **Output:** `gap.report` (`gap-report.md`), `instrumentation.proposed`.
+- **Never:** apply instrumentation. Adoption is a separate, reviewed task; runtime-kernel instrumentation is only a
+  proposal to the owner.
+
+## Release Guardian
+
+- **Duties:** check the candidate before the owner decides: the verifier's evidence at the candidate head, CI on the
+  candidate (every attempt), control-plane, oracle and persistent-state changes, rollback instructions, open findings, and
+  the owner's GitHub controls (printed as a standing blocker while they are missing). Transcribe the owner's verified
+  decisions; record GitHub verifications (`agentops verify-github --record`). After the merge, plan the observation and
+  confirm the change on `main`.
+- **Output:** `release.check` (bound to the candidate and the criteria hash), `external.verified`, `observation.plan`,
+  `ci.result`, `post_change.check`, the transitions to APPROVED, MERGED, OBSERVING and CLOSED.
+
+## Incident Historian
+
+- **Duties:** write the permanent record from the log: what happened, what was believed first, which evidence changed the
+  belief, what was fixed and why, the failed attempts and refusals, which tests now prevent recurrence, what remains
+  unknown.
+- **Output:** `history.report` (`guppi.agentops.history/1`, generated by `agentops reports` and checked by the historian).
+
+## Owner
+
+A human, and the only role no worker can hold. The owner decides on GitHub, where the decision is authenticated: an
+issue or pull-request comment naming the task (criteria, roles, unblock, close without a fix, reopen, rollback, disposing
+of owner-only findings, approving an oracle change, an expunge), a pull-request review (approval), and the merge. A worker
+transcribes each decision with a reference to that object (`agentops transcribe`), and CI verifies it.

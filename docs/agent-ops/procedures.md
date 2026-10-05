@@ -1,0 +1,77 @@
+# Safe operating procedures
+
+Each procedure the owner asked for, and what enforces it. Four kinds of enforcement, from strongest to weakest:
+
+- **refused**: the recorder or the state machine refuses the event, and records the refusal;
+- **CI**: `agentops ci-check`, the pytest gate, or CI's replay fails the pull request or push;
+- **flagged**: a detector raises a finding that blocks acceptance or approval until someone allowed disposes of it;
+- **owner only**: only a GitHub setting or the owner's review can enforce it. The tooling says so where it matters.
+
+| Procedure | Enforcement |
+|---|---|
+| Agents work only on branches or worktrees | refused: a candidate on `main` (`main_branch`); owner only: a ruleset that stops anyone pushing to `main` |
+| Agents never commit directly to `main` | owner only (a ruleset); this repository has none today |
+| Agents never merge without the owner's approval | refused in a real task: MERGED needs a merge verified on GitHub as the owner's, of the approved head; owner only: merge rights |
+| No secrets in prompts, logs, artifacts or commits | refused: secret and personal-data scan before every event is sealed and on export; CI rescans committed records |
+| Least privilege for repository and tool access | flagged: commands outside the work order's allowed tools (TOOL), files outside its scope (SCOPE); owner only: token scopes |
+| No destructive repository operation without approval | owner only (rulesets); a records branch that was rewritten is refused by every reader and by CI; otherwise a manual check by the Release Guardian (below), not built |
+| No rewriting test expectations to make a failing change pass | refused: acceptance judges the candidate with the base's tests and configuration; flagged: any oracle change (ORACLE, owner-only disposal) |
+| A changed acceptance criterion is called out separately | refused: criteria are the owner's, frozen by hash; a change voids every earlier verdict |
+| Existing falsifications and failed experiments stay in history | refused: logs are append-only; CI: committed logs only grow, commit by commit; the historian's report lists failed attempts and refusals |
+| A reviewer can tell code changes from test-oracle changes | computed: every changed file's class (control plane, oracle, records, code), from git, reported by CI |
+| Skipped tests are visible and justified | CI: any skipped, xfailed, xpassed or deselected test fails the job; refused: a skipped or missing criterion test is never acceptance evidence |
+| A CI failure cannot be overridden silently | flagged: a failed attempt of a CI run on the candidate (CI_FAILED), even if a re-run passed; owner only: required checks |
+| Rollback instructions when persistent state is affected | refused: a patch touching a persistent-state path without them (`rollback_required`) |
+| A failed verification returns to investigation, never an automatic second patch | refused: REJECTED leads only to a hypothesis or to triage; a rejected candidate is never accepted |
+| No silent jump from IMPLEMENTED to ACCEPTED | refused: `invalid_transition`; acceptance needs an independent verifier's evidence |
+| No role silently grants itself acceptance | refused: roles come only from the owner; authors cannot verify; refusals are recorded |
+
+## The owner's GitHub settings (what only the owner can do)
+
+The checks above stop a worker that uses the tooling. Only GitHub can stop a worker that does not. **Today:** agent
+sessions here act under the owner's login with admin rights; `main` has no protection or ruleset; pull requests #1 to #5
+were opened and merged under that login, and #5 has no review. Owner approval is therefore a convention here, not a
+control, and a real task cannot pass APPROVED (`approval_unverified`, `owner_review_not_enforced`).
+
+To make approval a control, in order of value:
+
+1. **A separate identity for agents.** A GitHub App or a machine user, with contents and pull-request write on this
+   repository only; no administration, workflows, secrets or environments permission; no review or merge rights. Stop
+   giving agent sessions the owner's token.
+2. **A ruleset on `main`:** pull request required; one approval from a code owner; dismiss stale approvals; require
+   approval of the most recent push; required check `tests` (pinned to GitHub Actions); block force pushes and deletion;
+   no bypass for agents; merge commits or squash only.
+3. **CODEOWNERS** naming only the owner for `.github/`, `tools/agent_ops/`, `tools/agentops.py`, `tools/mutation_check.py`,
+   `tests/`, `pyproject.toml`, `dev-records/` and `docs/experiments/`, so a pull request that edits the workflow or this
+   tooling cannot pass without the owner's review (the tooling can only show such an edit).
+4. **Rulesets on `agent/**` and `agent-ops/records/**`:** no force push, no deletion; tags created by the owner only;
+   auto-merge off.
+5. **An agent permission deny list** for the owner to adopt in agent sessions: merging a pull request, enabling auto-merge,
+   approving reviews, pushing to `main`, deleting Actions runs. No agent may apply this to itself.
+
+## Destructive operations
+
+Any non-fast-forward push, ref or tag deletion or move, history rewrite (rebase, amend or reset of pushed commits,
+filter-repo), deletion or edit under `dev-records/` or `docs/experiments/`, closing or merging a pull request, or changing a
+setting or workflow is destructive. **Procedure:** the worker asks; the owner approves in a comment that names the exact
+operation and the task; the worker records the operation. Until rulesets block force pushes and deletions, the Release
+Guardian checks the repository's activity for force pushes and deletions on the task's branches before each release
+check: a manual step in this foundation, not a tool. A request and approval event (`destructive.requested`, `destructive.approved`, `destructive.executed`) is specified
+here and not built in this foundation.
+
+## If a secret leaks
+
+1. Rotate the credential first, and assume it was used once pushed.
+2. The owner approves an expunge in a comment naming the event; a worker records `owner.decision` `expunge` with the
+   event id, and replaces that line's body with `{"expunged": true}`. The ids and the chain still verify, and CI accepts
+   exactly that change (`records.append_only_with_expunges`).
+3. The value remains in git history. Removing it from history is a destructive operation for the owner to decide.
+
+## Running agents in this foundation
+
+- Synthetic work only (`data_class` `synthetic`), in a throwaway sandbox repository with no remote other than a local bare
+  one.
+- Before and after an agent run, record the state of the GUPPI clone (refs, status) and of GitHub (open pull requests,
+  branches, tags); any change in that window is reported.
+- Agent sessions here hold the owner's GitHub credential and network access. The tooling cannot take them away; the report
+  of any run says so.

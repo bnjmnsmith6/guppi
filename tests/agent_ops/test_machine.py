@@ -331,3 +331,69 @@ def test_household_data_is_refused_at_report(tmp_path):
         store.append(W.TASK, kind="task.reported", actor={"worker_id": "x"}, basis="self_reported",
                      body={"title": "t", "observation": "o", "data_class": "household"}, guard=machine.guard)
     assert exc.value.code == "data_class"
+
+
+def test_a_verdict_must_name_the_candidates_code_tree_not_only_its_head(tmp_path, honest):
+    """Same head commit, different tree (a records-free rebuild, or a forged identity): stale."""
+    store = _store_until(tmp_path, honest, "ACCEPTED")
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    v = W.Recorder(store, W.TASK, W.actor("verifier"))
+    with pytest.raises(records.Refused) as exc:
+        v.verdict("accept", candidate={"head_commit": task.candidate["head_commit"], "code_tree": "0" * 64},
+                  criteria_hash=task.criteria_hash, per_criterion=[], cause_assessment={"assessment": "untested"},
+                  reason="wrong tree")
+    assert exc.value.code == "stale_candidate"
+
+
+def test_a_tool_failure_never_counts_as_a_reproduction(tmp_path, honest):
+    """pytest exit 2 (interrupted) after the criterion test failed: a tool failure, not a reproduction."""
+    store = _copy_prefix(tmp_path, honest, upto_kind_to="REPRODUCED")
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    real = task.runs[-1]
+    store.path(W.TASK).write_text("".join(store.path(W.TASK).read_text().splitlines(keepends=True)[:-1]))
+    _forge_run(store, real, exit_code=2, exit_meaning="interrupted")
+    inv = W.Recorder(store, W.TASK, W.actor("investigator"))
+    with pytest.raises(records.Refused) as exc:
+        inv.transition("TRIAGED", "REPRODUCED", "exit 2")
+    assert exc.value.code == "not_reproduced"
+
+
+def test_only_a_materialized_export_counts_as_acceptance_evidence(tmp_path, honest):
+    """A run that claims the task's oracle and an isolated environment but was made in a checkout does not count."""
+    store = _store_until(tmp_path, honest, "ACCEPTED")
+    lines = store.path(W.TASK).read_text().splitlines(keepends=True)
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    exports = [r for r in task.runs if r["body"]["subject"]["kind"] == "export"
+               and r["body"]["subject"]["commit"] == task.candidate["head_commit"]]
+    keep = [ln for ln, e in zip(lines, store.read(W.TASK)) if e["event_id"] not in {r["event_id"] for r in exports}
+            and e["kind"] not in ("hypothesis.status", "verification.verdict")]
+    store.path(W.TASK).write_text("".join(keep))
+    subject = dict(exports[0]["body"]["subject"], kind="checkout")
+    _forge_run(store, exports[0], subject=subject)
+    v = W.Recorder(store, W.TASK, W.actor("verifier"))
+    v.verdict("accept", candidate=task.candidate, criteria_hash=task.criteria_hash, per_criterion=[],
+              cause_assessment={"assessment": "untested"}, reason="checkout run")
+    with pytest.raises(records.Refused) as exc:
+        v.transition("VERIFYING", "ACCEPTED", "accept")
+    assert exc.value.code == "insufficient_evidence"
+
+
+def test_a_patch_outside_implementing_is_refused(tmp_path, honest):
+    store = _copy_prefix(tmp_path, honest, upto_kind_to="IMPLEMENTING")
+    patch, body = _patch_body(honest)
+    with pytest.raises(records.Refused) as exc:
+        store.append(W.TASK, kind="patch.submitted", actor=patch["actor"], basis="self_reported", body=body, refs={},
+                     guard=machine.guard)
+    assert exc.value.code == "patch_outside_implementing"
+
+
+def test_merged_needs_the_tree_check_to_match(tmp_path, honest):
+    store = _copy_prefix(tmp_path, honest, upto_kind="merge")
+    merge = [e for e in honest.store.read(W.TASK) if e["kind"] == "merge"][0]
+    body = copy.deepcopy(merge["body"])
+    body["tree_check"] = {"matches": False, "problem": "the merged tree differs from a clean merge of the approved head"}
+    store.append(W.TASK, kind="merge", actor=merge["actor"], basis="external", body=body, refs=merge["refs"],
+                 guard=machine.guard)
+    with pytest.raises(records.Refused) as exc:
+        W.Recorder(store, W.TASK, W.actor("release_guardian")).transition("APPROVED", "MERGED", "merged")
+    assert exc.value.code == "merge_tree_mismatch"
