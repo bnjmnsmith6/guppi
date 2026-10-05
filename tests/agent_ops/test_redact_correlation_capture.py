@@ -82,8 +82,38 @@ def test_capture_parses_the_exact_pytest_results_and_the_diff(tmp_path):
     assert c.exit_code == 1 and c.junit["counts"] == {"passed": 2, "failed": 2, "error": 0, "skipped": 0}
     failed = {x["id"] for x in c.junit["cases"] if x["outcome"] == "failed"}
     assert any(i.endswith("test_reading_at_ttl_is_stale") for i in failed)
-    assert c.git["head_commit"] == sb.base_commit and c.git["dirty"] is False
+    assert c.git["head_commit"] == sb.base_commit and c.git["clean"] is True and c.git["error"] is None
+    assert c.exit_meaning == "some tests failed" and b"testcase" in c.outputs["junit"]
     d = capture.diff_facts(sb.path, sb.good_commit, sb.base_commit)
     assert d["files"] == [{"path": "freshness.py", "status": "M", "added": 1, "removed": 1}] and len(d["diff_sha256"]) == 64
     assert capture.diff_facts(sb.path, sb.good_commit, sb.base_commit)["diff_sha256"] == d["diff_sha256"]
     assert any("<=" in line for line in capture.added_lines(sb.path, sb.good_commit, sb.base_commit, "freshness.py"))
+
+
+def test_capture_reports_untracked_files_and_git_errors(tmp_path):
+    sb = S.create(tmp_path / "repo")
+    (sb.path / "sitecustomize.py").write_text("")
+    (sb.path / "freshness.py").write_text(S.GOOD)
+    g = capture.git_state(sb.path)
+    assert g["stray"] == ["sitecustomize.py"] and g["modified"] == ["freshness.py"] and g["clean"] is False
+    outside = capture.git_state(tmp_path)
+    assert outside["head_commit"] is None and outside["error"]
+
+
+def test_acceptance_runs_drop_variables_that_change_test_selection(tmp_path, monkeypatch):
+    """A worker's shell with PYTEST_ADDOPTS deselecting the failing test makes a red suite green, and the fingerprint
+    shows why; a sanitized acceptance run ignores the variable and records that it removed it."""
+    sb = S.create(tmp_path / "repo")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--deselect " + sb.failing_test + " -k 'not freshest'")
+    argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+    shell = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True)
+    assert shell.exit_code == 0 and shell.env["vars"]["PYTEST_ADDOPTS"].startswith("--deselect")
+    clean = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True, sanitize=True)
+    assert clean.exit_code == 1 and clean.env_dropped == ["PYTEST_ADDOPTS"] and "PYTEST_ADDOPTS" not in clean.env["vars"]
+    assert clean.junit["counts"]["failed"] == 2
+
+
+def test_the_environment_fingerprint_never_holds_other_variable_values(monkeypatch):
+    monkeypatch.setenv("SOME_PRIVATE_SETTING", "do-not-record-this-value")
+    env = capture.environment()
+    assert "do-not-record-this-value" not in repr(env) and env["pytest"] and env["git"].startswith("git version")

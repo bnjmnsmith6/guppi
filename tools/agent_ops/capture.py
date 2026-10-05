@@ -11,6 +11,7 @@ acceptance needs the *verifier's* own captured runs, and why the audit cross-che
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import os
 import platform
 import shlex
@@ -20,6 +21,7 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -38,26 +40,76 @@ def _tail(data: bytes) -> tuple[str, int]:
     return scrub(text)
 
 
-def environment() -> dict[str, Any]:
-    """The facts about the execution environment that matter for reproducing a result (no environment variable values)."""
+# Environment variables that change test outcomes and are not secret: their (scrubbed) values are recorded.  Every other
+# variable is represented only by a hash of the sorted names, never by its value.
+OUTCOME_VARS = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONPATH", "PYTHONHASHSEED", "PYTHONWARNINGS", "PYTHONSTARTUP",
+                "PYTHONDONTWRITEBYTECODE", "TZ", "LANG", "LC_ALL", "CI", TASK_ENV)
+# Removed from the environment of an acceptance run, so a worker's shell cannot deselect, add plugins or shadow modules.
+SANITIZED_OUT = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONINSPECT", "PYTHONUSERBASE")
+
+PYTEST_EXIT = {0: "all tests passed", 1: "some tests failed", 2: "interrupted", 3: "internal error", 4: "usage error",
+               5: "no tests collected"}
+
+
+def _version(dist: str) -> str | None:
+    try:
+        return importlib.metadata.version(dist)
+    except importlib.metadata.PackageNotFoundError:
+        return None
+
+
+def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
+    """The facts about the execution environment that can change a result: interpreter, platform, git and pytest
+    versions, a hash of the installed distributions, and the scrubbed values of the outcome-affecting variables."""
+    env = dict(os.environ) if env is None else env
+    dists = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions() if d.metadata["Name"])
+    git = _git(["--version"], Path.cwd())
     return {"python": platform.python_version(), "implementation": platform.python_implementation(),
-            "platform": platform.platform(terse=True), "executable": Path(sys.executable).name}
+            "platform": platform.platform(terse=True), "executable": Path(sys.executable).name,
+            "virtualenv": sys.prefix != sys.base_prefix, "git": git, "pytest": _version("pytest"),
+            "packages_sha256": sha256_bytes("\n".join(dists).encode()), "packages": len(dists),
+            "vars": {k: scrub(env[k])[0] for k in OUTCOME_VARS if k in env},
+            "var_names_sha256": sha256_bytes("\n".join(sorted(env)).encode())}
 
 
-def _git(args: list[str], cwd: Path) -> str | None:
+def sanitized(env: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """``env`` without the variables an acceptance run must not inherit, and the names removed."""
+    dropped = sorted(k for k in env if k in SANITIZED_OUT)
+    return {k: v for k, v in env.items() if k not in SANITIZED_OUT}, dropped
+
+
+def _git(args: list[str], cwd: Path, strip: bool = True) -> str | None:
     try:
         r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return r.stdout.strip() if r.returncode == 0 else None
+    if r.returncode != 0:
+        return None
+    return r.stdout.strip() if strip else r.stdout
+
+
+_CACHE_PARTS = ("__pycache__/", ".pytest_cache", ".pyc")
 
 
 def git_state(cwd: Path) -> dict[str, Any]:
-    """The checkout a command ran against: head commit, branch, whether the tree had uncommitted changes."""
+    """The checkout a command ran against: head commit, branch, tracked changes, and untracked or ignored files
+    (byte-code caches excepted).  ``error`` is set when git could not answer, so a missing value is never ambiguous."""
     head = _git(["rev-parse", "HEAD"], cwd)
+    if head is None:
+        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "clean": None,
+                "error": "not a git checkout, or git failed"}
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
-    status = _git(["status", "--porcelain", "--untracked-files=no"], cwd)
-    return {"head_commit": head, "branch": branch, "dirty": bool(status) if status is not None else None}
+    status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored"], cwd, strip=False) or ""
+    modified, stray = [], []
+    for line in status.splitlines():
+        code, path = line[:2], line[3:]
+        if code in ("??", "!!"):
+            if not any(part in path for part in _CACHE_PARTS):
+                stray.append(path)
+        else:
+            modified.append(path)
+    return {"head_commit": head, "branch": branch, "modified": sorted(modified), "stray": sorted(stray),
+            "clean": not modified and not stray, "error": None}
 
 
 def diff_facts(cwd: Path, base: str, head: str) -> dict[str, Any]:
@@ -93,6 +145,9 @@ class Captured:
     argv: list[str]
     cwd: str
     exit_code: int | None
+    exit_meaning: str | None
+    started_at: str
+    ended_at: str
     duration_ms: int
     stdout_sha256: str
     stderr_sha256: str
@@ -104,9 +159,10 @@ class Captured:
     timed_out: bool
     error: str | None
     env: dict[str, Any]
+    env_dropped: list[str]
     git: dict[str, Any]
     junit: dict[str, Any] | None = None
-    outputs: dict[str, bytes] = field(default_factory=dict, repr=False)      # full output, for the artifact store
+    outputs: dict[str, bytes] = field(default_factory=dict, repr=False)      # full output (and junit), for a local cache
 
 
 def _scrub_argv(argv: list[str]) -> tuple[list[str], int]:
@@ -118,11 +174,19 @@ def _scrub_argv(argv: list[str]) -> tuple[list[str], int]:
     return out, total
 
 
+def _utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+
 def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, junit: bool = False,
-        extra_env: dict[str, str] | None = None) -> Captured:
+        extra_env: dict[str, str] | None = None, sanitize: bool = False) -> Captured:
     """Run ``argv`` in ``cwd`` with the task's correlation id in the environment and capture the result.  With ``junit``,
-    a pytest invocation gets a ``--junitxml`` file whose test cases are parsed into the exact executed tests."""
+    a pytest invocation gets a ``--junitxml`` file whose test cases are parsed into the exact executed tests.  With
+    ``sanitize`` (acceptance runs), the variables in ``SANITIZED_OUT`` are removed first."""
     env = dict(os.environ)
+    dropped: list[str] = []
+    if sanitize:
+        env, dropped = sanitized(env)
     env[TASK_ENV] = task_id
     env.update(extra_env or {})
     argv = list(argv)
@@ -130,7 +194,7 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     if junit:
         junit_path = Path(tempfile.mkstemp(prefix="agentops-junit-", suffix=".xml")[1])
         argv = argv + [f"--junitxml={junit_path}"]
-    start = time.monotonic()
+    started_at, start = _utc(), time.monotonic()
     timed_out, error = False, None
     try:
         proc = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, timeout=timeout_s)
@@ -139,24 +203,27 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
         code, out, err, timed_out = None, exc.stdout or b"", exc.stderr or b"", True
     except OSError as exc:
         code, out, err, error = None, b"", b"", f"{type(exc).__name__}: {exc.strerror or exc}"
-    duration = int((time.monotonic() - start) * 1000)
+    duration, ended_at = int((time.monotonic() - start) * 1000), _utc()
     shown_argv = [a for a in argv if not (junit_path and a == f"--junitxml={junit_path}")]
     shown_argv, n_argv = _scrub_argv(shown_argv)
     out_tail, n_out = _tail(out)
     err_tail, n_err = _tail(err)
-    parsed = None
+    parsed, outputs = None, {"stdout": out, "stderr": err}
     if junit_path is not None:
         try:
-            parsed = parse_junit(junit_path.read_bytes())
+            raw = junit_path.read_bytes()
+            parsed = parse_junit(raw)
+            outputs["junit"] = scrub(raw.decode("utf-8", errors="replace"))[0].encode()
         except (OSError, ET.ParseError) as exc:
             parsed = {"error": f"no readable junit: {type(exc).__name__}"}
         finally:
             junit_path.unlink(missing_ok=True)
-    return Captured(argv=shown_argv, cwd=str(cwd), exit_code=code, duration_ms=duration,
-                    stdout_sha256=sha256_bytes(out), stderr_sha256=sha256_bytes(err), stdout_bytes=len(out),
-                    stderr_bytes=len(err), stdout_tail=out_tail, stderr_tail=err_tail, redactions=n_argv + n_out + n_err,
-                    timed_out=timed_out, error=error, env=environment(), git=git_state(cwd), junit=parsed,
-                    outputs={"stdout": out, "stderr": err})
+    meaning = PYTEST_EXIT.get(code) if junit and code is not None else None
+    return Captured(argv=shown_argv, cwd=str(cwd), exit_code=code, exit_meaning=meaning, started_at=started_at,
+                    ended_at=ended_at, duration_ms=duration, stdout_sha256=sha256_bytes(out),
+                    stderr_sha256=sha256_bytes(err), stdout_bytes=len(out), stderr_bytes=len(err), stdout_tail=out_tail,
+                    stderr_tail=err_tail, redactions=n_argv + n_out + n_err, timed_out=timed_out, error=error,
+                    env=environment(env), env_dropped=dropped, git=git_state(cwd), junit=parsed, outputs=outputs)
 
 
 def parse_junit(data: bytes) -> dict[str, Any]:
