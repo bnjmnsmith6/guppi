@@ -1,24 +1,38 @@
-"""Secret detection for development records.
+"""Secret and personal-data detection for development records.
 
-Records are committed to the repository, so nothing that looks like a credential may enter them. Two fail-safe behaviours:
+Records are committed to the repository, so nothing that looks like a credential or household data may enter them.
 
-* **refuse**: ``find_secrets`` lists every credential-shaped substring in a value (recursively through dicts and lists), and
-  the recorder refuses to write an event that contains one.  Nothing is silently scrubbed from a structured field: a
-  worker that put a token in a field must see the refusal.
-* **scrub**: free-form captured text (command arguments and the bounded output tails) is scrubbed with ``scrub`` *before* it
-  is placed in an event, and the event records how many substitutions were made.  The scrubbed text is then checked again
-  by ``find_secrets``, so a pattern ``scrub`` missed but ``find_secrets`` catches still refuses the write.
+* **Known values first.** At start-up the recorder collects the values (8 characters or more) of environment variables
+  whose names look like credentials (``TOKEN``, ``SECRET``, ``KEY``, ...).  Any occurrence of such a value, raw or in
+  base64, hex or percent-encoded form, is a finding.  The values are held in memory only.
+* **Patterns second.** Known token prefixes, PEM headers, ``Authorization`` schemes, URL user-info, and ``name=value``
+  pairs whose name contains a credential word (``GITHUB_TOKEN=...`` included).
+* **Personal data** (``find_pii``): e-mail addresses (except an allow-list of no-reply and example domains), private
+  and link-local IP addresses, and MAC addresses.
 
-The patterns are deliberately broad (false positives cost a refusal, false negatives leak a secret).  They are not a proof
-that no secret can pass: a credential with no recognisable shape is invisible to any pattern.  That limit is stated in
-docs/agent-ops/procedures.md.
+Two behaviours, both fail-safe:
+
+* captured text (command arguments, output tails) is **scrubbed** with ``scrub`` before it is placed in an event;
+* every event is **scanned** by ``find_secrets`` and ``find_pii`` before it is sealed, and an event with a finding is
+  refused.  The refusal record names only JSON paths and detector names, never the value (records.py).
+
+A scanner error, nesting deeper than ``MAX_DEPTH`` or a string longer than ``MAX_STRING`` is itself a finding (fail
+closed).  No pattern set proves that no secret can pass: a credential with no recognisable shape, held in no environment
+variable, is invisible.  That limit is stated in docs/agent-ops/procedures.md.
 """
 from __future__ import annotations
 
+import base64
+import os
 import re
-from typing import Any
+import urllib.parse
+from typing import Any, Iterable
 
 REDACTED = "[REDACTED]"
+MAX_DEPTH = 32
+MAX_STRING = 64 * 1024
+
+_CRED_WORDS = r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?)"
 
 # (name, pattern).  Order matters only for reporting.
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -27,43 +41,174 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
     ("slack_token", re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("anthropic_or_openai_key", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}\b")),
-    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("bearer", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{12,}")),
-    ("url_credentials", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@")),
-    ("assignment", re.compile(r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
-                              r"client[_-]?secret)\b\s*[:=]\s*(?!\[REDACTED\])['\"]?[^\s'\",;]{6,}")),
+    ("google_oauth", re.compile(r"\bya29\.[0-9A-Za-z_-]{20,}")),
+    ("anthropic_or_openai_key", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}")),
+    ("xai_key", re.compile(r"\bxai-[A-Za-z0-9_-]{20,}")),
+    ("other_vendor_token", re.compile(r"\b(?:glpat-|hf_|npm_|pypi-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}")),
+    ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
+    ("auth_scheme", re.compile(r"(?i)\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{12,}")),
+    ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@]+@")),
+    ("assignment", re.compile(r"(?i)[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*[:=]\s*(?!\[REDACTED\])"
+                              r"['\"]?[^\s'\",;]{6,}")),
 )
 
-# Field names whose presence alone is refused in a record body, whatever the value (a value of exactly REDACTED is allowed).
-SENSITIVE_KEYS = re.compile(r"(?i)^(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
+# Field names whose presence alone is refused in a record body (a value of exactly REDACTED is allowed).
+SENSITIVE_KEYS = re.compile(r"(?i)^[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
                             r"client[_-]?secret|credentials?|cookie|authorization)$")
+
+# Command-line flags whose following argument is a credential.
+SECRET_FLAGS = frozenset({"--password", "--passwd", "--token", "--api-key", "--apikey", "--secret", "--client-secret",
+                          "--auth", "--access-key", "--private-key"})
+
+_SECRET_VAR = re.compile(r"(?i)(TOKEN|SECRET|PASS|KEY|AUTH|CRED|COOKIE|SESSION|PRIVATE)")
+_known: list[tuple[str, str]] | None = None
+
+
+def _encodings(value: str) -> Iterable[str]:
+    raw = value.encode()
+    yield value
+    yield raw.hex()
+    q = urllib.parse.quote(value, safe="")
+    if q != value:
+        yield q
+    for offset in range(3):                      # base64 of the value at each alignment, without the unstable edges
+        b = base64.b64encode(b"\0" * offset + raw).decode()
+        start = (offset * 4 + 2) // 3 + (1 if offset else 0)
+        core = b[start:len(b) - 3]
+        if len(core) >= 8:
+            yield core
+
+
+def load_known_values(env: dict[str, str] | None = None, extra: Iterable[str] = ()) -> int:
+    """Collect credential values from the environment (and ``extra``) once; returns how many forms are held."""
+    global _known
+    env = dict(os.environ) if env is None else env
+    values = {v for k, v in env.items() if _SECRET_VAR.search(k) and len(v) >= 8}
+    values.update(v for v in extra if len(v) >= 8)
+    _known = [(form, "known_value") for v in sorted(values) for form in _encodings(v)]
+    return len(_known)
+
+
+def _known_values() -> list[tuple[str, str]]:
+    if _known is None:
+        load_known_values()
+    return _known or []
 
 
 def scrub(text: str) -> tuple[str, int]:
-    """``text`` with every credential-shaped substring replaced by ``[REDACTED]``, and the number of replacements."""
+    """``text`` with every known value and credential-shaped substring replaced by ``[REDACTED]``, and the count."""
     count = 0
+    for form, _ in _known_values():
+        if form in text:
+            count += text.count(form)
+            text = text.replace(form, REDACTED)
     for _, pattern in PATTERNS:
         text, n = pattern.subn(REDACTED, text)
         count += n
-    return text, count
+    text, n = scrub_pii(text)
+    return text, count + n
+
+
+def scrub_argv(argv: list[str]) -> tuple[list[str], int]:
+    out, total, hide_next = [], 0, False
+    for a in argv:
+        if hide_next:
+            out.append(REDACTED)
+            total += 1
+            hide_next = False
+            continue
+        flag, eq, val = a.partition("=")
+        if flag in SECRET_FLAGS:
+            if eq:
+                out.append(f"{flag}={REDACTED}")
+                total += 1
+            else:
+                out.append(a)
+                hide_next = True
+            continue
+        s, n = scrub(a)
+        out.append(s)
+        total += n
+    return out, total
+
+
+def _string_findings(value: str) -> list[str]:
+    found = [name for form, name in _known_values() if form in value]
+    found += [name for name, pattern in PATTERNS if pattern.search(value)]
+    return found
 
 
 def find_secrets(value: Any, path: str = "$") -> list[tuple[str, str]]:
-    """(json path, pattern name) for every credential-shaped string or sensitive key in ``value``."""
-    found: list[tuple[str, str]] = []
+    """(json path, detector name) for every credential-shaped string, known value or sensitive key in ``value``.
+    Fails closed: an error, excessive nesting or an oversized string is reported as a finding."""
+    try:
+        return _find(value, path, 0, _secret_hits)
+    except Exception as exc:                     # noqa: BLE001 - fail closed on any scanner failure
+        return [(path, f"scanner_error:{type(exc).__name__}")]
+
+
+def _secret_hits(value: str, path: str) -> list[tuple[str, str]]:
+    return [(path, n) for n in _string_findings(value)]
+
+
+def _find(value: Any, path: str, depth: int, hits) -> list[tuple[str, str]]:
+    if depth > MAX_DEPTH:
+        return [(path, "too_deep")]
     if isinstance(value, str):
-        for name, pattern in PATTERNS:
-            if pattern.search(value):
-                found.append((path, name))
-    elif isinstance(value, dict):
+        if len(value) > MAX_STRING:
+            return [(path, "string_too_long")]
+        return hits(value, path)
+    found: list[tuple[str, str]] = []
+    if isinstance(value, dict):
         for k, v in value.items():
             key = str(k)
-            if SENSITIVE_KEYS.match(key) and v not in (None, REDACTED):
+            if hits is _secret_hits and SENSITIVE_KEYS.match(key) and v not in (None, REDACTED):
                 found.append((f"{path}.{key}", "sensitive_key"))
-            found.extend(find_secrets(key, f"{path}.<a key>"))                  # a key can itself be a secret (never echoed)
-            found.extend(find_secrets(v, f"{path}.{key}"))
+            found.extend(_find(key, f"{path}.<a key>", depth + 1, hits))
+            found.extend(_find(v, f"{path}.{key}", depth + 1, hits))
     elif isinstance(value, (list, tuple)):
         for i, v in enumerate(value):
-            found.extend(find_secrets(v, f"{path}[{i}]"))
+            found.extend(_find(v, f"{path}[{i}]", depth + 1, hits))
     return found
+
+
+# -- personal data ------------------------------------------------------------------------------------------------------
+
+EMAIL_ALLOW = re.compile(r"(?i)^(?:noreply@anthropic\.com|[^@]+@users\.noreply\.github\.com|[^@]+@example\.(?:com|org|net|invalid))$")
+PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
+    ("private_ipv4", re.compile(r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168|169\.254)\.\d{1,3}\.\d{1,3}\b")),
+    ("mac_address", re.compile(r"\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b")),
+    ("link_local_ipv6", re.compile(r"(?i)\bfe80::[0-9a-f:]+")),
+)
+
+
+def _pii_hits(value: str, path: str) -> list[tuple[str, str]]:
+    out = []
+    for name, pattern in PII_PATTERNS:
+        for m in pattern.finditer(value):
+            if name == "email" and EMAIL_ALLOW.match(m.group(0)):
+                continue
+            out.append((path, name))
+            break
+    return out
+
+
+def find_pii(value: Any, path: str = "$") -> list[tuple[str, str]]:
+    try:
+        return _find(value, path, 0, _pii_hits)
+    except Exception as exc:                     # noqa: BLE001
+        return [(path, f"scanner_error:{type(exc).__name__}")]
+
+
+def scrub_pii(text: str) -> tuple[str, int]:
+    count = 0
+    for name, pattern in PII_PATTERNS:
+        def repl(m: re.Match[str]) -> str:
+            nonlocal count
+            if name == "email" and EMAIL_ALLOW.match(m.group(0)):
+                return m.group(0)
+            count += 1
+            return f"[{name.upper()}]"
+        text = pattern.sub(repl, text)
+    return text, count

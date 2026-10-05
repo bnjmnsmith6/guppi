@@ -37,6 +37,9 @@ ORACLE = (
     "docs/experiments/*.sha256",
     "docs/experiments/*.patch",
     "docs/experiments/01-evidence-contract.md",       # the central-change ledger tests/test_contract_stability.py reads
+    # files that can replace or alter the test harness itself when on the import path
+    "pytest.py", "*/pytest.py", "_pytest/*", "*/_pytest/*", "sitecustomize.py", "*/sitecustomize.py",
+    "usercustomize.py", "*/usercustomize.py", "*.pth",
 )
 
 RECORDS = (

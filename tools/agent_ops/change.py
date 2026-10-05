@@ -9,14 +9,17 @@
   an oracle file, including an added import, fixture, marker, hook or ``conftest.py``, is an *oracle change*.
 * ``test_awareness``: lines added to code that look at whether a test is running (``PYTEST_CURRENT_TEST``,
   ``sys.modules`` and similar).  A fix that behaves differently under test passes its tests without fixing anything.
-* ``acceptance_worktree``: a fresh, detached worktree of the candidate in which every oracle path is restored from the
-  oracle ref (by default the base commit), and every oracle file the candidate added is removed.  Acceptance criteria
-  run there, so a candidate is judged by the base's tests and configuration, not by its own.
+* ``materialize``: the candidate's tree written from git objects into a fresh directory with no ``.git``, with every
+  oracle path taken from the oracle ref (by default the base commit) and every oracle file the candidate added left
+  out.  Acceptance criteria run there, so a candidate is judged by the base's tests and configuration, not by its own,
+  and its code finds no repository whose hooks, configuration or record store it could reach.  (A git worktree would
+  share the clone's ``.git``: candidate code could plant a hook that the next trusted git command runs.)
 """
 from __future__ import annotations
 
 import ast
 import hashlib
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -27,8 +30,18 @@ from . import policy
 RECORDS_PREFIX = "dev-records/"
 
 
-def _git(cwd: Path, *args: str, text: bool = True) -> Any:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=text, check=True).stdout
+# Trusted-side git never runs anything a candidate could have planted in a shared repository: no hooks, no fsmonitor,
+# no external diff or textconv drivers, no system or global configuration.
+SAFE_GIT = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.external=",
+            "-c", "core.pager=cat", "-c", "protocol.allow=never")
+SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
+            "GIT_NO_REPLACE_OBJECTS": "1"}
+
+
+def _git(cwd: Path, *args: str, text: bool = True, stdin: bytes | None = None) -> Any:
+    env = {**os.environ, **SAFE_ENV}
+    return subprocess.run(["git", *SAFE_GIT, *args], cwd=cwd, capture_output=True, text=text, check=True, env=env,
+                          input=stdin).stdout
 
 
 def resolve(cwd: Path, rev: str) -> str:
@@ -65,14 +78,14 @@ def candidate_identity(cwd: Path, base: str, head: str) -> dict[str, str]:
 
 def changed_files(cwd: Path, base: str, head: str) -> list[tuple[str, str]]:
     """``[(status, path)]`` from base to head, renames shown as a delete plus an add."""
-    out = _git(cwd, "diff", "--name-status", "-z", "--no-renames", base, head)
+    out = _git(cwd, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, head)
     parts = [p for p in out.split("\0") if p]
     return [(parts[i], parts[i + 1]) for i in range(0, len(parts), 2)]
 
 
 def _blob(cwd: Path, commit: str, path: str) -> str | None:
     try:
-        return _git(cwd, "show", f"{commit}:{path}")
+        return _git(cwd, "cat-file", "blob", f"{commit}:{path}")
     except subprocess.CalledProcessError:
         return None
 
@@ -137,7 +150,7 @@ def test_awareness(cwd: Path, base: str, head: str) -> list[dict[str, Any]]:
     for status, path in changed_files(cwd, base, head):
         if status == "D" or not path.endswith(".py") or policy.classify_path(path) != "code":
             continue
-        diff = _git(cwd, "diff", "--no-color", "-U0", base, head, "--", path)
+        diff = _git(cwd, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-U0", base, head, "--", path)
         line_no = 0
         for line in diff.splitlines():
             if line.startswith("@@"):
@@ -151,22 +164,50 @@ def test_awareness(cwd: Path, base: str, head: str) -> list[dict[str, Any]]:
     return hits
 
 
-def acceptance_worktree(repo: Path, candidate: str, dest: Path, oracle_ref: str) -> dict[str, Any]:
-    """Create a detached worktree of ``candidate`` at ``dest`` and put the oracle of ``oracle_ref`` in place.
+class MaterializeError(RuntimeError):
+    """A tree that cannot be materialized safely (a symbolic link, a submodule, an unsafe path)."""
 
-    Returns what was done: the files restored from the oracle ref and the candidate's own oracle files removed.  The
-    caller runs the acceptance criteria inside ``dest`` and removes the worktree afterwards (``remove_worktree``)."""
+
+def _safe_relpath(path: str) -> bool:
+    parts = path.split("/")
+    return not path.startswith("/") and all(p not in ("", ".", "..", ".git") for p in parts)
+
+
+def materialize(repo: Path, candidate: str, dest: Path, oracle_ref: str) -> dict[str, Any]:
+    """Write ``candidate``'s tree into the empty directory ``dest`` from git objects, with no ``.git`` and no git
+    filters, then put the oracle of ``oracle_ref`` in place: every oracle file is taken from ``oracle_ref`` and every
+    oracle file the candidate added is left out.  Code run in ``dest`` finds no repository, no hooks and no store.
+
+    Returns the candidate, the oracle ref, the files restored and removed, and the materialized tree's file count."""
     candidate, oracle_ref = resolve(repo, candidate), resolve(repo, oracle_ref)
-    _git(repo, "worktree", "add", "--detach", "-q", str(dest), candidate)
     cand, ref = tree_entries(repo, candidate), tree_entries(repo, oracle_ref)
     removed = sorted(p for p in cand if policy.is_oracle(p) and p not in ref)
     restored = sorted(p for p in ref if policy.is_oracle(p) and cand.get(p) != ref[p])
-    for path in removed:
-        (dest / path).unlink()
-    if restored:
-        _git(dest, "checkout", oracle_ref, "--", *restored)
+    files = {p: e for p, e in cand.items() if p not in removed}
+    files.update({p: ref[p] for p in ref if policy.is_oracle(p)})
+    for path, (mode, _sha) in files.items():
+        if not _safe_relpath(path):
+            raise MaterializeError(f"unsafe path in tree: {path!r}")
+        if mode not in ("100644", "100755"):
+            raise MaterializeError(f"{path}: mode {mode} (symbolic links and submodules are not materialized)")
+    order = sorted(files)
+    batch = "".join(f"{files[p][1]}\n" for p in order).encode()
+    out = _git(repo, "cat-file", "--batch", text=False, stdin=batch)
+    pos = 0
+    dest.mkdir(mode=0o700, exist_ok=False)
+    for path in order:
+        nl = out.index(b"\n", pos)
+        _sha, _type, size = out[pos:nl].split(b" ")
+        start, end = nl + 1, nl + 1 + int(size)
+        target = dest / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o755 if files[path][0] == "100755" else 0o644)
+        with os.fdopen(fd, "wb") as f:
+            f.write(out[start:end])
+        pos = end + 1
     return {"candidate": candidate, "oracle_ref": oracle_ref, "restored": restored, "removed": removed,
-            "worktree": str(dest)}
+            "files": len(order)}
 
 
 def worktree_cleanliness(path: Path) -> dict[str, Any]:
@@ -183,5 +224,3 @@ def worktree_cleanliness(path: Path) -> dict[str, Any]:
     return {"stray": stray}
 
 
-def remove_worktree(repo: Path, dest: Path) -> None:
-    subprocess.run(["git", "worktree", "remove", "--force", str(dest)], cwd=repo, capture_output=True)

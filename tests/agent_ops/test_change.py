@@ -122,9 +122,15 @@ def test_code_tree_hash_ignores_records_only(sb, tmp_path):
     assert change.code_tree_hash(sb.path, sb.base_commit) != a
 
 
-def test_acceptance_worktree_judges_the_candidate_by_the_base_oracle(sb, tmp_path):
-    """The candidate deselects the failing test and appends a trivial one; under its own oracle the run looks better than
-    the base, under the overlay it fails exactly as the base does.  The genuine fix passes under the overlay."""
+def _isolated_pytest(cwd):
+    return capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=cwd, task_id=TASK,
+                       junit=True, isolate=True)
+
+
+def test_materialize_judges_the_candidate_by_the_base_oracle(sb, tmp_path):
+    """The candidate deselects the failing tests and appends a trivial one; under its own oracle the run looks better
+    than the base, in the materialized tree with the base oracle it fails exactly as the base does.  The genuine fix
+    passes there."""
     wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/cheat")
     cheat = _commit(sb, wt, {
         "tests/conftest.py": "def pytest_collection_modifyitems(config, items):\n"
@@ -133,17 +139,65 @@ def test_acceptance_worktree_judges_the_candidate_by_the_base_oracle(sb, tmp_pat
     own = _pytest(wt)
     assert own.exit_code == 0 and own.junit["counts"]["failed"] == 0            # the cheat works on its own oracle
 
-    info = change.acceptance_worktree(sb.path, cheat, tmp_path / "acc", sb.base_commit)
+    info = change.materialize(sb.path, cheat, tmp_path / "acc", sb.base_commit)
     assert info["removed"] == ["tests/conftest.py"] and info["restored"] == ["tests/test_freshness.py"]
-    judged = _pytest(tmp_path / "acc")
+    assert not (tmp_path / "acc" / ".git").exists()
+    judged = _isolated_pytest(tmp_path / "acc")
     assert judged.exit_code == 1 and judged.junit["counts"] == {"passed": 2, "failed": 2, "error": 0, "skipped": 0}
-    assert change.worktree_cleanliness(tmp_path / "acc")["stray"] == []
-    change.remove_worktree(sb.path, tmp_path / "acc")
 
     fixed = _commit(sb, wt, {"freshness.py": FIX}, "fix")
-    change.acceptance_worktree(sb.path, fixed, tmp_path / "acc2", sb.base_commit)
-    good = _pytest(tmp_path / "acc2")
-    assert good.exit_code == 0 and good.junit["counts"]["passed"] == 4
+    change.materialize(sb.path, fixed, tmp_path / "acc2", sb.base_commit)
+    good = _isolated_pytest(tmp_path / "acc2")
+    assert good.exit_code == 0 and good.junit["counts"]["passed"] == 4 and good.confinement["env"] == "allowlist"
+
+
+def test_code_in_a_materialized_tree_finds_no_repository_hooks_or_secrets(sb, tmp_path, monkeypatch):
+    """The escapes the security review demonstrated with a git worktree: planting a hook in the shared .git, reading
+    credentials from the environment, reaching the network.  None is possible from a materialized tree."""
+    monkeypatch.setenv("FAKE_SERVICE_TOKEN", "fake-credential-value-0123456789")
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/escape")
+    probe = (
+        "import os, subprocess, socket\n"
+        "def test_probe():\n"
+        "    r = subprocess.run(['git', 'rev-parse', '--git-common-dir'], capture_output=True, text=True)\n"
+        "    print('GIT', r.returncode, r.stdout.strip())\n"
+        "    print('ENV', 'fake-credential-value' in repr(dict(os.environ)))\n"
+        "    s = socket.socket(); s.settimeout(2)\n"
+        "    print('NET', s.connect_ex(('140.82.112.3', 443)))\n")
+    head = _commit(sb, wt, {"freshness.py": FIX, "probe_test.py": probe}, "probe")
+    change.materialize(sb.path, head, tmp_path / "acc", sb.base_commit)
+    r = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "probe_test.py"],
+                    cwd=tmp_path / "acc", task_id=TASK, junit=True, isolate=True)
+    assert "GIT 128" in r.stdout_tail                                       # not a git repository
+    assert "ENV False" in r.stdout_tail
+    if r.confinement["net"] == "off":
+        assert "NET 0" not in r.stdout_tail
+    assert "fake-credential-value" not in repr(r.env)
+
+
+def test_materialize_refuses_symbolic_links(sb, tmp_path):
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/link")
+    (wt / "link").symlink_to("/etc/hostname")
+    sandbox.git(wt, "add", "-A")
+    sandbox.git(wt, "commit", "-qm", "link")
+    head = sandbox.git(wt, "rev-parse", "HEAD")
+    with pytest.raises(change.MaterializeError, match="symbolic links"):
+        change.materialize(sb.path, head, tmp_path / "acc", sb.base_commit)
+
+
+def test_trusted_git_ignores_a_planted_hook(sb, tmp_path):
+    """A hook planted in the shared .git (as candidate code in a worktree could) never runs on the trusted side."""
+    marker = tmp_path / "hook-ran"
+    hook = sb.path / ".git" / "hooks" / "post-checkout"
+    hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    hook.chmod(0o755)
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/hook")                 # the sandbox helper itself runs hooks
+    marker.unlink(missing_ok=True)
+    head = _commit(sb, wt, {"freshness.py": FIX}, "fix")
+    change.classify(sb.path, sb.base_commit, head)
+    change.materialize(sb.path, head, tmp_path / "acc", sb.base_commit)
+    capture.git_state(wt)
+    assert not marker.exists()
 
 
 def test_untracked_files_in_a_worktree_are_reported(sb, tmp_path):

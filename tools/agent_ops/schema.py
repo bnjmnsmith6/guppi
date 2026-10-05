@@ -3,7 +3,8 @@
 Canonical form: UTF-8 JSON with sorted keys, no insignificant whitespace, no NaN or infinity, and integers only (no
 floats anywhere, so the bytes, and therefore every hash, are the same in any language).  An event's ``event_id`` is the
 sha256 of the canonical form of the event without its ``event_id`` field; ``prev`` is the ``event_id`` before it in the
-same chain (``null`` for the first), so the chain is tamper-evident.  It is *not* authenticated: anyone can recompute it
+same chain (``null`` for the first), so the chain is tamper-evident.  The id covers the envelope and ``body_sha256``,
+not the body bytes directly, so an owner-approved expunge can drop a body and keep the chain.  It is *not* authenticated: anyone can recompute it
 (docs/agent-ops/architecture.md, section 1).
 """
 from __future__ import annotations
@@ -49,9 +50,15 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def body_sha256(body: Any) -> str:
+    return sha256(canonical(body))
+
+
 def event_id(event: dict[str, Any]) -> str:
-    """The id of an event: the sha256 of its canonical form without ``event_id``."""
-    return sha256(canonical({k: v for k, v in event.items() if k != "event_id"}))
+    """The id of an event: the sha256 of its canonical envelope, which commits to the body only through
+    ``body_sha256``.  So a body that must be removed later (a leaked secret) can be replaced by an expunge marker
+    while every id and the chain still verify (docs/agent-ops/procedures.md)."""
+    return sha256(canonical({k: v for k, v in event.items() if k not in ("event_id", "body")}))
 
 
 def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

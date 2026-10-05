@@ -100,20 +100,83 @@ def test_capture_reports_untracked_files_and_git_errors(tmp_path):
     assert outside["head_commit"] is None and outside["error"]
 
 
-def test_acceptance_runs_drop_variables_that_change_test_selection(tmp_path, monkeypatch):
+def test_isolated_runs_drop_variables_that_change_test_selection(tmp_path, monkeypatch):
     """A worker's shell with PYTEST_ADDOPTS deselecting the failing test makes a red suite green, and the fingerprint
-    shows why; a sanitized acceptance run ignores the variable and records that it removed it."""
+    shows why; an isolated run inherits only allow-listed variables and stays red."""
     sb = S.create(tmp_path / "repo")
     monkeypatch.setenv("PYTEST_ADDOPTS", "--deselect " + sb.failing_test + " -k 'not freshest'")
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     shell = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True)
     assert shell.exit_code == 0 and shell.env["vars"]["PYTEST_ADDOPTS"].startswith("--deselect")
-    clean = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True, sanitize=True)
-    assert clean.exit_code == 1 and clean.env_dropped == ["PYTEST_ADDOPTS"] and "PYTEST_ADDOPTS" not in clean.env["vars"]
-    assert clean.junit["counts"]["failed"] == 2
+    clean = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True, isolate=True)
+    assert clean.exit_code == 1 and "PYTEST_ADDOPTS" in clean.env_dropped and "PYTEST_ADDOPTS" not in clean.env["vars"]
+    assert clean.junit["counts"]["failed"] == 2 and clean.confinement["env"] == "allowlist"
 
 
 def test_the_environment_fingerprint_never_holds_other_variable_values(monkeypatch):
     monkeypatch.setenv("SOME_PRIVATE_SETTING", "do-not-record-this-value")
     env = capture.environment()
     assert "do-not-record-this-value" not in repr(env) and env["pytest"] and env["git"].startswith("git version")
+
+
+# The misses the security critique demonstrated, each assembled at run time.
+LEAKS = [
+    "GITHUB_TOKEN=" + "abcdef1234567890", "DB_PASSWORD=" + "hunter2hunter2", "export ANTHROPIC_API_KEY=" + "x" * 24,
+    "xai-" + "Q" * 30, "ya29." + "a0" * 15, "Authorization: Basic " + "dXNlcjpwYXNzd29yZA==",
+    "Authorization: token " + "0123456789abcdef" * 2 + "01234567", "glpat-" + "A1" * 10, "hf_" + "B2" * 12,
+    "pypi-" + "C3" * 12, "sk_live_" + "D4" * 12, "https://" + "opaqueTokenValue123" + "@github.com/o/r.git",
+]
+
+
+@pytest.mark.parametrize("text", LEAKS)
+def test_the_demonstrated_misses_are_now_found(text):
+    assert redact.find_secrets(f"log: {text} end"), text
+    scrubbed, n = redact.scrub(f"log: {text} end")
+    assert n >= 1 and not redact.find_secrets(scrubbed)
+
+
+def test_secret_flags_hide_the_next_argument():
+    argv, n = redact.scrub_argv(["tool", "--password", "hunter2", "--token=abc", "-p", "no:cacheprovider"])
+    assert argv == ["tool", "--password", "[REDACTED]", "--token=[REDACTED]", "-p", "no:cacheprovider"] and n == 2
+
+
+def test_a_token_straddling_the_tail_cut_leaves_no_fragment(tmp_path):
+    padding = "x" * (capture.TAIL_BYTES - 20)
+    script = f"import sys; sys.stdout.write('line\\n' + {GH!r} + {padding!r} + '\\nlast line\\n')"
+    c = capture.run([sys.executable, "-c", script], cwd=tmp_path, task_id="T-20261005-0a1b2c")
+    assert GH[4:24] not in c.stdout_tail and GH[-20:] not in c.stdout_tail and c.stdout_tail.endswith("last line\n")
+
+
+def test_known_values_are_found_in_encoded_forms():
+    import base64
+    value = "householdHubSecretValue42"
+    redact.load_known_values({"HUB_SESSION": value})
+    try:
+        for form in (value, value.encode().hex(), base64.b64encode(b"ab" + value.encode()).decode()):
+            assert redact.find_secrets(f"seen {form}"), form
+    finally:
+        redact.load_known_values()
+
+
+def test_personal_data_is_found_and_allow_listed_addresses_are_not():
+    assert redact.find_pii("the plug at 10.0.0.7 and 3c:71:bf:00:11:22") == [("$", "private_ipv4"), ("$", "mac_address")]
+    assert redact.find_pii("Co-Authored-By: Claude <noreply@anthropic.com>, sandbox@example.invalid") == []
+    assert redact.find_pii("mail someone@household.test") == [("$", "email")]
+
+
+def test_the_scanner_fails_closed():
+    deep: dict = {}
+    cur = deep
+    for _ in range(redact.MAX_DEPTH + 2):
+        cur["a"] = {}
+        cur = cur["a"]
+    assert ("too_deep" in {d for _, d in redact.find_secrets(deep)})
+    assert redact.find_secrets("y" * (redact.MAX_STRING + 1)) == [("$", "string_too_long")]
+
+
+def test_captured_text_never_holds_the_home_directory_or_host_name(tmp_path):
+    import platform
+    from pathlib import Path
+    c = capture.run([sys.executable, "-c", "import os, platform; print(os.path.expanduser('~'), platform.node())"],
+                    cwd=tmp_path, task_id="T-20261005-0a1b2c")
+    assert str(Path.home()) not in c.stdout_tail and (len(platform.node()) < 2 or platform.node() not in c.stdout_tail)

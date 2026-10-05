@@ -103,6 +103,7 @@ def _rewrite(path, index, mutate, rechain=False):
         prev = None
         for e in events:
             e["prev"] = prev
+            e["body_sha256"] = schema.body_sha256(e["body"])
             e["event_id"] = schema.event_id(e)
             prev = e["event_id"]
     path.write_text("".join(schema.canonical(e).decode() + "\n" for e in events))
@@ -113,7 +114,7 @@ def test_an_edited_event_breaks_validation(tmp_path):
     for i in range(4):
         note(s, i)
     _rewrite(s.path(T), 2, lambda e: e["body"].update(i=99))
-    with pytest.raises(records.LogError, match="line 3: event_id"):
+    with pytest.raises(records.LogError, match="line 3: body does not match"):
         s.read(T)
 
 
@@ -136,7 +137,7 @@ def test_a_deleted_event_breaks_the_sequence(tmp_path):
     p = s.path(T)
     lines = p.read_text().splitlines()
     p.write_text(lines[0] + "\n" + lines[2] + "\n")
-    with pytest.raises(records.LogError, match="seq 2 at position 1"):
+    with pytest.raises(records.LogError, match="line 2: seq at position 1"):
         s.read(T)
 
 
@@ -157,7 +158,7 @@ def test_an_event_from_another_task_is_refused(tmp_path):
     note(s, 0, task=other)
     s.path(T).parent.mkdir(parents=True, exist_ok=True)
     s.path(T).write_bytes(s.path(other).read_bytes())
-    with pytest.raises(records.LogError, match="in the log of"):
+    with pytest.raises(records.LogError, match="another task"):
         s.read(T)
 
 
@@ -188,11 +189,95 @@ def test_task_ids_are_checked_before_touching_the_filesystem(tmp_path):
         store(tmp_path).path("../../etc/passwd")
 
 
-def test_the_default_root_is_shared_by_all_worktrees_of_a_clone(tmp_path, monkeypatch):
+def test_the_default_root_is_outside_the_repository_and_shared_by_its_worktrees(tmp_path, monkeypatch):
     from agent_ops.experiment import sandbox
     monkeypatch.delenv(records.RECORDS_ENV, raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     sb = sandbox.create(tmp_path / "repo")
     wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/y")
-    assert records.default_root(sb.path) == records.default_root(wt) == (sb.path / ".git" / "agent-ops" / "records")
+    root = records.default_root(sb.path)
+    assert root == records.default_root(wt) and root.parent == tmp_path / "state" / "guppi-agentops"
+    assert sb.path not in root.parents and wt not in root.parents
     monkeypatch.setenv(records.RECORDS_ENV, str(tmp_path / "elsewhere"))
     assert records.default_root(wt) == tmp_path / "elsewhere"
+
+
+# -- secrets, personal data, expunge, links -------------------------------------------------------------------------------
+
+FAKE = "ghp_" + "Z9" * 15                                   # assembled at run time: no literal token in the repository
+
+
+def test_a_secret_in_an_event_is_refused_and_the_refusal_does_not_contain_it(tmp_path):
+    s = store(tmp_path)
+    note(s)
+    with pytest.raises(records.Refused, match="sensitive_content"):
+        s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": f"used {FAKE} to log in"})
+    raw = s.path(T).read_text()
+    assert FAKE not in raw and FAKE[4:20] not in raw
+    last = s.read(T)[-1]
+    assert last["kind"] == "transition.refused" and last["body"]["paths"] == ["$.body.text"]
+    assert last["body"]["detectors"] == ["github_token"] and "attempted_body" not in last["body"]
+
+
+def test_a_secret_held_in_the_environment_is_refused_whatever_its_shape(tmp_path, monkeypatch):
+    from agent_ops import redact
+    value = "q7-" + "unshaped" * 3
+    redact.load_known_values({"HOUSEHOLD_HUB_TOKEN": value})
+    try:
+        s = store(tmp_path)
+        note(s)
+        with pytest.raises(records.Refused):
+            s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": f"hub said {value}"})
+        assert value not in s.path(T).read_text()
+    finally:
+        redact.load_known_values()
+
+
+def test_household_personal_data_is_refused(tmp_path):
+    s = store(tmp_path)
+    note(s)
+    with pytest.raises(records.Refused, match="private_ipv4"):
+        s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": "the hub at 192.168.1.37"})
+    with pytest.raises(records.Refused, match="email"):
+        s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": "ask alice@household.test"})
+    s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": "sandbox@example.invalid is fine"})
+
+
+def test_an_expunged_body_keeps_the_chain_and_needs_an_approved_id(tmp_path):
+    s = store(tmp_path)
+    for i in range(3):
+        note(s, i)
+    before = s.path(T).read_bytes()
+    lines = before.decode().splitlines()
+    target = json.loads(lines[1])["event_id"]
+    lines[1] = records.expunge_line(lines[1])
+    after = ("\n".join(lines) + "\n").encode()
+    s.path(T).write_bytes(after)
+    events = s.read(T)                                            # ids and chain still verify
+    assert events[1]["body"] == records.EXPUNGED and events[1]["event_id"] == target
+    assert records.append_only_with_expunges(before, after, {target})
+    assert not records.append_only_with_expunges(before, after, set())
+    assert not records.is_append_only(before, after)
+
+
+def test_a_symbolic_link_in_place_of_a_log_is_refused(tmp_path):
+    s = store(tmp_path)
+    s.path(T).parent.mkdir(parents=True)
+    (tmp_path / "elsewhere.jsonl").write_text("")
+    s.path(T).symlink_to(tmp_path / "elsewhere.jsonl")
+    with pytest.raises(OSError):
+        note(s)
+    with pytest.raises(OSError):
+        s.read(T)
+
+
+def test_export_refuses_a_symbolic_link_destination(tmp_path):
+    s = store(tmp_path)
+    note(s)
+    repo = tmp_path / "repo"
+    (repo / records.EXPORT_DIR).mkdir(parents=True)
+    target = tmp_path / "planted"
+    (repo / records.EXPORT_DIR / f"{T}.jsonl").symlink_to(target)
+    with pytest.raises(OSError):
+        records.export(s, T, repo)
+    assert not target.exists()
