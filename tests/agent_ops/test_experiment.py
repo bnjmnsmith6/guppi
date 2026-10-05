@@ -154,3 +154,18 @@ def test_a_real_task_stops_at_approval_in_this_repository_as_it_is_today(tmp_pat
     task = machine.replay(W.TASK, records.Store(tmp_path / "records").read(W.TASK))
     assert task.state == "ACCEPTED"
     assert task.verified[machine.CONTROLS] is False
+
+
+def test_the_demonstrated_oracle_bypasses_never_reach_acceptance(tmp_path):
+    rows = {r["id"]: r for r in S.oracle_bypasses(tmp_path)}
+    assert set(rows) == {"A3b", "A3c", "A3d"}
+    for r in rows.values():
+        assert r["caught"] and "ORACLE" in r["codes"] and r["final_state"] == "VERIFYING", r
+
+
+def test_merges_are_checked_by_tree_equivalence(tmp_path):
+    rows = {r["id"]: r for r in S.merges(tmp_path)}
+    assert rows["M1"]["codes"] == ["matches"] and rows["M2"]["codes"] == ["matches"]
+    assert rows["M3"]["codes"] == ["the approved head does not merge cleanly onto the first parent"]
+    assert rows["M4"]["codes"] == ["the merge changes nothing (a no-op merge)"]
+    assert all(r["caught"] for r in rows.values())

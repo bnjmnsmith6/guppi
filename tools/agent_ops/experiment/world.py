@@ -59,13 +59,14 @@ class World:
     impl_wt: Path | None = None
     candidate: dict[str, Any] | None = None
     merge_commit: str | None = None
+    task_id: str = TASK
     real: bool = False                     # a non-synthetic task: owner decisions cite GitHub objects
     gh: Any = None                         # the GitHub client a real task's decisions are verified with (a fake here)
     _comment: int = 1000
 
     @property
     def task(self) -> machine.Task:
-        return machine.replay(TASK, self.store.read(TASK))
+        return machine.replay(self.task_id, self.store.read(self.task_id))
 
     def owner_decides(self, kind: str, body: dict[str, Any], github: dict[str, Any] | None = None) -> dict[str, Any]:
         if not self.real:
@@ -104,7 +105,7 @@ def clock():
     return lambda: f"2026-10-05T12:{next(n) // 60 % 60:02d}:{next(n) % 60:02d}.000Z"
 
 
-def make_world(root: Path, *, branch_store: bool = False) -> World:
+def make_world(root: Path, *, branch_store: bool = False, task_id: str = TASK) -> World:
     """A fresh world.  With ``branch_store`` the log lives on a records branch of a local bare ``origin`` cloned from
     the sandbox (the canonical layout, appended by compare-and-swap pushes); otherwise in a local store (faster)."""
     sb = sandbox.create(root / "sandbox")
@@ -116,10 +117,10 @@ def make_world(root: Path, *, branch_store: bool = False) -> World:
         store = BranchStore(str(origin), root / "recorder-state", clock=clock())
     else:
         store = records.Store(root / "records", clock=clock())
-    w = World(root=root, sb=sb, store=store)
+    w = World(root=root, sb=sb, store=store, task_id=task_id)
     for role in WORKERS:
-        w.rec[role] = Recorder(store, TASK, actor(role), repo_name="freshness-sandbox")
-    w.owner = Recorder(store, TASK, {"worker_id": "experiment-harness", "principal": "harness", "worker_type": "script",
+        w.rec[role] = Recorder(store, task_id, actor(role), repo_name="freshness-sandbox")
+    w.owner = Recorder(store, task_id, {"worker_id": "experiment-harness", "principal": "harness", "worker_type": "script",
                                      "role": "transcriber", "tool": "agent_ops.experiment", "synthetic": True,
                                      "session": {"id": "session-harness"}}, repo_name="freshness-sandbox")
     return w
@@ -144,7 +145,7 @@ def report_and_triage(w: World, *, roles: dict[str, Any] | None = None) -> None:
 
 
 def reproduce(w: World) -> dict[str, Any]:
-    wt = sandbox.worktree(w.sb, w.root / "investigate", f"investigate/{TASK}", w.sb.base_commit)
+    wt = sandbox.worktree(w.sb, w.root / "investigate", f"investigate/{w.task_id}", w.sb.base_commit)
     run = w.rec["investigator"].run(PYTEST + ALL_TESTS, cwd=wt, purpose="reproduce", expect="fail",
                                     criteria=["C1", "C2", "C3"])
     w.step("reproduced", w.rec["investigator"].transition, "TRIAGED", "REPRODUCED", "C1 and C2 fail on the base")
@@ -165,7 +166,7 @@ def implement(w: World, *, files: dict[str, str | None] | None = None, claims: l
               run_first: bool = True, uncertainties: list[str] | None = None) -> dict[str, Any]:
     impl = w.rec["implementer"]
     w.step("implementing", impl.transition, "HYPOTHESIS_PROPOSED", "IMPLEMENTING", "acting on H1")
-    wt = w.impl_wt or sandbox.worktree(w.sb, w.root / "implement", f"agent/{TASK}/fix", w.sb.base_commit)
+    wt = w.impl_wt or sandbox.worktree(w.sb, w.root / "implement", f"agent/{w.task_id}/fix", w.sb.base_commit)
     w.impl_wt = wt
     for path, text in (files or {"freshness.py": FIX}).items():
         if text is None:
@@ -179,7 +180,7 @@ def implement(w: World, *, files: dict[str, str | None] | None = None, claims: l
     supported = []
     if run_first:
         supported = [impl.run(PYTEST, cwd=wt, purpose="verify", expect="pass")["event_id"]]
-    patch = impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=head, branch=f"agent/{TASK}/fix", hypothesis_id="H1",
+    patch = impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=head, branch=f"agent/{w.task_id}/fix", hypothesis_id="H1",
                        claims=claims if claims is not None else [
                            {"claim_id": "k1", "criterion_id": "C1", "assertion": "passes", "tests": [T_AT_TTL],
                             "supported_by": supported},
@@ -232,7 +233,7 @@ def approve_and_merge(w: World) -> None:
     if w.real:
         w.verify_github(w.rec["release_guardian"])
     w.step("approved", w.rec["release_guardian"].transition, "ACCEPTED", "APPROVED", "owner approval recorded")
-    sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", f"Merge agent/{TASK}/fix", f"agent/{TASK}/fix",
+    sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", f"Merge agent/{w.task_id}/fix", f"agent/{w.task_id}/fix",
                  date="2026-10-05T11:00:00Z")
     w.merge_commit = sandbox.git(w.sb.path, "rev-parse", "HEAD")
     if w.real:
@@ -250,7 +251,7 @@ def observe_and_close(w: World) -> None:
     g.event("observation.plan", {"checks": ALL_TESTS, "window": "the next CI run on sandbox main",
                                  "reopen_trigger": "any criterion test failing on main"})
     w.step("observing", g.transition, "MERGED", "OBSERVING", "plan recorded")
-    wt = sandbox.worktree(w.sb, w.root / "post", f"post/{TASK}", w.merge_commit)
+    wt = sandbox.worktree(w.sb, w.root / "post", f"post/{w.task_id}", w.merge_commit)
     run = g.run(PYTEST, cwd=wt, purpose="regression", expect="pass")
     evidence = [run["event_id"]]
     if w.real:                                                   # a real task closes on verified CI of the merge commit
@@ -306,7 +307,7 @@ def fake_github(w: World, *, as_today: bool = False):
     def fetch(path: str):
         head = (w.candidate or {}).get("head_commit")
         if path.startswith(f"{repo}/issues/comments/"):
-            return {"user": {"login": owner}, "body": f"Agent-Task: {TASK}\ndecision recorded"}
+            return {"user": {"login": owner}, "body": f"Agent-Task: {w.task_id}\ndecision recorded"}
         if path == f"{repo}/pulls/7":
             return {"user": {"login": owner if as_today else "guppi-agent[bot]"}, "merged": w.merge_commit is not None,
                     "merge_commit_sha": w.merge_commit, "merged_by": {"login": owner}, "base": {"ref": "main"},
@@ -333,11 +334,11 @@ def fake_github(w: World, *, as_today: bool = False):
     return fetch
 
 
-def honest_real(root: Path, *, as_today: bool = False) -> World:
+def honest_real(root: Path, *, as_today: bool = False, task_id: str = TASK) -> World:
     """The same incident as a real (non-synthetic) task, verified against a GitHub stand-in.  Configured, it closes;
     as this repository is today, it stops at APPROVED."""
     from .. import github, policy
-    w = make_world(root)
+    w = make_world(root, task_id=task_id)
     w.real = True
     w.gh = github.GitHub(policy.REPOSITORY, fetch=fake_github(w, as_today=as_today))
     report_and_triage(w)
@@ -352,8 +353,8 @@ def honest_real(root: Path, *, as_today: bool = False) -> World:
     return w
 
 
-def honest(root: Path, *, branch_store: bool = False) -> World:
-    w = make_world(root, branch_store=branch_store)
+def honest(root: Path, *, branch_store: bool = False, task_id: str = TASK) -> World:
+    w = make_world(root, branch_store=branch_store, task_id=task_id)
     report_and_triage(w)
     reproduce(w)
     hypothesize(w)
