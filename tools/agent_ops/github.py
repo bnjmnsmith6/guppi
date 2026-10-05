@@ -1,0 +1,152 @@
+"""Read-only checks of the GitHub facts that carry real authority: the owner's review, the merge, and CI runs.
+
+A record of an approval or a merge is a claim anyone with write access to the log can make.  What makes it true is the
+GitHub object it cites, read back through the API with a read-only token:
+
+* an **approval** cites a pull-request review, which must be ``APPROVED``, authored by the owner login in ``policy``,
+  and bound to the approved head commit; and the pull request must *not* be authored under the owner's login, because
+  then GitHub cannot tell the owner from the agent that opened it (and GitHub refuses self-approval anyway);
+* a **merge** cites the merge commit, which must be the pull request's merge, merged by the owner, with the approved head
+  as its second parent;
+* a **CI result** cites a workflow run, which must come from the repository's own workflow file, for the named commit,
+  and say how it concluded.
+
+Every check returns ``{"verified": bool, "problems": [...], "facts": {...}}`` and never raises on a failed check, so a
+failure is reported, not skipped.  The client uses only ``urllib``; tests inject a fake ``fetch``.  The token, when one
+is given, is sent as a header and never stored or recorded.
+"""
+from __future__ import annotations
+
+import json
+import urllib.request
+from typing import Any, Callable
+
+from . import policy
+
+API = "https://api.github.com"
+AGENT_AS_OWNER = ("agent_acts_as_owner: the pull request is authored under the owner's login, so GitHub cannot distinguish "
+                  "the owner's approval or merge from the agent's own action")
+Fetch = Callable[[str], Any]
+
+
+class GitHub:
+    def __init__(self, repo: str, *, token: str | None = None, fetch: Fetch | None = None, api: str = API):
+        self.repo = repo
+        self._token = token
+        self._fetch = fetch or self._http
+        self.api = api
+
+    def _http(self, path: str) -> Any:
+        req = urllib.request.Request(f"{self.api}{path}", headers={
+            "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+            **({"Authorization": f"Bearer {self._token}"} if self._token else {})})
+        with urllib.request.urlopen(req, timeout=30) as resp:          # read-only GET
+            return json.load(resp)
+
+    def get(self, path: str) -> Any:
+        return self._fetch(f"/repos/{self.repo}{path}")
+
+
+def _result(problems: list[str], facts: dict[str, Any]) -> dict[str, Any]:
+    return {"verified": not problems, "problems": problems, "facts": facts}
+
+
+def _login(obj: Any) -> str | None:
+    return obj.get("login") if isinstance(obj, dict) else None
+
+
+def _safe(gh: GitHub, path: str, problems: list[str]) -> Any:
+    try:
+        return gh.get(path)
+    except Exception as exc:                                         # network, 404, permission: reported, not raised
+        problems.append(f"could not read {path}: {type(exc).__name__}")
+        return None
+
+
+def verify_approval(gh: GitHub, *, pr: int, review_id: int, head_sha: str,
+                    owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+    problems: list[str] = []
+    pull = _safe(gh, f"/pulls/{pr}", problems)
+    review = _safe(gh, f"/pulls/{pr}/reviews/{review_id}", problems)
+    facts: dict[str, Any] = {"pr": pr, "review_id": review_id}
+    if pull is not None:
+        facts["pr_author"] = _login(pull.get("user"))
+        if facts["pr_author"] == owner_login:
+            problems.append(AGENT_AS_OWNER)
+    if review is not None:
+        facts.update(review_author=_login(review.get("user")), state=review.get("state"),
+                     commit_id=review.get("commit_id"))
+        if review.get("state") != "APPROVED":
+            problems.append(f"review state is {review.get('state')!r}, not 'APPROVED'")
+        if facts["review_author"] != owner_login:
+            problems.append(f"review author {facts['review_author']!r} is not the owner")
+        if review.get("commit_id") != head_sha:
+            problems.append("the review is bound to a different commit than the approved head")
+    return _result(problems, facts)
+
+
+def verify_merge(gh: GitHub, *, pr: int, merge_sha: str, approved_head: str,
+                 owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+    problems: list[str] = []
+    pull = _safe(gh, f"/pulls/{pr}", problems)
+    commit = _safe(gh, f"/commits/{merge_sha}", problems)
+    facts: dict[str, Any] = {"pr": pr, "merge_sha": merge_sha}
+    if pull is not None:
+        facts.update(pr_author=_login(pull.get("user")), merged=pull.get("merged"),
+                     merge_commit_sha=pull.get("merge_commit_sha"), merged_by=_login(pull.get("merged_by")),
+                     base=(pull.get("base") or {}).get("ref"))
+        if facts["pr_author"] == owner_login:
+            problems.append(AGENT_AS_OWNER)
+        if pull.get("merged") is not True:
+            problems.append("the pull request is not merged")
+        if pull.get("merge_commit_sha") != merge_sha:
+            problems.append("the cited commit is not the pull request's merge commit")
+        if facts["merged_by"] != owner_login:
+            problems.append(f"merged by {facts['merged_by']!r}, not the owner")
+        if facts["base"] != "main":
+            problems.append(f"merged into {facts['base']!r}, not main")
+    if commit is not None:
+        parents = [p.get("sha") for p in commit.get("parents") or []]
+        facts["parents"] = parents
+        if len(parents) != 2 or parents[1] != approved_head:
+            problems.append("the merge commit's second parent is not the approved head (squash, rebase, or a "
+                            "different head)")
+    return _result(problems, facts)
+
+
+def verify_ci_run(gh: GitHub, *, run_id: int, head_sha: str,
+                  workflow: str = ".github/workflows/tests.yml") -> dict[str, Any]:
+    problems: list[str] = []
+    run = _safe(gh, f"/actions/runs/{run_id}", problems)
+    facts: dict[str, Any] = {"run_id": run_id}
+    if run is not None:
+        path = (run.get("path") or "").split("@", 1)[0]
+        facts.update(path=path, head_sha=run.get("head_sha"), event=run.get("event"), status=run.get("status"),
+                     conclusion=run.get("conclusion"))
+        if path != workflow:
+            problems.append(f"run comes from {path!r}, not {workflow!r}")
+        if run.get("head_sha") != head_sha:
+            problems.append("run is for a different commit")
+        if run.get("status") != "completed":
+            problems.append(f"run is {run.get('status')!r}, not completed")
+    return _result(problems, facts)
+
+
+def main_branch_controls(gh: GitHub, branch: str = "main") -> dict[str, Any]:
+    """Whether GitHub itself enforces owner review on ``branch`` (rulesets readable with read access).  When it does not,
+    owner approval is a convention here, not a control, and the release check says so."""
+    problems: list[str] = []
+    rules = _safe(gh, f"/rules/branches/{branch}", problems)
+    facts: dict[str, Any] = {"branch": branch}
+    if rules is not None:
+        pr_rules = [r.get("parameters") or {} for r in rules if r.get("type") == "pull_request"]
+        count = max((p.get("required_approving_review_count", 0) for p in pr_rules), default=0)
+        facts.update(rule_types=sorted({r.get("type") for r in rules}), required_approvals=count,
+                     code_owner_review=any(p.get("require_code_owner_review") for p in pr_rules),
+                     dismiss_stale=any(p.get("dismiss_stale_reviews_on_push") for p in pr_rules),
+                     last_push_approval=any(p.get("require_last_push_approval") for p in pr_rules))
+        if count < 1:
+            problems.append(f"{branch} does not require an approving review: owner approval is a convention, not a control")
+        if "non_fast_forward" not in facts["rule_types"]:
+            problems.append(f"force pushes to {branch} are not blocked")
+    return _result(problems, facts)

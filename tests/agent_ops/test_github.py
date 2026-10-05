@@ -1,0 +1,111 @@
+"""The read-only GitHub checks, against a fake API shaped like the real responses (no network)."""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from agent_ops import github
+
+OWNER, AGENT = "the-owner", "agent-bot"
+HEAD, MAIN_PARENT, MERGE = "a" * 40, "b" * 40, "c" * 40
+
+BASE = {
+    "/repos/o/r/pulls/7": {"user": {"login": AGENT}, "merged": True, "merge_commit_sha": MERGE,
+                           "merged_by": {"login": OWNER}, "base": {"ref": "main"}, "head": {"sha": HEAD}},
+    "/repos/o/r/pulls/7/reviews/11": {"user": {"login": OWNER}, "state": "APPROVED", "commit_id": HEAD},
+    f"/repos/o/r/commits/{MERGE}": {"sha": MERGE, "parents": [{"sha": MAIN_PARENT}, {"sha": HEAD}]},
+    "/repos/o/r/actions/runs/99": {"path": ".github/workflows/tests.yml", "head_sha": HEAD, "event": "pull_request",
+                                   "status": "completed", "conclusion": "success"},
+    "/repos/o/r/rules/branches/main": [
+        {"type": "pull_request", "parameters": {"required_approving_review_count": 1, "require_code_owner_review": True,
+                                                "dismiss_stale_reviews_on_push": True,
+                                                "require_last_push_approval": True}},
+        {"type": "non_fast_forward"}],
+}
+
+
+def client(**patch):
+    data = copy.deepcopy(BASE)
+    for path, change in patch.items():
+        path = path.replace("__", "/")
+        if change is None:
+            data.pop(path, None)
+        elif isinstance(data.get(path), dict):
+            data[path].update(change)
+        else:
+            data[path] = change
+
+    def fetch(path):
+        if path not in data:
+            raise LookupError(path)
+        return copy.deepcopy(data[path])
+    return github.GitHub("o/r", fetch=fetch)
+
+
+def approval(gh, head=HEAD):
+    return github.verify_approval(gh, pr=7, review_id=11, head_sha=head, owner_login=OWNER)
+
+
+def merge(gh, head=HEAD):
+    return github.verify_merge(gh, pr=7, merge_sha=MERGE, approved_head=head, owner_login=OWNER)
+
+
+def test_a_genuine_owner_approval_and_merge_verify():
+    gh = client()
+    assert approval(gh)["verified"] and merge(gh)["verified"]
+    assert github.verify_ci_run(gh, run_id=99, head_sha=HEAD)["verified"]
+    assert github.main_branch_controls(gh)["verified"]
+
+
+@pytest.mark.parametrize("patch,needle", [
+    ({"__repos__o__r__pulls__7__reviews__11": {"state": "COMMENTED"}}, "not 'APPROVED'"),
+    ({"__repos__o__r__pulls__7__reviews__11": {"user": {"login": AGENT}}}, "is not the owner"),
+    ({"__repos__o__r__pulls__7__reviews__11": {"commit_id": "d" * 40}}, "different commit"),
+    ({"__repos__o__r__pulls__7": {"user": {"login": OWNER}}}, "agent_acts_as_owner"),
+    ({"__repos__o__r__pulls__7__reviews__11": None}, "could not read"),
+])
+def test_approval_problems_are_reported(patch, needle):
+    r = approval(client(**patch))
+    assert not r["verified"] and any(needle in p for p in r["problems"]), r
+
+
+@pytest.mark.parametrize("patch,needle", [
+    ({"__repos__o__r__pulls__7": {"merged": False}}, "not merged"),
+    ({"__repos__o__r__pulls__7": {"merged_by": {"login": AGENT}}}, "not the owner"),
+    ({"__repos__o__r__pulls__7": {"merge_commit_sha": "e" * 40}}, "not the pull request's merge commit"),
+    ({"__repos__o__r__pulls__7": {"base": {"ref": "dev"}}}, "not main"),
+    ({"__repos__o__r__pulls__7": {"user": {"login": OWNER}}}, "agent_acts_as_owner"),
+    ({f"__repos__o__r__commits__{MERGE}": {"parents": [{"sha": MAIN_PARENT}]}}, "second parent"),       # a squash
+])
+def test_merge_problems_are_reported(patch, needle):
+    r = merge(client(**patch))
+    assert not r["verified"] and any(needle in p for p in r["problems"]), r
+
+
+def test_a_merge_of_a_different_head_than_approved_is_refused():
+    assert not merge(client(), head="f" * 40)["verified"]
+
+
+@pytest.mark.parametrize("patch,needle", [
+    ({"__repos__o__r__actions__runs__99": {"path": ".github/workflows/fast.yml"}}, "not '.github/workflows/tests.yml'"),
+    ({"__repos__o__r__actions__runs__99": {"head_sha": "d" * 40}}, "different commit"),
+    ({"__repos__o__r__actions__runs__99": {"status": "in_progress"}}, "not completed"),
+])
+def test_ci_run_problems_are_reported(patch, needle):
+    r = github.verify_ci_run(client(**patch), run_id=99, head_sha=HEAD)
+    assert not r["verified"] and any(needle in p for p in r["problems"]), r
+
+
+def test_a_workflow_path_with_a_ref_suffix_is_accepted():
+    gh = client(__repos__o__r__actions__runs__99={"path": ".github/workflows/tests.yml@refs/heads/main"})
+    assert github.verify_ci_run(gh, run_id=99, head_sha=HEAD)["verified"]
+
+
+def test_an_unprotected_main_is_reported_as_a_convention_not_a_control():
+    """The real state of this repository when the foundation was built: no ruleset, no required review."""
+    r = github.main_branch_controls(client(__repos__o__r__rules__branches__main=[]))
+    assert not r["verified"]
+    assert any("convention, not a control" in p for p in r["problems"])
+    assert any("force pushes" in p for p in r["problems"])
+
