@@ -23,7 +23,7 @@ def outline(events):
 
 
 def test_there_are_committed_logs():
-    assert len(LOGS) >= 20
+    assert len(LOGS) >= 18
 
 
 @pytest.mark.parametrize("path", LOGS, ids=lambda p: p.stem)

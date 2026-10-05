@@ -165,3 +165,43 @@ def test_the_cli_parser_lists_every_documented_command():
     assert {"new-task", "report", "record", "transition", "run", "check", "patch", "transcribe", "status", "validate",
             "reports", "export", "verify-github", "ci-check"} == names
     assert set(cli.WORKER_KINDS).isdisjoint(machine.OWNER_KINDS)
+
+
+def _repo_with_tooling(tmp_path):
+    """A small repository whose main already has the validator and one committed task log."""
+    import shutil
+    from agent_ops import records as R
+    repo = tmp_path / "repo"
+    (repo / "tools").mkdir(parents=True)
+    shutil.copytree(ROOT / "tools" / "agent_ops", repo / "tools" / "agent_ops",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    w = W.honest(tmp_path / "w", task_id="T-20261005-c1c1c1")
+    R.export(w.store, w.task_id, repo)
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@example.invalid", "PATH": "/usr/bin:/bin"}
+    git = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True, text=True, env=env).stdout  # noqa: E731
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-qm", "main with tooling and a log")
+    return repo, git, w.task_id
+
+
+def test_a_committed_log_that_is_rewritten_fails_ci_check(tmp_path):
+    repo, git, tid = _repo_with_tooling(tmp_path)
+    base = git("rev-parse", "HEAD").strip()
+    log = repo / "dev-records" / "agent-ops" / "tasks" / f"{tid}.jsonl"
+    lines = log.read_text().splitlines(keepends=True)
+    log.write_text("".join(lines[:-2]))                                       # truncated
+    git("commit", "-qam", "tidy the log")
+    report = ci.check(repo, base, "HEAD")
+    assert not report["ok"] and any("rewritten, not extended" in p for p in report["problems"])
+    assert report["introduces_tooling"] is False
+
+
+def test_a_committed_log_that_is_deleted_fails_ci_check(tmp_path):
+    repo, git, tid = _repo_with_tooling(tmp_path)
+    base = git("rev-parse", "HEAD").strip()
+    git("rm", "-q", f"dev-records/agent-ops/tasks/{tid}.jsonl")
+    git("commit", "-qm", "drop it")
+    report = ci.check(repo, base, "HEAD")
+    assert not report["ok"] and any("deleted" in p for p in report["problems"])

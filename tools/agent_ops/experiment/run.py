@@ -77,8 +77,11 @@ def run(out: Path) -> dict[str, Any]:
 def export(out: Path, repo: Path) -> list[str]:
     """Copy every valid, synthetic, clean log found under ``out`` into ``repo``'s dev-records (once per task id)."""
     exported = []
+    doctored = {S.variant_id(task_for("rewrite_rejection"), v) for v in ("exported", "local")}
     for path in sorted(out.rglob("records/tasks/*.jsonl")):
         tid = path.stem
+        if tid in doctored:
+            continue                    # R1, R2: logs with a deleted rejection; their outcome is in the table only
         store = records.Store(path.parent.parent)
         try:
             events = store.read(tid)

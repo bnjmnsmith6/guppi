@@ -2,6 +2,7 @@
 
 1. Committed task logs only grow: at every commit of the range, each log is a byte extension of its version at the
    commit before (an owner-approved expunge excepted), no log is deleted, and every log replays without a refusal.
+   (In the change that introduces this tooling, logs new to it are judged at its head only.)
 2. Committed records are rescanned for secrets and personal data.
 3. ``dev-records/`` holds only regular, non-executable data files (no links, submodules or executables).
 4. The change is classified (control plane, oracle, records, code); control-plane and oracle changes are reported.
@@ -73,12 +74,18 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, A
         if path.startswith(tasks_dir + "/") and not correlation.is_task_id(Path(path).stem):
             problems.append(f"{path}: a task log is named after its task id")
 
-    # 1. append-only, commit by commit
+    # 1. append-only, commit by commit.  The one exception: in the change that introduces this tooling (its merge base
+    # has no validator), logs that did not exist at the merge base are judged at the head only, because they were
+    # produced by the tooling being introduced and regenerated as it changed.  Every log that exists at the merge base,
+    # and every push to a records branch, keeps the commit-by-commit rule.
+    introduces_tooling = not _exists(repo, f"{merge_base}:tools/agent_ops/machine.py")
     commits = _git(repo, "rev-list", "--reverse", "--first-parent", f"{merge_base}..{head}").split()
     for c in commits:
         parent = _git(repo, "rev-parse", f"{c}^1").strip()
         for status, path in change.changed_files(repo, parent, c):
             if not (path.startswith(tasks_dir + "/") and path.endswith(".jsonl")):
+                continue
+            if introduces_tooling and not _exists(repo, f"{merge_base}:{path}"):
                 continue
             if status == "D":
                 problems.append(f"{path}: deleted at {c[:12]}")
@@ -127,7 +134,6 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, A
         if paths:
             shown = ", ".join(paths[:8]) + (f" and {len(paths) - 8} more" if len(paths) > 8 else "")
             warnings.append(f"{label} ({len(paths)} file(s), only the owner's review stops these): {shown}")
-    introduces_tooling = not _exists(repo, f"{merge_base}:tools/agent_ops/machine.py")
     code_changes = cls["code"] + cls["control_plane"] + cls["oracle"]
     if cls["records"] and code_changes and not introduces_tooling:
         problems.append("a pull request carries both records and code: records go through the records branch")
