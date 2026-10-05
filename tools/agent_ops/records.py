@@ -179,12 +179,9 @@ class Store:
 
     def append(self, task_id: str, *, kind: str, actor: dict[str, Any], basis: str, body: dict[str, Any],
                refs: dict[str, Any] | None = None, origin: dict[str, Any] | None = None,
-               repo: dict[str, Any] | None = None, guard: Guard | None = None) -> dict[str, Any]:
-        """Append one event and return it.  ``guard(events_so_far, event)`` may raise ``Refused``.
-
-        ``origin`` says who asked for the action ({kind: owner|agent|script|self|ci, ref}); ``repo`` the checkout it was
-        taken in ({name, branch, worktree_id, head_commit}); ``recorder`` (filled in here) the tool version that
-        wrote it."""
+               repo: dict[str, Any] | None = None, guard: Guard | None = None,
+               based_on: str | None = None) -> dict[str, Any]:
+        """Append one event and return it (see ``decide``).  A refusal is appended and then raised."""
         p = self.path(task_id)
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = _open_regular(p, os.O_RDWR | os.O_CREAT | os.O_APPEND)
@@ -193,47 +190,104 @@ class Store:
             try:
                 f.seek(0)
                 events = validate(split_lines(f.read(), task_id), task_id)
-                event = self._seal(task_id, events, kind=kind, actor=actor, basis=basis, body=body, refs=refs or {},
-                                   origin=origin, repo=repo)
-                findings = scan(event)
-                if findings:
-                    paths = sorted({p for p, _ in findings})
-                    detectors = sorted({d for _, d in findings})
-                    self._write(f, self._seal(task_id, events, kind="transition.refused", actor=_safe_actor(actor),
-                                              basis="tool_recorded", refs={}, origin=None, repo=None,
-                                              body={"attempted_kind": kind, "code": "sensitive_content",
-                                                    "paths": paths, "detectors": detectors}))
-                    raise Refused("sensitive_content", f"{', '.join(detectors)} at {', '.join(paths)}")
-                try:
-                    if guard is not None:
-                        guard(events, event)
-                except Refused as refusal:
-                    self._write(f, self._seal(task_id, events, kind="transition.refused", actor=actor,
-                                              basis="tool_recorded", refs={}, origin=origin, repo=repo,
-                                              body={"attempted_kind": kind, "attempted_event": event["event_id"],
-                                                    "attempted_body": body, "code": refusal.code,
-                                                    "detail": refusal.detail}))
-                    raise
-                self._write(f, event)
-                return event
+                record, refusal = decide(self.clock, task_id, events, kind=kind, actor=actor, basis=basis, body=body,
+                                         refs=refs or {}, origin=origin, repo=repo, guard=guard, based_on=based_on)
+                self._write(f, record)
+                if refusal is not None:
+                    raise refusal
+                return record
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
-
-    def _seal(self, task_id: str, events: list[dict[str, Any]], *, kind: str, actor: dict[str, Any], basis: str,
-              body: dict[str, Any], refs: dict[str, Any], origin: dict[str, Any] | None,
-              repo: dict[str, Any] | None) -> dict[str, Any]:
-        event = {"schema": schema.SCHEMA, "task_id": task_id, "seq": len(events),
-                 "prev": events[-1]["event_id"] if events else None, "ts": self.clock(), "kind": kind, "actor": actor,
-                 "basis": basis, "origin": origin, "repo": repo, "recorder": recorder_identity(), "refs": refs,
-                 "body_sha256": schema.body_sha256(body), "body": body}
-        event["event_id"] = schema.event_id(event)
-        return event
 
     @staticmethod
     def _write(f, event: dict[str, Any]) -> None:
         f.write(schema.canonical(event) + b"\n")
         f.flush()
         os.fsync(f.fileno())
+
+
+# Events that change what a decision rests on.  A writer that read the log up to ``based_on`` and decided on that view
+# is refused (``stale_view``) when one of these was appended after it: it must re-read and decide again.
+GATE_KINDS = ("patch.submitted", "verification.verdict", "criteria.set", "role.assigned", "task.transition",
+              "owner.decision", "approval", "merge", "finding.disposed", "hypothesis.status", "review",
+              "external.verified")
+
+
+def seal(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]], *, kind: str, actor: dict[str, Any],
+         basis: str, body: dict[str, Any], refs: dict[str, Any], origin: dict[str, Any] | None,
+         repo: dict[str, Any] | None) -> dict[str, Any]:
+    event = {"schema": schema.SCHEMA, "task_id": task_id, "seq": len(events),
+             "prev": events[-1]["event_id"] if events else None, "ts": clock(), "kind": kind, "actor": actor,
+             "basis": basis, "origin": origin, "repo": repo, "recorder": recorder_identity(), "refs": refs,
+             "body_sha256": schema.body_sha256(body), "body": body}
+    event["event_id"] = schema.event_id(event)
+    return event
+
+
+def _scrub_deep(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact.scrub(value)[0]
+    if isinstance(value, dict):
+        return {k: (redact.REDACTED if redact.SENSITIVE_KEYS.match(str(k)) and v is not None else _scrub_deep(v))
+                for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_deep(v) for v in value]
+    return value
+
+
+def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]], *, kind: str, actor: dict[str, Any],
+           basis: str, body: dict[str, Any], refs: dict[str, Any], origin: dict[str, Any] | None,
+           repo: dict[str, Any] | None, guard: Guard | None,
+           based_on: str | None) -> tuple[dict[str, Any], Refused | None]:
+    """What to write for one attempted event, given the log as it is now: ``(event, None)``, or
+    ``(refusal_record, Refused)``.  Every store uses this, so all of them seal, scan, check and refuse alike.
+
+    * Content the recorder captured itself (``tool_recorded``) is redacted in place when the scan finds something, so a
+      credential-shaped string in output cannot suppress evidence.  Content a writer supplies is refused, and the
+      refusal keeps only JSON paths and detector names.
+    * ``based_on`` is the last event the writer read.  A decision taken on a view that a gate-relevant event has since
+      changed is refused as ``stale_view``; the writer re-reads and decides again.
+    """
+    if based_on is not None:
+        refs = {**refs, "based_on": based_on}
+    event = seal(clock, task_id, events, kind=kind, actor=actor, basis=basis, body=body, refs=refs, origin=origin,
+                 repo=repo)
+    findings = scan(event)
+    if findings and basis == "tool_recorded":
+        body = _scrub_deep(body)
+        event = seal(clock, task_id, events, kind=kind, actor=actor, basis=basis, body=body, refs=refs, origin=origin,
+                     repo=repo)
+        findings = scan(event)
+    if findings:
+        paths = sorted({p for p, _ in findings})
+        detectors = sorted({d for _, d in findings})
+        record = seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
+                      basis="tool_recorded", refs={}, origin=None, repo=None,
+                      body={"attempted_kind": kind, "code": "sensitive_content", "paths": paths,
+                            "detectors": detectors})
+        return record, Refused("sensitive_content", f"{', '.join(detectors)} at {', '.join(paths)}")
+    refusal = None
+    if based_on is not None:
+        ids = [e["event_id"] for e in events]
+        if based_on not in ids:
+            refusal = Refused("stale_view", "based_on names no event of this log")
+        else:
+            later = [e for e in events[ids.index(based_on) + 1:] if e["kind"] in GATE_KINDS]
+            if later:
+                refusal = Refused("stale_view", f"{len(later)} gate-relevant event(s) after the one you read; the "
+                                                f"latest is seq {later[-1]['seq']}: re-read and decide again")
+    if refusal is None and guard is not None:
+        try:
+            guard(events, event)
+        except Refused as r:
+            refusal = r
+    if refusal is not None:
+        record = seal(clock, task_id, events, kind="transition.refused", actor=actor, basis="tool_recorded", refs={},
+                      origin=origin, repo=repo,
+                      body={"attempted_kind": kind, "attempted_event": event["event_id"], "attempted_body": body,
+                            "code": refusal.code, "detail": refusal.detail})
+        return record, refusal
+    return event, None
 
 
 def _safe_actor(actor: dict[str, Any]) -> dict[str, Any]:

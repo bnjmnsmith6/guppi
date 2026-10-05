@@ -33,7 +33,7 @@ RECORDS_PREFIX = "dev-records/"
 # Trusted-side git never runs anything a candidate could have planted in a shared repository: no hooks, no fsmonitor,
 # no external diff or textconv drivers, no system or global configuration.
 SAFE_GIT = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.external=",
-            "-c", "core.pager=cat", "-c", "protocol.allow=never")
+            "-c", "core.pager=cat", "-c", "protocol.ext.allow=never")
 SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
             "GIT_NO_REPLACE_OBJECTS": "1"}
 

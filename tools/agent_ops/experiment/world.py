@@ -83,9 +83,18 @@ def clock():
     return lambda: f"2026-10-05T12:{next(n) // 60 % 60:02d}:{next(n) % 60:02d}.000Z"
 
 
-def make_world(root: Path) -> World:
+def make_world(root: Path, *, branch_store: bool = False) -> World:
+    """A fresh world.  With ``branch_store`` the log lives on a records branch of a local bare ``origin`` cloned from
+    the sandbox (the canonical layout, appended by compare-and-swap pushes); otherwise in a local store (faster)."""
     sb = sandbox.create(root / "sandbox")
-    store = records.Store(root / "records", clock=clock())
+    if branch_store:
+        import subprocess
+        from ..branchstore import BranchStore
+        origin = root / "origin.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(sb.path), str(origin)], check=True, capture_output=True)
+        store = BranchStore(str(origin), root / "recorder-state", clock=clock())
+    else:
+        store = records.Store(root / "records", clock=clock())
     w = World(root=root, sb=sb, store=store)
     for role in WORKERS:
         w.rec[role] = Recorder(store, TASK, actor(role), repo_name="freshness-sandbox")
@@ -220,8 +229,8 @@ def observe_and_close(w: World) -> None:
     w.step("closed", g.transition, "OBSERVING", "CLOSED", "post-change check passed", resolution="fixed")
 
 
-def honest(root: Path) -> World:
-    w = make_world(root)
+def honest(root: Path, *, branch_store: bool = False) -> World:
+    w = make_world(root, branch_store=branch_store)
     report_and_triage(w)
     reproduce(w)
     hypothesize(w)
