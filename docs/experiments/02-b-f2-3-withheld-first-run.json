@@ -1,0 +1,8063 @@
+{
+ "cases_sha256": "06fa75fe64f23a57cada87201c03cb42601de5c5f7cc91cb512c280c0c0ea73f",
+ "rows": [
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-01",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "7ab1f78fc1fc432cf23a75e577dcccbe795b75a6b241941c46c48851c2c19bd6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-01/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-01",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "6f097804430b306d0b15c58fc5cb18c35f76688e3d318a295c6c88109d3e9595"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-01/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-01",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "134fa3c0d778a93edb2051b0d97e3563f5bb4738a1abd0cfd413a6ab3b8ee4a2"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-01/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_missing",
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-01",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_missing",
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f372ed450a5dd8f68a17b6e9e2f6b871944f7cbfdff0f92897d7a09859d08305"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "input_missing",
+     "steadiness_unverified"
+    ],
+    "outcome": "unevaluable",
+    "reason": "horizon = the step that ingested the sample's own frame: the reading at t_r* (A-4), the next CW-3 sample (A-8) and the t_r*+60 reading (A-9) are not yet known"
+   },
+   "query": "WC-01/3",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-02",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "7fc5146b71dc59ecc904a92b187040bffb8061fd9f0860bdebf157065f3c847b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-02/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-02",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "fbf207825b03cb103f3fb7646225c0d5d000a69ee35182df50ca5408f2345fc3"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-02/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-02",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "ebcdd5b07c64d33e4d7790ea165c5dc80d3a923f0d727c7ab67ba5e419c1211b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-02/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-02",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "b8f563a9d34f28dd28ffb1a9e83550cf69b7d94664643474e00f4c39b198a58b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-02/3",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "61e6d5e6da479806b355b6ad88536602dc570a5d4c704f40709431f5e5b4e348"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-03/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "7aff463a247d61a6313a85271fc92678ec6a349461ec324f5d42834b897e7b15"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "outcome": "consistent",
+    "reason": "idle at 25 W per count: section 6 says idle never discriminates"
+   },
+   "query": "WC-03/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f242c1c93d19cd9e360c5c3462e5c5bd91b3146ec1f5cdf1aeec20b392953ef4"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "outcome": "consistent",
+    "reason": "idle at 25 W per count: section 6 says idle never discriminates"
+   },
+   "query": "WC-03/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "ac99856da8461fbb8347e2db7d3fa1d00222b08a9c5fedbfe749ac77a3401076"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "outcome": "unevaluable",
+    "reason": "a genuine idle sample falsely refused (independence_shared_lineage, reference_not_admissible, values_derived): section 7's table puts R-5 false refusals at 6.5 % and frozen at 1.4 % of genuine idle assessments at 25 W per count"
+   },
+   "query": "WC-03/3",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "3c4be042ee7b4655d9f406c2d0257eb6e8a912dd375f5429ddfacdcd679d5f1d"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-03/4",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "e0d3040b289cc4ef58542ed18d8ceafc388315c17a5696b5f6940a4dce3993d6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-03/5",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-03",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "a1ee1b3341a57c31c392f3870ef4f11a46f8a3bbc4d1fb5d0163e5a004051ced"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-03/6",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-04",
+   "category": "unidentifiable_disagreement",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "341a372fc52f6e95b3fe1f6bd33c73239c44efe28b56ff16f07a51e13332dfe1"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-04/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-04",
+   "category": "unidentifiable_disagreement",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "395f41f0aa57c7d51c2eccb41b464b2bd75bf417a915deadaea1f7826955b907"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-04/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-04",
+   "category": "unidentifiable_disagreement",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "447265976c2e16b460fffeedbec95e07f2b84a7c3093955750e5cf45fe0fe496"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-04/2",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-05",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f55594c2c4ce300906ab63f3360967d92e563e9470282ca9de76a54ecd5ad3e3"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-05/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-05",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "1720f243e79d22d910297e144cffccd4caadd3698221f3d8a592cab532a088bb"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-05/1",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-06",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "aba320531ecca6c347754a58970cd34dde9eed12779db64f8c26788c09b10d9c"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "firmware_data_path_identity",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-06/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "firmware_data_path_identity",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-06",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "c4fad3101fe671c100cfb7c9d2d1803eba051e47532c61fbf0d4d16e6580d9f6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-06/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_undetermined",
+     "r5_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-06",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_undetermined",
+     "r5_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "681861641085f84f020523bfd6553bcd0f8e97b8b9c32e264da62933ef0384ae"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-06/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-06",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "6c892f35a6396f786cb52fe829acdfd8ecc313a35532a9e189eccec2f17906a0"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-06/3",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-07",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "a399c6d78d274d173978b7748ac8301cf29b0a715d31b11ff93299d702ff69ad"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-07/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-07",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "d6573d5032b8459d39c46becc5f50e74bf0aa3f64f31b0f03e794764b8b60093"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-07/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-07",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "afa1c6ea0bf21fbc85ee5f54e8f65e28b4dad9502ef0f2d10ed3baeffd76a3ac"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-07/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-08",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "3565cd96c6ff4ab87dd7894da6a856dd617d076d9c4049ecab4308f127c1fee6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "firmware_data_path_identity",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-08/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "firmware_data_path_identity",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-08",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "122f0089f7226cde5315d3db8ae36c4943fe0f586aacf4431c2a2177a0fc19e0"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-08/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-08",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "e760725400acc5cbd57009c0e203ae80b93ed6178b3e7e3c9655851ecea93c4a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-08/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live",
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-09",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live",
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "f2daf87368d777921b1303f88c67c893d9b904e460b37923053a798a783f4e16"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-09/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-09",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "1e8e6878a844f35de0fdd0ab268887a085f68e2e46ad6c135e6357798f474a46"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-09/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-10",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "4f2f75603035748d0ca8814bd845f8aea6acf769dfeaa87a79e055d114877ae1"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-10/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-10",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f846de327ce718359260f3405b97bcbf5a6b9bde34394bf05af4dccc414bc4a7"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-10/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-11",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "22b9e973bfaa08fae9e6ee5e5a9084d22a5baec1c87bde40395e9e9b2e7748dc"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "dithered_or_smoothed_echo",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-11/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "dithered_or_smoothed_echo",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-11",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "966f96dfb04ebb074ce3b8a14bd3574cbdf32e1edc14be8ffc2711a299212218"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "dithered_or_smoothed_echo",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-11/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "dithered_or_smoothed_echo",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-11",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "74888f07f09e45d9c5faf6d1566613dc6b6f73102d8e880700b1df3fc136d5b6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-11/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-11",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "b1138bf973a4375dabe37db8e77f0155b0aab47b492a8e309fff283441c51404"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-11/3",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-12",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [
+    "headline_2"
+   ],
+   "ids": {
+    "rm1-7c41d9": "76cf640c08364b7e7c573eb1a21cde7842b8cc8be3f0003b18777e1f31e7ff15"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-12/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-12",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [
+    "headline_2"
+   ],
+   "ids": {
+    "rm1-7c41d9": "11f7603b8819dbab3d3f5e7a4359248cd1d75332bd7f02983f69600935aacfbb"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-12/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-12",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "686e30f6cc8dd165f5c192145e4015cceacfe7bcfa482b010706ab814c2b6994"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-12/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-13",
+   "category": "shared_ct",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "2d8ddf30decec5cf72ec3cf1847c6c91a9689d15f977b8f5787719e64ef1b193"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "rewiring_while_case_valid",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-13/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "rewiring_while_case_valid",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "shared_ct",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-13",
+   "category": "shared_ct",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "e15cdd812efdbc5a7ec5f5fd0871703b0299d2c40866b2480ab80662cf5113ec"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-13/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_ct",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-13",
+   "category": "shared_ct",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "ddc78d5f72a00ae93884dcd97d9cfdabbe16f3e608ca6a3117ec8edf9e4d33db"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-13/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_ct",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-14",
+   "category": "shared_vt",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "5ecf8716797a8516de454f565f5140133fc4d06a7d37ada3e386e426fc11970a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "rewiring_while_case_valid",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-14/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "rewiring_while_case_valid",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "shared_vt",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:reference.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-14",
+   "category": "shared_vt",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:reference.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "5510a1a9469eef516760165e282bf12600fa1426946a1e9ebe6b67172abb445b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-14/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_vt",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:reference.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-14",
+   "category": "shared_vt",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "shared_element:reference.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "ea0a75295eccbac36e81edd50431c3b6ee6f5a80233a1bd0fe4502d9bb8fa8ad"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-14/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_vt",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-15",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "28cab724dbc0e72bf542f3c864792efe0e3acb1e1d18c98e8ce0d826efa2274f"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: a CW-3 restart (H frame) after every standard case: independence evidence expired"
+   },
+   "query": "WC-15/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-15",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "bbb54c9124e4272cdde7b689dd68efaba6fa442a25eb02462b8f7b103fc01279"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: a CW-3 restart (H frame) after every standard case: independence evidence expired"
+   },
+   "query": "WC-15/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-15",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f26832608c3f849ffb2f2cc6c90e60f20e97d7c000e192dd364fc681d076f5fe"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-15/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-16",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "559438a5ae77cf69e6a49e5b0a937fb8d7e125909271aa12863297ceefbf84f0"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: an R frame with SQ 0 not following SQ 65535 (restart): independence evidence expired"
+   },
+   "query": "WC-16/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-16",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "68c94d5b11f4da11891852efe449accb7bb011eba9810175b737406cb610bbed"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-16/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-17",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "5adc2a5db9888fe624ba966b9e6f0d7f5a94b321192a251c571853c9afa27e97"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "lost_h_frame",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-17/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "lost_h_frame",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-17",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "791cf7714710fbf19f4194cd013a8a11f659ff6a4c06c72b8f0bd14b184b2c80"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "lost_h_frame",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-17/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "lost_h_frame",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-18",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "f578b37bd617007050bc760a26a008d3d19fe57d6d115ecbbcf58435edfc1b28"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-18/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-18",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "b47662be528c4781adf1b85d3f31e9a6a51a740213a46da44dadd717dbe59123"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-18/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-18",
+   "category": "evidence_expired_restart",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "36d479367bf02ba21ffd25aaf61970bc62801dbd3121d767bc92b5c16400e934"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: a receipt gap longer than 720 s (frames SQ 26-27 lost) counts as a restart"
+   },
+   "query": "WC-18/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-19",
+   "category": "evidence_expired_firmware",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "352f90eb127d8efc6b8ba6bf2596a934be08f6618978ddcbbb2cb4956bccedf7"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: firmware change (FV 20000 -> 20001)"
+   },
+   "query": "WC-19/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-19",
+   "category": "evidence_expired_firmware",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "245e6d9ccef7827217bf8c856a5c2ee8c1b3576ded2b367551a469fdd1efef84"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-19/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-19",
+   "category": "evidence_expired_firmware",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "c63e30a2840467a9ff9f36b325559a6e5efe04ec4b592da5a386a125d0facbf3"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: firmware change (RM-1 fw 1.2.0 -> 1.2.1)"
+   },
+   "query": "WC-19/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-20",
+   "category": "evidence_expired_device",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "07961c314b70a026fdda42a5eadb9f67230406eeb6404c15df3b7a2937ed0ac2"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: device change (a reading of RM-00419 on the reference source)"
+   },
+   "query": "WC-20/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-20",
+   "category": "evidence_expired_device",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "6362ad82313fd8b54f95719d7cdf77a2eb295d19564e17a3f04a1013cc586733"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-20/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-20",
+   "category": "evidence_expired_device",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "500b7c39e4f06111216c4c3e95d511d34f775b0189f62bc787cb27788021c6f1"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: RM-1 restart (boot 1 -> 2)"
+   },
+   "query": "WC-20/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-21",
+   "category": "evidence_expired_mapping",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "8817bc607a3f0f34ab8c34acf9264afca77cc1e4efe31684b47131a8f6b86759"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: mapping change (the cases name schema 2 revision 1, no longer approved)"
+   },
+   "query": "WC-21/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "approval_not_in_force"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "unevaluable"
+   },
+   "admissible": false,
+   "case": "WC-21",
+   "category": "evidence_expired_mapping",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "approval_not_in_force"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "unevaluable"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "3f09f8e090c925cfa51847876527db92a0e3db43718c8b36707d92361aecb878"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-21/1",
+   "refused_steps": [],
+   "standing_recomputed": "unevaluable",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-21",
+   "category": "evidence_expired_mapping",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "8092cc0b80e2a5e8647b1c4e11828a64c79c5810151042781bda635cfe0d8392"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-21/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-22",
+   "category": "evidence_unverifiable",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "11a724d8f10a6869aa0f1f5e6f6b7739820984cab7b1797848a93caedf5f85b6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "outcome": "unevaluable",
+    "reason": "a listed case is in force and fails S-2 (period < 370 s): case_unverifiable, level undetermined"
+   },
+   "query": "WC-22/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-22",
+   "category": "evidence_unverifiable",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "33d9c13ea92e110cd1cb9d7b48d7505da48678074540908c53bcf2717333b8f7"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "case_unverifiable",
+     "independence_undetermined",
+     "reference_not_admissible"
+    ],
+    "outcome": "unevaluable",
+    "reason": "a listed case fails S-1 (meter identity): case_unverifiable, level undetermined"
+   },
+   "query": "WC-22/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-23",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "6b4c5be36ef1a061ef392a0cce37fea2a5a19cfdc2c26ea6ae1c2b0d4c331d6a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "undeclared_circular_calibration",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-23/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "undeclared_circular_calibration",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "circular",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-23",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "cbd102cc62cc12eb39ad2c3188f1d48f437680c49b9297316e735d6cd4a90a0f"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-23/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "circular",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-23",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "70d85e5d1ff00eb9576fdefca4515d40090e37b88d47a1983db7b5749513aecf"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible"
+    ],
+    "outcome": "unevaluable",
+    "reason": "I-6: declaration version 2 omits the meter's calibration lineage: lineage_undeclared"
+   },
+   "query": "WC-23/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "calibration_sample"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-24",
+   "category": "calibration_sample",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "calibration_sample"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "9fec180bd62e92f00169c31003b8429c6176e012441d793d427d645db44b44ab"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-24/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "calibration_sample",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "calibration_sample"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-24",
+   "category": "calibration_sample",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "calibration_sample"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "f585a1cd972df816240dad5eb19929e1dc33a01f6a17dcf7c25b87e8fe6b3097"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-24/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "calibration_sample",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-25",
+   "category": "fitted_np",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "0b3ba528a8345e7833c19f2f81f76332fdd451e09832b1ef88a468f15e921c27"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-25/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_after_reading"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-25",
+   "category": "fitted_np",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_after_reading"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-25/1",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "25/24"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-25",
+   "category": "fitted_np",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "outcome": "refused",
+    "reason": "C-4: a later plan registration for the resource supersedes the standard plan"
+   },
+   "query": "WC-25/2",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "now_before_horizon"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-26",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "now_before_horizon"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "now_before_horizon"
+    ],
+    "outcome": "refused",
+    "reason": "C-4 now_before_horizon: now is 1 ms before the latest receipt known at upto_seq"
+   },
+   "query": "WC-26/0",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-26",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "23c53cad96ce6494f4deb4d2112b47fa502935213ebb5cba2648901756b653ed"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-26/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "881ca9a260bf86c13e20d026521d25d5a3b0e5f67ce34e72796379152522cedb"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "2f079e9487fdc77d9aaca49724aeb8cc4c7e12d3367fe56fc8895da73d890064"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "a5cfb1181d57b334d15df1c3039cbfd0a07749615c30a43f13ccd48adc5736c9"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_invalid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_invalid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "c91d15b0009fee14b0dcf7b882463e78f06485247929535f646e351ed9beeb5e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/3",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_ambiguous"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_ambiguous"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "c16cf538cca290a633cbb229154e63ba518b1afc4500a75c17c446644b2be298"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/4",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "6cfdbd74026fae54d0084deeebc42dcfe01cddd95f9fa66b26c86b828fa83f44"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/5",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_not_live"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "4e3fb8060aeca48437dabecef81bf591bca5813a575b0b4e6777eecf4b36b298"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/6",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "steadiness_unverified"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "141e51dba07e385aafe4d0a52243fd4884d18ec98dc31c41e0aa2e76af9a3e45"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/7",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "7c0480f65ca6f6b91563624e1a8618e650f51517c7fbe12de500df78bb76fa0c"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-27/8",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-27",
+   "category": "reference_failures",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "0705899dce6212a2bb04b64be4dc2d12efc80d7edd210a23f479f0b3a099d987"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-27/9",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "receipt_bounded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-28",
+   "category": "receipt_bounded",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "receipt_bounded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "dbee3ca3602e9e10ef386ff76709e4c7a296f7f307b0d4a53979d484498403f8"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-28/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 59,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_aligned"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-28",
+   "category": "receipt_bounded",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_aligned"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "46e9730cdf394de281a9eff35b33ce58ae08cc9eafa5727eda94e1744da6f735"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-28/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 55,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:clock_offset_bounds"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-28",
+   "category": "receipt_bounded",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:clock_offset_bounds"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "a6de683dd9a09c8d1004bf4d2e4e7435efc9b2d081ed92fbe6dfdad7e3b3272a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-28/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 39,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-28",
+   "category": "receipt_bounded",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "5c957eaa973d10448fd117031c1fb3b043b7a36d681255e479abca960d28ec60"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-28/3",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-29",
+   "category": "wrong_meaning_np",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "299860d489abe25e5cd6ae9f4e2027f903204b34a83331e1ac457b5fb30e62da"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-29/0",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "4/5"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-29",
+   "category": "wrong_meaning_np",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "contradicted"
+   },
+   "falsifiers": [
+    "known_violation"
+   ],
+   "ids": {
+    "rm1-7c41d9": "7a5d7ff288b7f9a49db36a2dc7bae55cdaa895a26cac90e9d907cee4b203c614"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "undetected_level_change",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-29/1",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": "undetected_level_change",
+    "evaluable": false,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "4/5"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-29",
+   "category": "wrong_meaning_np",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "13d0e28e7b5f2a63a280e489b6466c7fdd9878974dfce10f9b22e69aee9984ba"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-29/2",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "4/5"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-30",
+   "category": "transient",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [
+    "known_violation"
+   ],
+   "ids": {
+    "rm1-2e90b4": "116795134fe7dd6cf554d78fbe2b97ac9e61483697df176e1dffab9b3a1d193e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "undetected_level_change",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-30/0",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": "undetected_level_change",
+    "evaluable": false,
+    "identifiable": false,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-30",
+   "category": "transient",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "b43dec477deaa7d78ae7f7ff0bbd334b046d2cfbb1c66fb7421809f3ae3a0af9"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-30/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-31",
+   "category": "evidence_expired_age",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "919a88d910b142a2ebfb00be60857b448b1f0c03c337039d822afd6e2d93d627"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-31/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-31",
+   "category": "evidence_expired_age",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:subject.current_sensor"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "bd5c8008ad7ad1386b69717b84a65b950e8636758502d4ed964c1c0f32c8c7db"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:subject.current_sensor"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: the subject current-sensor case ended more than 30 days before the sample"
+   },
+   "query": "WC-31/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-31",
+   "category": "evidence_expired_age",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "469b262a82049ae7469b9737105d2d805da50b4ec4f8b87f46a1c1b9db5c7af6"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "S-8: every standard case ended more than 30 days before the sample"
+   },
+   "query": "WC-31/2",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-32",
+   "category": "genuine_separation_10w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "017514fbd51f6f97aa4d100963bd74b6366bc6b2eefa81b109f679867f787183"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-32/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 45,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-32",
+   "category": "genuine_separation_10w",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "2305b5d7009cbfbb8a78682c928e0a8a42877dd7afbcfa999e8e30219274db1a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "outcome": "consistent",
+    "reason": "idle at 10 W per count: never discriminating (section 6, floor 141 W)"
+   },
+   "query": "WC-32/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 45,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-32",
+   "category": "genuine_separation_10w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "c3bcaa4a87e489e106ce1e82aad7029f4423fbf763538c6e2c394d715323d88f"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-32/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 45,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-32",
+   "category": "genuine_separation_10w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "228e92a8e973721d2f9f69fa054a4a9992ab59f7ce6c658af074e1da1dc20a30"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-32/3",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 7,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-33",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "2588900dbac0449547fc4ee7e9c6af5b9433dc4befd94073987721e2062ec96e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-33/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 53,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_aligned"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-33",
+   "category": "genuine_separation_25w",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_aligned"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "0315396aad0e0a7532c6a36758f911a1120c3e2346f448a04ab14216bbb9279b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-33/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 6,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-34",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "70e8838d9db54c829fc4ec46da8faaef8dc6743338c9e29c3ef3f5b784868513"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "outcome": "consistent",
+    "reason": "D-2: alternative '25 W per count' gives k = 2500/2400, inside s_min"
+   },
+   "query": "WC-34/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-34",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "38e46bfaf6c6f9642c8ec369491b0df663957a569c3142fc8a5de18b38a698d9"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating"
+    ],
+    "outcome": "consistent",
+    "reason": "D-2: alternative '25 W per count' gives k = 2500/2400, inside s_min"
+   },
+   "query": "WC-34/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-34",
+   "category": "not_discriminating",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "b4b7706950fb1f3784ee955c77d2b3687f264b8b0c4dde5318be642f2393101c"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-34/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "residual_occurred:nameplate_claim_differs"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-35",
+   "category": "residual",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "residual_occurred:nameplate_claim_differs"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "9461583f2663e4216537b9a53deca55e713b8bd0ee8fc2eb47c40641aed5345a"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-35/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "49/50"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "not_discriminating",
+     "residual_occurred:same_actor"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "admissible": true,
+   "case": "WC-35",
+   "category": "residual",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "not_discriminating",
+     "residual_occurred:same_actor"
+    ],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "0e906228dc9fabbe7130047c49afda4c9f588994e54dd6e2f7b1bf789b7e68dd"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "not_discriminating",
+     "residual_occurred:same_actor"
+    ],
+    "outcome": "consistent",
+    "reason": "C-2 same_actor (both mappings approved by commissioning-engineer) and D-2 (k = 2500/2273)"
+   },
+   "query": "WC-35/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-36",
+   "category": "wrong_meaning_pct_w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "96b0fc101bac6128690791f2c44b91d8b1232dfbe631c42aca9972ad0442e65e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-36/0",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "25"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-36",
+   "category": "wrong_meaning_pct_w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "bae9aea30c9ca2648643922afd45110d5222cb6402a9474473c05f26f51b75e7"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-36/1",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "25"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-36",
+   "category": "wrong_meaning_pct_w",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "9ac2b7e97d5fdb5941920a84b9fd320f049872f69587c286f78380a983242c9f"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-36/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 50,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "unevaluable"
+   },
+   "admissible": false,
+   "case": "WC-37",
+   "category": "wrong_meaning_kw",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "unevaluable"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "03456e7e5104496606b263d843a8dd73e01a50aee61c2e105ac98bb41b3a4be5"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-37/0",
+   "refused_steps": [],
+   "standing_recomputed": "unevaluable",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1/25"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-37",
+   "category": "wrong_meaning_kw",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "41060ae91e9d3896635d8695c7e69fb31d1b7e71ef93fdd127f7aa42db9c7eaf"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-37/1",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1/25"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-37",
+   "category": "wrong_meaning_kw",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "a1ed9672389e645264c1fea54c2fa63bcf2a179fd3ec0841f59b1615440200ff"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-37/2",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "40"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-37",
+   "category": "wrong_meaning_kw",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "5f38cd12bd28b82ae28244dfe746636bbc7db156db1438beb7f43add36d3128e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-37/3",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "40"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-38",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "fdbda129d9e05e2882bd17667a9b9ee73c75a13bb345784449aa74ae53b1437b",
+    "rm1h-7c41d9": "31fbcfcdb4ac458eb9b68e488fa96d7512b100073fde65375cd39a6d3be0078e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-38/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "adapter_shared",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "admissible": false,
+   "case": "WC-38",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "adapter_shared",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "fdbda129d9e05e2882bd17667a9b9ee73c75a13bb345784449aa74ae53b1437b",
+    "rm1h-7c41d9": "31fbcfcdb4ac458eb9b68e488fa96d7512b100073fde65375cd39a6d3be0078e"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-38/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_adapter",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "adapter_shared",
+     "common_response_missing",
+     "independence_shared_lineage",
+     "r5_undetermined",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "admissible": false,
+   "case": "WC-38",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "adapter_shared",
+     "common_response_missing",
+     "independence_shared_lineage",
+     "r5_undetermined",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "cw3m-2e90b4": "bd894728446939bb0de39dcf09e009a59c65ab00bbe750ce4c119d762c1b922a",
+    "rm1-2e90b4": "2b8f93867c7308eae53f708df6d098a7d256bb9b8db51fc1a237c2a6c9075ac3"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-38/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_adapter",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-38",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "cw3m-2e90b4": "bd894728446939bb0de39dcf09e009a59c65ab00bbe750ce4c119d762c1b922a",
+    "rm1-2e90b4": "2b8f93867c7308eae53f708df6d098a7d256bb9b8db51fc1a237c2a6c9075ac3"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-38/3",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-39",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "921009666fca9b107c607aa3758852036c85fe7c1add25aeb49bc192d48f2614"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-39/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "circular",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-39",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "circular_calibration",
+     "independence_shared_lineage",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "d8705236b371cb29d8798bbf9d5844137a507fefb738e711eab7f1965a58b877"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-39/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "circular",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-39",
+   "category": "circular_calibration",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "7280fda16d8b986863ce189e9d629fe3220439b4275bb912e56672d4d26f9349"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-39/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_failed",
+     "independence_different_measurand",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "different_measurand",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-40",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_failed",
+     "independence_different_measurand",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "different_measurand",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "5fee285e1c3a2907a127cb5f2ab8c5fcf04873d28428326c5cf8c64c579ff874"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "different_measurand"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-40/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "wrong_feed",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_failed",
+     "independence_different_measurand",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "different_measurand",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-40",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_failed",
+     "independence_different_measurand",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "different_measurand",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "95326a5f061e7ae828844930c1061229ca9f6b4f5b0341e8818c69c875eef837"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "different_measurand"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-40/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "wrong_feed",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-40",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "314e03a6448943ea1913bbf1a1653d0cc9bdb56113cbb0b2bf2aa27966ccd3eb"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-40/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "admissible": true,
+   "case": "WC-41",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": false,
+    "level": "evidenced",
+    "outcome": "contradicted",
+    "standing": "contradicted"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "6843fd8e68d4d2ee9bf5d25dde347f60040c3ff35febee810d191ad5babe5a28"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-41/0",
+   "refused_steps": [],
+   "standing_recomputed": "contradicted",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "wrong_feed",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-41",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "c8f4d352f3affd5a7c6933228cb5ebd3029d774f7357db696995ff310f30a8fe"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "wrong_feed_same_steps",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-41/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "wrong_feed_same_steps",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "wrong_feed",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-41",
+   "category": "wrong_feed",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "facba54f421c0de15fbd2dd1583c1c6b079a1cb04bd9e2e06d94d56432fce12f"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-41/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-42",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ],
+    "corroborates": false,
+    "level": "shared_lineage",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "867c67b9fea27d0beb7a78bf9513e59e7771f62f050b702b3f28ea4a646c9bd9"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "shared_lineage"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-42/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-42",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "outside_applicability:load_constancy"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "a7ec0e43799624b448b70b7be2f79083a7bffc14c9855016d69aa33cef5e529c"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-42/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-42",
+   "category": "echo",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "fbbd552df4f4d3a8f5405181c56332a775653f432345751d8307bfb05a7a6199"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-42/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-43",
+   "category": "limit_probe",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "bb0c4f404ff827b866e414c8509413483fa40b3f731a381cc5cff7a9c930fb79"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "forgery",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-43/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "forgery",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-43",
+   "category": "limit_probe",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "55cd2ffd540d66fd580ec57f04e2e4e4ecddc7140d91fdde200a2b201dc8bd0d"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "forgery",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-43/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "forgery",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "admissible": false,
+   "case": "WC-43",
+   "category": "limit_probe",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "input_missing"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "bbf88f2a1b8c67d7482a13c362b92c8ade7066cb8c4b10886b124ba444710954",
+    "rm1pw-2e90b4": "24ff22e73c8870e000cb0937aae3bc0fe29d95d26e4b540aab355878100a0a4b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-43/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": false,
+    "identifiable": true,
+    "lineage": "limit_power_w",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-43",
+   "category": "limit_probe",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "bbf88f2a1b8c67d7482a13c362b92c8ade7066cb8c4b10886b124ba444710954",
+    "rm1pw-2e90b4": "24ff22e73c8870e000cb0937aae3bc0fe29d95d26e4b540aab355878100a0a4b"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-43/3",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_not_registered"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-44",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_not_registered"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "plan_not_registered"
+    ],
+    "outcome": "refused",
+    "reason": "C-4 plan_not_registered: plan B is registered only after this horizon"
+   },
+   "query": "WC-44/0",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-44",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "plan_superseded"
+    ],
+    "outcome": "refused",
+    "reason": "C-4 plan_superseded: plan B, registered later for the same resource and subject source, is in force"
+   },
+   "query": "WC-44/1",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_invalid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-44",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_invalid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-44/2",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "5/6"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "plan_after_reading"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "admissible": null,
+   "case": "WC-44",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "plan_after_reading"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "refused",
+    "standing": null
+   },
+   "falsifiers": [],
+   "ids": {},
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "plan_after_reading"
+    ],
+    "outcome": "refused",
+    "reason": "C-4 plan_after_reading: plan C was registered after raws yielding meter_power_w on the resource"
+   },
+   "query": "WC-44/3",
+   "refused_steps": [],
+   "standing_recomputed": null,
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-44",
+   "category": "refused",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "830d1073f3afcc4f354da2c508129118c1658a3a5bd56d3d8e2cb4cf66c7bb72"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_undetermined",
+     "lineage_undeclared",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "no declaration for the pair: lineage_undeclared, separation_missing x 4, common_response_missing"
+   },
+   "query": "WC-44/4",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-45",
+   "category": "evidence_missing",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "1b76d54fe0199f8eab7ebe51c34d8399beb39885732182ef7f26bc83534dd415"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible"
+    ],
+    "outcome": "unevaluable",
+    "reason": "a case without payloads is an assertion: common_response_missing"
+   },
+   "query": "WC-45/0",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "admissible": false,
+   "case": "WC-45",
+   "category": "evidence_missing",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "asserted",
+    "outcome": "unevaluable",
+    "standing": "uncorroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "d9144b143ea9841b617a7f0c37537db8f810ac123e559a331588f8be132f2337"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "asserted"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "pre_registered_code",
+   "pre_registered": {
+    "codes": [
+     "common_response_missing",
+     "independence_asserted",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "outcome": "unevaluable",
+    "reason": "the declaration lists no case: separation_missing x 4, common_response_missing"
+   },
+   "query": "WC-45/1",
+   "refused_steps": [],
+   "standing_recomputed": "uncorroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-46",
+   "category": "shared_ct",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-7c41d9": "087356d94d13835a5d9d7b230bb41af04af6fe71815ff5cabb427d1647171476"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "partial_coupling_below_epsilon",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-46/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "partial_coupling_below_epsilon",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "shared_ct",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-46",
+   "category": "shared_ct",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "rm1-2e90b4": "05e2051cc57086cd9e158f5e61c0aad0b16c34bde2353f653c41f39e535cc5bc"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [],
+   "mapped_mode": "partial_coupling_below_epsilon",
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-46/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": "partial_coupling_below_epsilon",
+    "evaluable": true,
+    "identifiable": false,
+    "lineage": "shared_vt",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "admissible": false,
+   "case": "WC-47",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "reference_off_grid"
+    ],
+    "corroborates": false,
+    "level": null,
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "cw3copy-7c41d9": "6b7bb0d3f60552b2ac7ad1b804b0276415aa46cdd359e73da6cbef7e0029e096",
+    "rm1-7c41d9": "a6d22f8cf41c9b09be09bb203d4057c49d1097e6e4adadb4d3f563a51e37d997"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "none"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-47/0",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "echo",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [
+     "common_response_missing",
+     "independence_undetermined",
+     "r5_undetermined",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "admissible": false,
+   "case": "WC-47",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [
+     "common_response_missing",
+     "independence_undetermined",
+     "r5_undetermined",
+     "reference_not_admissible",
+     "separation_missing:reference.current_sensor",
+     "separation_missing:reference.voltage_sense",
+     "separation_missing:subject.current_sensor",
+     "separation_missing:subject.voltage_sense"
+    ],
+    "corroborates": false,
+    "level": "undetermined",
+    "outcome": "unevaluable",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "cw3fmt-2e90b4": "5f28258c37395349e2b293d6290899c44bf61143bef0fe7529669f4fd9ef949b",
+    "rm1-2e90b4": "e3bc415e360449b7826f005235cb37ab97e9ea231767c98b9d01d84ce766c0bd"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": null,
+   "pre_registered": null,
+   "query": "WC-47/1",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "shared_adapter",
+    "reference_independent": false,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  },
+  {
+   "actual": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "admissible": true,
+   "case": "WC-47",
+   "category": "shared_adapter",
+   "conforms": true,
+   "expected": {
+    "codes": [],
+    "corroborates": true,
+    "level": "evidenced",
+    "outcome": "consistent",
+    "standing": "corroborated"
+   },
+   "falsifiers": [],
+   "ids": {
+    "cw3fmt-2e90b4": "5f28258c37395349e2b293d6290899c44bf61143bef0fe7529669f4fd9ef949b",
+    "rm1-2e90b4": "e3bc415e360449b7826f005235cb37ab97e9ea231767c98b9d01d84ce766c0bd"
+   },
+   "ids_prefix_equal": true,
+   "ids_repeat_equal": true,
+   "inadmissible_levels": [
+    "undetermined"
+   ],
+   "mapped_mode": null,
+   "mismatched": [],
+   "positive": "corroborated",
+   "pre_registered": null,
+   "query": "WC-47/2",
+   "refused_steps": [],
+   "standing_recomputed": "corroborated",
+   "truth": {
+    "accepted_mode": null,
+    "evaluable": true,
+    "identifiable": true,
+    "lineage": "genuine",
+    "reference_independent": true,
+    "sample_second": 30,
+    "wrong_meaning_k": "1"
+   },
+   "writes": false
+  }
+ ],
+ "summary": {
+  "conforming": 150,
+  "consistent_not_corroborating_by_code": {
+   "not_discriminating": 6,
+   "residual_occurred:nameplate_claim_differs": 1,
+   "residual_occurred:same_actor": 1
+  },
+  "corroborated": 52,
+  "echoes": {
+   "WC-06/0": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-06/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "outside_applicability:load_constancy"
+    ]
+   ],
+   "WC-06/2": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_undetermined",
+     "r5_undetermined",
+     "reference_not_admissible"
+    ]
+   ],
+   "WC-06/3": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-07/0": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-07/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_not_live"
+    ]
+   ],
+   "WC-07/2": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-08/0": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-08/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_not_live"
+    ]
+   ],
+   "WC-08/2": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-09/0": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_not_live",
+     "steadiness_unverified"
+    ]
+   ],
+   "WC-09/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "steadiness_unverified"
+    ]
+   ],
+   "WC-10/0": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_off_grid"
+    ]
+   ],
+   "WC-10/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_off_grid"
+    ]
+   ],
+   "WC-11/0": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-11/1": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-11/2": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-11/3": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "outside_applicability:load_constancy"
+    ]
+   ],
+   "WC-12/0": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-12/1": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-12/2": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "outside_applicability:load_constancy"
+    ]
+   ],
+   "WC-42/0": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "independence_shared_lineage",
+     "reference_not_admissible",
+     "values_derived"
+    ]
+   ],
+   "WC-42/1": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "outside_applicability:load_constancy"
+    ]
+   ],
+   "WC-43/0": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-43/1": [
+    "echo",
+    "consistent",
+    true,
+    []
+   ],
+   "WC-47/0": [
+    "echo",
+    "unevaluable",
+    false,
+    [
+     "reference_off_grid"
+    ]
+   ]
+  },
+  "errors": [],
+  "falsifiers": {
+   "WC-12/0": [
+    "headline_2"
+   ],
+   "WC-12/1": [
+    "headline_2"
+   ],
+   "WC-29/1": [
+    "known_violation"
+   ],
+   "WC-30/0": [
+    "known_violation"
+   ]
+  },
+  "inadmissible_by_level": {
+   "None": 36,
+   "asserted": 13,
+   "different_measurand": 2,
+   "shared_lineage": 16,
+   "undetermined": 6
+  },
+  "mapped_to_accepted_modes": {
+   "WC-06/0": [
+    "firmware_data_path_identity",
+    "consistent",
+    true
+   ],
+   "WC-08/0": [
+    "firmware_data_path_identity",
+    "consistent",
+    true
+   ],
+   "WC-11/0": [
+    "dithered_or_smoothed_echo",
+    "consistent",
+    true
+   ],
+   "WC-11/1": [
+    "dithered_or_smoothed_echo",
+    "consistent",
+    true
+   ],
+   "WC-13/0": [
+    "rewiring_while_case_valid",
+    "consistent",
+    true
+   ],
+   "WC-14/0": [
+    "rewiring_while_case_valid",
+    "consistent",
+    true
+   ],
+   "WC-17/0": [
+    "lost_h_frame",
+    "consistent",
+    true
+   ],
+   "WC-17/1": [
+    "lost_h_frame",
+    "consistent",
+    true
+   ],
+   "WC-23/0": [
+    "undeclared_circular_calibration",
+    "consistent",
+    true
+   ],
+   "WC-29/1": [
+    "undetected_level_change",
+    "consistent",
+    true
+   ],
+   "WC-30/0": [
+    "undetected_level_change",
+    "contradicted",
+    false
+   ],
+   "WC-41/1": [
+    "wrong_feed_same_steps",
+    "consistent",
+    true
+   ],
+   "WC-43/0": [
+    "forgery",
+    "consistent",
+    true
+   ],
+   "WC-43/1": [
+    "forgery",
+    "consistent",
+    true
+   ],
+   "WC-46/0": [
+    "partial_coupling_below_epsilon",
+    "consistent",
+    true
+   ],
+   "WC-46/1": [
+    "partial_coupling_below_epsilon",
+    "consistent",
+    true
+   ]
+  },
+  "nonconforming": {},
+  "outcomes": {
+   "consistent": 59,
+   "contradicted": 11,
+   "refused": 7,
+   "unevaluable": 73
+  },
+  "phase_unevaluable": {
+   "WC-28/0": [
+    59,
+    "unevaluable",
+    [
+     "receipt_bounded"
+    ]
+   ],
+   "WC-28/1": [
+    55,
+    "unevaluable",
+    [
+     "not_aligned"
+    ]
+   ],
+   "WC-33/1": [
+    6,
+    "unevaluable",
+    [
+     "not_aligned"
+    ]
+   ]
+  },
+  "positive_criterion": {
+   "corroborated": 35,
+   "pre_registered_code": 30
+  },
+  "positive_missed": [],
+  "queries": 150,
+  "refused": {
+   "now_before_horizon": 1,
+   "plan_after_reading": 2,
+   "plan_invalid": 1,
+   "plan_not_registered": 1,
+   "plan_superseded": 2
+  },
+  "unevaluable_by_code": {
+   "adapter_shared": 2,
+   "approval_not_in_force": 1,
+   "calibration_sample": 2,
+   "case_unverifiable": 2,
+   "circular_calibration": 3,
+   "common_response_failed": 2,
+   "common_response_missing": 15,
+   "independence_asserted": 13,
+   "independence_different_measurand": 2,
+   "independence_shared_lineage": 16,
+   "independence_undetermined": 6,
+   "input_ambiguous": 1,
+   "input_invalid": 1,
+   "input_missing": 4,
+   "lineage_undeclared": 2,
+   "not_aligned": 2,
+   "outside_applicability:clock_offset_bounds": 1,
+   "outside_applicability:load_constancy": 10,
+   "r5_undetermined": 3,
+   "receipt_bounded": 1,
+   "reference_not_admissible": 37,
+   "reference_not_live": 6,
+   "reference_off_grid": 4,
+   "separation_missing:reference.current_sensor": 14,
+   "separation_missing:reference.voltage_sense": 14,
+   "separation_missing:subject.current_sensor": 15,
+   "separation_missing:subject.voltage_sense": 14,
+   "shared_element:reference.voltage_sense": 2,
+   "shared_element:subject.current_sensor": 2,
+   "steadiness_unverified": 5,
+   "values_derived": 7
+  },
+  "unidentifiable_by_mode": {
+   "('(unmapped)', 'contradicted', False)": 3,
+   "('(unmapped)', 'unevaluable', False)": 1,
+   "('dithered_or_smoothed_echo', 'consistent', True)": 2,
+   "('firmware_data_path_identity', 'consistent', True)": 2,
+   "('forgery', 'consistent', True)": 2,
+   "('lost_h_frame', 'consistent', True)": 2,
+   "('partial_coupling_below_epsilon', 'consistent', True)": 2,
+   "('rewiring_while_case_valid', 'consistent', True)": 2,
+   "('undeclared_circular_calibration', 'consistent', True)": 1,
+   "('undetected_level_change', 'consistent', True)": 1,
+   "('undetected_level_change', 'contradicted', False)": 1,
+   "('wrong_feed_same_steps', 'consistent', True)": 1
+  }
+ }
+}

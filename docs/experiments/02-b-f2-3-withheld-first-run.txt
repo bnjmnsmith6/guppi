@@ -1,0 +1,425 @@
+# B-F2-3 withheld first run: the output of tools/bf23_withheld.py, recorded as is.
+# Implementation: src/guppi exactly as at f9cac81 for every case.
+# Three earlier attempts produced no output and nothing was seen:
+#   - one was stopped by a tool timeout before writing anything;
+#   - one never started (/usr/bin/time is not installed);
+#   - one was lost to a container restart after about 25 minutes (log line 1).
+# This run: runner 805ca9b, 4 workers, each case kept as it finished. 46 cases finished in about 2 minutes. WC-31
+# (30 days of traffic) was stopped by the tool's 2-hour limit and then resumed on its own with runner f678648, which
+# caches the B-F2-1 history per world; that cache was shown result-neutral on three finished cases.
+# Run log:
+#   commit f9cac81, clean: 0 changes, started 2026-10-04T21:28:20Z
+#   code 805ca9b (src as f9cac81: yes), clean: 0 changes, started 2026-10-04T22:43:57Z
+#   code f678648 (src as f9cac81: yes), resumed for WC-31, started 2026-10-05T01:16:47Z
+#   exit 0 after 2460s, ended 2026-10-05T01:57:47Z
+
+queries: 150
+errors: []
+conforming: 150
+nonconforming: {}
+falsifiers: {
+ "WC-12/0": [
+  "headline_2"
+ ],
+ "WC-12/1": [
+  "headline_2"
+ ],
+ "WC-29/1": [
+  "known_violation"
+ ],
+ "WC-30/0": [
+  "known_violation"
+ ]
+}
+outcomes: {
+ "consistent": 59,
+ "contradicted": 11,
+ "refused": 7,
+ "unevaluable": 73
+}
+corroborated: 52
+consistent_not_corroborating_by_code: {
+ "not_discriminating": 6,
+ "residual_occurred:nameplate_claim_differs": 1,
+ "residual_occurred:same_actor": 1
+}
+unevaluable_by_code: {
+ "adapter_shared": 2,
+ "approval_not_in_force": 1,
+ "calibration_sample": 2,
+ "case_unverifiable": 2,
+ "circular_calibration": 3,
+ "common_response_failed": 2,
+ "common_response_missing": 15,
+ "independence_asserted": 13,
+ "independence_different_measurand": 2,
+ "independence_shared_lineage": 16,
+ "independence_undetermined": 6,
+ "input_ambiguous": 1,
+ "input_invalid": 1,
+ "input_missing": 4,
+ "lineage_undeclared": 2,
+ "not_aligned": 2,
+ "outside_applicability:clock_offset_bounds": 1,
+ "outside_applicability:load_constancy": 10,
+ "r5_undetermined": 3,
+ "receipt_bounded": 1,
+ "reference_not_admissible": 37,
+ "reference_not_live": 6,
+ "reference_off_grid": 4,
+ "separation_missing:reference.current_sensor": 14,
+ "separation_missing:reference.voltage_sense": 14,
+ "separation_missing:subject.current_sensor": 15,
+ "separation_missing:subject.voltage_sense": 14,
+ "shared_element:reference.voltage_sense": 2,
+ "shared_element:subject.current_sensor": 2,
+ "steadiness_unverified": 5,
+ "values_derived": 7
+}
+inadmissible_by_level: {
+ "None": 36,
+ "asserted": 13,
+ "different_measurand": 2,
+ "shared_lineage": 16,
+ "undetermined": 6
+}
+unidentifiable_by_mode: {
+ "('(unmapped)', 'contradicted', False)": 3,
+ "('(unmapped)', 'unevaluable', False)": 1,
+ "('dithered_or_smoothed_echo', 'consistent', True)": 2,
+ "('firmware_data_path_identity', 'consistent', True)": 2,
+ "('forgery', 'consistent', True)": 2,
+ "('lost_h_frame', 'consistent', True)": 2,
+ "('partial_coupling_below_epsilon', 'consistent', True)": 2,
+ "('rewiring_while_case_valid', 'consistent', True)": 2,
+ "('undeclared_circular_calibration', 'consistent', True)": 1,
+ "('undetected_level_change', 'consistent', True)": 1,
+ "('undetected_level_change', 'contradicted', False)": 1,
+ "('wrong_feed_same_steps', 'consistent', True)": 1
+}
+mapped_to_accepted_modes: {
+ "WC-06/0": [
+  "firmware_data_path_identity",
+  "consistent",
+  true
+ ],
+ "WC-08/0": [
+  "firmware_data_path_identity",
+  "consistent",
+  true
+ ],
+ "WC-11/0": [
+  "dithered_or_smoothed_echo",
+  "consistent",
+  true
+ ],
+ "WC-11/1": [
+  "dithered_or_smoothed_echo",
+  "consistent",
+  true
+ ],
+ "WC-13/0": [
+  "rewiring_while_case_valid",
+  "consistent",
+  true
+ ],
+ "WC-14/0": [
+  "rewiring_while_case_valid",
+  "consistent",
+  true
+ ],
+ "WC-17/0": [
+  "lost_h_frame",
+  "consistent",
+  true
+ ],
+ "WC-17/1": [
+  "lost_h_frame",
+  "consistent",
+  true
+ ],
+ "WC-23/0": [
+  "undeclared_circular_calibration",
+  "consistent",
+  true
+ ],
+ "WC-29/1": [
+  "undetected_level_change",
+  "consistent",
+  true
+ ],
+ "WC-30/0": [
+  "undetected_level_change",
+  "contradicted",
+  false
+ ],
+ "WC-41/1": [
+  "wrong_feed_same_steps",
+  "consistent",
+  true
+ ],
+ "WC-43/0": [
+  "forgery",
+  "consistent",
+  true
+ ],
+ "WC-43/1": [
+  "forgery",
+  "consistent",
+  true
+ ],
+ "WC-46/0": [
+  "partial_coupling_below_epsilon",
+  "consistent",
+  true
+ ],
+ "WC-46/1": [
+  "partial_coupling_below_epsilon",
+  "consistent",
+  true
+ ]
+}
+phase_unevaluable: {
+ "WC-28/0": [
+  59,
+  "unevaluable",
+  [
+   "receipt_bounded"
+  ]
+ ],
+ "WC-28/1": [
+  55,
+  "unevaluable",
+  [
+   "not_aligned"
+  ]
+ ],
+ "WC-33/1": [
+  6,
+  "unevaluable",
+  [
+   "not_aligned"
+  ]
+ ]
+}
+refused: {
+ "now_before_horizon": 1,
+ "plan_after_reading": 2,
+ "plan_invalid": 1,
+ "plan_not_registered": 1,
+ "plan_superseded": 2
+}
+positive_criterion: {
+ "corroborated": 35,
+ "pre_registered_code": 30
+}
+positive_missed: []
+echoes: {
+ "WC-06/0": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-06/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "outside_applicability:load_constancy"
+  ]
+ ],
+ "WC-06/2": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_undetermined",
+   "r5_undetermined",
+   "reference_not_admissible"
+  ]
+ ],
+ "WC-06/3": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-07/0": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-07/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_not_live"
+  ]
+ ],
+ "WC-07/2": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-08/0": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-08/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_not_live"
+  ]
+ ],
+ "WC-08/2": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-09/0": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_not_live",
+   "steadiness_unverified"
+  ]
+ ],
+ "WC-09/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "steadiness_unverified"
+  ]
+ ],
+ "WC-10/0": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_off_grid"
+  ]
+ ],
+ "WC-10/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_off_grid"
+  ]
+ ],
+ "WC-11/0": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-11/1": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-11/2": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-11/3": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "outside_applicability:load_constancy"
+  ]
+ ],
+ "WC-12/0": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-12/1": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-12/2": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "outside_applicability:load_constancy"
+  ]
+ ],
+ "WC-42/0": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "independence_shared_lineage",
+   "reference_not_admissible",
+   "values_derived"
+  ]
+ ],
+ "WC-42/1": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "outside_applicability:load_constancy"
+  ]
+ ],
+ "WC-43/0": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-43/1": [
+  "echo",
+  "consistent",
+  true,
+  []
+ ],
+ "WC-47/0": [
+  "echo",
+  "unevaluable",
+  false,
+  [
+   "reference_off_grid"
+  ]
+ ]
+}
