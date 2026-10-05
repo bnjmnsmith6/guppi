@@ -122,7 +122,8 @@ def disagreement(root: Path, *, resolve: bool = False) -> dict[str, Any]:
     _to_hypothesis(w)
     w.rec["first_principles_reviewer"].hypothesis(
         "H2", "freshest, not is_fresh, mishandles the boundary.", "freshness.py:freshest",
-        "the filter in freshest should exclude age == ttl", "a reading at exactly the TTL is excluded by freshest only",
+        "the filter in freshest should exclude age == ttl",
+        {"check": [W.T_AT_TTL], "expected_if_false": "is_fresh itself treats a reading at the TTL as fresh"},
         competes_with=["H1"])
     W.implement(w)
     W.verify(w)

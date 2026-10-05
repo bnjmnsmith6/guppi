@@ -55,15 +55,19 @@ class Recorder:
     # -- the kinds a worker writes ----------------------------------------------------------------------------------
 
     def report(self, title: str, observation: str, *, detection: dict[str, Any] | None = None, synthetic: bool = False,
-               origin: dict[str, Any] | None = None) -> dict[str, Any]:
+               origin: dict[str, Any] | None = None, repository_root: str | None = None) -> dict[str, Any]:
         return self.event("task.reported", {"title": title, "observation": observation, "detection": detection,
-                                            "synthetic": synthetic}, origin=origin)
+                                            "synthetic": synthetic,
+                                            "data_class": "synthetic" if synthetic else "repository",
+                                            "repository_root": repository_root}, origin=origin)
 
     def transition(self, frm: str, to: str, reason: str, **extra: Any) -> dict[str, Any]:
-        return self.event("task.transition", {"from": frm, "to": to, "reason": reason, **extra})
+        return self.event("task.transition", {"from": frm, "to": to, "reason": reason,
+                                              "machine": {"version": machine.MACHINE_VERSION}, **extra})
 
-    def hypothesis(self, hid: str, claim: str, location: str, mechanism: str, falsifier: str, *,
+    def hypothesis(self, hid: str, claim: str, location: str, mechanism: str, falsifier: dict[str, Any], *,
                    competes_with: list[str] | None = None, assumptions: list[str] | None = None) -> dict[str, Any]:
+        """``falsifier`` = {check: the tests or observation that would show it false, expected_if_false}."""
         return self.event("hypothesis", {"hypothesis_id": hid, "claim": claim,
                                          "cause": {"location": location, "mechanism": mechanism},
                                          "falsifier": falsifier, "competes_with": competes_with or [],
@@ -132,6 +136,22 @@ class Recorder:
             "criteria_hash": criteria_hash, "per_criterion": per_criterion, "cause_assessment": cause_assessment,
             "reason": reason, "challenges": challenges or [], "uncertainties": uncertainties or []},
             refs={"acknowledges": acknowledges} if acknowledges else {})
+
+    def merge(self, *, repo: Path, merge_commit: str, approved_head: str, merge_method: str, reason: str,
+              github: dict[str, Any] | None = None, synthetic_owner: str | None = None) -> dict[str, Any]:
+        """Transcribe the owner's merge, with the tree-equivalence check computed here from git (CI recomputes it)."""
+        check = change.merge_matches(repo, merge_commit, approved_head)
+        return self.owner("merge", {"merge_commit": merge_commit, "approved_head": approved_head,
+                                    "merge_method": merge_method, "tree_check": check,
+                                    "deployment_state": "not_applicable", "reason": reason},
+                          github=github, synthetic_owner=synthetic_owner)
+
+    def verified(self, subject: str, result: dict[str, Any], verified_at: str) -> dict[str, Any]:
+        """Record the result of a GitHub verification (github.py) of an owner decision, a CI result, or main's
+        controls (``machine.CONTROLS``).  A cache of CI's own check, which re-runs it."""
+        return self.event("external.verified", {"subject": subject, "verified": result["verified"],
+                                                "problems": result["problems"], "facts": result["facts"],
+                                                "verified_at": verified_at}, basis="external")
 
     # -- owner decisions (transcribed, never made) -------------------------------------------------------------------
 

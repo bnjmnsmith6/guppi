@@ -71,9 +71,33 @@ def code_tree_hash(cwd: Path, commit: str) -> str:
     return h.hexdigest()
 
 
+def change_id(cwd: Path, base: str, head: str) -> str:
+    """The identity of the change from ``base`` to ``head``: sha256 of the canonical sorted list of
+    (path, old mode, new mode, old blob, new blob) from ``git diff-tree`` plumbing, excluding dev-records/.  It depends
+    only on object ids, never on how git renders a diff (algorithm, renames, prefixes, drivers)."""
+    out = _git(cwd, "diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, head)
+    parts = out.split("\0")
+    rows = []
+    i = 0
+    while i < len(parts) - 1:
+        meta = parts[i]
+        if not meta.startswith(":"):
+            i += 1
+            continue
+        old_mode, new_mode, old_blob, new_blob, _status = meta[1:].split(" ")
+        path = parts[i + 1]
+        if not path.startswith(RECORDS_PREFIX):
+            rows.append([path, old_mode, new_mode, old_blob, new_blob])
+        i += 2
+    import json
+    return hashlib.sha256(json.dumps(sorted(rows), separators=(",", ":")).encode()).hexdigest()
+
+
 def candidate_identity(cwd: Path, base: str, head: str) -> dict[str, str]:
+    """A candidate: its base, its head, the code tree of the head (dev-records/ excluded) and the change id."""
     base, head = resolve(cwd, base), resolve(cwd, head)
-    return {"base_commit": base, "head_commit": head, "code_tree": code_tree_hash(cwd, head)}
+    return {"base_commit": base, "head_commit": head, "code_tree": code_tree_hash(cwd, head),
+            "change_id": change_id(cwd, base, head)}
 
 
 def changed_files(cwd: Path, base: str, head: str) -> list[tuple[str, str]]:
@@ -134,6 +158,7 @@ def classify(cwd: Path, base: str, head: str) -> dict[str, Any]:
             entry["violation"] = "records may hold only data files (.jsonl, .json, .md)"
         files.append(entry)
     summary = {c: sorted(f["path"] for f in files if f["class"] == c) for c in policy.CLASSES}
+    summary["persistent_state"] = sorted(f["path"] for f in files if policy.affects_persistent_state(f["path"]))
     summary["oracle_changes"] = sorted(f["path"] for f in files if f.get("oracle") == "oracle_change")
     summary["test_additions"] = sorted(f["path"] for f in files if f.get("oracle") == "test_addition")
     summary["violations"] = sorted(f["path"] for f in files if "violation" in f)

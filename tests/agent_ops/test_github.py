@@ -16,7 +16,8 @@ BASE = {
     "/repos/o/r/pulls/7/reviews/11": {"user": {"login": OWNER}, "state": "APPROVED", "commit_id": HEAD},
     f"/repos/o/r/commits/{MERGE}": {"sha": MERGE, "parents": [{"sha": MAIN_PARENT}, {"sha": HEAD}]},
     "/repos/o/r/actions/runs/99": {"path": ".github/workflows/tests.yml", "head_sha": HEAD, "event": "pull_request",
-                                   "status": "completed", "conclusion": "success"},
+                                   "status": "completed", "conclusion": "success", "run_attempt": 1},
+    "/repos/o/r/actions/runs/99/attempts/1": {"conclusion": "success"},
     "/repos/o/r/rules/branches/main": [
         {"type": "pull_request", "parameters": {"required_approving_review_count": 1, "require_code_owner_review": True,
                                                 "dismiss_stale_reviews_on_push": True,
@@ -76,7 +77,7 @@ def test_approval_problems_are_reported(patch, needle):
     ({"__repos__o__r__pulls__7": {"merge_commit_sha": "e" * 40}}, "not the pull request's merge commit"),
     ({"__repos__o__r__pulls__7": {"base": {"ref": "dev"}}}, "not main"),
     ({"__repos__o__r__pulls__7": {"user": {"login": OWNER}}}, "agent_acts_as_owner"),
-    ({f"__repos__o__r__commits__{MERGE}": {"parents": [{"sha": MAIN_PARENT}]}}, "second parent"),       # a squash
+    ({"__repos__o__r__pulls__7": {"head": {"sha": "f" * 40}}}, "head is not the approved head"),
 ])
 def test_merge_problems_are_reported(patch, needle):
     r = merge(client(**patch))
@@ -85,6 +86,21 @@ def test_merge_problems_are_reported(patch, needle):
 
 def test_a_merge_of_a_different_head_than_approved_is_refused():
     assert not merge(client(), head="f" * 40)["verified"]
+
+
+def test_a_squash_merge_is_left_to_the_local_tree_check():
+    """One parent (a squash) is not a problem here: change.merge_matches compares trees."""
+    gh = client(**{f"__repos__o__r__commits__{MERGE}": {"parents": [{"sha": MAIN_PARENT}]}})
+    assert merge(gh)["verified"]
+
+
+def test_every_attempt_of_a_rerun_is_reported():
+    """A re-run reuses the run id and the run shows only its latest attempt; the first, failed attempt is kept."""
+    gh = client(**{"__repos__o__r__actions__runs__99": {"run_attempt": 2},
+                   "__repos__o__r__actions__runs__99__attempts__1": {"conclusion": "failure"},
+                   "__repos__o__r__actions__runs__99__attempts__2": {"conclusion": "success"}})
+    r = github.verify_ci_run(gh, run_id=99, head_sha=HEAD)
+    assert r["facts"]["attempts"] == [{"n": 1, "conclusion": "failure"}, {"n": 2, "conclusion": "success"}]
 
 
 @pytest.mark.parametrize("patch,needle", [

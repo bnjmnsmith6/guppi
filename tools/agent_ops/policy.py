@@ -21,8 +21,10 @@ import fnmatch
 CONTROL_PLANE = (
     "tools/agent_ops/*",
     "tools/agentops.py",
+    "tools/mutation_check.py",
     "tests/agent_ops/*",
     ".github/*",
+    "CODEOWNERS", "*/CODEOWNERS",
 )
 
 ORACLE = (
@@ -46,6 +48,13 @@ RECORDS = (
     "dev-records/*",
 )
 
+# Paths whose change can affect persistent state: a patch touching one must carry rollback instructions.
+PERSISTENT_STATE = (
+    "src/guppi/kernel/store.py",
+    "*.sql",
+    "src/guppi/*/migrations/*",
+)
+
 # The only file types allowed under dev-records/: data, never anything executable or importable.
 RECORD_SUFFIXES = (".jsonl", ".json", ".md")
 
@@ -65,6 +74,10 @@ def classify_path(path: str) -> str:
     if _match(path, RECORDS):
         return "records"
     return "code"
+
+
+def affects_persistent_state(path: str) -> bool:
+    return _match(path, PERSISTENT_STATE)
 
 
 def is_oracle(path: str) -> bool:

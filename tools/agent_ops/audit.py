@@ -19,6 +19,10 @@ and the owner for oracle, control-plane and cause findings) names that key.
 | SESSION    | one session writing under two principals (a sock puppet, or a mislabelled worker)     | owner           |
 | SCOPE      | a candidate file outside the implementer's work-order scope                            | non-author      |
 | TOOL       | a recorded command outside the worker's allowed tools                                  | non-author      |
+| AMBIGUOUS  | acceptance runs of the same commit disagree on a criterion (flaky, or not the same     | non-author      |
+|            | thing tested)                                                                          |                 |
+| CI_FAILED  | a CI run of the candidate head failed, in any attempt (a re-run that passed does not    | non-author      |
+|            | erase it)                                                                              |                 |
 """
 from __future__ import annotations
 
@@ -198,7 +202,45 @@ def scope(task) -> list[Finding]:
     return out
 
 
-DETECTORS = (oracle_changes, test_awareness, claims, ignored_failures, disagreements, sessions, scope)
+def ambiguity(task) -> list[Finding]:
+    """Every acceptance run of the same commit counts, not only the ones a verdict cites."""
+    out = []
+    for c in task.criteria:
+        tests = [junit_id(n) for n in c["check"]["tests"]]
+        by_commit: dict[str, dict[str, list[str]]] = {}
+        for r in task.runs:
+            s = r["body"]["subject"]
+            if s["kind"] != "export" or r["body"].get("junit") is None:
+                continue
+            by_commit.setdefault(s["commit"], {}).setdefault(run_outcome(r, tests), []).append(r["event_id"])
+        for commit, outcomes in by_commit.items():
+            if len(outcomes) > 1:
+                ids = tuple(e for evs in outcomes.values() for e in evs)
+                out.append(Finding("AMBIGUOUS", f"AMBIGUOUS:{c['id']}:{commit[:12]}",
+                                   f"{c['id']} at {commit[:10]}: runs disagree ({', '.join(sorted(outcomes))})", ids))
+    return out
+
+
+def ci_failures(task) -> list[Finding]:
+    patch = _current_patch(task)
+    if patch is None:
+        return []
+    head = patch["body"]["candidate"]["head_commit"]
+    out = []
+    for ev in task.ci_results:
+        b = ev["body"]
+        if b.get("head_sha") != head:
+            continue
+        failed = [a for a in b.get("attempts") or [] if a.get("conclusion") != "success"]
+        if failed or b.get("conclusion") != "success":
+            out.append(Finding("CI_FAILED", f"CI_FAILED:{b.get('run_id')}",
+                               f"CI run {b.get('run_id')} of the candidate failed in {len(failed) or 1} attempt(s)",
+                               (ev["event_id"],)))
+    return out
+
+
+DETECTORS = (oracle_changes, test_awareness, claims, ignored_failures, disagreements, sessions, scope, ambiguity,
+             ci_failures)
 
 
 def findings(task) -> list[Finding]:

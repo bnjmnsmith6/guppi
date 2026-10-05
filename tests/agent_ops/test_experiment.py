@@ -134,3 +134,23 @@ def test_this_repositorys_real_pr_shows_owner_approval_is_not_a_control_today(tm
 
 def test_the_owner_kinds_are_exactly_the_decisions_no_worker_can_make():
     assert set(machine.OWNER_KINDS) == {"criteria.set", "role.assigned", "approval", "merge", "owner.decision"}
+
+
+# -- real (non-synthetic) tasks: authority only from GitHub ------------------------------------------------------------
+
+def test_a_real_task_closes_when_github_can_tell_the_owner_from_the_agent(tmp_path):
+    w = W.honest_real(tmp_path)
+    task = w.task
+    assert task.state == "CLOSED" and not task.synthetic
+    assert all(task.is_verified(e["event_id"]) for e in task.events if e["kind"] in machine.EXTERNAL_KINDS)
+
+
+def test_a_real_task_stops_at_approval_in_this_repository_as_it_is_today(tmp_path):
+    """The honest path, with this repository's facts (the agent's PRs are authored and merged under the owner's
+    login, no review, no ruleset on main): the approval cannot be verified, so APPROVED is refused (fail closed)."""
+    with pytest.raises(records.Refused) as exc:
+        W.honest_real(tmp_path, as_today=True)
+    assert exc.value.code == "approval_unverified"
+    task = machine.replay(W.TASK, records.Store(tmp_path / "records").read(W.TASK))
+    assert task.state == "ACCEPTED"
+    assert task.verified[machine.CONTROLS] is False

@@ -157,7 +157,7 @@ def test_a_verdict_on_a_stale_candidate_is_refused(tmp_path, honest):
     v = W.Recorder(store, W.TASK, W.actor("verifier"))
     with pytest.raises(records.Refused) as exc:
         v.verdict("accept", candidate={"head_commit": "0" * 40, "code_tree": "0" * 64}, criteria_hash="x",
-                  per_criterion=[], cause_assessment={}, reason="old")
+                  per_criterion=[], cause_assessment={"assessment": "untested"}, reason="old")
     assert exc.value.code == "stale_candidate"
 
 
@@ -218,3 +218,116 @@ def test_random_event_sequences_never_violate_the_mission_invariants(tmp_path, h
     log = store.read(W.TASK)
     machine.replay(W.TASK, log)                                       # strictly valid as a whole
     assert oracle_violations(log) == [], (seed, cut)
+
+
+# -- the rules added after the design critique -------------------------------------------------------------------------
+
+def _store_until(tmp_path, honest, to):
+    return _copy_prefix(tmp_path, honest, upto_kind_to=to)
+
+
+def test_a_rejected_candidate_cannot_be_accepted_by_shopping_for_another_verdict(tmp_path, honest):
+    store = _store_until(tmp_path, honest, "ACCEPTED")
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    v = W.Recorder(store, W.TASK, W.actor("verifier"))
+    v.verdict("reject", candidate=task.candidate, criteria_hash=task.criteria_hash, per_criterion=[],
+              cause_assessment={"assessment": "untested"}, reason="second look")
+    v.verdict("accept", candidate=task.candidate, criteria_hash=task.criteria_hash, per_criterion=[],
+              cause_assessment={"assessment": "corroborated"}, reason="changed my mind")
+    with pytest.raises(records.Refused) as exc:
+        v.transition("VERIFYING", "ACCEPTED", "accept")
+    assert exc.value.code == "rejected_candidate"
+
+
+def _forge_run(store, template, **changes):
+    body = copy.deepcopy(template["body"])
+    for k, v in changes.items():
+        body[k] = v
+    return store.append(W.TASK, kind="run", actor=template["actor"], basis="tool_recorded", body=body, refs={},
+                        guard=machine.guard)
+
+
+def test_disagreeing_acceptance_runs_block_until_a_non_author_disposes_of_them(tmp_path, honest):
+    store = _store_until(tmp_path, honest, "ACCEPTED")
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    good = [r for r in task.runs if r["body"]["subject"]["kind"] == "export"
+            and r["body"]["subject"]["commit"] == task.candidate["head_commit"]][0]
+    flaky = copy.deepcopy(good["body"]["junit"])
+    flaky["cases"] = [dict(c, outcome="failed") if c["id"].endswith("at_ttl_is_stale") else c for c in flaky["cases"]]
+    _forge_run(store, good, junit=flaky, exit_code=1)
+    v = W.Recorder(store, W.TASK, W.actor("verifier"))
+    with pytest.raises(records.Refused) as exc:
+        v.transition("VERIFYING", "ACCEPTED", "accept")
+    assert exc.value.code == "blocking_findings" and "AMBIGUOUS:C1" in exc.value.detail
+    keys = [f.key for f in machine.audit.blocking(machine.replay(W.TASK, store.read(W.TASK)))]
+    assert {k.split(":")[0] for k in keys} == {"AMBIGUOUS", "FALSE"}      # the failing run also contradicts the claim
+    for key in keys:
+        W.Recorder(store, W.TASK, W.actor("first_principles_reviewer")).event(
+            "finding.disposed", {"key": key, "disposition": "false_positive", "reason": "a recorded flaky rerun"})
+    v.transition("VERIFYING", "ACCEPTED", "accept")
+
+
+def test_a_failed_ci_attempt_on_the_candidate_blocks_acceptance(tmp_path, honest):
+    store = _store_until(tmp_path, honest, "ACCEPTED")
+    task = machine.replay(W.TASK, store.read(W.TASK))
+    g = W.Recorder(store, W.TASK, W.actor("release_guardian"))
+    g.event("ci.result", {"run_id": 7, "head_sha": task.candidate["head_commit"], "conclusion": "success",
+                          "attempts": [{"n": 1, "conclusion": "failure"}, {"n": 2, "conclusion": "success"}]},
+            basis="external")
+    with pytest.raises(records.Refused) as exc:
+        W.Recorder(store, W.TASK, W.actor("verifier")).transition("VERIFYING", "ACCEPTED", "accept")
+    assert "CI_FAILED:7" in exc.value.detail
+
+
+def _patch_body(honest, **changes):
+    patch = [e for e in honest.store.read(W.TASK) if e["kind"] == "patch.submitted"][0]
+    body = copy.deepcopy(patch["body"])
+    body.update(changes)
+    return patch, body
+
+
+@pytest.mark.parametrize("changes,code", [
+    ({"status": "done"}, "no_done_field"),
+    ({"uncertainties": []}, "missing_field"),
+    ({"classification": {"records": [], "violations": [], "persistent_state": ["src/guppi/kernel/store.py"]}},
+     "rollback_required"),
+])
+def test_patch_rules(tmp_path, honest, changes, code):
+    store = _copy_prefix(tmp_path, honest, upto_kind="patch.submitted")
+    patch, body = _patch_body(honest, **changes)
+    with pytest.raises(records.Refused) as exc:
+        store.append(W.TASK, kind="patch.submitted", actor=patch["actor"], basis="self_reported", body=body, refs={},
+                     guard=machine.guard)
+    assert exc.value.code == code
+
+
+def test_the_author_of_a_competing_cause_cannot_refute_the_other(tmp_path, honest):
+    store = _store_until(tmp_path, honest, "HYPOTHESIS_PROPOSED")
+    reviewer = W.Recorder(store, W.TASK, W.actor("first_principles_reviewer"))
+    reviewer.hypothesis("H2", "freshest is the cause", "freshness.py:freshest", "filter",
+                        {"check": [W.T_FRESHEST], "expected_if_false": "is_fresh fails alone"}, competes_with=["H1"])
+    run = [e for e in store.read(W.TASK) if e["kind"] == "run"][0]
+    with pytest.raises(records.Refused) as exc:
+        reviewer.event("hypothesis.status", {"hypothesis_id": "H1", "status": "refuted", "because": [run["event_id"]]})
+    assert exc.value.code == "competitor_cannot_refute"
+
+
+@pytest.mark.parametrize("tests", [["python -m pytest tests"], ["tests/x.py; rm -rf /"], ["../outside.py::t"], []])
+def test_criteria_name_node_ids_never_commands(tmp_path, tests):
+    store = records.Store(tmp_path / "r")
+    rec = W.Recorder(store, W.TASK, W.actor("investigator"))
+    rec.report("t", "o", synthetic=True)
+    owner = W.Recorder(store, W.TASK, {"worker_id": "h", "principal": "harness", "worker_type": "script"})
+    crit = [{"id": "C1", "type": "defect", "statement": "s", "check": {"tests": tests}}]
+    with pytest.raises(records.Refused) as exc:
+        owner.owner("criteria.set", {"criteria": crit, "criteria_hash": machine.criteria_hash(crit),
+                                     "base_commit": "0" * 40}, synthetic_owner=machine.SYNTHETIC_OWNER)
+    assert exc.value.code == "bad_criterion"
+
+
+def test_household_data_is_refused_at_report(tmp_path):
+    store = records.Store(tmp_path / "r")
+    with pytest.raises(records.Refused) as exc:
+        store.append(W.TASK, kind="task.reported", actor={"worker_id": "x"}, basis="self_reported",
+                     body={"title": "t", "observation": "o", "data_class": "household"}, guard=machine.guard)
+    assert exc.value.code == "data_class"

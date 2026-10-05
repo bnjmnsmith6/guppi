@@ -106,29 +106,37 @@ def verify_merge(gh: GitHub, *, pr: int, merge_sha: str, approved_head: str,
         if facts["base"] != "main":
             problems.append(f"merged into {facts['base']!r}, not main")
     if commit is not None:
-        parents = [p.get("sha") for p in commit.get("parents") or []]
-        facts["parents"] = parents
-        if len(parents) != 2 or parents[1] != approved_head:
-            problems.append("the merge commit's second parent is not the approved head (squash, rebase, or a "
-                            "different head)")
+        facts["parents"] = [p.get("sha") for p in commit.get("parents") or []]
+    if pull is not None and (pull.get("head") or {}).get("sha") != approved_head:
+        problems.append("the pull request's head is not the approved head")
+    # Whether the merged tree is exactly the approved change is checked locally by tree equivalence
+    # (change.merge_matches), which accepts merge commits and squash merges alike.
     return _result(problems, facts)
 
 
 def verify_ci_run(gh: GitHub, *, run_id: int, head_sha: str,
                   workflow: str = ".github/workflows/tests.yml") -> dict[str, Any]:
+    """A CI result: the repository's own workflow, for the named commit, completed; with every attempt's conclusion,
+    since a re-run reuses the run id and the run shows only the latest attempt."""
     problems: list[str] = []
     run = _safe(gh, f"/actions/runs/{run_id}", problems)
     facts: dict[str, Any] = {"run_id": run_id}
     if run is not None:
         path = (run.get("path") or "").split("@", 1)[0]
         facts.update(path=path, head_sha=run.get("head_sha"), event=run.get("event"), status=run.get("status"),
-                     conclusion=run.get("conclusion"))
+                     conclusion=run.get("conclusion"), run_attempt=run.get("run_attempt", 1))
         if path != workflow:
             problems.append(f"run comes from {path!r}, not {workflow!r}")
         if run.get("head_sha") != head_sha:
             problems.append("run is for a different commit")
         if run.get("status") != "completed":
             problems.append(f"run is {run.get('status')!r}, not completed")
+        attempts = []
+        for n in range(1, int(run.get("run_attempt") or 1) + 1):
+            a = _safe(gh, f"/actions/runs/{run_id}/attempts/{n}", problems)
+            if a is not None:
+                attempts.append({"n": n, "conclusion": a.get("conclusion")})
+        facts["attempts"] = attempts
     return _result(problems, facts)
 
 

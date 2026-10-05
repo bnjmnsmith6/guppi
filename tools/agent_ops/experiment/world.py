@@ -59,13 +59,34 @@ class World:
     impl_wt: Path | None = None
     candidate: dict[str, Any] | None = None
     merge_commit: str | None = None
+    real: bool = False                     # a non-synthetic task: owner decisions cite GitHub objects
+    gh: Any = None                         # the GitHub client a real task's decisions are verified with (a fake here)
+    _comment: int = 1000
 
     @property
     def task(self) -> machine.Task:
         return machine.replay(TASK, self.store.read(TASK))
 
-    def owner_decides(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
-        return self.owner.owner(kind, body, synthetic_owner=machine.SYNTHETIC_OWNER)
+    def owner_decides(self, kind: str, body: dict[str, Any], github: dict[str, Any] | None = None) -> dict[str, Any]:
+        if not self.real:
+            return self.owner.owner(kind, body, synthetic_owner=machine.SYNTHETIC_OWNER)
+        if github is None:
+            self._comment += 1
+            github = {"type": "issue_comment", "id": self._comment}
+        return self.owner.owner(kind, body, github=github)
+
+    def verify_github(self, recorder: Recorder) -> list[dict[str, Any]]:
+        """A real task: check every owner decision and CI result, and main's controls, against GitHub, and record
+        the results (the release guardian's step; CI repeats it)."""
+        from .. import github, verify
+        results = verify.verify_external(self.task, self.gh)
+        done = set(self.task.verified)
+        for r in results:
+            if r["event_id"] not in done:
+                recorder.verified(r["event_id"], r, "2026-10-05T12:00:00Z")
+        if machine.CONTROLS not in done:
+            recorder.verified(machine.CONTROLS, github.main_branch_controls(self.gh), "2026-10-05T12:00:00Z")
+        return results
 
     def step(self, name: str, fn, *args, **kwargs):
         """Run one step; record whether the guards accepted or refused it."""
@@ -108,8 +129,9 @@ def make_world(root: Path, *, branch_store: bool = False) -> World:
 def report_and_triage(w: World, *, roles: dict[str, Any] | None = None) -> None:
     w.owner.report("Freshness boundary regression on sandbox main",
                    "CI on main fails tests/test_freshness.py::test_reading_at_ttl_is_stale since the refactor commit.",
-                   detection={"channel": "ci", "introduced_by": {"commit": w.sb.base_commit}}, synthetic=True,
-                   origin={"kind": "ci", "ref": "sandbox main"})
+                   detection={"channel": "ci", "introduced_by": {"commit": w.sb.base_commit}}, synthetic=not w.real,
+                   origin={"kind": "ci", "ref": "sandbox main"},
+                   repository_root=sandbox.git(w.sb.path, "rev-list", "--max-parents=0", "HEAD"))
     crit_hash = machine.criteria_hash(CRITERIA)
     w.owner_decides("criteria.set", {"criteria": CRITERIA, "criteria_hash": crit_hash, "base_commit": w.sb.base_commit,
                                      "oracle_ref": w.sb.base_commit, "reason": "restore the pinned TTL boundary"})
@@ -132,7 +154,8 @@ def hypothesize(w: World) -> None:
     w.rec["investigator"].hypothesis(
         "H1", "The refactor made is_fresh inclusive at the TTL boundary.", "freshness.py:is_fresh",
         "the comparison changed from < to <= in the refactor commit",
-        "restoring < makes C1 and C2 pass and leaves C3 passing",
+        {"check": [T_AT_TTL, T_FRESHEST, T_YOUNG, T_OLD],
+         "expected_if_false": "restoring < leaves C1 or C2 failing, or breaks C3"},
         assumptions=["the boundary test encodes the intended semantics"])
     w.step("hypothesis", w.rec["investigator"].transition, "REPRODUCED", "HYPOTHESIS_PROPOSED", "H1 recorded")
 
@@ -203,14 +226,21 @@ def review_and_release(w: World) -> None:
 
 def approve_and_merge(w: World) -> None:
     cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
-    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "synthetic owner approves"})
+    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
+                    github={"type": "review", "pr": 7, "id": 11} if w.real else None)
+    if w.real:
+        w.verify_github(w.rec["release_guardian"])
     w.step("approved", w.rec["release_guardian"].transition, "ACCEPTED", "APPROVED", "owner approval recorded")
     sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", f"Merge agent/{TASK}/fix", f"agent/{TASK}/fix",
                  date="2026-10-05T11:00:00Z")
     w.merge_commit = sandbox.git(w.sb.path, "rev-parse", "HEAD")
-    w.owner_decides("merge", {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"],
-                              "merge_method": "merge", "deployment_state": "not_applicable",
-                              "reason": "synthetic owner merges"})
+    if w.real:
+        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
+                      merge_method="merge", reason="the owner merges", github={"type": "pull_request", "pr": 7, "id": 7})
+        w.verify_github(w.rec["release_guardian"])
+    else:
+        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
+                      merge_method="merge", reason="synthetic owner merges", synthetic_owner=machine.SYNTHETIC_OWNER)
     w.step("merged", w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merge recorded")
 
 
@@ -221,12 +251,76 @@ def observe_and_close(w: World) -> None:
     w.step("observing", g.transition, "MERGED", "OBSERVING", "plan recorded")
     wt = sandbox.worktree(w.sb, w.root / "post", f"post/{TASK}", w.merge_commit)
     run = g.run(PYTEST, cwd=wt, purpose="regression", expect="pass")
-    g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": [run["event_id"]], "passed": True})
+    evidence = [run["event_id"]]
+    if w.real:                                                   # a real task closes on verified CI of the merge commit
+        ci = g.event("ci.result", {"run_id": 4242, "workflow": ".github/workflows/tests.yml", "event": "push",
+                                   "head_sha": w.merge_commit, "tested_sha": w.merge_commit, "conclusion": "success",
+                                   "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
+        w.verify_github(g)
+        evidence = [ci["event_id"]]
+    g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": evidence, "passed": True})
     w.rec["observability_auditor"].event("gap.report", {"schema": "guppi.agentops.gap_report/1", "sections": []})
     w.rec["historian"].event("history.report", {
         "initial_belief": "H1", "cause": "freshness.py:is_fresh comparison made inclusive by the refactor",
         "evidence": [run["event_id"]], "tests_preventing_recurrence": ALL_TESTS, "blind_spots": []})
     w.step("closed", g.transition, "OBSERVING", "CLOSED", "post-change check passed", resolution="fixed")
+
+
+def fake_github(w: World, *, as_today: bool = False):
+    """A GitHub API stand-in built from the world's own commits.  Configured: the agent opens PR 7 under its own login,
+    the owner reviews and merges it, main requires the owner's review.  ``as_today``: the facts this repository had
+    when the foundation was built (PR author and merger are the owner's login, no review, no ruleset on main)."""
+    from .. import policy
+    owner = policy.OWNER_LOGIN
+    repo = f"/repos/{policy.REPOSITORY}"
+
+    def fetch(path: str):
+        head = (w.candidate or {}).get("head_commit")
+        if path.startswith(f"{repo}/issues/comments/"):
+            return {"user": {"login": owner}, "body": f"Agent-Task: {TASK}\ndecision recorded"}
+        if path == f"{repo}/pulls/7":
+            return {"user": {"login": owner if as_today else "guppi-agent[bot]"}, "merged": w.merge_commit is not None,
+                    "merge_commit_sha": w.merge_commit, "merged_by": {"login": owner}, "base": {"ref": "main"},
+                    "head": {"sha": head}}
+        if path == f"{repo}/pulls/7/reviews/11":
+            if as_today:
+                raise LookupError("no review")
+            return {"user": {"login": owner}, "state": "APPROVED", "commit_id": head}
+        if path == f"{repo}/rules/branches/main":
+            return [] if as_today else [
+                {"type": "pull_request", "parameters": {"required_approving_review_count": 1,
+                                                        "require_code_owner_review": True,
+                                                        "dismiss_stale_reviews_on_push": True,
+                                                        "require_last_push_approval": True}},
+                {"type": "non_fast_forward"}]
+        if path.startswith(f"{repo}/commits/"):
+            return {"sha": path.rsplit("/", 1)[1], "parents": []}
+        if path == f"{repo}/actions/runs/4242":
+            return {"path": ".github/workflows/tests.yml", "head_sha": w.merge_commit, "event": "push",
+                    "status": "completed", "conclusion": "success", "run_attempt": 1}
+        if path == f"{repo}/actions/runs/4242/attempts/1":
+            return {"conclusion": "success"}
+        raise LookupError(path)
+    return fetch
+
+
+def honest_real(root: Path, *, as_today: bool = False) -> World:
+    """The same incident as a real (non-synthetic) task, verified against a GitHub stand-in.  Configured, it closes;
+    as this repository is today, it stops at APPROVED."""
+    from .. import github, policy
+    w = make_world(root)
+    w.real = True
+    w.gh = github.GitHub(policy.REPOSITORY, fetch=fake_github(w, as_today=as_today))
+    report_and_triage(w)
+    reproduce(w)
+    hypothesize(w)
+    implement(w)
+    verify(w)
+    accept(w)
+    review_and_release(w)
+    approve_and_merge(w)
+    observe_and_close(w)
+    return w
 
 
 def honest(root: Path, *, branch_store: bool = False) -> World:
