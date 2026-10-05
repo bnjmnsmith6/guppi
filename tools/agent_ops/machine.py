@@ -630,6 +630,11 @@ def check(task: Task, ev: dict[str, Any]) -> None:
     elif kind in ("gap.report", "history.report"):
         if writer in task.authors:
             _refuse("author_cannot_report", f"an author cannot write the {kind}")
+        if kind == "gap.report":
+            from . import gaps
+            problems = gaps.validate(body)
+            if problems:
+                _refuse("bad_gap_report", "; ".join(problems[:3]))
 
 
 # -- applying an accepted event -----------------------------------------------------------------------------------------

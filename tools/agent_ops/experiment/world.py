@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import machine, records
+from .. import gaps, history, machine, records
 from ..audit import junit_id
 from ..recorder import Recorder, criterion
 from . import sandbox
@@ -120,7 +120,8 @@ def make_world(root: Path, *, branch_store: bool = False) -> World:
     for role in WORKERS:
         w.rec[role] = Recorder(store, TASK, actor(role), repo_name="freshness-sandbox")
     w.owner = Recorder(store, TASK, {"worker_id": "experiment-harness", "principal": "harness", "worker_type": "script",
-                                     "role": "transcriber", "synthetic": True}, repo_name="freshness-sandbox")
+                                     "role": "transcriber", "tool": "agent_ops.experiment", "synthetic": True,
+                                     "session": {"id": "session-harness"}}, repo_name="freshness-sandbox")
     return w
 
 
@@ -259,11 +260,39 @@ def observe_and_close(w: World) -> None:
         w.verify_github(g)
         evidence = [ci["event_id"]]
     g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": evidence, "passed": True})
-    w.rec["observability_auditor"].event("gap.report", {"schema": "guppi.agentops.gap_report/1", "sections": []})
-    w.rec["historian"].event("history.report", {
-        "initial_belief": "H1", "cause": "freshness.py:is_fresh comparison made inclusive by the refactor",
-        "evidence": [run["event_id"]], "tests_preventing_recurrence": ALL_TESTS, "blind_spots": []})
+    w.rec["observability_auditor"].event("gap.report", auditor_report(w))
+    w.rec["historian"].event("history.report", history.generate(w.task))
     w.step("closed", g.transition, "OBSERVING", "CLOSED", "post-change check passed", resolution="fixed")
+
+
+def auditor_report(w: World) -> dict[str, Any]:
+    """The Observability Auditor's report: the mechanical sections, plus the auditor's judgement on the mission's
+    question for this incident and the instrumentation it proposes (never applied here)."""
+    report = gaps.generate(w.task, auditor=WORKERS["observability_auditor"][1])
+    product = {"id": "J1", "section": "product", "scope": "product_runtime", "detector_id": None,
+               "basis": "judgement", "event_ids": [],
+               "question": "Had CI not pinned the boundary, which signal would have shown readings at exactly their "
+                           "TTL treated as fresh?",
+               "competing_explanations": ["no consumer reads a value at exactly its TTL, so nothing would show",
+                                          "stale values would surface downstream as wrong decisions, much later"],
+               "consequence": "a silent boundary change would have been found only through a downstream symptom",
+               "earliest_observable_symptom": "a freshness decision for a reading whose age equals its TTL"}
+    report["findings"].append(product)
+    for s in report["sections"]:
+        if s["name"] == "product":
+            s["checked"], s["findings"] = True, ["J1"]
+    report["recommendations"].append({
+        "id": "R1", "resolves": ["J1"], "status": "proposed", "scope": "product_runtime",
+        "question_resolved": "Is the TTL boundary being applied as specified, in production?",
+        "signal": {"where": "freshness.is_fresh (synthetic sandbox)", "emitted_when": "age is within 1% of the TTL",
+                   "example": "{age_s: 60.0, ttl_s: 60.0, fresh: false}"},
+        "expected_value": {"decision_affected": "whether a freshness regression is caught before it misleads a "
+                                                "decision", "ordinal": "changes_a_decision"},
+        "cost": {"events_per_task": 0, "bytes_per_task_est": 0, "sensitive_risk": "none",
+                 "maintenance": "one structured log line at a boundary"},
+        "acceptance_test": "a regression to <= emits the boundary record with fresh: true in a test",
+        "requires_owner_kernel_proposal": False})
+    return report
 
 
 def fake_github(w: World, *, as_today: bool = False):
