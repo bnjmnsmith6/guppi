@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 import bf23_support as B                                                    # noqa: E402
+import guppi.corroboration.standing as _standing                            # noqa: E402
 from guppi.corroboration import EvaluationContext, SubjectRef, standing_at  # noqa: E402
 from guppi.corroboration import parameters as P                             # noqa: E402
 from guppi.expectations import Outcome, Standing, observation_key           # noqa: E402
@@ -116,8 +117,28 @@ def run(cases: list[dict], manifest: dict) -> list[dict]:
     return [row for case in cases for row in run_case(case, manifest)]
 
 
+_B_F2_1_EVALUATE = _standing.evaluate
+_MEMO: dict[tuple, tuple] = {}
+
+
+def _memo_evaluate(kernel, expectation, *, resource_id, now, context=None, upto_seq=None):
+    """The B-F2-1 engine's ``evaluate``, remembered per world for one case.  It is deterministic and writes nothing (each
+    row checks the ledger), so a repeat on the same kernel, horizon, time and context returns what a recomputation would.
+    ``standing_at`` re-evaluates the resource's whole B-F2-1 history on every call (quadratic, a stated limit), which made
+    a 30-day case take hours.  A fresh replay is another kernel, so the reproducibility check still recomputes from it."""
+    ctx = tuple(sorted((k, str(v.value), v.unit, v.provenance) for k, v in (context or {}).items()))
+    key = (id(kernel), expectation.digest, resource_id, now, ctx, upto_seq)
+    if key not in _MEMO:
+        _MEMO[key] = _B_F2_1_EVALUATE(kernel, expectation, resource_id=resource_id, now=now, context=context, upto_seq=upto_seq)
+    return _MEMO[key]
+
+
+_standing.evaluate = _memo_evaluate
+
+
 def run_case(case: dict, manifest: dict) -> list[dict]:
     """Every query of one case, on one replay of its steps (plus a fresh replay per distinct horizon)."""
+    _MEMO.clear()                                                    # never across cases: kernels are freed and ids reused
     rows = []
     world = B.replay(case)
     prefixes: dict[int, object] = {}
