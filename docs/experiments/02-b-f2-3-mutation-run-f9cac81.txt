@@ -1,0 +1,213 @@
+baseline: 1193 passed, 4 skipped in 297.95s (0:04:57)
+KILLED   C01 A-1: a device clock far ahead of receipt is accepted
+         tests/corroboration/test_bf23_evaluability.py::test_a_frame_whose_clock_is_far_ahead_of_receipt_is_outside_the_clock_bound
+KILLED   C02 A-3: the containment margin is ignored
+         tests/corroboration/test_bf23_evaluability.py::test_a_sample_in_the_phase_dead_zone_is_not_aligned
+KILLED   C03 A-7: the co-sampled state is not checked
+         tests/corroboration/test_bf23_rules.py::test_a_starting_state_is_outside_applicability_even_when_its_neighbours_agree
+KILLED   C04 A-8: a neighbouring state change is accepted
+         tests/corroboration/test_bf23_evaluability.py::test_a_neighbouring_state_change_is_outside_load_constancy
+KILLED   C05 A-8: a missing neighbour sample passes
+         tests/corroboration/test_bf23_review.py::test_a_valid_guard_that_is_not_running_still_has_its_neighbours_checked
+KILLED   C06 A-2: an off-grid reading is reported as missing
+         tests/corroboration/test_bf23_evaluability.py::test_a_reading_off_the_minute_grid_is_reference_off_grid
+KILLED   C07 A-4: two different readings at the window are accepted
+         tests/corroboration/test_bf23_evaluability.py::test_two_different_readings_at_the_window_are_ambiguous
+KILLED   C08 A-4: an invalid reading is accepted
+         tests/corroboration/test_bf23_evaluability.py::test_an_invalid_reference_is_input_invalid
+KILLED   C09 A-5: liveness is not checked
+         tests/corroboration/test_bf23_evaluability.py::test_a_late_reference_is_not_live
+KILLED   C10 A-6: the frozen rule is dropped
+         tests/corroboration/test_bf23_evaluability.py::test_a_frozen_reference_is_not_live
+KILLED   C11 A-9: the step bound is not applied
+         tests/corroboration/test_bf23_evaluability.py::test_a_level_step_beside_the_window_is_outside_load_constancy
+KILLED   C12 A-9: a missing neighbour window passes
+         tests/corroboration/test_bf23_evaluability.py::test_a_missing_neighbour_window_leaves_steadiness_unverified
+KILLED   C13 I-11: a revoked mapping is accepted
+         tests/corroboration/test_bf23_evaluability.py::test_a_revoked_meter_mapping_gives_approval_not_in_force
+KILLED   C14 I-11: an unverified derivation is accepted
+         tests/corroboration/test_bf23_evaluability.py::test_an_unverified_derivation_is_unevaluable
+KILLED   C15 I-11: calibration samples are accepted as evidence
+         tests/corroboration/test_bf23_evaluability.py::test_a_case_payload_used_as_a_subject_is_a_calibration_sample
+KILLED   C16 E-3: different values at the subject's instant are not ambiguous
+         tests/corroboration/test_bf23_evaluability.py::test_an_altered_duplicate_of_the_subject_is_ambiguous
+KILLED   C17 E-3: a receipt-bounded subject is reported missing
+         tests/corroboration/test_bf23_evaluability.py::test_a_receipt_bounded_subject_is_unevaluable
+KILLED   C18 T-1: the tolerance is doubled
+         tests/corroboration/test_bf23_evaluability.py::test_a_genuine_separated_meter_corroborates_the_subject_only
+KILLED   C19 T-1: the % binding ignores the plan's nameplate
+         tests/corroboration/test_bf23_discrimination.py::test_a_wrong_nameplate_by_25_percent_is_contradicted
+KILLED   C20 D-1: rescalings tested at the pair's T, not their own
+         tests/corroboration/test_bf23_rules.py::test_discrimination_rescalings_at_their_own_quantum
+KILLED   C21 D-1: only the upper rescaling is tested
+         tests/corroboration/test_bf23_discrimination.py::test_the_alternative_classification_drives_not_discriminating
+KILLED   C22 D-2: a close alternative does not withhold corroboration
+         tests/corroboration/test_bf23_discrimination.py::test_a_nameplate_within_s_min_is_not_discriminating_and_the_device_claim_differs
+KILLED   C23 D-1: a zero reading counts as discriminating
+         tests/corroboration/test_bf23_rules.py::test_discrimination_of_a_zero_lhs_and_of_close_alternatives
+KILLED   C24 C-2: one actor on both approvals is accepted
+         tests/corroboration/test_bf23_independence.py::test_the_same_actor_on_both_approvals_withholds_corroboration
+KILLED   C25 C-2: a device nameplate claim that differs is ignored
+         tests/corroboration/test_bf23_discrimination.py::test_a_nameplate_within_s_min_is_not_discriminating_and_the_device_claim_differs
+KILLED   C26 C-1: corroborates ignores the codes
+         tests/corroboration/test_bf23_discrimination.py::test_a_nameplate_within_s_min_is_not_discriminating_and_the_device_claim_differs
+KILLED   C27 I-10: an inadmissible reference is evaluated
+         tests/corroboration/test_bf23_discrimination.py::test_an_inadmissible_reference_changes_no_standing
+KILLED   C28 I-1: the same source is not refused
+         tests/corroboration/test_bf23_independence.py::test_payload_sharing_and_target_sharing_are_detected
+KILLED   C29 I-2: overlapping adapter identities are accepted
+         tests/corroboration/test_bf23_independence.py::test_adapter_identity_and_import_checks
+KILLED   C30 I-3: the import scan is dropped
+         tests/corroboration/test_bf23_independence.py::test_an_rm1_parser_importing_cw3_helpers_is_a_shared_adapter
+KILLED   C31 I-3: the scan does not follow guppi.* modules one level
+         tests/corroboration/test_bf23_rules.py::test_the_import_scan_follows_guppi_modules_one_level
+KILLED   C32 I-4: shared targets are accepted
+         tests/corroboration/test_bf23_independence.py::test_payload_sharing_and_target_sharing_are_detected
+KILLED   C33 I-5: approval cases equal to partner raws are accepted
+         tests/corroboration/test_bf23_independence.py::test_an_approval_case_equal_to_a_partner_raw_is_circular_calibration
+KILLED   C34 I-6: missing lineage passes
+         tests/corroboration/test_bf23_independence.py::test_no_declaration_is_undetermined_and_asserts_nothing
+KILLED   C35 I-6: lineage naming the partner passes
+         tests/corroboration/test_bf23_independence.py::test_lineage_naming_the_partner_is_circular_calibration
+KILLED   C36 I-7: an unverifiable case is ignored
+         tests/corroboration/test_bf23_independence.py::test_a_case_that_does_not_verify_makes_the_pair_undetermined
+KILLED   C37 I-7: a failing separation case is ignored
+         tests/corroboration/test_bf23_independence.py::test_a_shared_sensor_fails_its_separation_cases[ct]
+KILLED   C38 I-7: a declared shared element is ignored
+         tests/corroboration/test_bf23_independence.py::test_a_declared_shared_element_is_shared_lineage
+KILLED   C39 I-7: a missing separation case is not reported
+         tests/corroboration/test_bf23_independence.py::test_no_declaration_is_undetermined_and_asserts_nothing
+KILLED   C40 I-7: a failing common-response case is ignored
+         tests/corroboration/test_bf23_independence.py::test_a_meter_on_another_feed_fails_the_common_response
+KILLED   C41 I-7: a missing common-response case is not reported
+         tests/corroboration/test_bf23_rules.py::test_a_declaration_without_a_common_response_case_is_asserted
+KILLED   C42 I-8: a shared payload is accepted
+         tests/corroboration/test_bf23_independence.py::test_payload_sharing_and_target_sharing_are_detected
+KILLED   C43 I-9: R-5 is not run
+         tests/corroboration/test_bf23_independence.py::test_an_exact_echo_is_refused[aligned]
+KILLED   C44 I-9: the decisiveness gate is dropped
+         tests/corroboration/test_bf23_rules.py::test_r5_passes_genuine_readings_and_refuses_indecisive_ones
+KILLED   C45 I-9: no receipt-rank hypotheses
+         tests/corroboration/test_bf23_rules.py::test_r5_derives_every_exact_echo_of_one_hypothesis[latest_at_end]
+KILLED   C46 I-9: no sample-lag hypotheses
+         tests/corroboration/test_bf23_review.py::test_an_exact_echo_at_ten_watts_per_count_is_values_derived_through_the_engine
+KILLED   C47 I-9: values_derived can never reach k
+         tests/corroboration/test_bf23_review.py::test_an_exact_echo_at_ten_watts_per_count_is_values_derived_through_the_engine
+KILLED   C48 I-9: the rank span starts at the window's end
+         tests/corroboration/test_bf23_rules.py::test_r5_derives_every_exact_echo_of_one_hypothesis[latest_at_start]
+KILLED   C49 S-1: case adapters are not checked against the pinned fingerprint
+         tests/corroboration/test_bf23_rules.py::test_a_case_read_with_an_unpinned_adapter_does_not_verify
+KILLED   C50 S-1: several firmware versions in one case are accepted
+         tests/corroboration/test_bf23_rules.py::test_a_case_with_two_firmware_versions_or_another_device_does_not_verify
+KILLED   C51 S-1: a case of another device is accepted
+         tests/corroboration/test_bf23_rules.py::test_a_case_with_two_firmware_versions_or_another_device_does_not_verify
+KILLED   C52 S-1: a claimed kappa other than the registered one is accepted
+         tests/corroboration/test_bf23_independence.py::test_a_case_that_does_not_verify_makes_the_pair_undetermined
+KILLED   C53 S-8: cases never age out
+         tests/corroboration/test_bf23_independence.py::test_cases_older_than_thirty_days_are_not_in_force
+KILLED   C54 S-8: a reference mapping change keeps cases in force
+         tests/corroboration/test_bf23_independence.py::test_a_new_meter_mapping_revision_expires_the_cases
+KILLED   C55 S-8: an H frame is not a restart
+         tests/corroboration/test_bf23_review.py::test_an_h_frame_without_a_reset_reason_is_a_restart
+KILLED   C56 S-8: SQ = 0 is not a restart
+         tests/corroboration/test_bf23_independence.py::test_a_sequence_wrap_is_not_a_restart_but_a_reset_sequence_is
+KILLED   C57 S-8: an SQ wrap counts as a restart
+         tests/corroboration/test_bf23_independence.py::test_a_sequence_wrap_is_not_a_restart_but_a_reset_sequence_is
+KILLED   C58 S-8: frame gaps are not restarts
+         tests/corroboration/test_bf23_independence.py::test_a_frame_gap_expires_the_cases
+KILLED   C59 S-8: a CW-3 firmware change keeps cases in force
+         tests/corroboration/test_bf23_independence.py::test_a_firmware_change_expires_the_cases
+KILLED   C60 S-8: a meter device swap keeps cases in force
+         tests/corroboration/test_bf23_independence.py::test_a_meter_device_swap_expires_the_cases
+KILLED   C61 S-8: a meter reboot keeps cases in force
+         tests/corroboration/test_bf23_independence.py::test_a_meter_reboot_expires_the_cases
+KILLED   C62 S-8: a meter firmware change keeps cases in force
+         tests/corroboration/test_bf23_rules.py::test_a_meter_firmware_change_expires_the_cases
+KILLED   C63 S-2: short periods are accepted
+         tests/corroboration/test_bf23_rules.py::test_short_periods_do_not_verify
+KILLED   C64 S-2: too few members are accepted
+         tests/corroboration/test_bf23_rules.py::test_a_case_without_enough_payloads_does_not_verify
+KILLED   C65 S-2: readings below the floor are accepted
+         tests/corroboration/test_bf23_rules.py::test_cases_below_the_reading_floor_do_not_verify
+KILLED   C66 S-3: stationarity is not checked
+         tests/corroboration/test_bf23_rules.py::test_a_baseline_that_moves_between_a1_and_a2_does_not_verify
+KILLED   C67 S-6: a perturbation reaching the other instrument passes
+         tests/corroboration/test_bf23_independence.py::test_a_shared_sensor_fails_its_separation_cases[ct]
+KILLED   C68 S-4: the perturbed instrument need not move
+         tests/corroboration/test_bf23_rules.py::test_a_case_whose_perturbation_never_happened_does_not_verify
+KILLED   C69 S-5: the CW-3's other property may move
+         tests/corroboration/test_bf23_rules.py::test_a_subject_case_that_also_moved_the_other_property_does_not_verify
+KILLED   C70 S-7: a small step is a valid common-response case
+         tests/corroboration/test_bf23_rules.py::test_a_small_common_response_step_does_not_verify
+KILLED   C71 S-7: disjoint intervals pass
+         tests/corroboration/test_bf23_independence.py::test_a_meter_on_another_feed_fails_the_common_response
+KILLED   C72 C-4: a plan registered after the horizon is used
+         tests/corroboration/test_bf23_discrimination.py::test_plan_refusals
+KILLED   C73 C-4: a superseded plan is used
+         tests/corroboration/test_bf23_discrimination.py::test_plan_refusals
+KILLED   C74 C-4: a plan registered after readings is used
+         tests/corroboration/test_bf23_discrimination.py::test_plan_refusals
+KILLED   C75 C-4: the nameplate range is not checked
+         tests/corroboration/test_bf23_discrimination.py::test_plan_invalid_and_reference_not_in_plan_and_now_before_horizon
+KILLED   C76 C-4: another parameters digest is accepted
+         tests/corroboration/test_bf23_discrimination.py::test_plan_invalid_and_reference_not_in_plan_and_now_before_horizon
+KILLED   C77 C-4: a reference the plan does not name is accepted
+         tests/corroboration/test_bf23_discrimination.py::test_plan_invalid_and_reference_not_in_plan_and_now_before_horizon
+KILLED   C78 C-4: an evaluation time before the horizon is accepted
+         tests/corroboration/test_bf23_discrimination.py::test_plan_invalid_and_reference_not_in_plan_and_now_before_horizon
+KILLED   C79 C-3: a B-F2-1 contradiction does not make the subject contradicted
+         tests/corroboration/test_bf23_rules.py::test_a_b_f2_1_contradiction_makes_the_subject_contradicted
+KILLED   C80 C-3: corroboration spreads to every input (expectations.standing)
+         tests/corroboration/test_bf23_isolation.py::test_expectation_standing_corroborates_the_subject_only
+KILLED   C81 C-5: the eligibility gate imports B-F2-3
+         tests/corroboration/test_bf23_isolation.py::test_the_eligibility_gate_never_imports_b_f2_3
+KILLED   C82 A-6: a window sent twice ends a frozen run
+         tests/corroboration/test_bf23_review.py::test_a_frozen_run_continues_through_a_window_sent_twice_with_the_same_value
+KILLED   C83 E-1: an input outside its mapping's validity at the sample time is accepted
+         tests/corroboration/test_bf23_review.py::test_a_sample_taken_before_its_mapping_became_valid_is_approval_not_in_force
+KILLED   C84 A-8: the neighbours are checked only for a running or idle guard
+         tests/corroboration/test_bf23_review.py::test_a_valid_guard_that_is_not_running_still_has_its_neighbours_checked
+KILLED   C85 S-1: a case without payloads is unverifiable, not an assertion
+         tests/corroboration/test_bf23_review.py::test_a_case_without_payloads_is_an_assertion_not_unverifiable
+KILLED   C86 S-9: S-8 decides before S-1's format checks
+         tests/corroboration/test_bf23_review.py::test_a_malformed_case_is_unverifiable_even_when_a_restart_has_expired_it
+KILLED   C87 S-8: the restart scan starts at the case's last payload, not its end
+         tests/corroboration/test_bf23_review.py::test_payloads_appended_to_a_case_cannot_hide_a_restart_after_it
+KILLED   C88 I-9: R-5 reads the latest receipt of a retransmitted reading
+         tests/corroboration/test_bf23_review.py::test_r5_reads_the_earliest_receipt_of_a_retransmitted_reading
+KILLED   C89 S-8: an out-of-range CW-3 clock crashes the frame scan
+         tests/corroboration/test_bf23_review.py::test_a_frame_with_an_out_of_range_clock_is_no_clock_and_no_crash
+KILLED   C90 S-8: an H frame without a reset reason is not a restart
+         tests/corroboration/test_bf23_review.py::test_an_h_frame_without_a_reset_reason_is_a_restart
+KILLED   C91 E-3: two values at the subject instant in one payload are not ambiguous
+         tests/corroboration/test_bf23_review.py::test_two_values_at_the_subject_instant_in_one_payload_are_ambiguous_whatever_their_order
+KILLED   C92 I-7: section 2's physical element names are not recognised
+         tests/corroboration/test_bf23_review.py::test_shared_elements_accept_the_physical_element_names_of_section_2
+KILLED   C93 I-7: an unrecognised shared_elements entry is ignored
+         tests/corroboration/test_bf23_review.py::test_an_unrecognised_shared_element_entry_fails_closed
+KILLED   C94 S-1: case content swapped under its digest is accepted
+         tests/corroboration/test_bf23_review.py::test_context_content_swapped_under_its_digest_counts_for_nothing
+KILLED   C95 C-4: plan content swapped under its digest is accepted
+         tests/corroboration/test_bf23_review.py::test_context_content_swapped_under_its_digest_counts_for_nothing
+KILLED   C96 C-6: declaration content swapped under its digest is accepted
+         tests/corroboration/test_bf23_review.py::test_context_content_swapped_under_its_digest_counts_for_nothing
+SURVIVED C97 I-6: lineage names given as one string are dropped
+         173 passed, 1 skipped in 146.94s (0:02:26)
+KILLED   C98 C-6: an entry claiming the pair that is not a declaration lets the valid versions stand
+         tests/corroboration/test_bf23_review.py::test_an_entry_claiming_the_pair_that_is_not_a_declaration_never_lets_an_older_version_stand
+KILLED   C99 I-6: a malformed lineage entry is ignored
+         tests/corroboration/test_bf23_review.py::test_a_malformed_lineage_entry_fails_closed_and_still_names_the_partner
+KILLED   C100 C-4: a later plan that fails its digest is not a rival
+         tests/corroboration/test_bf23_review.py::test_a_later_plan_whose_content_does_not_match_its_digest_still_supersedes
+KILLED   C101 S-8: payloads appended after the periods move the gap anchor
+         tests/corroboration/test_bf23_review.py::test_payloads_appended_to_a_case_cannot_hide_a_receipt_gap_after_it
+KILLED   C102 S-1: a case without payloads is an assertion before S-1's format checks
+         tests/corroboration/test_bf23_review.py::test_a_malformed_case_without_payloads_is_unverifiable_not_an_assertion
+KILLED   C103 a declaration listing a non-digest crashes the captured-payload scan
+         tests/corroboration/test_bf23_review.py::test_a_declaration_listing_something_that_is_not_a_digest_never_crashes
+SURVIVED C104 S-8: the gap anchor ignores in-period payloads received after the case ended
+         173 passed, 1 skipped in 96.25s (0:01:36)
+
+104 mutants: 102 killed, 0 equivalent (survived as expected), 2 unexpected
+  SURVIVED: C97 I-6: lineage names given as one string are dropped
+  SURVIVED: C104 S-8: the gap anchor ignores in-period payloads received after the case ended
