@@ -170,7 +170,7 @@ def sessions(task) -> list[Finding]:
     first: dict[str, str] = {}
     for ev in task.events:
         s = (ev["actor"].get("session") or {}).get("id") if isinstance(ev["actor"].get("session"), dict) else None
-        if s and ev["kind"] not in task.OWNER_KINDS:
+        if s and ev["kind"] not in task.OWNER_KINDS and ev["kind"] != "transition.refused":
             seen.setdefault(s, set()).add(task.principal_of(ev))
             first.setdefault(s, ev["event_id"])
     return [Finding("SESSION", f"SESSION:{s}", f"session {s} wrote as {', '.join(sorted(ps))}", (first[s],))
