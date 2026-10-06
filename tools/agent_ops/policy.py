@@ -89,4 +89,7 @@ def is_oracle(path: str) -> bool:
 # The repository owner: the only login whose GitHub review approves and whose merge merges.  Agents must act under a
 # different GitHub identity for this to mean anything (docs/agent-ops/procedures.md).
 OWNER_LOGIN = "bnjmnsmith6"
+# The principal that records GitHub verifications in a real task (the release guardian the owner's launcher starts).
+# Its authority comes from this file, which only an owner-reviewed change can alter, never from a decision in a log.
+GITHUB_VERIFIER = "agent:guardian"
 REPOSITORY = "bnjmnsmith6/guppi"

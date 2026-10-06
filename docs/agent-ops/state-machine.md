@@ -38,7 +38,7 @@ REOPENED: CLOSED, ROLLED_BACK
 ## Guards (what the log must already hold)
 
 **Evidence belongs to the current cycle.** Every guard reads only evidence recorded since the state it depends on was
-last entered: a verdict since the task last entered VERIFYING, an approval and a release check since it last entered
+last entered (returning from BLOCKED is not entering a state again): a verdict since the task last entered VERIFYING, an approval and a release check since it last entered
 ACCEPTED, a merge after that approval, an observation plan since MERGED, a post-change check since OBSERVING, and reports
 since the task was last reopened. A rework, a rejection or a rollback therefore never carries old evidence forward.
 
@@ -59,7 +59,7 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 | APPROVED | any non-author (normally the release guardian) | the owner's approval of exactly this candidate and a passing release check of it by a non-author bound to the criteria hash, both since ACCEPTED; a first-principles review of this candidate by an assigned first-principles reviewer if the owner's criteria ask for one; the acceptance still standing on the current criteria; in a real task, the approval verified on GitHub, branch rules on main that require the owner's review, and a CI run of the candidate head, every attempt successful, verified on GitHub; the gate checks |
 | MERGED | any non-author | the owner's merge, recorded after the approval, of the approved head, whose tree check matches (the merged tree equals a clean merge of the approved head onto main, and is not a no-op); the acceptance still standing; in a real task, the merge verified on GitHub; the gate checks |
 | OBSERVING | any non-author | an observation plan since MERGED watching every criterion test, with a window and a reopen trigger; the gate checks |
-| CLOSED (fixed) | any non-author | from OBSERVING; a passing post-change check since OBSERVING of the merge commit by a non-author, citing a successful CI result of that commit (verified, every attempt successful; in a synthetic task, a recorded passing run stands in); the gate checks |
+| CLOSED (fixed) | any non-author | from OBSERVING; a passing post-change check since OBSERVING of the merge commit by a non-author, citing a successful CI result of that commit (verified, every attempt successful; in a synthetic task, a clean recorded run in which every check of the observation plan passed stands in); no failed clean run of the merge commit since the merge (REGRESSION); the gate checks |
 | CLOSED (other) | any non-author | the owner's `close` decision with that resolution; `not_reproduced` needs the recorded reproduction attempts; `no_change_needed` needs a clean run where every criterion passes |
 | CLOSED (any) | — | a gap report and a history report by non-authors since the task was last reopened; in a real task, every owner decision and CI result verified |
 | ROLLED_BACK | any assigned worker | the owner's `rollback` decision with the revert commit |
@@ -72,17 +72,23 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 - Roles come only from the owner's `role.assigned`. A worker id is bound to one principal for the whole task, and a writer
   must use the principal it was assigned and a session id. No worker writes as the owner.
 - Owner decisions are transcribed by a principal that holds no role in the task and authored nothing (a transcriber,
-  such as the launcher): no worker transcribes them, and a transcriber is never assigned a role.
+  such as the launcher), under a worker id no worker was assigned and a session no worker wrote from: no worker
+  transcribes them, and a transcriber is never assigned a role. The SESSION detector covers transcribers too.
 - An implementer of the task, or any author of a patch in it, is never assigned verifier, release guardian,
   first-principles reviewer, observability auditor or historian; and a verifier or release guardian never implements.
 - An author never verifies, release-checks, records a GitHub verification or a CI result, confirms the change after
   the merge, writes the gap or history report, moves the task to APPROVED, MERGED, OBSERVING or CLOSED, supports or
   refutes a cause, or disposes of a finding; neither does a worker holding the implementer role.
-- GitHub verifications are recorded by a release guardian. A failed verification of a GitHub object is final: a later
-  record never overrides it (a new decision is a new object).
+- GitHub verifications are recorded by a release guardian; in a real task, only by the verifier principal named in
+  `policy.py` (an owner-reviewed file), so no decision in the log can grant the authority to verify. A failed check of a
+  GitHub object is final, and the decision has no effect: a role it assigned is not held, a disposal it made does not
+  count, and it no longer blocks the gates (criteria whose check failed keep blocking until the owner sets criteria
+  again). A result that only reports a transport error is inconclusive. Main's controls, which change over time, are
+  judged on their latest conclusive check.
 - A finding stops blocking only while a valid disposal names it: by a non-author that does not hold the implementer
   role, or the owner's verified `dispose`, recorded after every event the finding cites. Findings of the kinds ORACLE,
-  CONTROL, DISAGREE, CAUSE, SESSION and REVIEW are disposed of by the owner only.
+  CONTROL, DISAGREE, CAUSE, SESSION and REVIEW are disposed of by the owner only. A blocking review also stops blocking
+  when its own author records a later review that names it in `resolves`.
 
 ## Refusal codes
 
@@ -97,10 +103,10 @@ assessment_without_run: supporting or refuting a hypothesis must cite a recorded
 author_cannot_assess: an implementer or patch author cannot support or refute a cause
 author_cannot_check: an author cannot confirm its own change after the merge
 author_cannot_dispose: an author or implementer cannot dispose of a finding about its work
-author_cannot_release: an author cannot release-check its candidate or move its task through release
+author_cannot_release: an author or implementer cannot release-check its candidate or move its task through release
 author_cannot_report: an author cannot write the gap or history report
-author_cannot_transcribe: a worker of the task cannot transcribe the owner's decisions or record CI results that judge its change
-author_cannot_verify: an author cannot verify; GitHub verifications are recorded by a release guardian that authored nothing
+author_cannot_transcribe: a worker of the task (by principal, worker id or session) cannot transcribe the owner's decisions or record CI results that judge its change
+author_cannot_verify: an author cannot verify; GitHub verifications are recorded by a release guardian that authored nothing (in a real task, the verifier principal named in policy.py)
 bad_candidate: the candidate does not name its head commit and code tree
 bad_cause_assessment: a verdict's cause assessment is missing or malformed
 bad_claim: a claim must name a criterion of the task, assert 'passes', list that criterion's tests and cite runs by id
@@ -122,7 +128,7 @@ external_unverified: a real task's owner decisions and CI results are not all ve
 fixed_needs_observation: a fixed task closes from OBSERVING
 guard_error: the guard could not evaluate the event; it is refused
 idempotency_conflict: an idempotency key already names a different event
-independence: an implementer cannot hold an independent role, nor a verifier implement, nor a transcriber hold a role
+independence: an implementer cannot hold an independent role in either order, nor a transcriber hold a role
 insufficient_evidence: the acceptance evidence is missing (the detail lists what)
 invalid_transition: not an edge of the machine
 main_branch: a candidate on main (by name, or a head already on main)
@@ -151,7 +157,7 @@ not_reported: a task starts with task.reported
 not_reproduced: no base run fails a defect criterion
 not_yours: only the author withdraws or supersedes a hypothesis
 owner_close_required: closing without a fix is the owner's decision
-owner_decision_unverified: a real task's owner decisions are not all verified on GitHub
+owner_decision_unverified: a real task's owner decisions are not all checked on GitHub, or the criteria in force failed their check
 owner_decline_required: leaving ACCEPTED for REJECTED is the owner's decision
 owner_only_finding: this finding is disposed of by the owner
 owner_reference_required: an owner decision names the owner login and a GitHub object
@@ -166,6 +172,7 @@ principal_mismatch: the worker id is assigned to a different principal
 records_in_patch: a patch never carries dev-records changes
 rejected_candidate: a verifier rejected this code, or the owner declined it
 rejected_needs_new_criteria: back to triage after a rejection needs new criteria or the owner
+reserved_body: the expunge marker is reserved for an owner-approved expunge
 resolution_required: closing needs a resolution
 rollback_required: a patch touching persistent state needs rollback instructions
 self_assessment: a hypothesis is supported or refuted by someone else

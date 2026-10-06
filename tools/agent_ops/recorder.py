@@ -46,6 +46,8 @@ class Recorder:
         self.task_id = task_id
         self.actor = actor
         self.repo_name = repo_name
+        self.extra_refs: dict[str, Any] = {}       # e.g. an idempotency key, added to every event this recorder writes
+        self.based_on: str | None = None           # the last event the writer read (stale-view check)
 
     def as_(self, actor: dict[str, Any]) -> "Recorder":
         return Recorder(self.store, self.task_id, actor, repo_name=self.repo_name)
@@ -59,8 +61,9 @@ class Recorder:
 
     def event(self, kind: str, body: dict[str, Any], *, basis: str = "self_reported", refs: dict[str, Any] | None = None,
               origin: dict[str, Any] | None = None, cwd: Path | None = None) -> dict[str, Any]:
-        return self.store.append(self.task_id, kind=kind, actor=self.actor, basis=basis, body=body, refs=refs or {},
-                                 origin=origin, repo=self._repo(cwd), guard=machine.guard)
+        return self.store.append(self.task_id, kind=kind, actor=self.actor, basis=basis, body=body,
+                                 refs={**self.extra_refs, **(refs or {})}, origin=origin, repo=self._repo(cwd),
+                                 guard=machine.guard, based_on=self.based_on)
 
     # -- the kinds a worker writes ----------------------------------------------------------------------------------
 
@@ -95,6 +98,10 @@ class Recorder:
                    "clean": g["clean"] is True}
         if g.get("stray_count", 0) > len(g["stray"]):
             subject["stray_count"] = g["stray_count"]
+        if g.get("ignored"):
+            subject["ignored"] = g["ignored"]
+            if g["ignored_count"] > len(g["ignored"]):
+                subject["ignored_count"] = g["ignored_count"]
         return self._record_run(c, subject, purpose, expect, criteria, acknowledges, cwd)
 
     def acceptance(self, *, repo: Path, commit: str, oracle_ref: str, tests: list[str], purpose: str = "verify",

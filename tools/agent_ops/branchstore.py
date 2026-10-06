@@ -122,8 +122,13 @@ class BranchStore:
                 raise Rewritten(f"{task_id}: the records branch no longer extends what this recorder read before "
                                 f"(it was rewritten)")
             if self._git("merge-base", "--is-ancestor", old, new, check=False).returncode != 0:
-                raise Rewritten(f"{task_id}: the records branch no longer descends from what this recorder read "
-                                f"before (it was rewritten)")
+                # A records pull request merged by squash or rebase, its branch deleted and recreated from main: main
+                # must carry a log that extends what this recorder read, and the branch must start from main.
+                base = self._base_tip()
+                start = self._git("merge-base", new, base, check=False).stdout.decode().strip()
+                if not start or not self._extends(self._log_at(old, task_id), self._log_at(start, task_id), task_id):
+                    raise Rewritten(f"{task_id}: the records branch no longer descends from what this recorder read "
+                                    f"before, and main does not carry that log (it was rewritten)")
         if old != new:
             self._check_history(task_id, old or None, new)
             # compare-and-swap: never move what this cache saw backwards, or past a concurrent reader's newer view
@@ -131,14 +136,13 @@ class BranchStore:
         return new, True
 
     def _check_history(self, task_id: str, old: str | None, new: str) -> None:
-        """Every commit after ``old`` (or, for a first read, every commit of the branch after main) must be a
-        single-parent commit that only appends to its parent's log.  A merge commit is never written by the recorder,
-        so one on a records branch is refused, whatever its parents hold."""
-        if old is None:
-            self._base_tip()
-            old = self._git("merge-base", new, f"refs/base/{self.base_branch}", check=False).stdout.decode().strip()
-        span = f"{old}..{new}" if old else new
-        commits = self._git("rev-list", "--reverse", "--parents", span).stdout.decode().splitlines()
+        """Every commit of the branch after ``old`` and not on main must be a single-parent commit that only appends to
+        its parent's log.  A merge commit is never written by the recorder, so one on a records branch is refused,
+        whatever its parents hold (never update a records branch from main: procedures.md)."""
+        self._base_tip()
+        # main's own history (a records pull request merged with a merge commit, say) is not the records branch's
+        span = [new, "--not", f"refs/base/{self.base_branch}"] + ([old] if old else [])
+        commits = self._git("rev-list", "--reverse", "--topo-order", "--parents", *span).stdout.decode().splitlines()
         for line in commits:
             c, *parents = line.split()
             if len(parents) > 1:

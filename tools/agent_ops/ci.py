@@ -132,6 +132,9 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
             else:
                 task_logs.append(path)
         else:
+            stem = Path(path).name.split(".")[0]
+            if path.endswith(".jsonl") or correlation.is_task_id(stem):
+                problems.append(f"{path}: task logs live only in {tasks_dir}/")
             found = _scan_file(path, _blob(repo, head, path) or b"")
             if found:
                 problems.append(f"{path}: sensitive content ({', '.join(sorted({d for _, d in found}))})")
@@ -155,6 +158,11 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
             for status, path in change.changed_files(repo, parent, c):
                 if records_branch and not path.startswith(tasks_dir + "/"):
                     problems.append(f"{path}: a records branch changes only task logs")
+                if path.startswith("dev-records/") and status != "D" and not path.startswith(tasks_dir + "/"):
+                    found = _scan_file(path, _blob(repo, c, path) or b"")
+                    if found:            # a secret added and deleted again inside the range is still in its history
+                        problems.append(f"{path}: sensitive content at {c[:12]} "
+                                        f"({', '.join(sorted({d for _, d in found}))})")
                 if not (path.startswith(tasks_dir + "/") and path.endswith(".jsonl")):
                     continue
                 if introduces_tooling and not _exists(repo, f"{merge_base}:{path}"):
@@ -165,6 +173,13 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                 old, new = _blob(repo, parent, path) or b"", _blob(repo, c, path) or b""
                 if not records.append_only_with_expunges(old, new, _approved_expunges(new, Path(path).stem)):
                     problems.append(f"{path}: rewritten, not extended, at {c[:12]}")
+                elif new.startswith(old):          # the events this commit adds, scanned where they were added
+                    try:
+                        for e in records.validate(records.split_lines(new, Path(path).stem), Path(path).stem):
+                            if records.scan(e):
+                                problems.append(f"{path} seq {e['seq']}: sensitive content at {c[:12]}")
+                    except records.LogError:
+                        pass
     for path in _log_paths(repo, merge_base, tasks_dir):
         old, new = _blob(repo, merge_base, path) or b"", _blob(repo, head, path)
         if new is None:
@@ -201,8 +216,7 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
         if not task.synthetic and path in changed and replay:
             rederived.append(tid)
             found = verify.recompute_candidate(repo, task) + verify.recompute_merges(repo, task)
-            if task.candidate and task.state in ("ACCEPTED", "APPROVED", "MERGED", "OBSERVING", "CLOSED"):
-                found += [p["problem"] for p in verify.replay_acceptance(repo, task)]
+            found += verify.replay_every_acceptance(repo, events, tid)
             problems += [f"{path}: {p}" for p in found]
 
     # 4. classification
@@ -249,7 +263,7 @@ def render(report: dict[str, Any]) -> str:
         lines.append(f"::warning title=agent-ops::{ci_safe(w)}")
     ids = [t for t in report["task_ids"] if correlation.is_task_id(t)]
     lines.append(f"agent-ops ci-check: {'ok' if report['ok'] else 'FAILED'}; {report['commits']} commit(s) from "
-                 f"{report['merge_base'][:12]}; task ids: {', '.join(ids) or 'none'}; "
+                 f"{(report['merge_base'] or 'none')[:12]}; task ids: {', '.join(ids) or 'none'}; "
                  f"kernel diff: {'none' if not report['kernel_diff'] else 'CHANGED'}"
                  + ("; this PR introduces the validator, so its own copy was used" if report["introduces_tooling"]
                     else ""))

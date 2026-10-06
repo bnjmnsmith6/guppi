@@ -43,8 +43,12 @@ def replay_acceptance(repo: Path, task: machine.Task) -> list[dict[str, Any]]:
     if cand is None or not task.criteria:
         return []
     tests = sorted({t for c in task.criteria for t in (c.get("check") or {}).get("tests") or []})
-    base = _outcomes(repo, task.base_commit, task.oracle_ref, tests, task.task_id)
-    head = _outcomes(repo, cand["head_commit"], task.oracle_ref, tests, task.task_id)
+    try:
+        base = _outcomes(repo, task.base_commit, task.oracle_ref, tests, task.task_id)
+        head = _outcomes(repo, cand["head_commit"], task.oracle_ref, tests, task.task_id)
+    except (subprocess.CalledProcessError, change.MaterializeError):
+        return [{"criterion": None, "problem": "the candidate's or the base's commits are not in the repository (a "
+                                               "squash-merged head whose branch was deleted, or a fork): fetch them"}]
     problems = []
     for c in task.criteria:
         ts = c["check"]["tests"]
@@ -87,6 +91,21 @@ def recompute_candidate(repo: Path, task: machine.Task) -> list[str]:
     return problems
 
 
+def replay_every_acceptance(repo: Path, events: list[dict[str, Any]], task_id: str) -> list[str]:
+    """``replay_acceptance`` for every candidate the log ever accepted, under the criteria in force when it was
+    accepted, whatever the task's state now (a forged acceptance later blocked, rejected or rolled back included)."""
+    problems, seen = [], set()
+    for i, e in enumerate(events):
+        if e["kind"] == "task.transition" and e["body"].get("to") == "ACCEPTED":
+            at = machine.replay(task_id, events[:i + 1], strict=False)
+            key = ((at.candidate or {}).get("code_tree"), at.criteria_hash)
+            if at.candidate is None or key in seen:
+                continue
+            seen.add(key)
+            problems += [f"seq {e['seq']}: {p['problem']}" for p in replay_acceptance(repo, at)]
+    return problems
+
+
 def recompute_merges(repo: Path, task: machine.Task) -> list[str]:
     """Each merge event's tree check, recomputed."""
     problems = []
@@ -100,6 +119,13 @@ def recompute_merges(repo: Path, task: machine.Task) -> list[str]:
         if r != b.get("tree_check"):
             problems.append(f"seq {m['seq']}: the recorded tree check differs from git's ({r['problem'] or 'matches'})")
     return problems
+
+
+def needs_record(task: machine.Task, subject: str, result: dict[str, Any]) -> bool:
+    """Whether a fresh check of ``subject`` says something the log does not: it was never checked conclusively, or
+    the latest conclusive record disagrees (a forged success contradicted by GitHub; main's controls changed)."""
+    recorded = [r for r in task.verified.get(subject) or [] if not r["inconclusive"]]
+    return not recorded or recorded[-1]["ok"] != (result["verified"] is True)
 
 
 def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:

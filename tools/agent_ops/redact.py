@@ -34,6 +34,36 @@ MAX_STRING = 64 * 1024
 
 _CRED_WORDS = r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?)"
 
+def _credential_like(value: str) -> bool:
+    """A value that could be a credential: letters with a digit, mixed case, a base64 symbol, or 16 characters or more.
+    "endpoint", "enabled", "expired" or "123456" are not; "Hunter2Secret" and "s3cr3t" are."""
+    letters = any(c.isalpha() for c in value)
+    return (letters and any(c.isdigit() for c in value)) or (any(c.islower() for c in value) and
+                                                             any(c.isupper() for c in value)) \
+        or any(c in "/+=" for c in value) or len(value) >= 16
+
+
+class _Filtered:
+    """A pattern whose matches are kept only where ``keep(match)`` holds (``search`` and ``subn`` as for a regex)."""
+
+    def __init__(self, pattern: re.Pattern[str], keep):
+        self.pattern, self.keep = pattern, keep
+
+    def search(self, text: str):
+        return next((m for m in self.pattern.finditer(text) if self.keep(m)), None)
+
+    def subn(self, repl: str, text: str) -> tuple[str, int]:
+        n = 0
+
+        def sub(m: re.Match[str]) -> str:
+            nonlocal n
+            if self.keep(m):
+                n += 1
+                return repl
+            return m.group(0)
+        return self.pattern.sub(sub, text), n
+
+
 # (name, pattern).  Order matters only for reporting.
 PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
@@ -46,14 +76,17 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("xai_key", re.compile(r"\bxai-[A-Za-z0-9_-]{20,}")),
     ("other_vendor_token", re.compile(r"\b(?:glpat-|hf_|npm_|pypi-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
-    # a scheme and a credential-like value: capitalised scheme, a value with a digit (prose such as "basic
-    # functionality" or "token verification" is not a credential)
-    ("auth_scheme", re.compile(r"\b(?:Bearer|Basic|Token|bearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{12,}"
+    # a scheme and a credential-like value (prose such as "basic functionality" or "token verification" is not one):
+    # Bearer with any long value; Basic and Token with a value holding a digit; an Authorization header
+    ("auth_scheme", re.compile(r"\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{16,}"
+                               r"|\b(?:Basic|Token)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{12,}"
                                r"|(?i:\bauthorization\b)\s*[:=]\s*(?:[A-Za-z]+\s+)?[A-Za-z0-9._~+/=-]{8,}")),
-    ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@]+@")),
-    # name=value or name: value; never the "::" of a pytest node id, nor a "[name=value]" test parameter
-    ("assignment", re.compile(r"(?i)(?<![\[,])\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*(?:=|:(?!:))\s*"
-                              r"(?!\[REDACTED\])(?!:)['\"]?[^\s'\",;\]]{6,}")),
+    ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://(?!git@)[^\s/@]+@")),
+    # name=value or name: value, with a credential-shaped value (see _credential_like); never the "::" of a pytest
+    # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()"
+    ("assignment", _Filtered(re.compile(r"(?i)(?<!\[)\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*"
+                                        r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)['\"]?(?P<value>[^\s'\",;\]()]{6,})"),
+                             lambda m: m.string[m.end():m.end() + 1] != "(" and _credential_like(m.group("value")))),
 )
 
 # Field names whose presence alone is refused in a record body (a value of exactly REDACTED is allowed).
@@ -64,7 +97,15 @@ SENSITIVE_KEYS = re.compile(r"(?i)^[a-z0-9_.-]*(?:password|passwd|secret|token|a
 SECRET_FLAGS = frozenset({"--password", "--passwd", "--token", "--api-key", "--apikey", "--secret", "--client-secret",
                           "--auth", "--access-key", "--private-key"})
 
-_SECRET_VAR = re.compile(r"(?i)(TOKEN|SECRET|PASS|KEY|AUTH|CRED|COOKIE|SESSION|PRIVATE)")
+# A variable holds a credential when a whole word of its name says so (TOKEN, SECRET, PASSWORD, KEY, ...), and it is not
+# an id, a URL, a path or git's own configuration (GIT_CONFIG_KEY_0 names a configuration key, not a secret).
+_SECRET_WORDS = {"TOKEN", "TOKENS", "SECRET", "SECRETS", "PASSWORD", "PASSWD", "PASS", "PWD", "KEY", "APIKEY", "AUTH",
+                 "CREDENTIAL", "CREDENTIALS", "CRED", "CREDS", "COOKIE", "PAT", "PRIVATE"}
+_NOT_SECRET = re.compile(r"(?i)(?:_(?:ID|URL|URI|FILE|PATH|DIR|NAME|HOST|PORT|TYPE|MODE)$|^GIT_CONFIG_)")
+
+
+def _secret_var(name: str) -> bool:
+    return not _NOT_SECRET.search(name) and bool(_SECRET_WORDS & set(re.split(r"[^A-Za-z0-9]+", name.upper())))
 OWN_VARS = ("GUPPI_AGENT_",)          # the tooling's own identity variables (worker, session, task): not credentials
 _known: list[tuple[str, str]] | None = None
 
@@ -95,7 +136,7 @@ def load_known_values(env: dict[str, str] | None = None, extra: Iterable[str] = 
     """Collect credential values from the environment (and ``extra``) once; returns how many forms are held."""
     global _known
     env = dict(os.environ) if env is None else env
-    values = {v for k, v in env.items() if _SECRET_VAR.search(k) and len(v) >= 8 and not k.startswith(OWN_VARS)}
+    values = {v for k, v in env.items() if _secret_var(k) and len(v) >= 8 and not k.startswith(OWN_VARS)}
     values.update(v for v in extra if len(v) >= 8)
     _known = [(form, "known_value") for v in sorted(values) for form in _encodings(v)]
     return len(_known)
@@ -198,7 +239,8 @@ def _find(value: Any, path: str, depth: int, hits) -> list[tuple[str, str]]:
 
 # -- personal data ------------------------------------------------------------------------------------------------------
 
-EMAIL_ALLOW = re.compile(r"(?i)^(?:noreply@anthropic\.com|[^@]+@users\.noreply\.github\.com|[^@]+@example\.(?:com|org|net|invalid))$")
+EMAIL_ALLOW = re.compile(r"(?i)^(?:noreply@anthropic\.com|[^@]+@users\.noreply\.github\.com|[^@]+@example\.(?:com|org|net|invalid)"
+                         r"|git@[a-z0-9.-]+)$")                    # git@host is a git remote, not a person
 PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
     ("private_ipv4", re.compile(r"\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168|169\.254)\.\d{1,3}\.\d{1,3}\b")),

@@ -13,9 +13,9 @@ Each procedure the owner asked for, and what enforces it. Four kinds of enforcem
 | Agents work only on branches or worktrees | refused: a candidate on `main`, by name or because its head is already on main (computed by the recorder from git; `main_branch`); owner only: a ruleset that stops anyone pushing to `main` |
 | Agents never commit directly to `main` | owner only (a ruleset); this repository has none today |
 | Agents never merge without the owner's approval | refused in a real task: MERGED needs a merge verified on GitHub as the owner's, recorded after the approval, of the approved head; no worker transcribes the owner's decisions; owner only: merge rights |
-| No secrets in prompts, logs, artifacts or commits | refused: secret and personal-data scan of the whole event before it is sealed and on export; a refusal never echoes what it refused; CI rescans every file under `dev-records/` |
+| No secrets in prompts, logs, artifacts or commits | records: refused (a secret and personal-data scan of the whole event before it is sealed and on export; a refusal never echoes what it refused); CI rescans every file and event under `dev-records/` at the commit that adds it. Commits, diffs, commit messages and prompts: not scanned by this tooling; owner only (GitHub secret scanning and push protection). Detection is best effort (below) |
 | Least privilege for repository and tool access | flagged: commands outside the work order's allowed tools (TOOL), files outside its scope (SCOPE); owner only: token scopes |
-| No destructive repository operation without approval | owner only (rulesets); a records branch whose log no longer extends what a reader saw, or that holds a merge commit, is refused by that reader and by push CI; otherwise a manual check by the Release Guardian (below), not built |
+| No destructive repository operation without approval | owner only (rulesets); a records branch whose log no longer extends what a reader saw, or that holds a merge commit, is refused by that reader; push CI refuses a push that does not extend the previous tip (a branch deleted and created again is caught only by readers that saw it); otherwise a manual check by the Release Guardian (below), not built |
 | No rewriting test expectations to make a failing change pass | refused: acceptance judges the candidate with the base's tests and configuration; flagged: any oracle change (ORACLE, owner-only disposal) |
 | A changed acceptance criterion is called out separately | refused: criteria are the owner's, frozen by hash; a change voids every earlier verdict |
 | Existing falsifications and failed experiments stay in history | refused: logs are append-only, and only free-text events can be expunged (never a refusal, a verdict or a run); CI: committed logs only grow, commit by commit and against the merge base; the historian's report lists failed attempts and refusals |
@@ -69,14 +69,30 @@ Guardian checks the repository's activity for force pushes and deletions on the 
 check: a manual step in this foundation, not a tool. A request and approval event (`destructive.requested`, `destructive.approved`, `destructive.executed`) is specified
 here and not built in this foundation.
 
+**Records branches.** Merge a records pull request as it is, by merge commit, squash or rebase, and delete the branch
+if you like: recorders follow the log onto main. Never update a records branch from main ("Update branch"): a merge
+commit on a records branch is refused by every reader and by CI. Do not require records branches to be up to date
+with main in a ruleset. A squash merge of a *code* pull request leaves the approved head reachable only from
+`refs/pull/N/head`, which CI fetches on a best-effort basis to re-derive a real task's log.
+
+## What the scans can and cannot see
+
+Secret and personal-data detection is best effort. The known-value check finds the values of the writer's own
+credential variables, raw or encoded. The patterns find token prefixes, private keys, authorization headers, URL
+credentials and `name=value` pairs with a credential-shaped value. Personal data means e-mail addresses, private and
+link-local addresses and MAC addresses. A credential with no recognisable shape held in no variable, a short lower-case
+password written in prose, a name, a street address or a phone number pass. Keep work synthetic, and treat a record as
+something that will be read by others.
+
 ## If a secret leaks
 
 1. Rotate the credential first, and assume it was used once pushed.
-2. If the event is free text (an observation, a question, a review, or a gap, history or instrumentation report), the
+2. If the event is free text (an observation, a question, or a gap, history or instrumentation report), the
    owner approves an expunge in a comment naming the event; the transcriber records `owner.decision` `expunge` with the
    event id, and that line's body is replaced by `{"expunged": true}`. The ids and the chain still verify, the log still
    replays, and CI accepts exactly that change (`records.append_only_with_expunges`); a marker without a later decision
-   naming it is invalid. A refusal, a verdict, a run, or any event whose body the state machine reads cannot be
+   naming it is invalid, and in a real task the decision must be verified on GitHub. Nobody can write the marker as a
+   body of their own (`reserved_body`). A refusal, a verdict, a run, or any event whose body the state machine reads cannot be
    expunged (`not_expungeable`): for those, rewriting history is the owner's destructive decision.
 3. The value remains in git history. Removing it from history is a destructive operation for the owner to decide.
 

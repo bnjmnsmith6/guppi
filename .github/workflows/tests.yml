@@ -59,12 +59,17 @@ jobs:
             base="$PUSH_BEFORE"
             case "$REF" in refs/heads/agent-ops/records/*) flags="$flags --records-branch"; records=yes;; esac
             if [ -z "$base" ] || [ "$base" = "$zero" ]; then
-              # a new branch: judged against main, never against itself
+              # a new branch is judged against main, never against itself; main itself is never new
+              if [ "$REF" = "refs/heads/main" ]; then echo "::error::main was deleted and pushed again"; exit 1; fi
               git rev-parse -q --verify refs/remotes/origin/main >/dev/null || { echo "::error::origin/main is missing"; exit 1; }
               base="$(git merge-base refs/remotes/origin/main HEAD)"
             fi
+            # a push must extend what was there: decided here, before any validator is chosen
+            git merge-base --is-ancestor "$base" HEAD || { echo "::error::the push rewrote history"; exit 1; }
           fi
           git cat-file -e "$base^{commit}" || { echo "::error::the base commit is not in this clone"; exit 1; }
+          # approved heads of squash-merged pull requests are reachable only from refs/pull/*/head (best effort)
+          git fetch -q --no-tags origin '+refs/pull/*/head:refs/remotes/pull/*' 2>/dev/null || true
           merge_base="$(git merge-base "$base" HEAD)"
           validator="$RUNNER_TEMP/agentops-validator"
           mkdir -p "$validator"
@@ -76,6 +81,7 @@ jobs:
           elif [ "$records" = yes ]; then
             echo "::error::main has no agent-ops validator to judge a records branch with"; exit 1
           else
+            # only the change that introduces the tooling: a pull request, or the fast-forward push that merges it
             git archive HEAD tools/agent_ops tools/agentops.py | tar -x -C "$validator"
             echo "The merge base has no agent-ops validator (this change introduces it): validating with its own copy."
           fi

@@ -133,32 +133,37 @@ MAX_LISTED = 100                     # paths listed per kind; an ignored directo
 
 
 def git_state(cwd: Path) -> dict[str, Any]:
-    """The checkout a command ran against: head commit, branch, tracked changes, and untracked or ignored files
-    (byte-code caches excepted; an ignored directory such as a virtualenv is one entry, and at most ``MAX_LISTED``
-    paths are listed, with the total in ``stray_count``).  ``error`` is set when git could not answer, so a missing
-    value is never ambiguous."""
+    """The checkout a command ran against: head commit, branch, tracked changes, untracked files (``stray``) and
+    ignored entries (``ignored``; a virtualenv is one entry).  Byte-code caches are left out.  An ignored file that
+    could change a test run (a conftest, pytest configuration, a ``.py`` or ``.pth`` file) counts as stray; other ignored
+    entries do not make a checkout unclean.  At most ``MAX_LISTED`` paths are listed per kind, with the totals.
+    ``error`` is set when git could not answer, so a missing value is never ambiguous."""
+    from . import policy
     head = _git(["rev-parse", "HEAD"], cwd)
     if head is None:
-        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "clean": None,
-                "error": "not a git checkout, or git failed"}
+        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "ignored": [],
+                "ignored_count": 0, "clean": None, "error": "not a git checkout, or git failed"}
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
     # attributes from the empty tree: a .gitattributes the candidate committed cannot select a filter driver here
     status = _git(["--attr-source=" + EMPTY_TREE, "-c", "core.attributesFile=/dev/null", "status", "--porcelain",
                    "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
     if status is None:                           # a git older than 2.40 has no --attr-source
         status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
-    status = status or ""
-    modified, stray = [], []
-    for line in status.splitlines():
+    modified, stray, ignored = [], [], []
+    for line in (status or "").splitlines():
         code, path = line[:2], line[3:]
-        if code in ("??", "!!"):
-            if not any(part in path for part in _CACHE_PARTS):
-                stray.append(path)
+        if any(part in path for part in _CACHE_PARTS):
+            continue
+        if code == "??":
+            stray.append(path)
+        elif code == "!!":
+            harness = not path.endswith("/") and (policy.is_oracle(path) or path.endswith((".py", ".pth")))
+            (stray if harness else ignored).append(path)
         else:
             modified.append(path)
     return {"head_commit": head, "branch": branch, "modified": sorted(modified)[:MAX_LISTED],
-            "stray": sorted(stray)[:MAX_LISTED], "stray_count": len(stray), "clean": not modified and not stray,
-            "error": None}
+            "stray": sorted(stray)[:MAX_LISTED], "stray_count": len(stray), "ignored": sorted(ignored)[:MAX_LISTED],
+            "ignored_count": len(ignored), "clean": not modified and not stray, "error": None}
 
 
 def diff_facts(cwd: Path, base: str, head: str) -> dict[str, Any]:

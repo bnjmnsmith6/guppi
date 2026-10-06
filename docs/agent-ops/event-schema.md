@@ -26,8 +26,9 @@ refused (`schema.parse_line`). `tests/agent_ops/test_docs.py` checks the kinds l
 
 Because the id commits to the body only through its hash, an owner-approved expunge can replace a body that leaked a
 secret with `{"expunged": true}` while every id and the chain still verify (procedures.md, "If a secret leaks"). Only
-free-text kinds can be expunged (`observation`, `question`, `review`, `gap.report`, `history.report`,
-`instrumentation.proposed`), and a marker is valid only where a later `owner.decision` `expunge` names the event.
+free-text kinds can be expunged (`observation`, `question`, `gap.report`, `history.report`, `instrumentation.proposed`),
+a marker is valid only where a later `owner.decision` `expunge` names the event (verified on GitHub, in a real task),
+and no writer may use the marker as a body.
 
 ## Kinds
 
@@ -64,7 +65,8 @@ history.report: historian; self_reported
 ## Bodies of the main kinds
 
 - **`task.reported`**: `title`, `observation` (the symptom), `detection` {`channel`, `introduced_by`}, `synthetic`,
-  `data_class` (`synthetic` or `repository`; household data is refused), `repository_root` (the root commit, which binds a
+  `data_class` (`synthetic` or `repository`; a label the writer sets, checked against `synthetic`; household data is
+  not a class, and is refused only where a pattern recognises it), `repository_root` (the root commit, which binds a
   synthetic task to its sandbox).
 - **`criteria.set`** (owner): `criteria` [{`id`, `type`: `defect` | `preserve`, `statement`, `check` {`tests`: pytest node
   ids under `tests/`}}], `criteria_hash`, `base_commit`, `oracle_ref` (default the base), `approved_oracle_paths`,
@@ -77,7 +79,8 @@ history.report: historian; self_reported
 - **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
   `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
   acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray` (an
-  ignored directory is one entry; at most 100 paths, with `stray_count` when there are more), `modified`, `clean`};
+  untracked files and ignored files that could change a test run; at most 100 paths, with `stray_count` when there are
+  more), `ignored` (other ignored entries, a directory as one entry, with `ignored_count`), `modified`, `clean`};
   `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
   `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;
   `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]}; `env` (interpreter, platform, git and pytest versions, a hash of
@@ -92,6 +95,8 @@ history.report: historian; self_reported
 - **`verification.verdict`**: `verdict` (`accept` | `reject`), `candidate` {`head_commit`, `code_tree`}, `criteria_hash`,
   `per_criterion` [{`criterion_id`, `base_run`, `candidate_run`}], `cause_assessment` {`hypothesis_id`, `assessment`:
   `corroborated` | `untested` | `refuted` | `disagree`, `alternative_cause`}, `challenges`, `uncertainties`, `reason`.
+- **`review`**: `lens` (for example `first_principles`), `candidate` {`head_commit`, `code_tree`} (optional), `blocking`,
+  `findings`, `resolves` (event ids of the same reviewer's earlier blocking reviews that this one resolves).
 - **`approval`** (owner): `decision` (`approve` | `decline`), `candidate`. **`merge`** (owner): `merge_commit`,
   `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed by the recorder; recomputed by CI for a
   real task's log),
@@ -126,9 +131,11 @@ history.report: historian; self_reported
 
 ## Never recorded
 
-Credentials (an event holding one is refused, and the refusal keeps only JSON paths and detector names); environment
+What the scans recognise (best effort; procedures.md, "What the scans can and cannot see"): credentials (an event
+holding a recognisable one is refused, and the refusal keeps only detector names and plain-field JSON paths); environment
 variable values outside the allow-list (PYTEST_ADDOPTS, PYTHONPATH, PYTHONHASHSEED, PYTHONWARNINGS, PYTHONSTARTUP,
 PYTHONDONTWRITEBYTECODE, TZ, LANG, LC_ALL, CI, GUPPI_AGENT_TASK; values scrubbed); full output (raw output stays on the
-worker's machine); host names, home directories and checkout paths (replaced by `<HOST>`, `<HOME>`, `<WT>`); personal data
+worker's machine); in captured text, host names, home directories and checkout paths (replaced by `<HOST>`, `<HOME>`,
+`<WT>`; text a worker writes itself is not rewritten); personal data
 (e-mail addresses other than no-reply and example domains, private and link-local addresses, MAC addresses); free text
 over 4096 characters.

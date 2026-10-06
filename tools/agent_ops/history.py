@@ -15,10 +15,8 @@ SCHEMA = "guppi.agentops.history/1"
 
 
 def _verification(task: machine.Task, event_id: str) -> str:
-    if task.synthetic:
-        return "not applicable (synthetic task)"
-    results = task.verified.get(event_id) or []
-    return "verified" if results and all(results) else ("failed" if results else "not verified")
+    v = task.verification(event_id)
+    return {"synthetic": "not applicable (synthetic task)", "unchecked": "not verified"}.get(v, v)
 
 
 def _texts(events: list[dict[str, Any]], field: str) -> list[dict[str, Any]]:

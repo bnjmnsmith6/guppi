@@ -486,17 +486,23 @@ def test_a_secret_containing_the_host_name_is_still_scrubbed(monkeypatch):
 
 
 def test_an_ignored_directory_is_one_entry(tmp_path):
-    """SEC-7: every file of an ignored virtualenv was listed in each run record."""
+    """SEC-7: every file of an ignored virtualenv was listed in each run record.  F9 (re-review): an ignored
+    virtualenv made an ordinary checkout unclean, so an honest reproduction was refused; an ignored file that could
+    change a test run still does."""
     from agent_ops import capture
     W.sandbox.create(tmp_path / "sb")
     repo = tmp_path / "sb"
-    (repo / ".gitignore").write_text(".venv/\n")
+    (repo / ".git" / "info").mkdir(parents=True, exist_ok=True)
+    (repo / ".git" / "info" / "exclude").write_text(".venv/\nlocal_conftest/\n*.local.py\n")
     (repo / ".venv" / "lib").mkdir(parents=True)
     for i in range(50):
         (repo / ".venv" / "lib" / f"m{i}.py").write_text("")
     (repo / ".venv" / ".env").write_text("X=1\n")
     g = capture.git_state(repo)
-    assert g["stray"].count(".venv/") == 1 and not any(p.startswith(".venv/lib") for p in g["stray"])
+    assert g["ignored"] == [".venv/"] and g["stray"] == [] and g["clean"] is True
+    (repo / "patch.local.py").write_text("import freshness\n")
+    g = capture.git_state(repo)
+    assert g["stray"] == ["patch.local.py"] and g["clean"] is False
 
 
 def test_export_creates_nothing_through_a_link_and_a_leftover_temp_does_not_block(tmp_path):
@@ -536,18 +542,24 @@ def test_a_comment_verifies_only_the_decision_it_carries():
 
 
 def test_a_later_true_never_overrides_a_failed_verification(tmp_path):
-    """SM-03, H02: the latest external.verified won, so a forged true replaced an honest false."""
+    """SM-03, H02: the latest external.verified won, so a forged true replaced an honest false.  A GitHub object's
+    failed check is final; main's controls, which change over time, are judged on their latest result."""
     with pytest.raises(records.Refused):
         W.honest_real(tmp_path, as_today=True)
     store = records.Store(tmp_path / "records")
     task = _task(store)
+    approval = task.approvals[-1]["event_id"]
+    assert task.verification(approval) == "failed"
     g = _rec(store, "release_guardian")
-    g.verified(machine.CONTROLS, {"verified": True, "problems": [], "facts": {}}, "2026-10-05T13:00:00Z")
-    assert not _task(store).is_verified(machine.CONTROLS)
-    with pytest.raises(records.Refused) as exc:                              # and only the guardian records them
+    g.verified(approval, {"verified": True, "problems": [], "facts": {}}, "2026-10-05T13:00:00Z")
+    assert _task(store).verification(approval) == "failed"
+    with pytest.raises(records.Refused) as exc:                              # and only the verifier records them
         _rec(store, "investigator").verified(machine.CONTROLS, {"verified": True, "problems": [], "facts": {}},
                                              "2026-10-05T13:00:00Z")
     assert exc.value.code == "author_cannot_verify"
+    g.verified(machine.CONTROLS, {"verified": False, "problems": ["could not read /rules: URLError"], "facts": {}},
+               "2026-10-05T13:00:00Z")                                       # a transport error decides nothing
+    assert _task(store).verification(machine.CONTROLS) == "failed"
     assert task.state == "ACCEPTED"
 
 

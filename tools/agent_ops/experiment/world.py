@@ -83,13 +83,12 @@ class World:
         """A real task: check every owner decision and CI result, and main's controls, against GitHub, and record
         the results (the release guardian's step; CI runs offline and does not repeat it)."""
         from .. import github, verify
-        results = verify.verify_external(self.task, self.gh)
-        done = set(self.task.verified)
-        for r in results:
-            if r["event_id"] not in done:
-                recorder.verified(r["event_id"], r, "2026-10-05T12:00:00Z")
-        if machine.CONTROLS not in done:
-            recorder.verified(machine.CONTROLS, github.main_branch_controls(self.gh), "2026-10-05T12:00:00Z")
+        task = self.task
+        results = verify.verify_external(task, self.gh)
+        for subject, r in [(r["event_id"], r) for r in results] + [(machine.CONTROLS,
+                                                                    github.main_branch_controls(self.gh))]:
+            if verify.needs_record(task, subject, r):      # every subject is re-checked; new or changed results only
+                recorder.verified(subject, r, "2026-10-05T12:00:00Z")
         return results
 
     def step(self, name: str, fn, *args, **kwargs):

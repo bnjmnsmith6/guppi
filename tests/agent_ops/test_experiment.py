@@ -165,7 +165,7 @@ def test_a_real_task_stops_at_approval_in_this_repository_as_it_is_today(tmp_pat
     assert exc.value.code == "approval_unverified"
     task = machine.replay(W.TASK, records.Store(tmp_path / "records").read(W.TASK))
     assert task.state == "ACCEPTED"
-    assert task.verified[machine.CONTROLS] == [False]
+    assert task.verification(machine.CONTROLS) == "failed"
 
 
 def test_the_demonstrated_oracle_bypasses_never_reach_acceptance(tmp_path):

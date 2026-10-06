@@ -118,7 +118,12 @@ def _append(args, store, tid: str, kind: str, fn) -> int:
 
 
 def _recorder(args, store, tid) -> Recorder:
-    return Recorder(store, tid, _actor(args))
+    """A recorder for this call: every event it writes carries the call's idempotency key and stale-view check."""
+    rec = Recorder(store, tid, _actor(args))
+    if getattr(args, "idempotency_key", None):
+        rec.extra_refs = {"idempotency_key": args.idempotency_key}
+    rec.based_on = getattr(args, "based_on", None)
+    return rec
 
 
 def _refs(args) -> dict[str, Any]:
@@ -241,7 +246,7 @@ def cmd_status(args) -> int:
     except (records.LogError, records.Refused) as exc:
         return _out({"ok": False, "code": "invalid_log", "detail": str(exc)}, EXIT_INVALID)
     principal = os.environ.get("GUPPI_AGENT_PRINCIPAL", "")
-    roles = sorted(r for r, ps in task.roles.items() if principal in ps)
+    roles = sorted(r for r in machine.ROLES if task.holds(principal, r))
     may = sorted({k for k, rs in machine.ROLE_KINDS.items() if any(r in roles for r in rs)}
                  | (set(machine.ANY_ASSIGNED) if roles else set()))
     status = machine.status(task)
@@ -286,12 +291,12 @@ def cmd_verify_github(args) -> int:
     gh = github.GitHub(policy.REPOSITORY, token=os.environ.get("GITHUB_TOKEN"))
     results = verify.verify_external(task, gh)
     controls = github.main_branch_controls(gh)
-    if args.record:
+    if args.record:                      # every subject is re-checked; a result is recorded when it is new or differs
         rec = _recorder(args, store, tid)
         stamp = records.now_ts()
-        for r in results:
-            rec.verified(r["event_id"], r, stamp)
-        rec.verified(machine.CONTROLS, controls, stamp)
+        for subject, r in [(r["event_id"], r) for r in results] + [(machine.CONTROLS, controls)]:
+            if verify.needs_record(task, subject, r):
+                rec.verified(subject, r, stamp)
     ok = all(r["verified"] for r in results) and controls["verified"]
     return _out({"ok": ok, "results": [{k: r[k] for k in ("seq", "kind", "verified", "problems")} for r in results],
                  "main_branch_controls": controls}, EXIT_OK if ok else EXIT_VERIFY)

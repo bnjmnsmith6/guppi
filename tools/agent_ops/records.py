@@ -268,6 +268,12 @@ def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]],
     """
     if based_on is not None:
         refs = {**refs, "based_on": based_on}
+    if body == EXPUNGED:                         # reserved: only an owner-approved expunge writes the marker
+        return (seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor), basis="tool_recorded",
+                     refs={"attempt": refs["attempt"]} if isinstance(refs.get("attempt"), str) else {}, origin=None,
+                     repo=None, body={"attempted_kind": kind if _KIND.fullmatch(str(kind)) else "<kind>",
+                                      "code": "reserved_body", "detail": "the expunge marker is not a body"}),
+                Refused("reserved_body", "{\"expunged\": true} is reserved for an owner-approved expunge"))
     key = refs.get("idempotency_key")
     if key is not None:                          # decided under the store's lock, so concurrent retries cannot both write
         prior = [e for e in events if e["refs"].get("idempotency_key") == key and e["kind"] != "transition.refused"]
@@ -275,7 +281,9 @@ def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]],
             if _same_attempt(prior[-1], kind, actor, body):
                 return prior[-1], None
             return (seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
-                         basis="tool_recorded", refs={}, origin=None, repo=None,
+                         basis="tool_recorded",
+                         refs={"attempt": refs["attempt"]} if isinstance(refs.get("attempt"), str) else {},
+                         origin=None, repo=None,
                          body={"attempted_kind": kind if _KIND.fullmatch(str(kind)) else "<kind>",
                                "code": "idempotency_conflict", "detail": "the key names a different event"}),
                     Refused("idempotency_conflict", "this idempotency key already names a different event (another "

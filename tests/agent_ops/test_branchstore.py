@@ -87,7 +87,8 @@ def test_a_rewritten_records_branch_is_refused_by_every_reader(tmp_path, origin)
 
 def test_a_whole_branch_rebuilt_from_main_is_caught_only_by_a_reader_that_saw_it_before(tmp_path, origin):
     """The stated limit: a branch re-created from main with every commit append-only looks valid to a reader that
-    never saw it.  A reader that saw an earlier tip refuses it; so does push-triggered CI (verify.check_push)."""
+    never saw it.  A reader that saw an earlier tip refuses it.  Push CI refuses a push that does not extend the
+    previous tip, but a branch deleted and created again has no previous tip to compare with."""
     seen = store(tmp_path, origin, "seen")
     for i in range(3):
         seen.append(T, kind="observation", actor=A, basis="self_reported", body={"i": i})

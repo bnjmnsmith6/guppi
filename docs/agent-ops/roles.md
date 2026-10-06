@@ -10,7 +10,9 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
   there is no flag to choose one, and an event without a session id is refused.
 - Run commands through the recorder (`agentops run`, `agentops check`) when the result matters, and declare the expected
   outcome before running. An unexpected failure must be acknowledged (`--acknowledges <event id>`) before more work.
-- Never record a secret, household data, or a value you do not need. The recorder refuses them.
+- Never record a secret, household data, or a value you do not need. The recorder refuses what it can recognise
+  (credential-shaped values, the writer's own credential variables, e-mail and private addresses); the rest is the
+  writer's responsibility (procedures.md, "What the scans can and cannot see").
 - Never claim "done". Report what was observed, what was run, what is uncertain.
 - A failed verification goes back to investigation. Nobody starts a second patch straight from a rejection.
 
@@ -57,7 +59,8 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
   complexity grew without need, which assumptions were smuggled in, and whether a simpler falsifying experiment exists.
   May hold a competing hypothesis; its author can never refute the other one.
 - **Output:** `review` with `lens: first_principles`, `candidate`, `blocking` and its findings (an explicit empty list is
-  allowed). A blocking review raises REVIEW, which holds every later gate until the owner disposes of it. Required
+  allowed). A blocking review raises REVIEW, which holds every later gate, for this candidate and any later one, until
+  the owner disposes of it or the reviewer records a later review that names it in `resolves`. Required
   before APPROVED, by an assigned first-principles reviewer, when the owner's criteria ask for it.
 
 ## Observability Auditor
@@ -97,5 +100,5 @@ expunge), a pull-request review (approval), and the merge.
 
 Not a worker role and not assigned: the launcher (or the experiment's harness) that copies each owner decision into the
 log with a reference to its GitHub object (`agentops transcribe`). A transcriber holds no role in the task, authors
-nothing, and is never assigned a role; no worker transcribes the owner. The release guardian then verifies each
+nothing, is never assigned a role, and never uses a worker's id or session; no worker transcribes the owner. The release guardian then verifies each
 transcription on GitHub.

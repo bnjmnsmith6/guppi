@@ -150,7 +150,7 @@ def test_a_token_straddling_the_tail_cut_leaves_no_fragment(tmp_path):
 def test_known_values_are_found_in_encoded_forms():
     import base64
     value = "householdHubSecretValue42"
-    redact.load_known_values({"HUB_SESSION": value})
+    redact.load_known_values({"HUB_TOKEN": value})
     try:
         for form in (value, value.encode().hex(), base64.b64encode(b"ab" + value.encode()).decode()):
             assert redact.find_secrets(f"seen {form}"), form

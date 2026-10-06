@@ -78,7 +78,7 @@ MAX_TEXT = 4096
 CONTROLS = "main_branch_controls"
 # Kinds whose body is free text that no guard reads: only these may be expunged (a leaked secret in a body that drives
 # state, or in a refusal or a verdict, needs the owner to rotate the credential and rewrite history; procedures.md).
-EXPUNGEABLE = ("observation", "question", "review", "gap.report", "history.report", "instrumentation.proposed")                    # the subject of a verified check of main's GitHub rules
+EXPUNGEABLE = ("observation", "question", "gap.report", "history.report", "instrumentation.proposed")                    # the subject of a verified check of main's GitHub rules
 
 
 def criteria_hash(criteria: list[dict[str, Any]]) -> str:
@@ -119,16 +119,31 @@ class Task:
     post_checks: list[dict[str, Any]] = field(default_factory=list)
     reports: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     refusals: list[dict[str, Any]] = field(default_factory=list)
-    verified: dict[str, list[bool]] = field(default_factory=dict)      # subject (event id or CONTROLS) -> every result
+    verified: dict[str, list[dict[str, Any]]] = field(default_factory=dict)   # subject -> every recorded result
+    role_events: list[tuple[str, str, str]] = field(default_factory=list)       # (principal, role, event id)
     require_fp_review: bool = False
     data_class: str | None = None
     OWNER_KINDS = OWNER_KINDS
 
+    def verification(self, subject: str) -> str:
+        """``verified``, ``failed`` or ``unchecked`` (``synthetic`` in a synthetic task).  A result whose only problems
+        are transport errors (the API could not be read) is inconclusive and ignored.  For a GitHub object, a failed
+        check is final: a later success never overrides it (a new decision is a new object), and the failed decision
+        has no effect.  For main's controls, which change over time, the latest conclusive result decides."""
+        if self.synthetic:
+            return "synthetic"
+        results = [r for r in self.verified.get(subject) or [] if not r["inconclusive"]]
+        if not results:
+            return "unchecked"
+        if subject == CONTROLS:
+            return "verified" if results[-1]["ok"] else "failed"
+        return "failed" if any(not r["ok"] for r in results) else "verified"
+
     def is_verified(self, subject: str) -> bool:
-        """A synthetic task has nothing to verify; a real one needs a recorded, successful GitHub check, and no recorded
-        failed one: a later record never overrides a failed check (a new GitHub object is a new subject)."""
-        results = self.verified.get(subject) or []
-        return self.synthetic or (bool(results) and all(results))
+        return self.verification(subject) in ("synthetic", "verified")
+
+    def is_failed(self, subject: str) -> bool:
+        return self.verification(subject) == "failed"
 
     def principal_of(self, event: dict[str, Any]) -> str:
         if event["kind"] in OWNER_KINDS:
@@ -136,7 +151,12 @@ class Task:
         return event["actor"].get("principal") or event["actor"].get("worker_id") or "?"
 
     def holds(self, principal: str, role: str) -> bool:
-        return principal in self.roles.get(role, set())
+        """Whether the owner assigned ``role`` to ``principal`` (in a real task, by a decision whose GitHub check has not
+        failed: a failed decision has no effect)."""
+        return any(p == principal and r == role and not self.is_failed(e) for p, r, e in self.role_events)
+
+    def holders(self) -> set[str]:
+        return {p for p, _, e in self.role_events if not self.is_failed(e)}
 
     @property
     def candidate(self) -> dict[str, Any] | None:
@@ -147,9 +167,10 @@ class Task:
         return [e for e in self.events if e["seq"] > after_seq and pred(e)]
 
     def entered(self, state: str, before: int | None = None) -> int:
-        """seq of the latest transition into ``state`` (before seq ``before``, if given); -1 if never."""
+        """seq of the latest transition into ``state`` (before seq ``before``, if given); -1 if never.  Returning from
+        BLOCKED is not entering a state again: evidence recorded before a block still counts after the unblock."""
         for t in reversed(self.transitions):
-            if t["body"]["to"] == state and (before is None or t["seq"] < before):
+            if t["body"]["to"] == state and t["body"]["from"] != "BLOCKED" and (before is None or t["seq"] < before):
                 return t["seq"]
         return -1
 
@@ -219,8 +240,15 @@ def _transcriber(task: Task, ev: dict[str, Any]) -> None:
     principal = a.get("principal")
     if not a.get("worker_id") or not principal:
         _refuse("actor_incomplete", "actor needs worker_id and principal")
-    if principal in task.authors or any(principal in holders for holders in task.roles.values()):
+    if principal in task.authors or principal in task.holders() or principal in task.workers.values():
         _refuse("author_cannot_transcribe", "a worker of this task cannot transcribe the owner's decisions")
+    if a["worker_id"] in task.workers:
+        _refuse("author_cannot_transcribe", "an assigned worker id never transcribes the owner's decisions")
+    session = (a.get("session") or {}).get("id") if isinstance(a.get("session"), dict) else None
+    if session and any(((e["actor"].get("session") or {}).get("id") if isinstance(e["actor"].get("session"), dict)
+                        else None) == session for e in task.events if e["kind"] not in OWNER_KINDS
+                       and e["kind"] not in ("task.reported", "transition.refused")):
+        _refuse("author_cannot_transcribe", "a session a worker wrote from never transcribes the owner's decisions")
 
 
 def _criterion_tests(c: dict[str, Any]) -> list[str]:
@@ -308,16 +336,22 @@ def _still_accepted(task: Task) -> None:
 
 def _gate(task: Task, pending: dict[str, Any] | None) -> None:
     """What every gate towards acceptance, approval, merge, observation and closure re-checks: no blocking finding
-    (with the transition being attempted counted as further work), and in a real task no owner decision that GitHub
-    has not verified (criteria, roles, dispositions and oracle approvals take effect only once verified)."""
+    (with the transition being attempted counted as further work), and in a real task no owner decision that GitHub has
+    not checked yet.  A decision whose check failed has no effect (a role it assigned is not held, a disposal it made
+    does not count, an approval or merge it records does not pass its gate), except that criteria whose check failed
+    keep blocking until the owner sets criteria again."""
     keys = [f.key for f in audit.blocking(task, pending)]
     if keys:
         _refuse("blocking_findings", ", ".join(keys))
     if not task.synthetic:
-        unverified = [e["seq"] for e in task.events if e["kind"] in OWNER_KINDS and not task.is_verified(e["event_id"])]
+        unverified = [e["seq"] for e in task.events if e["kind"] in OWNER_KINDS
+                      and task.verification(e["event_id"]) == "unchecked"]
+        crit = [e for e in task.events if e["kind"] == "criteria.set"]
+        if crit and task.is_failed(crit[-1]["event_id"]):
+            unverified.append(crit[-1]["seq"])             # the criteria in force were never the owner's
         if unverified:
             _refuse("owner_decision_unverified", f"owner decisions not verified on GitHub: seq "
-                                                 f"{', '.join(map(str, unverified))}")
+                                                 f"{', '.join(map(str, sorted(unverified)))}")
 
 
 # -- the transition guards (evidence conditions; who may write them is checked in _check_transition) -------------------
@@ -333,7 +367,7 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
     cand = task.candidate
     frm = task.state if frm is None else frm
     since = task.entered(frm) if since is None else since
-    if to in RELEASE_STATES and writer is not None and writer in task.authors:
+    if to in RELEASE_STATES and writer is not None and (writer in task.authors or task.holds(writer, "implementer")):
         _refuse("author_cannot_release", f"an author of a patch in this task cannot move it to {to}")
     if to == "TRIAGED":
         if not task.criteria or not any(c["type"] == "defect" for c in task.criteria):
@@ -472,7 +506,8 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
                     all(audit.run_outcome(r, _criterion_tests(c)) == "passed" for c in task.criteria)
                     for r in task.runs if r["body"]["subject"].get("clean")):
                 _refuse("criteria_not_shown_passing", "no_change_needed needs a recorded run where every criterion passes")
-        unverified = [e["seq"] for e in task.events if e["kind"] in EXTERNAL_KINDS and not task.is_verified(e["event_id"])]
+        unverified = [e["seq"] for e in task.events if e["kind"] in EXTERNAL_KINDS
+                      and task.verification(e["event_id"]) == "unchecked"]
         if unverified:
             _refuse("external_unverified", f"owner decisions and CI results not yet verified on GitHub: seq "
                                            f"{', '.join(map(str, unverified))}")
@@ -494,12 +529,14 @@ def _merge_evidence(task: Task, check_ev: dict[str, Any], merge: str) -> bool:
     """A post-change check counts when it cites a successful CI result of the merge commit (verified on GitHub in a
     real task, every attempt successful), or, in a synthetic task, a recorded passing run of it (the CI stand-in)."""
     by_id = {e["event_id"]: e for e in task.events}
+    plan = _latest(task.plans, lambda e: e["seq"] > task.entered("MERGED"))
     for eid in check_ev["body"].get("evidence") or []:
         e = by_id.get(eid)
         if e is None:
             continue
         if task.synthetic and e["kind"] == "run" and e["body"]["subject"]["commit"] == merge \
-                and e["body"]["exit_code"] == 0:
+                and e["body"]["subject"].get("clean") is True and e["body"]["exit_code"] == 0 and plan is not None \
+                and audit.run_outcome(e, [audit.junit_id(t) for t in plan["body"].get("checks") or []]) == "passed":
             return True
         if e["kind"] == "ci.result" and e["body"].get("head_sha") == merge and e["body"].get("conclusion") == "success" \
                 and all(a.get("conclusion") == "success" for a in e["body"].get("attempts") or []) \
@@ -529,7 +566,8 @@ def _check_transition(task: Task, ev: dict[str, Any], writer: str) -> None:
             _refuse("owner_unblock_required", "only the owner unblocks a task")
         # the evidence for the restored state must still hold, judged as when the task first entered it
         blocked = task.entered("BLOCKED")
-        prior = _latest(task.transitions, lambda t: t["body"]["to"] == to and t["seq"] < blocked)
+        prior = _latest(task.transitions, lambda t: t["body"]["to"] == to and t["body"]["from"] != "BLOCKED"
+                        and t["seq"] < blocked)
         frm = prior["body"]["from"] if prior else None
         since = task.entered(frm, before=prior["seq"]) if prior else -1
         condition(task, to, None, body, frm=frm or "BLOCKED", since=since)
@@ -548,6 +586,10 @@ def _check_claims(task: Task, body: dict[str, Any]) -> None:
     cand = body.get("candidate")
     if not isinstance(cand, dict) or not all(isinstance(cand.get(k), str) for k in ("head_commit", "code_tree")):
         _refuse("bad_candidate", "the candidate names its head commit and code tree")
+    for field_name in ("files", "test_awareness"):
+        items = body.get(field_name, [])
+        if not isinstance(items, list) or not all(isinstance(x, dict) and isinstance(x.get("path"), str) for x in items):
+            _refuse("bad_candidate", f"{field_name} lists objects, each with its path")
     claims = body.get("claims", [])
     if not isinstance(claims, list) or not all(isinstance(c, dict) for c in claims):
         _refuse("bad_claim", "claims is a list of objects")
@@ -624,9 +666,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
             if body["role"] in INDEPENDENT_ROLES and (task.holds(body["principal"], "implementer")
                                                       or body["principal"] in task.authors):
                 _refuse("independence", f"an implementer cannot also be {body['role']}")
-            if body["role"] == "implementer" and any(task.holds(body["principal"], r) for r in ("verifier",
-                                                                                                "release_guardian")):
-                _refuse("independence", "a verifier or release guardian cannot also implement")
+            if body["role"] == "implementer" and any(task.holds(body["principal"], r) for r in INDEPENDENT_ROLES):
+                _refuse("independence", "a worker holding an independent role cannot also implement")
         elif kind == "approval":
             _require(body, "decision", "candidate")
         elif kind == "merge":
@@ -648,6 +689,10 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         return
     if kind == "ci.result":
         _require(body, "run_id", "head_sha", "conclusion")
+        attempts = body.get("attempts", [])
+        if not isinstance(attempts, list) or not all(isinstance(a, dict) and isinstance(a.get("conclusion"), str)
+                                                     for a in attempts):
+            _refuse("missing_field", "attempts lists objects, each with its conclusion")
         if _writer(task, ev) in task.authors:
             _refuse("author_cannot_transcribe", "an author cannot record the CI results that judge its change")
         return
@@ -739,6 +784,12 @@ def check(task: Task, ev: dict[str, Any]) -> None:
             _refuse("stale_candidate", "the release check names a candidate that is not the current one")
     elif kind == "review":
         _require(body, "lens")
+        rc = body.get("candidate")
+        if rc is not None and not (isinstance(rc, dict) and all(isinstance(rc.get(k), str)
+                                                                  for k in ("head_commit", "code_tree"))):
+            _refuse("bad_candidate", "a review's candidate names a head commit and a code tree")
+        if not isinstance(body.get("resolves", []), list):
+            _refuse("missing_field", "resolves lists the event ids of earlier reviews this one resolves")
     elif kind == "finding.disposed":
         _require(body, "key", "disposition", "reason")
         detector = body["key"].split(":", 1)[0]
@@ -750,9 +801,10 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         _require(body, "subject", "verified_at")
         if not isinstance(body.get("verified"), bool):
             _refuse("missing_field", "verified is true or false")
-        if writer in task.authors or not task.holds(writer, "release_guardian"):
+        if writer in task.authors or not task.holds(writer, "release_guardian") \
+                or (not task.synthetic and writer != policy.GITHUB_VERIFIER):
             _refuse("author_cannot_verify", "GitHub verifications are recorded by a release guardian that authored no "
-                                            "patch")
+                                            "patch (in a real task, the verifier principal named in policy.py)")
         if body["subject"] != CONTROLS and body["subject"] not in {e["event_id"] for e in task.events
                                                                      if e["kind"] in EXTERNAL_KINDS}:
             _refuse("unknown_subject", "the subject is an owner decision or CI result of this task, or main's controls")
@@ -792,6 +844,7 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
     elif kind == "role.assigned":
         task.workers[body["worker_id"]] = body["principal"]
         task.roles.setdefault(body["role"], set()).add(body["principal"])
+        task.role_events.append((body["principal"], body["role"], ev["event_id"]))
         if body.get("work_order"):
             task.work_orders[body["principal"]] = body["work_order"]
     elif kind == "task.transition":
@@ -810,6 +863,7 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
             "competes_with": list(body.get("competes_with") or [])}
     elif kind == "hypothesis.status":
         task.hypotheses[body["hypothesis_id"]]["status"] = body["status"]
+        task.hypotheses[body["hypothesis_id"]]["status_event"] = ev["event_id"]
     elif kind == "run":
         task.runs.append(ev)
     elif kind == "patch.submitted":
@@ -845,7 +899,11 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
     elif kind == "ci.result":
         task.ci_results.append(ev)
     elif kind == "external.verified":
-        task.verified.setdefault(body["subject"], []).append(body["verified"])
+        problems = body.get("problems") or []
+        task.verified.setdefault(body["subject"], []).append({
+            "ok": body["verified"] is True,
+            "inconclusive": body["verified"] is not True and bool(problems)
+            and all(isinstance(x, str) and x.startswith("could not read") for x in problems)})
     elif kind == "post_change.check":
         task.post_checks.append(ev)
     elif kind in ("gap.report", "history.report", "instrumentation.proposed"):
@@ -858,6 +916,14 @@ def replay(task_id: str, events: list[dict[str, Any]], *, strict: bool = True) -
     task = Task(task_id)
     approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
                 and e["body"].get("decision") == "expunge"}
+    if events and events[0]["kind"] == "task.reported" and events[0]["body"].get("synthetic") is not True:
+        # a real task: only an expunge whose decision was verified on GitHub (by the verifier) may blank a body
+        good = {e["body"].get("subject") for e in events if e["kind"] == "external.verified"
+                and e["body"].get("verified") is True and e["actor"].get("principal") == policy.GITHUB_VERIFIER}
+        bad = {e["body"].get("subject") for e in events if e["kind"] == "external.verified"
+               and e["body"].get("verified") is not True}
+        approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
+                    and e["body"].get("decision") == "expunge" and e["event_id"] in good - bad}
     for ev in events:
         if ev["body"] == records.EXPUNGED:          # its content is gone; its place in the log and its actor are not
             if ev["event_id"] not in approved or ev["kind"] not in EXPUNGEABLE:

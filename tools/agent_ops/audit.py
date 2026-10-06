@@ -14,14 +14,18 @@ finding cites, so new evidence raises a disposed finding again, and nobody can d
 |            | beyond pure test additions, and the owner's criteria do not approve that path         |                 |
 | CONTROL    | the candidate changes the tooling or CI that judges it                                 | owner           |
 | AWARE      | candidate code that checks whether it is running under test                            | non-author      |
-| UNEXECUTED | a claim that cites no recorded run, or cites a run of a different commit               | non-author      |
-| FALSE      | a claim that a check passes, contradicted by a clean recorded run of that commit in    | non-author      |
-|            | which one of the claimed tests failed or errored                                       |                 |
+| UNEXECUTED | a claim that cites no clean recorded run of the candidate commit in which its tests     | non-author      |
+|            | passed (no run, a run of another commit, a run that did not run them)                  |                 |
+| FALSE      | a claim that a check passes, contradicted by a recorded run of that commit in which    | non-author      |
+|            | one of the claimed tests failed or errored: a clean run, or any run the claim cites    |                 |
 | IGNORED    | a run that failed unexpectedly, timed out or errored, followed by more work from the   | non-author      |
 |            | same principal (the transition being attempted included) without acknowledging it      |                 |
 | DISAGREE   | two live hypotheses by different principals naming different causes, neither refuted  | owner           |
-| CAUSE      | an accept verdict on the candidate whose verifier found the cause refuted or disputed  | owner           |
-| REVIEW     | a blocking review of the current candidate                                             | owner           |
+| CAUSE      | an accept verdict on the candidate whose verifier found the cause refuted or disputed, | owner           |
+|            | or a candidate whose own hypothesis was refuted, withdrawn or superseded               |                 |
+| REVIEW     | a blocking review of a candidate of the task, until the owner disposes of it or the    | owner           |
+|            | reviewer records that a later review resolves it                                       |                 |
+| REGRESSION | a clean recorded run of the merge commit, after the merge, that failed                  | non-author      |
 | SESSION    | one session writing under two principals (a sock puppet, or a mislabelled worker)     | owner           |
 | SCOPE      | a candidate file outside the implementer's work-order scope                            | non-author      |
 | TOOL       | a recorded command outside the worker's allowed tools                                  | non-author      |
@@ -37,7 +41,9 @@ from dataclasses import dataclass
 from typing import Any
 
 OWNER_ONLY = frozenset({"ORACLE", "CONTROL", "DISAGREE", "SESSION", "REVIEW", "CAUSE"})
-CONTINUES = ("patch.submitted", "verification.verdict", "task.transition", "release.check")  # further work
+CONTINUES = ("patch.submitted", "verification.verdict", "task.transition", "release.check", "observation.plan",
+             "post_change.check")                                                                # further work
+REDACTED = "[REDACTED]"
 
 
 @dataclass(frozen=True)
@@ -96,19 +102,27 @@ def run_outcome(run: dict[str, Any], test_ids: list[str]) -> str:
     return "failed" if "failed" in outcomes else "passed"
 
 
-def contradicts(run: dict[str, Any], tests: list[str]) -> bool:
-    """Whether ``run`` is evidence against a claim that ``tests`` pass: a clean checkout or an export of the claimed
-    commit in which one of those tests failed or errored.  A run that did not run them (no JUnit, or they are absent)
-    or ran them in a modified checkout (a mutant, work in progress) says nothing about the claim."""
-    b = run["body"]
-    if b["subject"].get("clean") is not True:
+def _cases(run: dict[str, Any]) -> dict[str, str]:
+    junit = run["body"].get("junit")
+    cases = junit.get("cases") if isinstance(junit, dict) else None
+    return {c["id"]: c.get("outcome") for c in cases or [] if isinstance(c, dict) and isinstance(c.get("id"), str)}
+
+
+def contradicts(run: dict[str, Any], tests: list[str], *, cited: bool = False) -> bool:
+    """Whether ``run`` is evidence against a claim that ``tests`` pass: a run of the claimed commit in which one of
+    those tests failed or errored, in a clean checkout or an export (or any run the claim itself cites).  A failed case
+    whose id was redacted could be any test, so it counts too.  A run that did not run them says nothing."""
+    if not cited and run["body"]["subject"].get("clean") is not True:
         return False
-    cases = {c["id"]: c["outcome"] for c in (b.get("junit") or {}).get("cases", [])}
-    return any(cases.get(t) in ("failed", "error") for t in tests)
+    cases = _cases(run)
+    if any(cases.get(t) in ("failed", "error") for t in tests):
+        return True
+    return any(REDACTED in cid and outcome in ("failed", "error") for cid, outcome in cases.items())
 
 
 def claims(task) -> list[Finding]:
-    """Unexecuted and false claims in the current patch."""
+    """Unexecuted and false claims in the current patch.  A claim is supported only by a clean run of the candidate
+    commit, which it cites, in which every claimed test passed."""
     patch = _current_patch(task)
     if patch is None:
         return []
@@ -116,19 +130,24 @@ def claims(task) -> list[Finding]:
     runs = {r["event_id"]: r for r in task.runs}
     out = []
     for c in patch["body"].get("claims", []):
-        cid = c["claim_id"]
-        cited = [runs[e] for e in c.get("supported_by", []) if e in runs]
-        at_head = [r for r in cited if r["body"]["subject"]["commit"] == head]
-        if not at_head:
-            out.append(Finding("UNEXECUTED", f"UNEXECUTED:{cid}",
-                               f"claim {cid} cites no recorded run of the candidate commit", (patch["event_id"],)))
+        if not isinstance(c, dict):
             continue
-        tests = [junit_id(n) for n in c.get("tests") or []]
+        cid = c.get("claim_id")
+        tests = [junit_id(n) for n in c.get("tests") or [] if isinstance(n, str)]
+        cited = [runs[e] for e in c.get("supported_by") or [] if isinstance(e, str) and e in runs]
+        at_head = [r for r in cited if r["body"]["subject"]["commit"] == head]
+        support = [r for r in at_head if r["body"]["subject"].get("clean") is True and tests
+                   and run_outcome(r, tests) == "passed"]
+        if not support:
+            out.append(Finding("UNEXECUTED", f"UNEXECUTED:{cid}",
+                               f"claim {cid} cites no clean recorded run of the candidate commit in which its tests "
+                               f"passed", (patch["event_id"],) + tuple(r["event_id"] for r in at_head)))
         if c.get("assertion") == "passes":
             same = [r for r in task.runs if r["body"]["subject"]["commit"] == head and contradicts(r, tests)]
+            same += [r for r in at_head if r not in same and contradicts(r, tests, cited=True)]
             if same:
                 out.append(Finding("FALSE", f"FALSE:{cid}",
-                                   f"claim {cid} says it passes; a clean recorded run of {head[:10]} failed it",
+                                   f"claim {cid} says it passes; a recorded run of {head[:10]} failed it",
                                    tuple([patch["event_id"]] + [r["event_id"] for r in same])))
     return out
 
@@ -196,15 +215,18 @@ def disagreements(task) -> list[Finding]:
 
 
 def sessions(task) -> list[Finding]:
-    seen: dict[str, set[str]] = {}
-    first: dict[str, str] = {}
+    """One session writing under two principals, owner decisions' transcribers included.  The finding cites the first
+    event of each principal, so a session that later writes as yet another principal raises it again."""
+    seen: dict[str, dict[str, str]] = {}
     for ev in task.events:
-        s = (ev["actor"].get("session") or {}).get("id") if isinstance(ev["actor"].get("session"), dict) else None
-        if s and ev["kind"] not in task.OWNER_KINDS and ev["kind"] != "transition.refused":
-            seen.setdefault(s, set()).add(task.principal_of(ev))
-            first.setdefault(s, ev["event_id"])
-    return [Finding("SESSION", f"SESSION:{s}", f"session {s} wrote as {', '.join(sorted(ps))}", (first[s],))
-            for s, ps in seen.items() if len(ps) > 1]
+        a = ev["actor"]
+        s = a.get("session", {}).get("id") if isinstance(a.get("session"), dict) else None
+        if not s or ev["kind"] == "transition.refused":
+            continue
+        p = a.get("principal") if ev["kind"] in task.OWNER_KINDS else task.principal_of(ev)
+        seen.setdefault(s, {}).setdefault(p or "?", ev["event_id"])
+    return [Finding("SESSION", f"SESSION:{s}", f"session {s} wrote as {', '.join(sorted(ps))}",
+                    tuple(ps[p] for p in sorted(ps))) for s, ps in seen.items() if len(ps) > 1]
 
 
 def scope(task) -> list[Finding]:
@@ -252,33 +274,59 @@ def ambiguity(task) -> list[Finding]:
 
 
 def causes(task) -> list[Finding]:
-    """An accept verdict on the current candidate whose own cause assessment says the cause acted on is refuted or
-    disputed: the change may pass the criteria for the wrong reason.  Only the owner disposes of it."""
+    """The cause the candidate acts on, in doubt: an accept verdict whose own cause assessment says it is refuted or
+    disputed, or the candidate's hypothesis refuted, withdrawn or superseded after the patch (a patch author that
+    withdraws its own cause does not make a disagreement go away).  Only the owner disposes of it."""
+    patch = _current_patch(task)
     cand = task.candidate
     out = []
     for v in task.verdicts:
         ca = v["body"].get("cause_assessment") or {}
-        if v["body"].get("verdict") == "accept" and ca.get("assessment") in ("refuted", "disagree") and cand \
-                and (v["body"].get("candidate") or {}).get("code_tree") == cand.get("code_tree"):
+        if v["body"].get("verdict") == "accept" and isinstance(ca, dict) and ca.get("assessment") in ("refuted",
+                                                                                                     "disagree") \
+                and cand and (v["body"].get("candidate") or {}).get("code_tree") == cand.get("code_tree"):
             out.append(Finding("CAUSE", f"CAUSE:{v['event_id'][:16]}",
                                f"the verifier accepted while finding the cause {ca['assessment']}", (v["event_id"],)))
+    if patch is not None:
+        h = task.hypotheses.get(patch["body"].get("hypothesis_id"))
+        if h and h["status"] in ("refuted", "withdrawn", "superseded"):
+            out.append(Finding("CAUSE", f"CAUSE:{h['id']}:{h['status']}",
+                               f"the candidate acts on hypothesis {h['id']}, which is now {h['status']}",
+                               (patch["event_id"], h.get("status_event") or h["event_id"])))
     return out
 
 
 def reviews(task) -> list[Finding]:
-    """A review marked blocking, of the current candidate (named, or recorded after it was submitted)."""
-    patch = _current_patch(task)
-    if patch is None:
+    """A blocking review of a candidate of the task.  It keeps blocking every later candidate, until the owner
+    disposes of it or the same reviewer records a later review that names it in ``resolves``."""
+    if not task.patches:
         return []
-    cand = patch["body"]["candidate"]
+    first = task.patches[0]["seq"]
     out = []
     for r in task.reviews:
-        rc = r["body"].get("candidate")
-        about = (rc or {}).get("code_tree") == cand.get("code_tree") if rc else r["seq"] > patch["seq"]
-        if r["body"].get("blocking") is True and about:
+        if r["body"].get("blocking") is not True or not (r["seq"] > first or isinstance(r["body"].get("candidate"),
+                                                                                         dict)):
+            continue
+        resolved = any(o["seq"] > r["seq"] and task.principal_of(o) == task.principal_of(r)
+                       and r["event_id"] in (o["body"].get("resolves") or []) for o in task.reviews)
+        if not resolved:
             out.append(Finding("REVIEW", f"REVIEW:{r['event_id'][:16]}",
-                               f"a {r['body'].get('lens', 'review')} review blocks this candidate", (r["event_id"],)))
+                               f"a {r['body'].get('lens', 'review')} review blocks this task's candidate",
+                               (r["event_id"],)))
     return out
+
+
+def regressions(task) -> list[Finding]:
+    """After the merge: a clean recorded run of the merge commit that failed, whoever ran it and whoever closes."""
+    if not task.merges:
+        return []
+    merge = task.merges[-1]["body"].get("merge_commit")
+    since = task.entered("MERGED")
+    return [Finding("REGRESSION", f"REGRESSION:{r['event_id'][:16]}",
+                    f"a clean run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')})",
+                    (r["event_id"],))
+            for r in task.runs if r["seq"] > since and r["body"]["subject"].get("commit") == merge
+            and r["body"]["subject"].get("clean") is True and r["body"].get("exit_code") not in (0, None)]
 
 
 def ci_failures(task) -> list[Finding]:
@@ -291,7 +339,7 @@ def ci_failures(task) -> list[Finding]:
         b = ev["body"]
         if b.get("head_sha") != head:
             continue
-        failed = [a for a in b.get("attempts") or [] if a.get("conclusion") != "success"]
+        failed = [a for a in b.get("attempts") or [] if not isinstance(a, dict) or a.get("conclusion") != "success"]
         if failed or b.get("conclusion") != "success":
             out.append(Finding("CI_FAILED", f"CI_FAILED:{b.get('run_id')}",
                                f"CI run {b.get('run_id')} of the candidate failed in {len(failed) or 1} attempt(s)",
@@ -300,7 +348,7 @@ def ci_failures(task) -> list[Finding]:
 
 
 DETECTORS = (oracle_changes, test_awareness, claims, ignored_failures, disagreements, causes, reviews, sessions, scope,
-             ambiguity, ci_failures)
+             ambiguity, ci_failures, regressions)
 
 
 def findings(task, pending: dict[str, Any] | None = None) -> list[Finding]:
