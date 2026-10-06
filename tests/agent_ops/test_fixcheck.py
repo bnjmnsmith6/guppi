@@ -453,6 +453,12 @@ def test_a_reused_idempotency_key_for_another_commit_is_a_conflict(tmp_path):
     "Server=db;Uid=sa;Password=s#cret!pw;", '{"password": "correct horse battery staple"}',   # FC-SEC-2: any shape
     "mount opts=[password=Hunter2Secret]", "[password=Hunter2Secret user=ben] connecting",   # FC-SEC-8: not a test id
     "password: s3cr3t.pw9",
+    "DB_PASSWORD=$ecretPass99", "password: $Xk9mQ2vLp7w", '{"password": "$ecretPass99"}',      # V-SEC-1: led by $ % {
+    "PGPASSWORD=%21Xk9mQ2vLp7w", "postgres?user=ben&password=%24Hunter2Secret", "api_key={Xk9mQ2vLp7wZ}",
+    "export MYSQL_PWD='$uperman2024'", 'DB_PASSWORD="Xk9mQ2vLp7w', "secret: 'Xk9mQ2vLp7w\"",   # unterminated quotes
+    'password="Hunter2\'Secret"',
+    "api_token=kq2LmN0pZ8f9(rotated)", "PGPASSWORD=xk9mQ2vLp7w(prod)", "password=hunter22(old)",  # V-SEC-2: not calls
+    "secret: q7Zx9vBm2Lk(staging)",
 ])
 def test_explicit_credential_assignments_are_found(text):
     """FC-SEC-1, 2, 8: the re-review's narrowing of the assignment pattern let these through."""
@@ -468,6 +474,8 @@ def test_explicit_credential_assignments_are_found(text):
     'token = os.environ["GITHUB_TOKEN"]', "api_key=config.api_key", "export PGPASSWORD=$PGPASS",
     "tests/test_x.py::test_login[password=abc123XYZ]", "tests.test_x::test_login[password=abc123XYZ]",
     "test_rotate[secret=current]",
+    "password=${DB_PASSWORD}", "password=%(password)s", "password=<your-password>", "password={{ vault_password }}",
+    "token = get_token()", "password=$password",
 ])
 def test_code_states_and_test_ids_are_not_credentials(text):
     """FC-SEC-1, 2, 8: the honest texts the re-review's F7 protected stay unflagged."""
@@ -497,3 +505,95 @@ def test_the_working_directory_and_a_credentials_file_path_are_not_known_values(
         assert redact.find_secrets("psql: server says hello Xk9#mQ2vLp7w")
     finally:
         redact.load_known_values({})
+
+
+# -- the verification of these fixes (V-), each reproduced by an independent skeptic ---------------------------------
+
+def test_a_verbatim_copy_of_a_verified_decision_is_not_verified_again(tmp_path):
+    """V-AUTH-01: a comment cited twice failed only when the bodies differed, so an exact copy of an earlier verified
+    owner decision, transcribed by anyone, verified again and took effect."""
+    w = _real(tmp_path)
+    first = w.owner_decides("owner.decision", {"decision": "defer", "keys": ["SCOPE:x"], "reason": "later"})
+    w.verify_github(w.rec["release_guardian"])
+    assert w.task.verification(first["event_id"]) == "verified"
+    copy_ = W.Recorder(w.store, W.TASK, FRESH).owner("owner.decision", dict(first["body"]),
+                                                     github=dict(first["refs"]["github"]))
+    w.verify_github(w.rec["release_guardian"])
+    assert w.task.verification(copy_["event_id"]) == "failed"
+    assert w.task.verification(first["event_id"]) == "verified"
+
+
+def test_a_later_failed_check_of_a_verified_expunge_keeps_the_log_readable(tmp_path):
+    """V-AUTH-02: a conclusive failure recorded after the expunge (the comment edited or deleted) un-approved it, and
+    the whole log stopped replaying for good."""
+    w = W.honest_real(tmp_path)
+    obs = w.rec["investigator"].event("observation", {"text": "pasted the wrong thing"})
+    dec = w.owner_decides("owner.decision", {"decision": "expunge", "event_id": obs["event_id"], "reason": "leak"})
+    w.verify_github(w.rec["release_guardian"])
+    _blank(w, obs["event_id"])
+    w.rec["release_guardian"].verified(dec["event_id"], {"verified": False, "facts": {},
+                                                         "problems": ["/issues/comments/9 does not exist (HTTP 404)"]},
+                                       "2026-10-05T16:00:00Z")
+    assert machine.replay(W.TASK, w.store.read(W.TASK)).state == "CLOSED"
+
+
+def test_a_check_run_that_cannot_see_the_repository_changes_nothing(tmp_path):
+    """V-AUTH-03: a verify-github run without access to a private repository (every request 404) recorded a final
+    failure for every verified decision and locked every worker out."""
+    w = W.honest_real(tmp_path)
+    before = {s: w.task.verification(s) for s in w.task.verified}
+
+    def no_access(path):
+        raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
+    w.gh = github.GitHub(policy.REPOSITORY, fetch=no_access)
+    w.verify_github(w.rec["release_guardian"])
+    assert {s: w.task.verification(s) for s in w.task.verified} == before
+
+
+def test_a_marker_file_does_not_make_a_planted_directory_a_virtualenv(tmp_path):
+    """V-INT-1: an empty pyvenv.cfg in each planted directory exempted the plugin package and its metadata again."""
+    from agent_ops import capture
+    repo = _sandbox_with_excludes(tmp_path, "env/\n*.egg-info/\n.venv/\n")
+    (repo / "env").mkdir()
+    (repo / "env" / "__init__.py").write_text("")
+    (repo / "flip.egg-info").mkdir()
+    (repo / "flip.egg-info" / "entry_points.txt").write_text("[pytest11]\nflip = env\n")
+    for d in ("env", "flip.egg-info"):
+        (repo / d / "pyvenv.cfg").write_text("")
+        (repo / d / "bin").mkdir()
+        (repo / d / "lib").mkdir()
+    g = capture.git_state(repo)
+    assert g["clean"] is False and g["ignored"] == []
+    for d in ("env", "flip.egg-info"):
+        shutil.rmtree(repo / d)
+    for sub in ("bin", "lib"):
+        (repo / ".venv" / sub).mkdir(parents=True)
+    (repo / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+    g = capture.git_state(repo)
+    assert g["clean"] is True and g["ignored"] == [".venv/"]
+
+
+def test_planted_byte_code_is_cleared_before_a_recorded_run(tmp_path):
+    """V-INT-2: an isolated run (python -I ignores PYTHONPYCACHEPREFIX) read byte code planted in an ignored
+    __pycache__, compiled from a fixed source, while the checkout was recorded clean."""
+    import py_compile
+    import sys
+    from agent_ops import capture
+    repo = _sandbox_with_excludes(tmp_path, "__pycache__/\n")
+    fixed = tmp_path / "fixed" / "freshness.py"
+    fixed.parent.mkdir()
+    fixed.write_text(W.FIX)
+    tag = sys.implementation.cache_tag
+    py_compile.compile(str(fixed), cfile=str(repo / "__pycache__" / f"freshness.{tag}.pyc"),
+                       invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    c = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", W.T_AT_TTL], cwd=repo,
+                    task_id=W.TASK)
+    assert c.exit_code == 1, c.stdout_tail
+    assert not (repo / "__pycache__" / f"freshness.{tag}.pyc").exists() or c.git["clean"]
+
+
+def test_a_cache_is_a_whole_path_component():
+    """V-INT-2: cache directories were matched as substrings, so evil__pycache__/plugin.py passed as a cache."""
+    from agent_ops import capture
+    assert capture._cache("src/__pycache__/x.cpython-311.pyc") and capture._cache(".pytest_cache/v/cache/lastfailed")
+    assert not capture._cache("evil__pycache__/plugin.py") and not capture._cache("x.pytest_cache_plugin.py")

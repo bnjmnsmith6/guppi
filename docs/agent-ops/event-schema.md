@@ -79,8 +79,9 @@ history.report: historian; self_reported
 - **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
   `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
   acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray`
-  (untracked files and every ignored file other than byte-code caches, the files of an ignored directory one by one; at
-  most 100 paths, with `stray_count`), `ignored` (ignored virtualenvs, one entry each, with `ignored_count`),
+  (untracked files and every ignored file other than byte-code and pytest caches, which are cleared before the run, the
+  files of an ignored directory one by one; at most 100 paths, with `stray_count`), `ignored` (ignored real
+  virtualenvs, one entry each, with `ignored_count`),
   `modified`, `clean`};
   `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
   `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;

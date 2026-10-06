@@ -41,8 +41,12 @@ _NOT_A_VALUE = {"required", "optional", "enabled", "disabled", "expired", "inval
 # a complete pytest node id, JUnit case id or parametrized test name, whose parameters may read like assignments
 _TEST_ID = re.compile(r"(?:[\w./-]+(?:\.py)?::[\w.:]+|test\w*)(?:\[[^\]\s]*\])?")
 # a value that is code, not a credential: a call such as _source_tokens() or getpass.getpass() (a lower-case identifier
-# with one argument list), or a dotted reference such as os.environ[ or self.token that is not itself credential-shaped
-_CALL = re.compile(r"[a-z_][A-Za-z0-9_.]*\([^()]*\)")
+# that is not itself credential-shaped, with one argument list), or a dotted reference such as os.environ[ or self.token
+# that is not credential-shaped either
+_CALL = re.compile(r"(?P<name>[a-z_][A-Za-z0-9_.]*)\([^()]*\)")
+# a placeholder that stands in for a value, matched in full: $VAR, ${VAR}, %(name)s, <value>, {{ template }}, when the
+# name in it is not itself credential-shaped ($PGPASS is a reference; $ecretPass99 is a password)
+_PLACEHOLDER = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|%\([A-Za-z_]\w*\)[sd]|<[A-Za-z_][\w .-]*>|\{\{[^{}]+\}\}")
 _REFERENCE = re.compile(r"[a-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+[(\[]?")
 
 
@@ -98,7 +102,7 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()"
     ("assignment", _Filtered(re.compile(r"(?i)(?P<key>\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*)['\"]?\s*"
                                         r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)"
-                                        r"(?:(?P<q>['\"])(?P<quoted>[^'\"\n]{6,}?)(?P=q)|(?P<value>[^\s'\",;\]]{6,}))"),
+                                        r"(?:(?P<q>['\"])(?P<quoted>[^'\"\n]{6,}?)(?P=q)|['\"]?(?P<value>[^\s'\",;\]]{6,}))"),
                              lambda m: _assignment(m))),
 )
 
@@ -107,14 +111,18 @@ def _assignment(m: re.Match[str]) -> bool:
     (``password``, ``MYSQL_PWD``, ``api_key``), any value of six characters or more does, unless it names a state
     (``required``, ``expired``) or stands in for one (``$VAR``, ``<value>``); when the word is inside a longer name
     (``token_count``, ``password_reset``), only a credential-shaped value does.  Never a call (``_source_tokens()``) or
-    a parameter inside a complete test id."""
+    a dotted reference that is not credential-shaped, a placeholder matched in full, or a parameter inside a complete
+    test id.  An opening quote with no matching closing quote falls back to the bare value after it."""
     value = m.group("quoted") or m.group("value") or ""
     start = max(m.string.rfind(c, 0, m.start()) for c in " \t\n\r") + 1
     token = re.match(r"\S*", m.string[start:]).group(0)
-    if _TEST_ID.fullmatch(token) or _CALL.fullmatch(value) or (_REFERENCE.fullmatch(value) and not _credential_like(value)):
+    call = _CALL.fullmatch(value)
+    if _TEST_ID.fullmatch(token) or (call and not _credential_like(call.group("name"))) \
+            or (_REFERENCE.fullmatch(value) and not _credential_like(value)):
         return False
     if re.search(_CRED_WORDS + r"$", m.group("key"), re.I):
-        return value.lower() not in _NOT_A_VALUE and value[0] not in "$%<{"
+        placeholder = _PLACEHOLDER.fullmatch(value) and not _credential_like(re.sub(r"[^A-Za-z0-9]", "", value))
+        return value.lower() not in _NOT_A_VALUE and not placeholder
     return _credential_like(value)
 
 

@@ -12,6 +12,7 @@ OWNER, AGENT = "the-owner", "agent-bot"
 HEAD, MAIN_PARENT, MERGE = "a" * 40, "b" * 40, "c" * 40
 
 BASE = {
+    "/repos/o/r": {"full_name": "o/r", "private": True},
     "/repos/o/r/pulls/7": {"user": {"login": AGENT}, "merged": True, "merge_commit_sha": MERGE,
                            "merged_by": {"login": OWNER}, "base": {"ref": "main"}, "head": {"sha": HEAD}},
     "/repos/o/r/pulls/7/reviews/11": {"user": {"login": OWNER}, "state": "APPROVED", "commit_id": HEAD},
@@ -82,9 +83,20 @@ def test_approval_problems_are_reported(patch, needle):
 def test_a_missing_object_is_conclusive_and_a_transport_error_is_not(error, inconclusive):
     """FC-AUTH-03: a decision citing an object that does not exist fails; GitHub being unreachable decides nothing."""
     def fetch(path):
+        if path == "/repos/o/r":
+            return {"full_name": "o/r"}
         raise error
     r = approval(github.GitHub("o/r", fetch=fetch))
     assert not r["verified"] and machine.verification_result(r)["inconclusive"] is inconclusive, r
+
+
+def test_a_404_from_a_repository_the_client_cannot_see_decides_nothing():
+    """V-AUTH-03: GitHub answers 404 to a request that may not see a private repository; one such run made every
+    verified decision fail for good.  A 404 is conclusive only when the repository itself can be read."""
+    def fetch(path):
+        raise urllib.error.HTTPError(path, 404, "Not Found", {}, None)
+    r = github.verify_comment(github.GitHub("o/r", fetch=fetch), comment_id=5, task_id="T-20261005-000000")
+    assert not r["verified"] and machine.verification_result(r)["inconclusive"], r
 
 
 @pytest.mark.parametrize("patch,needle", [

@@ -87,9 +87,11 @@ failure blocks its own transition), and, in a real task, while any owner decisio
   close, reopen, rollback, unblock, decline, disposal, oracle approval or work order counts only once verified. A
   failed check of a GitHub object is final and the decision never has effect; it no longer blocks the gates (criteria
   whose check failed keep blocking until the owner sets criteria again). An appointment not yet checked, or whose check
-  failed, still counts for the independence and author exclusions. A check that only reports a transport error is
-  inconclusive; a cited object that does not exist fails it. Main's controls, which change over time, are judged on
-  their latest conclusive check.
+  failed, still counts for the independence and author exclusions. One owner action on GitHub (a comment, a review,
+  a merge) verifies one decision event; a later event citing it, even an exact copy, fails. A check that only reports a
+  transport error is inconclusive; a cited object that does not exist fails it, when the repository itself can be read
+  (GitHub answers 404 to a client that may not see a private repository). Main's controls, which change over time, are
+  judged on their latest conclusive check.
 - A finding stops blocking only while a valid disposal names it: by a non-author that still holds a role and does not
   hold the implementer role, or the owner's verified `dispose`, recorded after every event the finding cites. Findings of the kinds ORACLE,
   CONTROL, DISAGREE, CAUSE, SESSION and REVIEW are disposed of by the owner only. A blocking review also stops blocking

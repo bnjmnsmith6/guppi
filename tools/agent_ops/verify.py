@@ -140,7 +140,7 @@ def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:
     if task.synthetic:
         return []
     out = []
-    cited: dict[tuple[str, Any], str] = {}
+    cited: dict[tuple[Any, ...], int] = {}             # one owner action on GitHub verifies one decision event
     for ev in task.events:
         if ev["kind"] not in machine.EXTERNAL_KINDS:
             continue
@@ -156,8 +156,12 @@ def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:
             r = github.verify_ci_run(gh, run_id=body.get("run_id", 0), head_sha=body.get("head_sha", ""))
         else:
             r = github.verify_comment(gh, comment_id=ref.get("id", 0), task_id=task.task_id, kind=kind, body=body)
-            if (kind, ref.get("id")) in cited and cited[(kind, ref.get("id"))] != ev["body_sha256"]:
-                r = {**r, "verified": False, "problems": r["problems"] + ["one comment cited by two different decisions"]}
-            cited.setdefault((kind, ref.get("id")), ev["body_sha256"])
+        key = (kind, ref.get("type"), ref.get("pr"), ref.get("id"))
+        if kind in machine.OWNER_KINDS:
+            if key in cited:                  # a copy of an earlier decision, even a verbatim one, is not a new one
+                r = {**r, "verified": False, "problems": r["problems"] + [
+                    f"this GitHub object already verified the decision at seq {cited[key]}: one owner action verifies "
+                    f"one decision"]}
+            cited.setdefault(key, ev["seq"])
         out.append({"event_id": ev["event_id"], "seq": ev["seq"], "kind": kind, **r})
     return out

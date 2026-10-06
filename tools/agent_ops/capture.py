@@ -127,21 +127,53 @@ def _git(args: list[str], cwd: Path, strip: bool = True) -> str | None:
     return r.stdout.strip() if strip else r.stdout
 
 
-_CACHE_PARTS = ("__pycache__/", ".pytest_cache/")   # inert: runs read byte code only from their own prefix (run)
+_CACHES = ("__pycache__", ".pytest_cache")   # cleared before every recorded run (clear_byte_code)
+
+
+def _cache(path: str) -> bool:
+    """Whether ``path`` lies in a byte-code or pytest cache directory (a whole path component, never a substring)."""
+    return any(part in _CACHES for part in Path(path.rstrip("/")).parts)
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 MAX_LISTED = 100                     # paths listed per kind; an ignored directory is one entry, never its contents
 
 
 def _virtualenv(path: Path) -> bool:
-    """A virtualenv (``pyvenv.cfg`` at its root): the environment a run may use, recorded with the run's environment,
-    not content of the checkout."""
-    return (path / "pyvenv.cfg").is_file()
+    """A real virtualenv, which a run may use as its environment: ``pyvenv.cfg``, ``bin`` (or ``Scripts``) and ``lib``
+    (or ``Lib``) at its root, and nothing at its root that Python could import or load from the checkout (no ``.py``,
+    ``.pth``, byte code or extension module), nor a package-metadata name (``*.egg-info``, ``*.dist-info``).  A marker
+    file alone does not make a directory one."""
+    if path.is_symlink() or path.name.endswith((".egg-info", ".dist-info", ".egg-link", ".egg")):
+        return False
+    if not (path / "pyvenv.cfg").is_file() or not ((path / "bin").is_dir() or (path / "Scripts").is_dir()) \
+            or not ((path / "lib").is_dir() or (path / "Lib").is_dir()):
+        return False
+    return not any(p.suffix in (".py", ".pth", ".pyc", ".so", ".pyd") for p in path.iterdir())
+
+
+def clear_byte_code(cwd: Path) -> int:
+    """Remove the ignored byte-code caches (``__pycache__``) and ``.pytest_cache`` of a checkout before a recorded run,
+    so the run cannot read byte code planted there (an isolated ``python -I`` ignores ``PYTHONPYCACHEPREFIX``).  Only
+    git-ignored cache directories are removed, never a tracked file; a link is removed, never followed.  Returns how
+    many were removed."""
+    listing = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], cwd, strip=False)
+    removed = 0
+    for rel in (listing or "").splitlines():
+        p = cwd / rel.rstrip("/")
+        if p.name not in ("__pycache__", ".pytest_cache") or not p.parent.resolve().is_relative_to(cwd.resolve()):
+            continue
+        if p.is_symlink() or p.is_file():
+            p.unlink()
+        else:
+            shutil.rmtree(p)
+        removed += 1
+    return removed
 
 
 def git_state(cwd: Path) -> dict[str, Any]:
     """The checkout a command ran against: head commit, branch, tracked changes, untracked files (``stray``) and
-    ignored virtualenvs (``ignored``, one entry each).  ``__pycache__`` and ``.pytest_cache`` are left out: a recorded
-    run reads byte code only from its own empty prefix.  Every other ignored file counts as stray, since any file on
+    ignored virtualenvs (``ignored``, one entry each; see ``_virtualenv``).  ``__pycache__`` and ``.pytest_cache`` are
+    left out: they are cleared before every recorded run (``clear_byte_code``), so what is there afterwards the run
+    compiled from the checkout's own sources.  Every other ignored file counts as stray, since any file on
     the import path can change a test run (a package, a ``.pth``, an extension module, a sourceless ``.pyc``, package
     metadata naming a pytest plugin); files inside an ignored directory are judged one by one.  At most
     ``MAX_LISTED`` paths are listed per kind, with the totals.  ``error`` is set when git could not answer, so a
@@ -159,7 +191,7 @@ def git_state(cwd: Path) -> dict[str, Any]:
     modified, stray, ignored = [], [], []
     for line in (status or "").splitlines():
         code, path = line[:2], line[3:]
-        if any(part in path for part in _CACHE_PARTS):
+        if _cache(path):
             continue
         if code == "??":
             stray.append(path)
@@ -170,7 +202,7 @@ def git_state(cwd: Path) -> dict[str, Any]:
                 ignored.append(path)
             else:
                 inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], cwd, strip=False)
-                stray.extend(p for p in (inside or path).splitlines() if not any(c in p for c in _CACHE_PARTS))
+                stray.extend(p for p in (inside or path).splitlines() if not _cache(p))
         else:
             modified.append(path)
     return {"head_commit": head, "branch": branch, "modified": sorted(modified)[:MAX_LISTED],
@@ -261,12 +293,14 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
             confinement["net"] = "unavailable"
     env[TASK_ENV] = task_id
     env.update(extra_env or {})
-    env["PYTHONPYCACHEPREFIX"] = str(scratch / "pycache")   # byte code in the checkout is never read
+    env["PYTHONPYCACHEPREFIX"] = str(scratch / "pycache")   # the run writes no byte code into the checkout
     argv = list(argv)
     junit_path = None
     if junit:
         junit_path = scratch / "junit.xml"
         argv = argv + [f"--junitxml={junit_path}"]
+    if _git(["rev-parse", "--is-inside-work-tree"], cwd) == "true":
+        clear_byte_code(cwd)
     started_at, start = _utc(), time.monotonic()
     timed_out, error = False, None
     try:

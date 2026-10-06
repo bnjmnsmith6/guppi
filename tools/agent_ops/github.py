@@ -37,6 +37,7 @@ class GitHub:
         self._token = token
         self._fetch = fetch or self._http
         self.api = api
+        self._readable: bool | None = None          # whether the repository itself can be read (_repository_readable)
 
     def _http(self, path: str) -> Any:
         req = urllib.request.Request(f"{self.api}{path}", headers={
@@ -57,20 +58,31 @@ def _login(obj: Any) -> str | None:
     return obj.get("login") if isinstance(obj, dict) else None
 
 
+def _repository_readable(gh: GitHub) -> bool:
+    """Whether the repository itself can be read (once per client).  GitHub answers 404, not 403, to a request that
+    may not see a private repository, so a 404 means "does not exist" only when this holds."""
+    if getattr(gh, "_readable", None) is None:
+        try:
+            gh.get("")
+            gh._readable = True
+        except Exception:
+            gh._readable = False
+    return gh._readable
+
+
 def _safe(gh: GitHub, path: str, problems: list[str]) -> Any:
     """``path``'s object, or None with the problem noted.  An object that does not exist (404 or 410; LookupError from
-    a stand-in) is a conclusive problem: a decision citing it can never be verified.  Anything else (network, timeout,
-    5xx, permission) is a transport error, "could not read", which leaves the check inconclusive."""
+    a stand-in) in a repository that can be read is a conclusive problem: a decision citing it can never be verified.
+    Anything else (network, timeout, 5xx, permission, or a repository this client cannot see) is a transport error,
+    "could not read", which leaves the check inconclusive."""
     try:
         return gh.get(path)
-    except urllib.error.HTTPError as exc:
-        if exc.code in (404, 410):
-            problems.append(f"{path} does not exist (HTTP {exc.code})")
+    except (urllib.error.HTTPError, LookupError) as exc:
+        code = exc.code if isinstance(exc, urllib.error.HTTPError) else 404
+        if code in (404, 410) and _repository_readable(gh):
+            problems.append(f"{path} does not exist (HTTP {code})")
         else:
-            problems.append(f"could not read {path}: HTTP {exc.code}")
-        return None
-    except LookupError:
-        problems.append(f"{path} does not exist")
+            problems.append(f"could not read {path}: HTTP {code}")
         return None
     except Exception as exc:                                         # network, timeout: reported, not raised
         problems.append(f"could not read {path}: {type(exc).__name__}")

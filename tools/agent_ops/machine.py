@@ -967,8 +967,9 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
 
 
 def approved_expunges(events: list[dict[str, Any]]) -> set[str]:
-    """The event ids an owner decision allows to be expunged.  In a real task only a decision verified on GitHub (by
-    the verifier, under the same rule as ``Task.verification``: inconclusive checks are ignored) allows it."""
+    """The event ids an owner decision allows to be expunged.  In a real task only a decision the verifier has
+    recorded as verified on GitHub allows it; once it has, a later failed check (the comment edited or deleted) does
+    not take the approval back, because the blanked body cannot come back and the log must stay readable."""
     decisions = [e for e in events if e["kind"] == "owner.decision" and e["body"].get("decision") == "expunge"]
     if not (events and events[0]["kind"] == "task.reported" and events[0]["body"].get("synthetic") is not True):
         return {e["body"].get("event_id") for e in decisions}
@@ -976,8 +977,7 @@ def approved_expunges(events: list[dict[str, Any]]) -> set[str]:
     for e in events:
         if e["kind"] == "external.verified" and e["actor"].get("principal") == policy.GITHUB_VERIFIER:
             results.setdefault(e["body"].get("subject"), []).append(verification_result(e["body"]))
-    return {e["body"].get("event_id") for e in decisions if outcome(e["event_id"], results.get(e["event_id"], []))
-            == "verified"}
+    return {e["body"].get("event_id") for e in decisions if any(r["ok"] for r in results.get(e["event_id"], []))}
 
 
 def replay(task_id: str, events: list[dict[str, Any]], *, strict: bool = True,

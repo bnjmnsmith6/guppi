@@ -301,9 +301,19 @@ findings (1 blocker, 11 major, 13 minor), most of them introduced by the fixes t
   single-case values, `PGPASSWORD`.
 
 All are fixed, each with a test (`tests/agent_ops/test_fixcheck.py`), and mapped in architecture.md, section 16. In the
-real-task world, the owner's appointments are now verified on GitHub before any worker acts (row H3). Re-running the
-experiment changed one more row's codes: O3 now reports that PR #5's review does not exist, a conclusive failure,
-rather than "could not read".
+real-task world, the owner's appointments are now verified on GitHub before any worker acts (row H3).
+
+**Verifying those fixes.** Independent verifiers re-ran every one of the 25 original probes against the fixed code;
+all 25 now refuse or behave correctly. They also confirmed 6 new major findings, each reproduced by a skeptic:
+- an exact copy of an earlier verified owner decision verified again;
+- a later failed check of a verified expunge still made the log unreadable;
+- a check run without access to a private repository (which GitHub answers with 404) voided every verified decision;
+- an empty `pyvenv.cfg` made any ignored directory exempt;
+- byte code planted in a cache was still read by an isolated run;
+- two secret-pattern gaps: values led by `$`, `%` or `{`, or with an unterminated quote, and lower-case-led values
+  followed by parentheses.
+
+All six are fixed, each with a test and a mutant, and mapped in architecture.md, section 16.
 
 ## Mutation testing
 

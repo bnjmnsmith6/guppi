@@ -315,6 +315,8 @@ def fake_github(w: World, *, as_today: bool = False):
 
     def fetch(path: str):
         head = (w.candidate or {}).get("head_commit")
+        if path == repo:
+            return {"full_name": policy.REPOSITORY, "private": False}
         if path.startswith(f"{repo}/issues/comments/"):
             line = w.comments.get(int(path.rsplit("/", 1)[1]), "")
             return {"user": {"login": owner}, "body": f"Agent-Task: {w.task_id}\n{line}"}

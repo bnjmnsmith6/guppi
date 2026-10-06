@@ -95,7 +95,8 @@ something that will be read by others.
    owner approves an expunge in a comment naming the event; the transcriber records `owner.decision` `expunge` with the
    event id, and that line's body is replaced by `{"expunged": true}`. The ids and the chain still verify, the log still
    replays, and CI accepts exactly that change (`records.append_only_with_expunges`); a marker without a later decision
-   naming it is invalid, and in a real task the decision must be verified on GitHub. Nobody can write the marker as a
+   naming it is invalid, and in a real task the decision must be verified on GitHub (once verified, a later failed check
+   of that comment does not take the approval back: the body cannot come back). Nobody can write the marker as a
    body of their own (`reserved_body`). A refusal, a verdict, a run, or any event whose body the state machine reads cannot be
    expunged (`not_expungeable`): for those, rewriting history is the owner's destructive decision.
 3. The value remains in git history. Removing it from history is a destructive operation for the owner to decide.

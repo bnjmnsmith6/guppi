@@ -52,9 +52,10 @@ evidence with a stated basis, never as a fact:
    only the verifier principal named in `policy.py` may, under the worker id of its first appointment, so a later
    decision cannot hand that authority to another worker (a worker that takes the verifier's own identity is row S7).
    In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
-   a decision not yet checked, or whose check failed, grants nothing. A failed result is final for that object; a cited
-   object that does not exist fails the check, while a transport error decides nothing; main's controls follow their
-   latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
+   a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub verifies one decision
+   event, so a copy of an earlier decision is not a new one. A failed result is final for that object; a cited object
+   that does not exist fails the check (when the repository itself can be read), while a transport error decides
+   nothing; main's controls follow their latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
 2. **Re-derivation by CI.** On every pull request and push, CI replays every committed log through the state machine
    with the validator from main's history, checks that committed logs only grow (commit by commit, merges and a pull
@@ -308,8 +309,10 @@ verify a different decision.
   contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from the
   tree only, and only free-text kinds can be expunged; rotate the credential).
 - A recorded run's checkout is clean only with no tracked change and no untracked or ignored file other than
-  byte-code caches (a run reads byte code only from its own empty prefix) and virtualenvs (`pyvenv.cfg`), which count
-  as the run's environment and are not checked file by file. Keep virtualenvs out of the import path of the checkout.
+  byte-code and pytest caches, which are cleared before every recorded run, and real virtualenvs (`pyvenv.cfg`, `bin`
+  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. A
+  virtualenv the run itself uses is part of its environment, recorded with it; keep virtualenvs out of the checkout's
+  import path.
 - Household data is not detected beyond e-mail addresses, private and link-local addresses and MAC addresses. Names,
   street addresses, phone numbers, network names or public addresses written by a worker are not refused; keeping
   work synthetic (`data_class`) is the writer's responsibility. Placeholders for the host, home directory and checkout
@@ -461,14 +464,14 @@ fetch and scans (R6, F10; FC-INT-1, FC-INT-3, FC-INT-4, FC-INT-7). Every fix has
 | FC-AUTH-01 (blocker) a decision GitHub refuted still took effect (a forged `close` closed a real task; a forged oracle approval cleared ORACLE), and no longer blocked | in a real task an owner decision has effect only once verified: `_decision`, oracle approvals, declines and work orders are read through their verification |
 | FC-AUTH-02 a refuted appointment still made its worker an assigned writer, whose disposals cleared findings | a worker writes only on a verified appointment (`appointment_unverified`); a disposal counts only while its writer holds a role; exclusions count unchecked appointments |
 | FC-AUTH-03 a decision citing a GitHub object that does not exist stayed unchecked forever, and each check appended a record | 404 and 410 fail the check; only transport errors are inconclusive, and one is recorded only when nothing is |
-| FC-AUTH-04 one re-check during an outage made a log with a verified expunge unreadable | replay judges expunge decisions under the same rule as `Task.verification` (`approved_expunges`) |
+| FC-AUTH-04 one re-check during an outage made a log with a verified expunge unreadable | an expunge decision the verifier has recorded as verified stays approved (`approved_expunges`; see V-AUTH-02) |
 | FC-AUTH-05 an expunge decided after an acceptance crashed CI's replay of that acceptance | each prefix is replayed with the whole log's expunge decisions; a re-derivation that cannot run is a problem, not a crash |
 | FC-AUTH-06 a forged appointment binding a new worker id to the verifier's principal verified itself | the verifier keeps the worker id of its first appointment |
 | FC-AUTH-07 a malformed check result or awareness hit broke replay or every gate | `problems` must be text; awareness hits name their path, line and text; readers tolerate both |
 | FC-AUTH-08 a timed-out run of the merge commit raised no REGRESSION | a timeout counts as a failure |
 | FC-AUTH-09 a plan recorded after OBSERVING narrowed the synthetic post-merge run | the stand-in must pass the plan accepted at OBSERVING |
 | FC-INT-1 CI's fetch of pull-request heads let any pull request fail every synthetic log | a synthetic task's base counts as this repository's history only when the head descends from it |
-| FC-INT-2 an ignored package, plugin metadata or extension module changed a run in a checkout recorded clean | every ignored file but byte-code caches and virtualenvs makes a checkout unclean; runs read byte code only from their own prefix |
+| FC-INT-2 an ignored package, plugin metadata or extension module changed a run in a checkout recorded clean | every ignored file but byte-code and pytest caches and real virtualenvs makes a checkout unclean (see V-INT-1, V-INT-2) |
 | FC-INT-3 a secret in a non-log file of the tasks directory, added and removed, passed | every dev-records file but a task log is scanned and judged at the commit that adds it |
 | FC-INT-4 an event appended in a commit that also expunged was never scanned | the lines each commit appends are scanned whatever else it does |
 | FC-INT-5 procedures.md let a squash-merged records branch be kept, which wedged the next records PR | delete the branch after a squash or rebase |
@@ -481,4 +484,18 @@ fetch and scans (R6, F10; FC-INT-1, FC-INT-3, FC-INT-4, FC-INT-7). Every fix has
 | FC-SEC-5, FC-SEC-6 (as FC-INT-3, FC-INT-4) | as above |
 | FC-SEC-7 (as FC-INT-2), and documents that claimed more | as above; event-schema.md and section 12 corrected |
 | FC-SEC-8 any `[name=value]` pair was exempt, not only test parameters | only a complete test id or parametrized test name is |
-| FC-SEC-9 the re-review's counts and the mutation count were wrong | corrected: 16 major, 18 minor; the mutation paragraph restated |
+| FC-SEC-9 the re-review's counts and the mutation count were wrong | corrected: 16 major, 18 minor; the mutation paragraph restated with the final run (experiment-01.md) |
+
+Independent verifiers then re-ran every probe above against the fixed code (all 25 refuse or behave correctly) and
+looked at the fix commit for new blocker or major defects. They confirmed 6 new major findings, each reproduced by a
+skeptic; all are fixed, with tests in `tests/agent_ops/test_fixcheck.py` and mutants AO87 to AO96.
+
+| Finding | Fix |
+|---|---|
+| V-AUTH-01 an exact copy of an earlier verified owner decision verified again and took effect | one owner action on GitHub (comment, review, merge) verifies one decision event; a later event citing it fails |
+| V-AUTH-02 a later conclusive failure of a verified expunge decision made the log unreadable for good | an expunge the verifier recorded as verified stays approved: the blanked body cannot come back |
+| V-AUTH-03 a check run without access to a private repository (GitHub answers 404) voided every verified decision | a 404 or 410 is conclusive only when the repository itself can be read; otherwise it is a transport error |
+| V-INT-1 (also V-SEC-3) an empty `pyvenv.cfg` made any ignored directory an exempt virtualenv | a virtualenv needs `pyvenv.cfg`, `bin` and `lib`, nothing importable at its root, and no package-metadata name |
+| V-INT-2 an isolated run (`python -I` ignores `PYTHONPYCACHEPREFIX`) read byte code planted in a cache | caches are cleared before every recorded run; cache directories are matched as whole path components |
+| V-SEC-1 values led by `$`, `%`, `<` or `{`, or with an unterminated quote, were not found | only a placeholder matched in full, whose name is not credential-shaped, is exempt; an unterminated quote falls back to the bare value |
+| V-SEC-2 a lower-case-led credential followed by parentheses passed as a call | a call is exempt only when its name is not credential-shaped |
