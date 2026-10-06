@@ -88,7 +88,8 @@ failure blocks its own transition), and, in a real task, while any owner decisio
   failed check of a GitHub object is final and the decision never has effect; it no longer blocks the gates (criteria
   whose check failed keep blocking until the owner sets criteria again). An appointment not yet checked, or whose check
   failed, still counts for the independence and author exclusions. One owner action on GitHub (a comment, a review,
-  a merge) verifies one decision event; a later event citing it, even an exact copy, fails. A check that only reports a
+  a merge) records one decision: an event citing a GitHub object an earlier owner decision already cites is refused
+  (`github_object_reused`), whatever else its reference says. A check that only reports a
   transport error is inconclusive; a cited object that does not exist fails it, when the repository itself can be read
   (GitHub answers 404 to a client that may not see a private repository). Main's controls, which change over time, are
   judged on their latest conclusive check.
@@ -134,6 +135,7 @@ duplicate_hypothesis: a hypothesis id is used twice
 expunged_without_decision: an expunged body with no owner decision allowing it, or of a kind that cannot be expunged
 external_unverified: a real task's owner decisions and CI results are not all verified
 fixed_needs_observation: a fixed task closes from OBSERVING
+github_object_reused: in a real task, an earlier owner decision already cites this GitHub object; one owner action records one decision
 guard_error: the guard could not evaluate the event; it is refused
 idempotency_conflict: an idempotency key already names a different event
 independence: an implementer cannot hold an independent role in either order, nor a transcriber hold a role

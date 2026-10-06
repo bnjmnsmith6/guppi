@@ -456,16 +456,20 @@ def test_a_reused_idempotency_key_for_another_commit_is_a_conflict(tmp_path):
     "DB_PASSWORD=$ecretPass99", "password: $Xk9mQ2vLp7w", '{"password": "$ecretPass99"}',      # V-SEC-1: led by $ % {
     "PGPASSWORD=%21Xk9mQ2vLp7w", "postgres?user=ben&password=%24Hunter2Secret", "api_key={Xk9mQ2vLp7wZ}",
     "export MYSQL_PWD='$uperman2024'", 'DB_PASSWORD="Xk9mQ2vLp7w', "secret: 'Xk9mQ2vLp7w\"",   # unterminated quotes
-    'password="Hunter2\'Secret"',
+    'password="Hunter2\'Secret"', 'DB_PASSWORD="O\'Brien2024!"', '{"password": "O\'Brien2024!"}',  # W-SEC-1
     "api_token=kq2LmN0pZ8f9(rotated)", "PGPASSWORD=xk9mQ2vLp7w(prod)", "password=hunter22(old)",  # V-SEC-2: not calls
     "secret: q7Zx9vBm2Lk(staging)",
 ])
 def test_explicit_credential_assignments_are_found(text):
-    """FC-SEC-1, 2, 8: the re-review's narrowing of the assignment pattern let these through."""
+    """FC-SEC-1, 2, 8: the re-review's narrowing of the assignment pattern let these through.  W-SEC-1: and no part of
+    a quoted value survives the scrub."""
     from agent_ops import redact
     redact.load_known_values({})
     assert redact.find_secrets(text), text
-    assert redact.scrub(text)[1] >= 1
+    scrubbed, n = redact.scrub(text)
+    assert n >= 1
+    for fragment in ("Secret", "Brien2024", "Xk9mQ2vLp7w", "horse battery"):
+        assert fragment not in scrubbed or fragment not in text, scrubbed
 
 
 @pytest.mark.parametrize("text", [
@@ -509,18 +513,36 @@ def test_the_working_directory_and_a_credentials_file_path_are_not_known_values(
 
 # -- the verification of these fixes (V-), each reproduced by an independent skeptic ---------------------------------
 
-def test_a_verbatim_copy_of_a_verified_decision_is_not_verified_again(tmp_path):
-    """V-AUTH-01: a comment cited twice failed only when the bodies differed, so an exact copy of an earlier verified
-    owner decision, transcribed by anyone, verified again and took effect."""
+@pytest.mark.parametrize("extra", [{}, {"pr": 1}, {"type": "review"}, {"type": "pull_request"}])
+def test_a_copy_of_a_verified_decision_is_refused_whatever_else_its_reference_says(tmp_path, extra):
+    """V-AUTH-01, W-AUTH-01: an exact copy of an earlier verified owner decision verified again; after the first fix,
+    a copy that only added a reference field the check never reads (pr, type) still did.  One owner action records one
+    decision: a later event citing the same comment is refused at append."""
     w = _real(tmp_path)
     first = w.owner_decides("owner.decision", {"decision": "defer", "keys": ["SCOPE:x"], "reason": "later"})
     w.verify_github(w.rec["release_guardian"])
+    with pytest.raises(records.Refused) as exc:
+        W.Recorder(w.store, W.TASK, FRESH).owner("owner.decision", dict(first["body"]),
+                                                 github={**first["refs"]["github"], **extra})
+    assert exc.value.code == "github_object_reused"
     assert w.task.verification(first["event_id"]) == "verified"
-    copy_ = W.Recorder(w.store, W.TASK, FRESH).owner("owner.decision", dict(first["body"]),
-                                                     github=dict(first["refs"]["github"]))
-    w.verify_github(w.rec["release_guardian"])
-    assert w.task.verification(copy_["event_id"]) == "failed"
-    assert w.task.verification(first["event_id"]) == "verified"
+
+
+def test_a_second_merge_or_approval_citing_the_same_object_cannot_wedge_the_task(tmp_path):
+    """W-AUTH-02: a duplicate merge (a forged copy or an honest retry) failed as a duplicate and, being the latest,
+    held a real task in APPROVED for good.  Duplicates never enter the log, and the honest flow still merges."""
+    w = _real(tmp_path)
+    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release, W.approve_and_merge):
+        step(w)
+    assert w.task.state == "MERGED"
+    merge = w.task.merges[-1]
+    approval = w.task.approvals[-1]
+    for ev in (merge, approval):
+        with pytest.raises(records.Refused) as exc:
+            W.Recorder(w.store, W.TASK, FRESH).owner(ev["kind"], dict(ev["body"]), github=dict(ev["refs"]["github"]))
+        assert exc.value.code == "github_object_reused"
+    W.observe_and_close(w)
+    assert w.task.state == "CLOSED"
 
 
 def test_a_later_failed_check_of_a_verified_expunge_keeps_the_log_readable(tmp_path):
@@ -597,3 +619,21 @@ def test_a_cache_is_a_whole_path_component():
     from agent_ops import capture
     assert capture._cache("src/__pycache__/x.cpython-311.pyc") and capture._cache(".pytest_cache/v/cache/lastfailed")
     assert not capture._cache("evil__pycache__/plugin.py") and not capture._cache("x.pytest_cache_plugin.py")
+
+
+@pytest.mark.parametrize("ignored", [True, False])
+def test_planted_byte_code_is_cleared_wherever_the_run_starts(tmp_path, ignored):
+    """W-INT-1: caches were cleared only under the run's working directory (and only when git-ignored), while the
+    checkout's state exempted every cache in it, so a run started from a subdirectory read planted byte code."""
+    import py_compile
+    import sys
+    from agent_ops import capture
+    repo = _sandbox_with_excludes(tmp_path, "__pycache__/\n" if ignored else "")
+    fixed = tmp_path / "fixed" / "freshness.py"
+    fixed.parent.mkdir()
+    fixed.write_text(W.FIX)
+    planted = repo / "__pycache__" / f"freshness.{sys.implementation.cache_tag}.pyc"
+    py_compile.compile(str(fixed), cfile=str(planted), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+    c = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", "..",
+                     "../" + W.T_AT_TTL], cwd=repo / "tests", task_id=W.TASK)
+    assert c.exit_code == 1, c.stdout_tail

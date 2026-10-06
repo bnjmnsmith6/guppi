@@ -150,16 +150,25 @@ def _virtualenv(path: Path) -> bool:
     return not any(p.suffix in (".py", ".pth", ".pyc", ".so", ".pyd") for p in path.iterdir())
 
 
+def _toplevel(cwd: Path) -> Path:
+    top = _git(["rev-parse", "--show-toplevel"], cwd)
+    return Path(top) if top else cwd
+
+
 def clear_byte_code(cwd: Path) -> int:
-    """Remove the ignored byte-code caches (``__pycache__``) and ``.pytest_cache`` of a checkout before a recorded run,
-    so the run cannot read byte code planted there (an isolated ``python -I`` ignores ``PYTHONPYCACHEPREFIX``).  Only
-    git-ignored cache directories are removed, never a tracked file; a link is removed, never followed.  Returns how
-    many were removed."""
-    listing = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], cwd, strip=False)
+    """Remove the byte-code caches (``__pycache__``) and ``.pytest_cache`` of the whole checkout, wherever the run
+    starts, before a recorded run, so the run cannot read byte code planted there (an isolated ``python -I`` ignores
+    ``PYTHONPYCACHEPREFIX``).  Only untracked or git-ignored cache directories are removed, never a tracked file; a
+    link is removed, never followed.  Returns how many were removed."""
+    top = _toplevel(cwd)
+    listing = ""
+    for extra in ([], ["--ignored", "--exclude-standard"]):
+        listing += _git(["ls-files", "--others", "--directory", *extra], top, strip=False) or ""
     removed = 0
-    for rel in (listing or "").splitlines():
-        p = cwd / rel.rstrip("/")
-        if p.name not in ("__pycache__", ".pytest_cache") or not p.parent.resolve().is_relative_to(cwd.resolve()):
+    for rel in listing.splitlines():
+        p = top / rel.rstrip("/")
+        if p.name not in ("__pycache__", ".pytest_cache") or not (p.exists() or p.is_symlink()) \
+                or not p.parent.resolve().is_relative_to(top.resolve()):
             continue
         if p.is_symlink() or p.is_file():
             p.unlink()
@@ -183,6 +192,7 @@ def git_state(cwd: Path) -> dict[str, Any]:
         return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "ignored": [],
                 "ignored_count": 0, "clean": None, "error": "not a git checkout, or git failed"}
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
+    top = _toplevel(cwd)                         # status paths are relative to the top of the checkout
     # attributes from the empty tree: a .gitattributes the candidate committed cannot select a filter driver here
     status = _git(["--attr-source=" + EMPTY_TREE, "-c", "core.attributesFile=/dev/null", "status", "--porcelain",
                    "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
@@ -198,10 +208,10 @@ def git_state(cwd: Path) -> dict[str, Any]:
         elif code == "!!":
             if not path.endswith("/"):
                 stray.append(path)
-            elif _virtualenv(cwd / path):
+            elif _virtualenv(top / path):
                 ignored.append(path)
             else:
-                inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], cwd, strip=False)
+                inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], top, strip=False)
                 stray.extend(p for p in (inside or path).splitlines() if not _cache(p))
         else:
             modified.append(path)

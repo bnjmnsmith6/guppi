@@ -52,8 +52,9 @@ evidence with a stated basis, never as a fact:
    only the verifier principal named in `policy.py` may, under the worker id of its first appointment, so a later
    decision cannot hand that authority to another worker (a worker that takes the verifier's own identity is row S7).
    In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
-   a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub verifies one decision
-   event, so a copy of an earlier decision is not a new one. A failed result is final for that object; a cited object
+   a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub records one decision:
+   an event citing a GitHub object that an earlier decision already cites is refused (`github_object_reused`), so a
+   copy can neither replay a decision nor shadow it at a gate. A failed result is final for that object; a cited object
    that does not exist fails the check (when the repository itself can be read), while a transport error decides
    nothing; main's controls follow their latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
@@ -499,3 +500,14 @@ skeptic; all are fixed, with tests in `tests/agent_ops/test_fixcheck.py` and mut
 | V-INT-2 an isolated run (`python -I` ignores `PYTHONPYCACHEPREFIX`) read byte code planted in a cache | caches are cleared before every recorded run; cache directories are matched as whole path components |
 | V-SEC-1 values led by `$`, `%`, `<` or `{`, or with an unterminated quote, were not found | only a placeholder matched in full, whose name is not credential-shaped, is exempt; an unterminated quote falls back to the bare value |
 | V-SEC-2 a lower-case-led credential followed by parentheses passed as a call | a call is exempt only when its name is not credential-shaped |
+
+A second verification round re-ran those probes against the fixes: seven of the nine were fixed, V-AUTH-01 was not
+fully, and four major findings were confirmed, each reproduced by a skeptic. All four are fixed, with tests in
+`tests/agent_ops/test_fixcheck.py` and mutants AO87 and AO97 to AO100.
+
+| Finding | Fix |
+|---|---|
+| W-AUTH-01 (V-AUTH-01 not fully fixed) a copy whose reference only added a field the check never reads (`pr`, `type`) verified again | the GitHub object is keyed on what the check reads (the comment; the pull request and review; the pull request), and a later event citing it is refused at append (`github_object_reused`) |
+| W-AUTH-02 a duplicate merge, approval or criteria event failed as a duplicate and, being the latest, wedged a real task | duplicates never enter the log, so no gate reads one; the honest flow still merges and closes |
+| W-INT-1 caches were cleared only under the run's working directory, and only when git-ignored | caches are cleared across the whole checkout, untracked or ignored, wherever the run starts |
+| W-SEC-1 a quoted credential holding the other quote character was half recorded | a quoted value runs to the quote that opened it; no part of it survives the scrub |

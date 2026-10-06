@@ -224,8 +224,22 @@ def _require(body: dict[str, Any], *names: str) -> None:
         _refuse("missing_field", f"body needs {', '.join(missing)}")
 
 
+def github_object(kind: str, ref: Any) -> tuple[Any, ...]:
+    """The GitHub object an owner decision's check reads, and so the one owner action it records: the comment for
+    criteria, appointments and decisions; the pull request and review for an approval; the pull request for a merge.
+    Fields the check does not read (a comment's ``type`` or ``pr``) are not part of it."""
+    ref = ref if isinstance(ref, dict) else {}
+    if kind == "approval":
+        return ("review", ref.get("pr"), ref.get("id"))
+    if kind == "merge":
+        return ("merge", ref.get("pr"))
+    return ("comment", ref.get("id"))
+
+
 def _check_owner_decision(task: Task, ev: dict[str, Any]) -> None:
-    """(The basis of an owner decision, external, is enforced with every kind's basis in ``check``.)"""
+    """(The basis of an owner decision, external, is enforced with every kind's basis in ``check``.)  In a real task,
+    one owner action on GitHub records one decision: an event citing a GitHub object that an earlier owner decision
+    already cites is refused, so a copy can neither replay the decision nor shadow it at a gate."""
     decided_by = (ev["body"].get("decided_by") or {}).get("login")
     if task.synthetic:
         if not ev["refs"].get("synthetic") or decided_by != SYNTHETIC_OWNER:
@@ -234,8 +248,15 @@ def _check_owner_decision(task: Task, ev: dict[str, Any]) -> None:
         gh = ev["refs"].get("github") or {}
         if ev["refs"].get("synthetic"):
             _refuse("synthetic_in_real_task", "a synthetic owner decision in a real task")
-        if decided_by != policy.OWNER_LOGIN or not gh.get("type") or not isinstance(gh.get("id"), int):
-            _refuse("owner_reference_required", "an owner decision names the owner login and a GitHub object id")
+        if decided_by != policy.OWNER_LOGIN or not gh.get("type") or not isinstance(gh.get("id"), int) \
+                or (ev["kind"] in ("approval", "merge") and not isinstance(gh.get("pr"), int)):
+            _refuse("owner_reference_required", "an owner decision names the owner login and a GitHub object id (and "
+                                                "the pull request, for an approval or a merge)")
+        obj = github_object(ev["kind"], gh)
+        if any(e["kind"] in OWNER_KINDS and github_object(e["kind"], e["refs"].get("github")) == obj
+               for e in task.events):
+            _refuse("github_object_reused", "an earlier owner decision already cites this GitHub object: one owner "
+                                            "action records one decision")
 
 
 def _check_text(value: Any) -> None:

@@ -313,7 +313,11 @@ all 25 now refuse or behave correctly. They also confirmed 6 new major findings,
 - two secret-pattern gaps: values led by `$`, `%` or `{`, or with an unterminated quote, and lower-case-led values
   followed by parentheses.
 
-All six are fixed, each with a test and a mutant, and mapped in architecture.md, section 16.
+All six are fixed, each with a test and a mutant, and mapped in architecture.md, section 16. A second verification
+round found that one of them was not fully fixed (a copy that added an unread reference field still verified), and
+three more major defects: a duplicate merge could wedge a real task, caches were cleared only under the run's
+directory, and a quoted credential holding the other quote character was half recorded. All four are fixed the same
+way.
 
 ## Mutation testing
 

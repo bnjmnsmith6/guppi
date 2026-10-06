@@ -1151,7 +1151,7 @@ MUTANTS += [
      '    plan = _latest(task.plans, lambda e: task.entered("MERGED") < e["seq"] < (observing if observing >= 0 else e["seq"] + 1))',
      '    plan = _latest(task.plans, lambda e: e["seq"] > task.entered("MERGED"))'),
     ("AO73 an ignored directory is inert whatever it holds", A + "capture.py",
-     '            elif _virtualenv(cwd / path):', '            elif True:'),
+     '            elif _virtualenv(top / path):', '            elif True:'),
     ("AO74 an ignored file is inert", A + "capture.py",
      '            if not path.endswith("/"):\n                stray.append(path)',
      '            if not path.endswith("/"):\n                ignored.append(path)'),
@@ -1188,8 +1188,9 @@ MUTANTS += [
      '            if body["role"] in INDEPENDENT_ROLES and (task.may_hold(body["principal"], "implementer")',
      '            if body["role"] in INDEPENDENT_ROLES and (task.holds(body["principal"], "implementer")'),
     # added with the fixes of the final verification (architecture.md, section 16)
-    ("AO87 a verbatim copy of a verified decision verifies again", A + "verify.py",
-     '            if key in cited:', '            if False:'),
+    ("AO87 a copy of a verified decision is recorded again", A + "machine.py",
+     '        if any(e["kind"] in OWNER_KINDS and github_object(e["kind"], e["refs"].get("github")) == obj',
+     '        if False and any(e["kind"] in OWNER_KINDS and github_object(e["kind"], e["refs"].get("github")) == obj'),
     ("AO88 a later failed check takes back a verified expunge", A + "machine.py",
      '    return {e["body"].get("event_id") for e in decisions if any(r["ok"] for r in results.get(e["event_id"], []))}',
      '    return {e["body"].get("event_id") for e in decisions if outcome(e["event_id"], results.get(e["event_id"], [])) '
@@ -1212,6 +1213,14 @@ MUTANTS += [
      "|['\\\"]?(?P<value>", "|(?P<value>"),
     ("AO96 a credential-shaped value followed by parentheses is a call", A + "redact.py",
      '(call and not _credential_like(call.group("name")))', 'call'),
+    ("AO97 a comment's GitHub object includes fields its check never reads", A + "machine.py",
+     '    return ("comment", ref.get("id"))', '    return ("comment", ref.get("type"), ref.get("pr"), ref.get("id"))'),
+    ("AO98 caches are cleared only under the run's working directory", A + "capture.py",
+     '    top = _toplevel(cwd)\n    listing = ""', '    top = cwd\n    listing = ""'),
+    ("AO99 only git-ignored caches are cleared", A + "capture.py",
+     '    for extra in ([], ["--ignored", "--exclude-standard"]):', '    for extra in (["--ignored", "--exclude-standard"],):'),
+    ("AO100 a quoted value stops at the other quote character", A + "redact.py",
+     '(?P<quoted>(?:(?!(?P=q))[^\\n]){6,}?)', '(?P<quoted>[^\'\\"\\n]{6,}?)'),
 ]
 
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.
