@@ -31,11 +31,12 @@ ORACLE = (
     "tests/*",
     "conftest.py",
     "*/conftest.py",
-    "pytest.ini",
-    ".pytest.ini",
-    "tox.ini",
-    "setup.cfg",
-    "pyproject.toml",
+    # pytest's configuration files, at the root and anywhere below it (pytest 9 reads pytest.toml first)
+    "pytest.toml", ".pytest.toml", "*/pytest.toml", "*/.pytest.toml",
+    "pytest.ini", ".pytest.ini", "*/pytest.ini", "*/.pytest.ini",
+    "tox.ini", "*/tox.ini",
+    "setup.cfg", "*/setup.cfg",
+    "pyproject.toml", "*/pyproject.toml",
     "docs/experiments/*.sha256",
     "docs/experiments/*.patch",
     "docs/experiments/01-evidence-contract.md",       # the central-change ledger tests/test_contract_stability.py reads

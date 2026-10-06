@@ -14,7 +14,7 @@ Contract (docs/agent-ops/architecture.md, "The worker interface"):
   ``GUPPI_AGENT_RECORDS`` (a local directory), or ``--store``.
 
 Owner decisions cannot be recorded here as decisions: ``transcribe`` copies one that the owner made on GitHub and names
-the GitHub object; CI verifies it.
+the GitHub object; the release guardian verifies it (``verify-github``).
 """
 from __future__ import annotations
 
@@ -95,12 +95,6 @@ def _summary(task: machine.Task) -> dict[str, Any]:
 
 def _append(args, store, tid: str, kind: str, fn) -> int:
     before = machine.replay(tid, store.read(tid))
-    key = getattr(args, "idempotency_key", None)
-    if key:
-        for e in before.events:
-            if e["refs"].get("idempotency_key") == key:
-                return _out({"ok": True, "replayed": True, "event_id": e["event_id"], "seq": e["seq"],
-                             "state_before": before.state, "state_after": before.state}, EXIT_OK)
     if getattr(args, "dry_run", False):
         try:
             probe = records.seal(records.now_ts, tid, before.events, kind=kind, actor=_actor(args),
@@ -115,6 +109,9 @@ def _append(args, store, tid: str, kind: str, fn) -> int:
     except records.Refused as r:
         code = EXIT_STALE if r.code == "stale_view" else EXIT_REFUSED
         return _out({"ok": False, "code": r.code, "missing": [r.detail], "state_before": before.state}, code)
+    if ev["event_id"] in {e["event_id"] for e in before.events}:
+        return _out({"ok": True, "replayed": True, "event_id": ev["event_id"], "seq": ev["seq"],
+                     "state_before": before.state, "state_after": before.state}, EXIT_OK)
     after = machine.replay(tid, store.read(tid))
     return _out({"ok": True, "event_id": ev["event_id"], "seq": ev["seq"], "state_before": before.state,
                  "state_after": after.state}, EXIT_OK)
@@ -302,7 +299,8 @@ def cmd_verify_github(args) -> int:
 
 def cmd_ci_check(args) -> int:
     from . import ci
-    report = ci.check(Path(args.repo), args.base, args.head, pr_body=os.environ.get("PR_BODY", ""))
+    report = ci.check(Path(args.repo), args.base, args.head, pr_body=os.environ.get("PR_BODY", ""), push=args.push,
+                      records_branch=args.records_branch)
     print(ci.render(report), file=sys.stderr)
     return _out(report, EXIT_OK if report["ok"] else EXIT_INVALID)
 
@@ -394,6 +392,8 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--repo", default=".")
     sp.add_argument("--base", required=True)
     sp.add_argument("--head", required=True)
+    sp.add_argument("--push", action="store_true", help="base is the previous tip of a push; it must be an ancestor")
+    sp.add_argument("--records-branch", action="store_true", help="a push to agent-ops/records/**")
     sp.set_defaults(fn=cmd_ci_check)
     return p
 

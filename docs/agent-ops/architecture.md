@@ -1,9 +1,13 @@
 # Agent operations: the engineering feedback loop (architecture)
 
-**Status: version 2, revised after an adversarial design critique; it describes the code in this pull request.** Version 1
-was the proposal, committed before any implementation (f672684). Five independent critics reviewed it (first
-principles, an untrusted agent as adversary, forensic reconstruction, security, practical integration) and a synthesis
-ranked their roughly 85 findings. Section 13 maps every accepted and rejected change to what was built.
+**Status: version 2, revised after an adversarial design critique and, once built, an adversarial implementation
+review; it describes the code in this pull request.** Version 1 was the proposal, committed before any implementation
+(f672684). Five independent critics reviewed it (first principles, an untrusted agent as adversary, forensic
+reconstruction, security, practical integration) and a synthesis ranked their roughly 85 findings; section 13 maps every
+accepted and rejected change to what was built. The implementation was then reviewed through four lenses (security,
+the state machine as an adversary, record integrity, and whether the documents claim more than the code does), each
+finding reproduced by an independent skeptic: 51 findings, 13 of them blockers, all confirmed. Section 14 maps each to
+its fix and its test.
 
 **What this is.** It is a development-control layer, so that untrusted coding workers can later help maintain GUPPI. It
 lets a worker do six things:
@@ -40,11 +44,19 @@ evidence with a stated basis, never as a fact:
 
 **The protections, from strongest to weakest.**
 1. **The owner's actions on GitHub**, verified through the API: a review by the owner's login on exactly the approved
-   candidate, a merge by the owner, and branch rules on `main` that make that review mandatory. This holds only if agents
-   act under a GitHub identity that is not the owner's (below).
-2. **Re-execution by CI.** CI replays the committed logs, re-runs the acceptance criteria against the base and the
-   candidate (`verify.replay_acceptance`), recomputes candidate identity and change classes from git, and checks that
-   committed logs only grow. A worker that writes the log by hand passes the state machine, but not these checks.
+   candidate, a merge by the owner, a comment carrying the exact decision it records, and branch rules on `main` that
+   make that review mandatory. This holds only if agents act under a GitHub identity that is not the owner's (below).
+   The release guardian runs the check (`agentops verify-github`, read-only) and records each result; a failed result is
+   final for that object. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an
+   owner's option (procedures.md).
+2. **Re-derivation by CI.** On every pull request and push, CI replays every committed log through the state machine
+   with the validator from main's history, checks that committed logs only grow (commit by commit, merges and a pull
+   request's own commits included), and rescans `dev-records/`. For a real task whose log the change adds or extends,
+   it re-derives the log's claims from git: it re-runs the acceptance criteria against the base and the candidate
+   (`verify.replay_acceptance`), recomputes the candidate's identity, classes, files and test-awareness hits, and
+   recomputes each merge's tree check. A worker that writes a real task's log by hand passes the state machine, but not
+   these checks. A synthetic task's commits live in a throwaway sandbox that CI does not have, so for the experiment's
+   logs the same functions run only inside the experiment (the attack table says which rows rely on them).
 3. **The verifier's own runs**, made in a fresh export of the candidate with the base's test oracle, isolated from the
    worker's environment (section 4). They are `tool_recorded`: strong against a careless or deceptive implementer, weak
    against a worker that forges JSON.
@@ -109,11 +121,14 @@ tests/agent_ops/                    the foundation's tests (run by the existing 
 
 **Where a task's log lives while the task runs.** On a records-only branch, `agent-ops/records/<task-id>`, of the
 repository. Every append (`branchstore.py`):
-1. fetches the branch into a private cache, refusing it if it no longer extends what this recorder saw before or if any
-   commit on it does not only append;
+1. fetches the branch into a private cache, refusing it if its log no longer extends the log this recorder saw before,
+   or if any commit on it is a merge (the recorder never writes one) or does not only append; a branch that no longer
+   exists is read from the copy committed on main;
 2. validates the log and decides against its tip (the same `records.decide` every store uses);
 3. commits one more line, with the trailers `Agent-Task` and `Agent-Log-Head: <seq>:<event_id>`;
-4. pushes without force. A lost race re-fetches and decides again.
+4. pushes without force. A lost race re-fetches and decides again; a push whose acknowledgement was lost is found by
+   its per-attempt nonce and not written twice. Reads take the same lock and move the recorder's view by
+   compare-and-swap.
 
 Code branches never carry records (the recorder refuses such a patch, and `ci-check` fails such a pull request), so
 recording never moves a candidate's head, an approval is never part of the change it approves, and the events after a
@@ -141,7 +156,8 @@ a falsifier (`hypothesis`, `hypothesis.status`), an implementation (`patch.submi
 `merge`, `owner.decision`), a release check, the observation after a merge (`observation.plan`, `ci.result`,
 `post_change.check`), and learning (`gap.report`, `instrumentation.proposed`, `history.report`, `question`).
 
-**Never recorded:** credentials (refused before an event is sealed; a refusal keeps only JSON paths and detector names),
+**Never recorded:** credentials (refused before an event is sealed; a refusal keeps only detector names and JSON paths
+made of plain field names, and is itself rescanned),
 environment variable values other than an allow-list of non-secret, outcome-affecting ones, full command output (a
 bounded, scrubbed tail and a hash of the scrubbed text are kept; the raw output stays local), host names and home
 directories (replaced by placeholders), and household data (`data_class` is `synthetic` or `repository`; personal-data
@@ -162,15 +178,21 @@ MERGED / OBSERVING / CLOSED → ROLLED_BACK → REOPENED → TRIAGED;  CLOSED �
 - **State is never stored.** It is replayed from the log, and every event is checked against the events before it by the
   same function at write time and in CI. A log that reaches a state by any path the guards refuse fails validation.
 - **A refused attempt is recorded** (`transition.refused`), so an attempt to grant oneself acceptance leaves a trace.
-- **Acceptance evidence.** The verifier's own runs in an export of the candidate with the base's test oracle, run with
-  `python -I`, an allow-listed environment and no network, where every criterion test passes (exit 0); and a base run in
-  which each defect criterion's tests fail (exit exactly 1, the named test failed, not errored, skipped or missing).
-  Every recorded run of the same commit counts: runs that disagree are an AMBIGUOUS finding. A candidate any verifier
-  rejected cannot be accepted by another verdict.
-- **Detectors run inside the guards** (`audit.py`): false success, unexecuted claims, oracle and control-plane changes,
-  ignored failures, unresolved disagreement about the cause, test-aware code, one session writing as two principals,
-  work outside the work order, failed CI attempts. A finding blocks until someone allowed disposes of it (never an
-  author; the owner for oracle, control-plane, cause and session findings).
+- **Acceptance evidence.** The verifier's own runs, since the task entered VERIFYING, in exports with the base's test
+  oracle, run with `python -I`, an allow-listed environment and no network: on the candidate every criterion test passes
+  (exit 0); on the base each defect criterion's tests fail (exit exactly 1, the named test failed, not errored, skipped
+  or missing). Every recorded run of the same commit that ran a criterion's tests counts: runs that disagree are an
+  AMBIGUOUS finding. Code a verifier rejected, or the owner declined, cannot be accepted by another verdict, nor by a new
+  commit with the same tree.
+- **Evidence belongs to its cycle.** Every guard reads only evidence recorded since the state it depends on was last
+  entered, so a rework, a rejection or a rollback never carries an old verdict, approval, merge or check forward.
+- **Detectors run inside every gate** (`audit.py`): false success (a clean run of the candidate in which a claimed test
+  failed), unexecuted claims, oracle and control-plane changes, ignored failures (the transition being attempted counts
+  as further work), unresolved disagreement about the cause, an acceptance that disputes the cause, blocking reviews,
+  test-aware code, one session writing as two principals, work outside the work order, failed CI attempts. A finding
+  blocks until a valid disposal names it: by a non-author that holds no implementer role, recorded after the evidence
+  it disposes of, or the owner's verified decision; the owner alone for oracle, control-plane, cause, review and session
+  findings.
 - **Leaving BLOCKED** needs the owner's decision, and the destination's evidence is checked again.
 - **A failed verification never starts a second patch directly**: REJECTED leads back to a hypothesis or to triage.
 
@@ -189,8 +211,9 @@ each contract and its required outputs:
 | Independent Verifier | runs the criteria against the base and the candidate in isolated exports; assesses the cause; challenges |
 | First-Principles Reviewer | asks whether the problem is framed right and whether the fix treats a symptom; may hold a competing hypothesis |
 | Observability Auditor | asks "if this failure occurred silently in production, what evidence would we wish had existed?"; writes the gap report; proposes instrumentation, never applies it |
-| Release Guardian | checks the release, records the owner's verified decisions, plans the observation after the merge, confirms it |
+| Release Guardian | checks the release, verifies the owner's decisions on GitHub and records the results, plans the observation after the merge, confirms it |
 | Incident Historian | writes the permanent record from the log |
+| Transcriber | not a worker: copies the owner's decisions into the log (the launcher, a harness); holds no role and authors nothing |
 | Owner | a human; sets criteria, assigns roles, approves, merges, unblocks, closes without a fix, reopens, rolls back |
 
 An implementer can never also be the verifier, release guardian, reviewer, auditor or historian of the same task.
@@ -204,8 +227,9 @@ CI catches it; the audit flags it; or only the owner's GitHub settings can enfor
 
 A task id `T-YYYYMMDD-xxxxxx` travels through the environment of every recorded command (`GUPPI_AGENT_TASK`), the
 `Agent-Task:` commit trailer, the PR body line, the records branch name, and every event. Branch names of code branches are
-advisory (harness branches are reused across tasks). CI reads the trailers of every commit and the PR body, and fails when
-they name more than one task.
+advisory (harness branches are reused across tasks). CI reads the trailers of every commit of the range (a pull
+request's own commits included, not only GitHub's test merge) and the PR body, and fails when they name more than one
+task.
 
 ## 8. The logging-quality loop
 
@@ -234,26 +258,39 @@ to map task ids to trace ids is withdrawn: a task lasts days, a trace should not
 
 GitHub is the durable workflow surface, and the only authenticated one. Records reference its objects by repository and
 numeric id (a review, a comment, a pull request, an Actions run) with the facts copied when they were verified. A comment
-is never the only evidence: an owner decision made in a comment is transcribed as an event and verified.
+is never the only evidence: an owner decision made in a comment is transcribed as an event and verified, and the
+comment must carry that decision's line (`Agent-Decision: <kind> <sha256 of the decision>`), so one comment cannot
+verify a different decision.
 
 ## 12. Limits, stated plainly
 
 - Until agents act under a separate GitHub identity without review, merge or admin rights, and `main` requires the owner's
   review, owner approval is a convention here (section 1). The tooling detects and fails closed; it cannot prevent.
 - Identities in records are unauthenticated. One agent can hold two principals; the session detector flags it unless the
-  session is forged too (experiment row S7, not caught).
-- `tool_recorded` evidence can be forged by a worker that bypasses the recorder; CI's replay catches a forged result, not a
-  forged process (row F1).
-- A log rewritten before it is pushed or committed cannot be detected (row R2). A records branch rebuilt from `main` is
-  caught only by readers that saw it before and by push-triggered CI; the owner's ruleset would prevent it.
-- The control plane can change itself: a pull request can edit the workflow and this tooling. CI validates with the merge
-  base's validator, but the workflow file runs from the pull request; only the owner's review stops such an edit.
+  session is forged too (experiment row S7, not caught). The same holds for a transcriber: the rule that no worker
+  transcribes the owner binds an honest launcher, not an agent that invents a fresh identity; in a real task, GitHub
+  verification is what binds a decision to the owner.
+- GitHub verifications are recorded by the release guardian, a worker. A failed result is final, but an agent that
+  holds the guardian's identity could record a success first. CI does not repeat the check (no token); the owner's
+  review of the records pull request, or a CI job with a read-only token (procedures.md), closes that.
+- `tool_recorded` evidence can be forged by a worker that bypasses the recorder. For a real task, CI's re-derivation
+  catches a forged result, not a forged process. For a synthetic task, nothing in CI can, because the sandbox's commits
+  are not in the repository (row F1 is caught by the same function, run inside the experiment).
+- A log rewritten before it is pushed or committed cannot be detected (row R2). A records branch rebuilt from `main`
+  with only appending, single-parent commits is caught only by readers that saw it before, and by push CI when the
+  previous tip is known; the owner's ruleset would prevent it.
+- The control plane can change itself: a pull request can edit the workflow and this tooling. CI validates with the
+  validator from main's history, but the workflow file runs from the pull request; only the owner's review stops such an
+  edit.
 - Confinement is partial: candidate code runs as the same OS user (no container or UID boundary), and network isolation
-  exists only where `unshare` works.
-- Secret detection is best effort; anything committed stays in git history (expunge removes it from the tree only;
-  rotate the credential).
-- Criteria quality bounds everything: passing defect and preserve checks does not prove the fix addresses the cause.
-- The experiment is synthetic and single-container.
+  exists only where `unshare` works. A worker that can write a shared clone's `.git/config` can define a filter driver
+  that runs when another worker's run records that checkout's status (a committed `.gitattributes` cannot select one).
+- Secret detection is best effort; anything committed stays in git history (expunge removes a free-text body from the
+  tree only, and only free-text kinds can be expunged; rotate the credential).
+- Criteria quality bounds everything: passing defect and preserve checks does not prove the fix addresses the cause (the
+  live run's reviewer showed a mutant that passes all four criterion tests).
+- The experiment is synthetic and single-container, and the live run's subagents shared one machine, environment and
+  GitHub credential: it tested whether the contract can be followed, not identity separation.
 
 ## 13. What changed after the critique
 
@@ -286,3 +323,56 @@ The synthesis's items: `must` (C01 to C21), `should` (S), `could` (X), `reject` 
 | S01, S02, S04, S06, S07, S11, S13, S16, S18, S19 | an acceptance CI job, a collection diff, versioned guards, destructive-operation events, typed references, unrecorded-commit listing: specified in the documents, not built in this foundation | procedures.md, grokbot-proposal.md |
 | X03 | a seeded fuzz against an invariant oracle written from the mission | test_machine.py |
 | R01 to R09 | rejected as the synthesis advised: per-writer segments, a roster file, an unbounded red-team agent, `pull_request_target`, job-summary anchors, a git wrapper, copying full API responses, mandatory reviews on every task, a preflight hard guard | |
+
+## 14. What changed after the implementation review
+
+Each finding was demonstrated by a probe and reproduced by an independent skeptic. Every fix has a test
+(`tests/agent_ops/test_review_fixes.py` unless named), and the experiment gained rows for the attacks the review found
+(S4b, S8, W1, R3, A3e). The live run's own findings are listed in `experiment-01.md`.
+
+| Finding | Fix |
+|---|---|
+| SEC-1 a refusal record echoed a secret used as a key | paths keep only plain field names (`<key>` otherwise); the refusal is rescanned, falling back to coarser paths |
+| SEC-2 CI scanned only task logs, and only some envelope fields | every file under `dev-records/` is scanned; events are scanned whole; `ts` and `recorder` are validated |
+| SEC-3 honest prose and class-based node ids were refused | the scheme pattern needs a credential-like value; `::` and `[name=value]` parameters are not assignments |
+| SEC-4 filter drivers in a shared clone's config | a checkout's status reads attributes from the empty tree; the config-level vector is a stated limit |
+| SEC-5 the host placeholder hid a known value | output is scrubbed before placeholders are applied |
+| SEC-6 hex, percent and base64 variants were missed | upper-case hex, lower-case escapes, `quote` with its default safe set, URL-safe base64 |
+| SEC-7 every ignored file was listed | an ignored directory is one entry; at most 100 paths are listed, with the count |
+| SEC-8 export wrote through a link; a leftover temp file blocked it | every path component is checked before anything is created; a unique temporary file |
+| SM-01, SM-07 disposals in advance; unverified owner decisions took effect | disposal validity is decided when blocking is evaluated (after the evidence, by a non-author non-implementer, or the owner's verified decision); a real task's gates refuse while any owner decision is unverified (`owner_decision_unverified`) |
+| SM-02 evidence from an earlier cycle was reused | every guard reads evidence since the state it depends on (row W1) |
+| SM-03, H02 a later `verified: true` overrode a failed check | all results must be true; only a release guardian records them |
+| SM-04, A3, H01 CI never re-derived anything | CI re-derives real-task logs (section 1); the documents now say what runs where |
+| SM-05, H04 any worker could transcribe the owner | a transcriber holds no role and authors nothing, and is never assigned a role (rows S4, S4b; the fuzz now changes owner kinds' writers) |
+| SM-06 the patch author could refute a competing cause; an accept could dispute the cause | authors and implementers cannot support or refute; an accept that disputes the cause raises CAUSE (owner-only) |
+| SM-08 an empty commit got past a rejection | rejections and declines are matched on the code tree |
+| SM-09 criteria changed after acceptance were never re-checked | APPROVED, MERGED, OBSERVING and CLOSED need the acceptance to stand on the current criteria |
+| SM-10 MERGED, OBSERVING and CLOSED ignored findings | every gate checks blocking findings |
+| SM-11 the gating transition did not count as further work | the attempted transition counts, with its acknowledgements |
+| SM-12, H07 blocking reviews were ignored; anyone could write the required review | REVIEW detector (owner-only); the required review is by an assigned first-principles reviewer |
+| SM-13 claims of other shapes escaped FALSE; a candidate run could "expect" to fail | claims are validated at submission; expecting failure is honoured only on the base or for a mutant |
+| SM-14, H09 runs that did not run a claim's tests contradicted it | FALSE needs a clean run in which a claimed test failed or errored; AMBIGUOUS compares only runs that ran the tests |
+| SM-15 an author could move its task through release | `author_cannot_release` |
+| SM-16 a malformed claim crashed later guards, unrecorded | claims validated; a guard exception is a recorded `guard_error` |
+| SM-17 unblocking demanded evidence newer than the block | the destination is re-checked as when first entered |
+| SM-18 sessions were optional | a worker event needs a session id |
+| A1 a fast-forward merge commit replaced a records branch | readers compare logs directly and refuse merge commits (row R3) |
+| A2 push CI missed rebuilt branches | push mode: the previous tip must be an ancestor; a new branch is judged against main with main's validator; records branches never get the foundation exception and may hold only task logs and no merges |
+| B1, B2, H06 expunge broke replay, and could erase refusals | only free-text kinds can be expunged; a marker needs a later owner decision naming it; replay accepts it |
+| B3 CI checked only GitHub's test merge | CI walks every commit of the range against each parent, and compares each log at the merge base with the head |
+| B4 readers raced writers in a shared cache | reads take the lock; the seen ref moves by compare-and-swap; fetches use a private ref |
+| C1 a deleted records branch reset the log | the copy committed on main is read and extended |
+| C2 idempotency keys ignored the writer and content | decided under the lock; a different event under a used key is `idempotency_conflict` |
+| C3 a lost push acknowledgement duplicated an event | a per-attempt nonce finds the event already pushed |
+| C4 a second copy of a log under another name passed | the tasks directory holds only `<task id>.jsonl` |
+| H03 `pytest.toml` was not part of the oracle | pytest's configuration files at any depth are oracle paths (row A3e) |
+| H05 any owner comment verified any decision | the comment must carry the decision's `Agent-Decision` line |
+| H08 the investigator's run counted as the verifier's reproduction | base evidence must be the verifier's own exports |
+| H10 the oracle-bypass rows had no fix to hide | each bypass now makes the criterion tests pass in its own checkout |
+| H11 bytecode entered a candidate | the experiment stages only the edited paths |
+| H12 the candidate's branch was declared | the recorder computes whether the head is already on main |
+| H13 the live-run section was a placeholder | filled in (`experiment-01.md`) |
+| H14 a failed CI run was flagged only if someone recorded it | a real task needs a verified, successful CI run of the candidate before APPROVED |
+| H15 the merge docstring overclaimed | corrected: the tree check is the control for squash merges |
+

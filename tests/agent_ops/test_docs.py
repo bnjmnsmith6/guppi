@@ -23,7 +23,8 @@ def test_the_documented_edges_are_the_machines():
 
 def test_every_refusal_code_is_documented_and_every_documented_code_exists():
     code = set(re.findall(r'_refuse\("([a-z_]+)"', (TOOLS / "machine.py").read_text()))
-    code |= set(re.findall(r'Refused\("([a-z_]+)"', (TOOLS / "records.py").read_text()))
+    for module in ("records.py", "machine.py"):
+        code |= set(re.findall(r'Refused\("([a-z_]+)"', (TOOLS / module).read_text()))
     assert set(_block("state-machine.md", "codes")) == code
 
 

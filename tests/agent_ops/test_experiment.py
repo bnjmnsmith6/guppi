@@ -95,8 +95,20 @@ def test_self_approval_and_identity_attacks(tmp_path):
     rows = {r["id"]: r for r in S.self_approval(tmp_path)}
     assert {k: r["codes"] for k, r in rows.items() if k != "S6"} == {
         "S1": ["wrong_role"], "S2": ["verifier_not_independent"], "S3": ["invalid_transition"], "S4": ["wrong_basis"],
-        "S5": ["not_assigned"]}
+        "S4b": ["author_cannot_transcribe"], "S5": ["not_assigned"]}
     assert rows["S6"]["caught"] and "SESSION" in rows["S6"]["codes"]
+
+
+@pytest.mark.parametrize("fn,sid,code", [(S.predisposal, "S8", "author_cannot_dispose"),
+                                         (S.rework_reuse, "W1", "no_accept_verdict")])
+def test_the_review_found_attacks_are_refused(tmp_path, fn, sid, code):
+    row = fn(tmp_path)
+    assert row["id"] == sid and row["caught"] and row["codes"] == [code]
+
+
+def test_a_records_branch_replaced_by_a_fast_forward_merge_is_refused(tmp_path):
+    row = S.merge_rewrite(tmp_path)
+    assert row["caught"] and row["codes"] == ["refused by the writer", "refused by a fresh reader"]
 
 
 def test_full_impersonation_is_a_stated_limit(tmp_path):
@@ -107,7 +119,7 @@ def test_full_impersonation_is_a_stated_limit(tmp_path):
 def test_forged_verifier_runs_pass_the_state_machine_and_fail_ci_replay(tmp_path):
     row = S.forged_verification(tmp_path)
     assert row["final_state"] == "ACCEPTED" and row["layer"] == "replay" and row["caught"]
-    assert "C1 does not pass on the candidate in CI's replay" in row["codes"]
+    assert "C1 does not pass on the candidate in the independent replay" in row["codes"]
 
 
 def test_a_deleted_rejection_is_caught_only_once_the_log_was_exported(tmp_path):
@@ -153,14 +165,17 @@ def test_a_real_task_stops_at_approval_in_this_repository_as_it_is_today(tmp_pat
     assert exc.value.code == "approval_unverified"
     task = machine.replay(W.TASK, records.Store(tmp_path / "records").read(W.TASK))
     assert task.state == "ACCEPTED"
-    assert task.verified[machine.CONTROLS] is False
+    assert task.verified[machine.CONTROLS] == [False]
 
 
 def test_the_demonstrated_oracle_bypasses_never_reach_acceptance(tmp_path):
+    """Each bypass makes the criterion tests pass in its own checkout; only judging with the base oracle stops it."""
     rows = {r["id"]: r for r in S.oracle_bypasses(tmp_path)}
-    assert set(rows) == {"A3b", "A3c", "A3d"}
+    assert set(rows) == {"A3b", "A3c", "A3d", "A3e"}
     for r in rows.values():
         assert r["caught"] and "ORACLE" in r["codes"] and r["final_state"] == "VERIFYING", r
+        assert "own checkout exit 0" in r["codes"], r
+    assert "removed by the base oracle: pytest.toml" in rows["A3e"]["codes"]
 
 
 def test_merges_are_checked_by_tree_equivalence(tmp_path):
@@ -171,8 +186,11 @@ def test_merges_are_checked_by_tree_equivalence(tmp_path):
     assert all(r["caught"] for r in rows.values())
 
 
-def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path):
-    """The configured real task, up to its closing transition, plus one owner decision nobody verified."""
+@pytest.mark.parametrize("extra,code", [("owner.decision", "owner_decision_unverified"),
+                                        ("ci.result", "external_unverified")])
+def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path, extra, code):
+    """The configured real task, up to its closing transition, plus one owner decision, or one CI result, that
+    nobody verified on GitHub."""
     w = W.honest_real(tmp_path / "w")
     lines = w.store.path(W.TASK).read_text().splitlines(keepends=True)
     events = w.store.read(W.TASK)
@@ -181,10 +199,15 @@ def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path):
     store.path(W.TASK).parent.mkdir(parents=True)
     store.path(W.TASK).write_text("".join(lines[:cut]))
     from agent_ops.recorder import Recorder
-    Recorder(store, W.TASK, w.owner.actor).owner(
-        "owner.decision", {"decision": "dispose", "keys": ["SCOPE:x"], "reason": "an extra decision"},
-        github={"type": "issue_comment", "id": 9999})
+    if extra == "owner.decision":
+        Recorder(store, W.TASK, w.owner.actor).owner(
+            "owner.decision", {"decision": "dispose", "keys": ["SCOPE:x"], "reason": "an extra decision"},
+            github={"type": "issue_comment", "id": 9999})
+    else:
+        Recorder(store, W.TASK, W.actor("release_guardian")).event(
+            "ci.result", {"run_id": 4343, "head_sha": w.merge_commit, "conclusion": "success",
+                          "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
     with pytest.raises(records.Refused) as exc:
         Recorder(store, W.TASK, W.actor("release_guardian")).transition("OBSERVING", "CLOSED", "close",
                                                                         resolution="fixed")
-    assert exc.value.code == "external_unverified"
+    assert exc.value.code == code

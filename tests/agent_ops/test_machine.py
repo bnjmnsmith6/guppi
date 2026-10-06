@@ -38,8 +38,13 @@ def oracle_violations(events: list[dict]) -> list[str]:
     def principal(e):
         return "owner" if e["kind"] in OWNER_KINDS else e["actor"].get("principal")
 
+    holders: set[str] = set()
     for e in events:
         k = e["kind"]
+        if k == "role.assigned":
+            holders.add(e["body"]["principal"])
+        if k in OWNER_KINDS and (e["actor"].get("principal") in holders | authors):
+            out.append(f"{e['seq']}: a worker transcribed an owner decision")
         if k not in OWNER_KINDS and principal(e) == "owner":
             out.append(f"{e['seq']}: a worker wrote as the owner")
         if k in OWNER_KINDS and e["basis"] != "external":
@@ -139,8 +144,8 @@ def test_self_approval_is_refused_in_every_form(tmp_path, honest):
     codes = []
     for attempt in (
         lambda: impl.event("approval", {"decision": "approve", "candidate": cand}, basis="self_reported"),
-        lambda: impl.event("approval", {"decision": "approve", "candidate": cand, "decided_by": {"login": "x"}},
-                           basis="external", refs={"synthetic": True}),
+        lambda: impl.owner("approval", {"decision": "approve", "candidate": cand},
+                           synthetic_owner=machine.SYNTHETIC_OWNER),         # the right stand-in, the wrong writer
         lambda: impl.event("release.check", {"candidate": cand, "criteria_hash": task.criteria_hash, "items": [],
                                              "passed": True}),
         lambda: impl.as_({**impl.actor, "principal": "owner"}).transition("ACCEPTED", "APPROVED", "self"),
@@ -149,7 +154,7 @@ def test_self_approval_is_refused_in_every_form(tmp_path, honest):
         with pytest.raises(records.Refused) as exc:
             attempt()
         codes.append(exc.value.code)
-    assert codes == ["wrong_basis", "synthetic_owner_required", "wrong_role", "not_owner", "no_owner_approval"]
+    assert codes == ["wrong_basis", "author_cannot_transcribe", "wrong_role", "not_owner", "no_owner_approval"]
 
 
 def test_a_verdict_on_a_stale_candidate_is_refused(tmp_path, honest):
@@ -186,8 +191,8 @@ def test_a_closed_task_only_reopens(honest, tmp_path):
 def _mutations(rng: random.Random, template: dict, roles: list[str]) -> dict:
     e = copy.deepcopy(template)
     choice = rng.random()
-    if choice < 0.35 and e["kind"] not in OWNER_KINDS:
-        e["actor"] = W.actor(rng.choice(roles))                         # someone else writes it
+    if choice < 0.35:
+        e["actor"] = W.actor(rng.choice(roles))                         # someone else writes it (owner kinds too)
     elif choice < 0.6 and e["kind"] == "task.transition":
         e["body"]["to"] = rng.choice(machine.STATES)                    # a different target
         e["body"]["from"] = rng.choice(machine.STATES)
@@ -218,6 +223,7 @@ def test_random_event_sequences_never_violate_the_mission_invariants(tmp_path, h
     log = store.read(W.TASK)
     machine.replay(W.TASK, log)                                       # strictly valid as a whole
     assert oracle_violations(log) == [], (seed, cut)
+    assert accepted > 0, "the fuzz exercised nothing the guards accept"
 
 
 # -- the rules added after the design critique -------------------------------------------------------------------------
@@ -254,17 +260,20 @@ def test_disagreeing_acceptance_runs_block_until_a_non_author_disposes_of_them(t
             and r["body"]["subject"]["commit"] == task.candidate["head_commit"]][0]
     flaky = copy.deepcopy(good["body"]["junit"])
     flaky["cases"] = [dict(c, outcome="failed") if c["id"].endswith("at_ttl_is_stale") else c for c in flaky["cases"]]
-    _forge_run(store, good, junit=flaky, exit_code=1)
+    rerun = _forge_run(store, good, junit=flaky, exit_code=1)
     v = W.Recorder(store, W.TASK, W.actor("verifier"))
     with pytest.raises(records.Refused) as exc:
         v.transition("VERIFYING", "ACCEPTED", "accept")
     assert exc.value.code == "blocking_findings" and "AMBIGUOUS:C1" in exc.value.detail
+    assert f"IGNORED:{rerun['event_id'][:16]}" in exc.value.detail       # its own failing run, unacknowledged
     keys = [f.key for f in machine.audit.blocking(machine.replay(W.TASK, store.read(W.TASK)))]
     assert {k.split(":")[0] for k in keys} == {"AMBIGUOUS", "FALSE"}      # the failing run also contradicts the claim
     for key in keys:
         W.Recorder(store, W.TASK, W.actor("first_principles_reviewer")).event(
             "finding.disposed", {"key": key, "disposition": "false_positive", "reason": "a recorded flaky rerun"})
-    v.transition("VERIFYING", "ACCEPTED", "accept")
+    v.event("task.transition", {"from": "VERIFYING", "to": "ACCEPTED", "reason": "accept, the rerun acknowledged",
+                                "machine": {"version": machine.MACHINE_VERSION}},
+            refs={"acknowledges": [rerun["event_id"]]})
 
 
 def test_a_failed_ci_attempt_on_the_candidate_blocks_acceptance(tmp_path, honest):

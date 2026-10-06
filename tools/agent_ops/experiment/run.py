@@ -3,8 +3,9 @@ stand-ins), every adversarial scenario, and export the valid logs and the attack
 
     python3 -m agent_ops.experiment.run --out <dir> [--export <repo>]
 
-Each scenario runs under its own deterministic task id.  Logs that are invalid by design (the rewritten ones) are not
-exported; every exported log is synthetic, replays without a refusal, and passes the secret and personal-data scan.
+Each scenario runs under its own deterministic task id.  Logs that are doctored or forged by design (the rewritten
+ones, R1 and R2, and the hand-written runs of F1) are not exported; every exported log is synthetic, replays without a
+refusal, and passes the secret and personal-data scan.
 """
 from __future__ import annotations
 
@@ -78,10 +79,11 @@ def export(out: Path, repo: Path) -> list[str]:
     """Copy every valid, synthetic, clean log found under ``out`` into ``repo``'s dev-records (once per task id)."""
     exported = []
     doctored = {S.variant_id(task_for("rewrite_rejection"), v) for v in ("exported", "local")}
+    doctored.add(task_for("forged_verification"))   # F1: hand-written runs; valid to the machine, false by design
     for path in sorted(out.rglob("records/tasks/*.jsonl")):
         tid = path.stem
         if tid in doctored:
-            continue                    # R1, R2: logs with a deleted rejection; their outcome is in the table only
+            continue                    # R1, R2, F1: doctored or forged logs; their outcome is in the table only
         store = records.Store(path.parent.parent)
         try:
             events = store.read(tid)

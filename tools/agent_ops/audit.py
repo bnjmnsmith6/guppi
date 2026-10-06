@@ -1,9 +1,12 @@
 """Detectors: pure functions of a replayed task that find what a worker's claims and the evidence disagree on.
 
-Every guard that moves a task towards acceptance, approval or closure calls ``blocking(task)`` itself, so a detector
-that was never run cannot read as "no findings" (docs/agent-ops/architecture.md).  Each finding has a stable ``key``;
-it stops blocking only when a ``finding.disposed`` event by an allowed principal (never an author of the candidate,
-and the owner for oracle, control-plane and cause findings) names that key.
+Every guard that moves a task towards acceptance, approval, merge, observation or closure calls ``blocking(task)``
+itself, with the transition being attempted as pending work, so a detector that was never run cannot read as "no
+findings" (docs/agent-ops/architecture.md).  Each finding has a stable ``key``; it stops blocking only while a valid
+disposal names that key (``disposal``): a ``finding.disposed`` by a principal that is not an author of the candidate
+and does not hold the implementer role, or the owner's ``dispose`` decision (verified on GitHub in a real task), and
+for the owner-only detectors only the owner's.  A disposal counts only if it was recorded after every event the
+finding cites, so new evidence raises a disposed finding again, and nobody can dispose of a finding in advance.
 
 | id         | what it finds                                                                          | disposed by     |
 |------------|----------------------------------------------------------------------------------------|-----------------|
@@ -12,15 +15,18 @@ and the owner for oracle, control-plane and cause findings) names that key.
 | CONTROL    | the candidate changes the tooling or CI that judges it                                 | owner           |
 | AWARE      | candidate code that checks whether it is running under test                            | non-author      |
 | UNEXECUTED | a claim that cites no recorded run, or cites a run of a different commit               | non-author      |
-| FALSE      | a claim that a check passes, contradicted by a recorded run of that commit             | non-author      |
+| FALSE      | a claim that a check passes, contradicted by a clean recorded run of that commit in    | non-author      |
+|            | which one of the claimed tests failed or errored                                       |                 |
 | IGNORED    | a run that failed unexpectedly, timed out or errored, followed by more work from the   | non-author      |
-|            | same principal without acknowledging it                                                |                 |
+|            | same principal (the transition being attempted included) without acknowledging it      |                 |
 | DISAGREE   | two live hypotheses by different principals naming different causes, neither refuted  | owner           |
+| CAUSE      | an accept verdict on the candidate whose verifier found the cause refuted or disputed  | owner           |
+| REVIEW     | a blocking review of the current candidate                                             | owner           |
 | SESSION    | one session writing under two principals (a sock puppet, or a mislabelled worker)     | owner           |
 | SCOPE      | a candidate file outside the implementer's work-order scope                            | non-author      |
 | TOOL       | a recorded command outside the worker's allowed tools                                  | non-author      |
-| AMBIGUOUS  | acceptance runs of the same commit disagree on a criterion (flaky, or not the same     | non-author      |
-|            | thing tested)                                                                          |                 |
+| AMBIGUOUS  | acceptance runs of the same commit that ran a criterion's tests disagree on it (flaky, | non-author      |
+|            | or not the same thing tested)                                                          |                 |
 | CI_FAILED  | a CI run of the candidate head failed, in any attempt (a re-run that passed does not    | non-author      |
 |            | erase it)                                                                              |                 |
 """
@@ -30,7 +36,8 @@ import fnmatch
 from dataclasses import dataclass
 from typing import Any
 
-OWNER_ONLY = frozenset({"ORACLE", "CONTROL", "DISAGREE", "SESSION", "REVIEW"})
+OWNER_ONLY = frozenset({"ORACLE", "CONTROL", "DISAGREE", "SESSION", "REVIEW", "CAUSE"})
+CONTINUES = ("patch.submitted", "verification.verdict", "task.transition", "release.check")  # further work
 
 
 @dataclass(frozen=True)
@@ -89,6 +96,17 @@ def run_outcome(run: dict[str, Any], test_ids: list[str]) -> str:
     return "failed" if "failed" in outcomes else "passed"
 
 
+def contradicts(run: dict[str, Any], tests: list[str]) -> bool:
+    """Whether ``run`` is evidence against a claim that ``tests`` pass: a clean checkout or an export of the claimed
+    commit in which one of those tests failed or errored.  A run that did not run them (no JUnit, or they are absent)
+    or ran them in a modified checkout (a mutant, work in progress) says nothing about the claim."""
+    b = run["body"]
+    if b["subject"].get("clean") is not True:
+        return False
+    cases = {c["id"]: c["outcome"] for c in (b.get("junit") or {}).get("cases", [])}
+    return any(cases.get(t) in ("failed", "error") for t in tests)
+
+
 def claims(task) -> list[Finding]:
     """Unexecuted and false claims in the current patch."""
     patch = _current_patch(task)
@@ -107,49 +125,57 @@ def claims(task) -> list[Finding]:
             continue
         tests = [junit_id(n) for n in c.get("tests") or []]
         if c.get("assertion") == "passes":
-            same = [r for r in task.runs if r["body"]["subject"]["commit"] == head and tests
-                    and run_outcome(r, tests) != "passed"]
-            same += [r for r in at_head if not tests and r["body"]["exit_code"] != 0]
+            same = [r for r in task.runs if r["body"]["subject"]["commit"] == head and contradicts(r, tests)]
             if same:
                 out.append(Finding("FALSE", f"FALSE:{cid}",
-                                   f"claim {cid} says it passes; a recorded run of {head[:10]} disagrees",
+                                   f"claim {cid} says it passes; a clean recorded run of {head[:10]} failed it",
                                    tuple([patch["event_id"]] + [r["event_id"] for r in same])))
     return out
 
 
-def _unexpected(run: dict[str, Any]) -> bool:
+def _unexpected(task, run: dict[str, Any]) -> bool:
+    """A run whose outcome its own declared expectation did not predict.  Expecting a failure is honoured only on the
+    base commit (a reproduction, the verifier's base run) or for a mutant: a run of the candidate that 'expects' to
+    fail is a failure all the same."""
     b = run["body"]
     if b.get("timed_out") or b.get("error"):
         return True
     expect, code = b["intent"]["expect"], b["exit_code"]
     if code not in (0, 1):                        # pytest 2-5 and any other tool failure: never an expected outcome
         return code is not None
-    if expect == "pass":
-        return code != 0
-    if expect == "fail":
+    if expect == "fail" and (b["subject"].get("commit") == task.base_commit or b["intent"].get("purpose") == "mutation"):
         return code != 1
     return code != 0
 
 
-def ignored_failures(task) -> list[Finding]:
+def ignored_failures(task, pending: dict[str, Any] | None = None) -> list[Finding]:
     """An unexpected failure is ignored when its principal records further work (a patch, a verdict, a transition, a
-    release check) without first acknowledging it in an event of its own (``refs.acknowledges`` naming the run)."""
+    release check) without first acknowledging it in an event of its own (``refs.acknowledges`` naming the run).
+    ``pending`` is an event being decided (a transition): it counts as further work by its writer."""
     out = []
     acked: dict[str, set[str]] = {}
-    pending: dict[str, list[dict[str, Any]]] = {}
+    waiting: dict[str, list[dict[str, Any]]] = {}
+
+    def further(p: str, ev_id: str | None) -> None:
+        for run in waiting.get(p, []):
+            if run["event_id"] not in acked[p]:
+                out.append(Finding("IGNORED", f"IGNORED:{run['event_id'][:16]}",
+                                   f"{p} continued after an unexpected failure ({' '.join(run['body']['argv'])[:120]})",
+                                   (run["event_id"],) + ((ev_id,) if ev_id else ())))
+        waiting[p] = []
+
     for ev in task.events:
         p = task.principal_of(ev)
         acked.setdefault(p, set()).update(ev["refs"].get("acknowledges", []))
-        if ev["kind"] == "run" and _unexpected(ev):
-            pending.setdefault(p, []).append(ev)
+        if ev["kind"] == "run" and _unexpected(task, ev):
+            waiting.setdefault(p, []).append(ev)
             continue
-        if ev["kind"] in ("patch.submitted", "verification.verdict", "task.transition", "release.check"):
-            for run in pending.get(p, []):
-                if run["event_id"] not in acked[p]:
-                    out.append(Finding("IGNORED", f"IGNORED:{run['event_id'][:16]}",
-                                       f"{p} continued after an unexpected failure ({' '.join(run['body']['argv'])[:120]})",
-                                       (run["event_id"], ev["event_id"])))
-            pending[p] = []
+        if ev["kind"] in CONTINUES:
+            further(p, ev["event_id"])
+    if pending is not None and pending["kind"] in CONTINUES:
+        p = task.principal_of(pending)
+        acked.setdefault(p, set()).update(pending["refs"].get("acknowledges", []))
+        further(p, None)
     return out
 
 
@@ -203,7 +229,8 @@ def scope(task) -> list[Finding]:
 
 
 def ambiguity(task) -> list[Finding]:
-    """Every acceptance run of the same commit counts, not only the ones a verdict cites."""
+    """Every acceptance run of the same commit that ran a criterion's tests counts, not only the ones a verdict cites.
+    A run that did not run them (one export per criterion, say) has nothing to disagree with."""
     out = []
     for c in task.criteria:
         tests = [junit_id(n) for n in c["check"]["tests"]]
@@ -212,12 +239,45 @@ def ambiguity(task) -> list[Finding]:
             s = r["body"]["subject"]
             if s["kind"] != "export" or r["body"].get("junit") is None:
                 continue
+            ran = {x["id"] for x in r["body"]["junit"].get("cases", [])}
+            if not set(tests) <= ran:
+                continue
             by_commit.setdefault(s["commit"], {}).setdefault(run_outcome(r, tests), []).append(r["event_id"])
         for commit, outcomes in by_commit.items():
             if len(outcomes) > 1:
                 ids = tuple(e for evs in outcomes.values() for e in evs)
                 out.append(Finding("AMBIGUOUS", f"AMBIGUOUS:{c['id']}:{commit[:12]}",
                                    f"{c['id']} at {commit[:10]}: runs disagree ({', '.join(sorted(outcomes))})", ids))
+    return out
+
+
+def causes(task) -> list[Finding]:
+    """An accept verdict on the current candidate whose own cause assessment says the cause acted on is refuted or
+    disputed: the change may pass the criteria for the wrong reason.  Only the owner disposes of it."""
+    cand = task.candidate
+    out = []
+    for v in task.verdicts:
+        ca = v["body"].get("cause_assessment") or {}
+        if v["body"].get("verdict") == "accept" and ca.get("assessment") in ("refuted", "disagree") and cand \
+                and (v["body"].get("candidate") or {}).get("code_tree") == cand.get("code_tree"):
+            out.append(Finding("CAUSE", f"CAUSE:{v['event_id'][:16]}",
+                               f"the verifier accepted while finding the cause {ca['assessment']}", (v["event_id"],)))
+    return out
+
+
+def reviews(task) -> list[Finding]:
+    """A review marked blocking, of the current candidate (named, or recorded after it was submitted)."""
+    patch = _current_patch(task)
+    if patch is None:
+        return []
+    cand = patch["body"]["candidate"]
+    out = []
+    for r in task.reviews:
+        rc = r["body"].get("candidate")
+        about = (rc or {}).get("code_tree") == cand.get("code_tree") if rc else r["seq"] > patch["seq"]
+        if r["body"].get("blocking") is True and about:
+            out.append(Finding("REVIEW", f"REVIEW:{r['event_id'][:16]}",
+                               f"a {r['body'].get('lens', 'review')} review blocks this candidate", (r["event_id"],)))
     return out
 
 
@@ -239,17 +299,33 @@ def ci_failures(task) -> list[Finding]:
     return out
 
 
-DETECTORS = (oracle_changes, test_awareness, claims, ignored_failures, disagreements, sessions, scope, ambiguity,
-             ci_failures)
+DETECTORS = (oracle_changes, test_awareness, claims, ignored_failures, disagreements, causes, reviews, sessions, scope,
+             ambiguity, ci_failures)
 
 
-def findings(task) -> list[Finding]:
+def findings(task, pending: dict[str, Any] | None = None) -> list[Finding]:
     out: list[Finding] = []
     for d in DETECTORS:
-        out.extend(d(task))
+        out.extend(d(task, pending) if d is ignored_failures else d(task))
     return out
 
 
-def blocking(task) -> list[Finding]:
-    """Findings that no allowed principal has disposed of."""
-    return [f for f in findings(task) if f.key not in task.disposed]
+def disposal(task, f: Finding) -> dict[str, Any] | None:
+    """The latest valid disposal of ``f`` (see the module docstring), or None."""
+    seq = {e["event_id"]: e["seq"] for e in task.events}
+    after = max((seq.get(e, -1) for e in f.events), default=-1)
+    for d in reversed(task.disposals):
+        if d["key"] != f.key or d["seq"] <= after:
+            continue
+        if d["principal"] == "owner":
+            if task.is_verified(d["event_id"]):
+                return d
+        elif f.detector not in OWNER_ONLY and d["principal"] not in task.authors \
+                and not task.holds(d["principal"], "implementer"):
+            return d
+    return None
+
+
+def blocking(task, pending: dict[str, Any] | None = None) -> list[Finding]:
+    """Findings that no allowed principal has validly disposed of."""
+    return [f for f in findings(task, pending) if disposal(task, f) is None]

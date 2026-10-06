@@ -8,8 +8,10 @@ of the change it judges (docs/agent-ops/architecture.md, section 2).
 Every append, from any worker on any machine, follows the same steps:
 
 1. take a local lock (two writers on one machine wait for each other);
-2. fetch the records branch into a private bare cache, **without force**: if the branch was rewritten since this cache
-   last saw it, the fetch is refused and so is the append (the recorder never follows a rewritten log);
+2. fetch the records branch into a private bare cache; if its log no longer extends the log this cache saw last, or a
+   commit after it is a merge or does not only append, the read is refused and so is the append (the recorder never
+   follows a rewritten log).  When the branch does not exist (before the first event, or after a records pull request
+   brought the log to main and the branch was deleted), the copy committed on main is the log;
 3. validate the whole log and decide (``records.decide``: scan, stale-view check, guard), exactly as the local store;
 4. commit the log with one more line, on top of the tip just fetched, with the trailers ``Agent-Task`` and
    ``Agent-Log-Head: <seq>:<event_id>``;
@@ -79,41 +81,71 @@ class BranchStore:
     def _path(self, task_id: str) -> str:
         return f"{LOG_DIR}/{task_id}.jsonl"
 
-    def _fetch(self, task_id: str) -> str | None:
-        """The remote tip of the task's records branch (None if it does not exist yet).  The tip must descend from the
-        tip this cache saw last; otherwise the branch was rewritten and ``Rewritten`` is raised."""
+    def _approvals(self, data: bytes, task_id: str) -> set[str]:
+        """Event ids an owner decision in ``data`` allows to be expunged."""
+        try:
+            events = records.validate(records.split_lines(data, task_id), task_id)
+        except records.LogError:
+            return set()
+        return {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
+                and e["body"].get("decision") == "expunge"}
+
+    def _extends(self, old: bytes, new: bytes, task_id: str) -> bool:
+        return records.append_only_with_expunges(old, new, self._approvals(new, task_id))
+
+    def _fetch(self, task_id: str) -> tuple[str, bool] | None:
+        """The commit holding the task's log, and whether it is the records branch's tip (False: the branch does not
+        exist and the log, if any, is the copy committed on the base branch).  None when neither has one yet.
+
+        The log must extend the log this cache saw last, and every records commit after it must be a single-parent
+        commit that only appends; otherwise ``Rewritten`` is raised (a rewrite, a truncation, a merge that replaces
+        the log, a deleted branch whose log is gone)."""
         branch = f"refs/heads/{self.branch(task_id)}"
-        incoming, seen = f"refs/incoming/{task_id}", f"refs/records/{task_id}"
-        r = self._git("fetch", "-q", "--no-tags", self.remote, f"+{branch}:{incoming}", check=False)
-        if r.returncode != 0:
-            if not self._git("ls-remote", "--heads", self.remote, branch, check=False).stdout.strip():
-                old = self._git("rev-parse", "--verify", "-q", seen, check=False).stdout.decode().strip()
-                if old:
-                    raise Rewritten(f"{task_id}: the records branch was deleted after this recorder read it")
-                return None
-            raise records.LogError(f"{task_id}: fetching the records branch failed")
-        new = self._git("rev-parse", incoming).stdout.decode().strip()
+        seen = f"refs/records/{task_id}"
+        incoming = f"refs/incoming/{task_id}/{os.getpid()}-{random.getrandbits(32):08x}"
         old = self._git("rev-parse", "--verify", "-q", seen, check=False).stdout.decode().strip()
-        if old and self._git("merge-base", "--is-ancestor", old, new, check=False).returncode != 0:
-            raise Rewritten(f"{task_id}: the records branch no longer extends what this recorder read before "
-                            f"(it was rewritten)")
+        try:
+            r = self._git("fetch", "-q", "--no-tags", self.remote, f"+{branch}:{incoming}", check=False)
+            if r.returncode != 0:
+                if self._git("ls-remote", "--heads", self.remote, branch, check=False).stdout.strip():
+                    raise records.LogError(f"{task_id}: fetching the records branch failed")
+                base = self._base_tip()                 # no records branch: main's committed copy, if any
+                if old and not self._extends(self._log_at(old, task_id), self._log_at(base, task_id), task_id):
+                    raise Rewritten(f"{task_id}: the records branch was deleted and main does not hold the log this "
+                                    f"recorder read")
+                return (base, False) if self._log_at(base, task_id) or old else None
+            new = self._git("rev-parse", incoming).stdout.decode().strip()
+        finally:
+            self._git("update-ref", "-d", incoming, check=False)
+        if old and old != new:
+            if not self._extends(self._log_at(old, task_id), self._log_at(new, task_id), task_id):
+                raise Rewritten(f"{task_id}: the records branch no longer extends what this recorder read before "
+                                f"(it was rewritten)")
+            if self._git("merge-base", "--is-ancestor", old, new, check=False).returncode != 0:
+                raise Rewritten(f"{task_id}: the records branch no longer descends from what this recorder read "
+                                f"before (it was rewritten)")
         if old != new:
             self._check_history(task_id, old or None, new)
-        self._git("update-ref", seen, new)
-        return new
+            # compare-and-swap: never move what this cache saw backwards, or past a concurrent reader's newer view
+            self._git("update-ref", seen, new, old or "0" * 40, check=False)
+        return new, True
 
     def _check_history(self, task_id: str, old: str | None, new: str) -> None:
-        """Every commit after ``old`` (or, for a first read, every commit of the branch) must only append to its
-        parent's log.  A commit that rewrote or truncated the log is found whoever reads it, whatever they saw."""
+        """Every commit after ``old`` (or, for a first read, every commit of the branch after main) must be a
+        single-parent commit that only appends to its parent's log.  A merge commit is never written by the recorder,
+        so one on a records branch is refused, whatever its parents hold."""
         if old is None:
             self._base_tip()
             old = self._git("merge-base", new, f"refs/base/{self.base_branch}", check=False).stdout.decode().strip()
         span = f"{old}..{new}" if old else new
-        commits = self._git("rev-list", "--reverse", "--first-parent", span).stdout.decode().split()
-        for c in commits:
-            parent = self._git("rev-parse", "--verify", "-q", f"{c}^1", check=False).stdout.decode().strip()
-            before = self._log_at(parent, task_id) if parent else b""
-            if not self._log_at(c, task_id).startswith(before):
+        commits = self._git("rev-list", "--reverse", "--parents", span).stdout.decode().splitlines()
+        for line in commits:
+            c, *parents = line.split()
+            if len(parents) > 1:
+                raise Rewritten(f"{task_id}: commit {c[:12]} on the records branch is a merge (the recorder never "
+                                f"writes one)")
+            before = self._log_at(parents[0], task_id) if parents else b""
+            if not self._extends(before, self._log_at(c, task_id), task_id):
                 raise Rewritten(f"{task_id}: commit {c[:12]} on the records branch does not only append to the log")
 
     def _base_tip(self) -> str:
@@ -148,36 +180,50 @@ class BranchStore:
 
     # -- the store interface ----------------------------------------------------------------------------------------
 
+    def _lock(self, task_id: str):
+        lf = open(self.state / f"{self.branch(task_id).replace('/', '_')}.lock", "a")
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        return lf
+
     def read(self, task_id: str) -> list[dict[str, Any]]:
-        tip = self._fetch(task_id)
-        if tip is None:
-            return []
-        return records.validate(records.split_lines(self._log_at(tip, task_id), task_id), task_id)
+        return records.validate(records.split_lines(self.read_bytes(task_id), task_id), task_id)
 
     def read_bytes(self, task_id: str) -> bytes:
-        tip = self._fetch(task_id)
-        return b"" if tip is None else self._log_at(tip, task_id)
+        with self._lock(task_id):
+            at = self._fetch(task_id)
+            return b"" if at is None else self._log_at(at[0], task_id)
 
     def tip(self, task_id: str) -> str | None:
-        return self._fetch(task_id)
+        with self._lock(task_id):
+            at = self._fetch(task_id)
+            return at[0] if at and at[1] else None
 
     def append(self, task_id: str, *, kind: str, actor: dict[str, Any], basis: str, body: dict[str, Any],
                refs: dict[str, Any] | None = None, origin: dict[str, Any] | None = None,
                repo: dict[str, Any] | None = None, guard: records.Guard | None = None,
                based_on: str | None = None) -> dict[str, Any]:
-        lock = self.state / f"{self.branch(task_id).replace('/', '_')}.lock"
-        with open(lock, "a") as lf:
-            fcntl.flock(lf, fcntl.LOCK_EX)
-            for attempt in range(self.retries):
-                if attempt:
-                    time.sleep(random.uniform(0, min(2.0, 0.05 * 2 ** attempt)))    # jittered back-off after a lost race
-                tip = self._fetch(task_id)
-                parent = tip or self._base_tip()
-                data = self._log_at(parent, task_id) if tip else b""
+        # A nonce per attempt: if a push reached the remote but its acknowledgement was lost, the retry finds its own
+        # event at the tip and returns it, instead of deciding again.
+        attempt = f"{random.getrandbits(64):016x}"
+        refs = {**(refs or {}), "attempt": attempt}
+        with self._lock(task_id):
+            for n in range(self.retries):
+                if n:
+                    time.sleep(random.uniform(0, min(2.0, 0.05 * 2 ** n)))    # jittered back-off after a lost race
+                at = self._fetch(task_id)
+                parent = at[0] if at else self._base_tip()
+                data = self._log_at(parent, task_id)
                 events = records.validate(records.split_lines(data, task_id), task_id)
+                mine = [e for e in events if e["refs"].get("attempt") == attempt]
+                if mine:
+                    if mine[-1]["kind"] == "transition.refused":
+                        raise records.Refused(mine[-1]["body"].get("code", "refused"), "refused (recorded earlier)")
+                    return mine[-1]
                 record, refusal = records.decide(self.clock, task_id, events, kind=kind, actor=actor, basis=basis,
-                                                 body=body, refs=refs or {}, origin=origin, repo=repo, guard=guard,
+                                                 body=body, refs=refs, origin=origin, repo=repo, guard=guard,
                                                  based_on=based_on)
+                if record in events:                # a retry under an idempotency key: already written
+                    return record
                 commit = self._commit(parent, task_id, data + schema.canonical(record) + b"\n", record)
                 if self._push(commit, task_id):
                     if refusal is not None:

@@ -7,7 +7,7 @@
 | # | Question | Who asks | Answered today by |
 |---|---|---|---|
 | Q1 | What happened in a task, in what order, by whom, on which commit? | owner, historian | the task log (`seq`, `actor`, `repo`), the historian's report |
-| Q2 | Which independent evidence supports accepting this candidate? | release guardian, owner | the verifier's acceptance runs, CI's replay, verified GitHub facts |
+| Q2 | Which independent evidence supports accepting this candidate? | release guardian, owner | the verifier's acceptance runs, the independent replay (in CI for a real task), verified GitHub facts |
 | Q3 | Did any command fail, time out, or get skipped without being acknowledged? | auditor | `run` events and the IGNORED detector; the gap report's silent-failure section |
 | Q4 | Which evidence discriminates between two hypotheses? | verifier, reviewer | `hypothesis.status` with the runs it cites |
 | Q5 | Where did time go; which commands are slow or flaky? | auditor | `duration_ms`, `started_at`, `ended_at` on every run; the AMBIGUOUS detector for disagreeing runs |

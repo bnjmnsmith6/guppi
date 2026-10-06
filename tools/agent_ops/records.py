@@ -28,6 +28,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import re
 import stat
 import subprocess
 from dataclasses import dataclass
@@ -90,6 +91,11 @@ def now_ts() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
+_TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+_KIND = re.compile(r"[a-z][a-z_]{0,30}(?:\.[a-z][a-z_]{0,30}){0,2}")
+
+
 def validate(lines: list[str], task_id: str) -> list[dict[str, Any]]:
     """The events of a log, each checked strictly.  Raises ``LogError`` naming the first bad line (never its content)."""
     events: list[dict[str, Any]] = []
@@ -114,8 +120,18 @@ def validate(lines: list[str], task_id: str) -> list[dict[str, Any]]:
             raise LogError(f"{where}: body does not match body_sha256")
         if schema.event_id(ev) != ev["event_id"]:
             raise LogError(f"{where}: event_id does not match the event's content")
+        if not isinstance(ev["ts"], str) or not _TS.fullmatch(ev["ts"]):
+            raise LogError(f"{where}: ts is not a UTC timestamp")
+        if not isinstance(ev["recorder"], dict) or set(ev["recorder"]) != {"name", "schema_version", "code_sha256"} \
+                or ev["recorder"]["name"] != "agentops" or not _HEX64.fullmatch(str(ev["recorder"]["code_sha256"])):
+            raise LogError(f"{where}: recorder is not the recorder's identity")
         prev = ev["event_id"]
         events.append(ev)
+    approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
+                and e["body"].get("decision") == "expunge"}
+    for ev in events:                            # an expunged body only where a later owner decision names it
+        if ev["body"] == EXPUNGED and ev["event_id"] not in approved:
+            raise LogError(f"{task_id} line {ev['seq'] + 1}: an expunged body with no owner decision naming it")
     return events
 
 
@@ -149,9 +165,8 @@ def read_log_bytes(path: Path) -> bytes:
 
 
 def scan(event: dict[str, Any]) -> list[tuple[str, str]]:
-    """Secret and personal-data findings in everything a writer supplies (paths and detector names only)."""
-    supplied = {k: event[k] for k in ("actor", "origin", "repo", "refs", "body")}
-    return redact.find_secrets(supplied) + redact.find_pii(supplied)
+    """Secret and personal-data findings anywhere in an event, envelope included (paths and detector names only)."""
+    return redact.find_secrets(event) + redact.find_pii(event)
 
 
 Guard = Callable[[list[dict[str, Any]], dict[str, Any]], None]
@@ -181,7 +196,8 @@ class Store:
                refs: dict[str, Any] | None = None, origin: dict[str, Any] | None = None,
                repo: dict[str, Any] | None = None, guard: Guard | None = None,
                based_on: str | None = None) -> dict[str, Any]:
-        """Append one event and return it (see ``decide``).  A refusal is appended and then raised."""
+        """Append one event and return it (see ``decide``).  A refusal is appended and then raised.  A retry under an
+        idempotency key returns the event already written, and writes nothing."""
         p = self.path(task_id)
         p.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = _open_regular(p, os.O_RDWR | os.O_CREAT | os.O_APPEND)
@@ -192,6 +208,8 @@ class Store:
                 events = validate(split_lines(f.read(), task_id), task_id)
                 record, refusal = decide(self.clock, task_id, events, kind=kind, actor=actor, basis=basis, body=body,
                                          refs=refs or {}, origin=origin, repo=repo, guard=guard, based_on=based_on)
+                if record in events:
+                    return record
                 self._write(f, record)
                 if refusal is not None:
                     raise refusal
@@ -250,6 +268,18 @@ def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]],
     """
     if based_on is not None:
         refs = {**refs, "based_on": based_on}
+    key = refs.get("idempotency_key")
+    if key is not None:                          # decided under the store's lock, so concurrent retries cannot both write
+        prior = [e for e in events if e["refs"].get("idempotency_key") == key and e["kind"] != "transition.refused"]
+        if prior:
+            if _same_attempt(prior[-1], kind, actor, body):
+                return prior[-1], None
+            return (seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
+                         basis="tool_recorded", refs={}, origin=None, repo=None,
+                         body={"attempted_kind": kind if _KIND.fullmatch(str(kind)) else "<kind>",
+                               "code": "idempotency_conflict", "detail": "the key names a different event"}),
+                    Refused("idempotency_conflict", "this idempotency key already names a different event (another "
+                                                    "worker, kind or content): use a new key"))
     event = seal(clock, task_id, events, kind=kind, actor=actor, basis=basis, body=body, refs=refs, origin=origin,
                  repo=repo)
     findings = scan(event)
@@ -261,11 +291,20 @@ def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]],
     if findings:
         paths = sorted({p for p, _ in findings})
         detectors = sorted({d for _, d in findings})
+        body = {"attempted_kind": kind if _KIND.fullmatch(str(kind)) else "<kind>", "code": "sensitive_content",
+                "paths": paths, "detectors": detectors}
+        attempt = {"attempt": refs["attempt"]} if isinstance(refs.get("attempt"), str) else {}
         record = seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
-                      basis="tool_recorded", refs={}, origin=None, repo=None,
-                      body={"attempted_kind": kind, "code": "sensitive_content", "paths": paths,
-                            "detectors": detectors})
-        return record, Refused("sensitive_content", f"{', '.join(detectors)} at {', '.join(paths)}")
+                      basis="tool_recorded", refs=attempt, origin=None, repo=None, body=body)
+        if scan(record):                         # backstop: the refusal itself must hold nothing it refused
+            body = {**body, "paths": sorted({".".join(p.split(".")[:2]) for p in paths})}
+            record = seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
+                          basis="tool_recorded", refs=attempt, origin=None, repo=None, body=body)
+            if scan(record):
+                body = {**body, "paths": []}
+                record = seal(clock, task_id, events, kind="transition.refused", actor=_safe_actor(actor),
+                              basis="tool_recorded", refs=attempt, origin=None, repo=None, body=body)
+        return record, Refused("sensitive_content", f"{', '.join(detectors)} at {', '.join(body['paths'])}")
     refusal = None
     if based_on is not None:
         ids = [e["event_id"] for e in events]
@@ -281,13 +320,26 @@ def decide(clock: Callable[[], str], task_id: str, events: list[dict[str, Any]],
             guard(events, event)
         except Refused as r:
             refusal = r
+        except Exception as exc:                 # noqa: BLE001 - a guard that cannot decide refuses, on the record
+            refusal = Refused("guard_error", f"the guard could not evaluate this event ({type(exc).__name__}); "
+                                             f"it is refused")
     if refusal is not None:
-        record = seal(clock, task_id, events, kind="transition.refused", actor=actor, basis="tool_recorded", refs={},
-                      origin=origin, repo=repo,
+        record = seal(clock, task_id, events, kind="transition.refused", actor=actor, basis="tool_recorded",
+                      refs={"attempt": refs["attempt"]} if "attempt" in refs else {}, origin=origin, repo=repo,
                       body={"attempted_kind": kind, "attempted_event": event["event_id"], "attempted_body": body,
                             "code": refusal.code, "detail": refusal.detail})
         return record, refusal
     return event, None
+
+
+def _same_attempt(prior: dict[str, Any], kind: str, actor: dict[str, Any], body: dict[str, Any]) -> bool:
+    """A retry of ``prior``: same kind and writer, and the same content (for a run, the same command and intent: a
+    re-executed command never produces the same output twice)."""
+    if prior["kind"] != kind or prior["actor"].get("worker_id") != actor.get("worker_id"):
+        return False
+    if kind == "run":
+        return all(prior["body"].get(k) == body.get(k) for k in ("argv", "intent"))
+    return prior["body_sha256"] == schema.body_sha256(body)
 
 
 def _safe_actor(actor: dict[str, Any]) -> dict[str, Any]:
@@ -304,21 +356,33 @@ def export(store: Store, task_id: str, repo: Path) -> Path:
         if found:
             raise LogError(f"{task_id} seq {ev['seq']}: sensitive content ({', '.join(sorted({d for _, d in found}))}); "
                            f"refusing to export it")
-    dest_dir = (repo / EXPORT_DIR)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    for parent in (repo / "dev-records", repo / "dev-records" / "agent-ops", dest_dir):
-        if parent.is_symlink():
-            raise LogError(f"{parent.name}: a symbolic link in the export path")
+    dest_dir = repo / EXPORT_DIR
+    here = Path(repo)
+    here.mkdir(parents=True, exist_ok=True)      # the repository root is the caller's; everything below it is checked
+    for part in EXPORT_DIR.parts:                # check every component before creating anything
+        here = here / part
+        if here.is_symlink():
+            raise LogError(f"{part}: a symbolic link in the export path")
+        if not here.exists():
+            here.mkdir(mode=0o755)
+        elif not here.is_dir():
+            raise LogError(f"{part}: not a directory")
     dest = dest_dir / f"{task_id}.jsonl"
     if os.path.lexists(dest):
         old = read_log_bytes(dest)
         if not src.startswith(old):
             raise LogError(f"{task_id}: the committed log is not a prefix of the store's log; refusing to rewrite it")
-    tmp = dest_dir / f".{task_id}.jsonl.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-    with os.fdopen(fd, "wb") as f:
-        f.write(src)
-    os.replace(tmp, dest)
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=f".{task_id}.", suffix=".tmp", dir=dest_dir)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(src)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, dest)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
     return dest
 
 

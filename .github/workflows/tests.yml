@@ -40,23 +40,43 @@ jobs:
             echo "::error::tests were skipped, deselected or marked xfail (see the summary above)"; exit 1
           fi
           if grep -q "no tests ran" pytest.log; then echo "::error::no tests ran"; exit 1; fi
-      - name: Agent-ops record check (offline, no token; validator taken from the merge base)
+      - name: Agent-ops record check (offline, no token; the validator comes from main's history, never the change)
         shell: bash
         env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          base="${PR_BASE:-$PUSH_BEFORE}"
-          if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ]; then base="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
+          zero="0000000000000000000000000000000000000000"
+          flags=""
+          records=no
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
+          else
+            flags="--push"
+            base="$PUSH_BEFORE"
+            case "$REF" in refs/heads/agent-ops/records/*) flags="$flags --records-branch"; records=yes;; esac
+            if [ -z "$base" ] || [ "$base" = "$zero" ]; then
+              # a new branch: judged against main, never against itself
+              git rev-parse -q --verify refs/remotes/origin/main >/dev/null || { echo "::error::origin/main is missing"; exit 1; }
+              base="$(git merge-base refs/remotes/origin/main HEAD)"
+            fi
+          fi
+          git cat-file -e "$base^{commit}" || { echo "::error::the base commit is not in this clone"; exit 1; }
           merge_base="$(git merge-base "$base" HEAD)"
           validator="$RUNNER_TEMP/agentops-validator"
           mkdir -p "$validator"
-          if git cat-file -e "$merge_base:tools/agent_ops/machine.py" 2>/dev/null; then
-            git archive "$merge_base" tools/agent_ops tools/agentops.py | tar -x -C "$validator"
-            echo "Validating with the merge base's agent-ops validator."
+          source="$merge_base"
+          if [ "$records" = yes ]; then source="refs/remotes/origin/main"; fi   # records: judged by main's current rules
+          if git cat-file -e "$source:tools/agent_ops/machine.py" 2>/dev/null; then
+            git archive "$source" tools/agent_ops tools/agentops.py | tar -x -C "$validator"
+            echo "Validating with the agent-ops validator from main's history."
+          elif [ "$records" = yes ]; then
+            echo "::error::main has no agent-ops validator to judge a records branch with"; exit 1
           else
             git archive HEAD tools/agent_ops tools/agentops.py | tar -x -C "$validator"
             echo "The merge base has no agent-ops validator (this change introduces it): validating with its own copy."
           fi
-          python -I "$validator/tools/agentops.py" ci-check --repo . --base "$merge_base" --head HEAD > agentops-ci.json
+          python -I "$validator/tools/agentops.py" ci-check --repo . --base "$base" --head HEAD $flags > agentops-ci.json

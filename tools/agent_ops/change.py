@@ -30,8 +30,11 @@ from . import policy
 RECORDS_PREFIX = "dev-records/"
 
 
-# Trusted-side git never runs anything a candidate could have planted in a shared repository: no hooks, no fsmonitor,
-# no external diff or textconv drivers, no system or global configuration.
+# Trusted-side git runs no hooks, no fsmonitor, no external diff or textconv drivers, and reads no system or global
+# configuration.  It does not neutralise clean/smudge filter drivers defined in a repository's own .git/config: an
+# acceptance export is built from git objects (no filters run), and a checkout's status is read with attributes from
+# the empty tree, so a candidate's committed .gitattributes cannot select one; a worker that can write a shared
+# clone's .git/config can still plant one there (a stated limit, architecture.md section 12).
 SAFE_GIT = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.external=",
             "-c", "core.pager=cat", "-c", "protocol.ext.allow=never")
 SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
@@ -250,6 +253,18 @@ def worktree_cleanliness(path: Path) -> dict[str, Any]:
     return {"stray": stray}
 
 
+
+
+def on_main(repo: Path, commit: str) -> bool:
+    """Whether ``commit`` is already on the repository's main branch (``main``, or ``master`` where there is no main):
+    a candidate must be a change proposed on a branch, never one already committed to main."""
+    for name in ("main", "master"):
+        r = subprocess.run(["git", *SAFE_GIT, "rev-parse", "--verify", "-q", f"refs/heads/{name}"], cwd=repo,
+                           capture_output=True, text=True, env={**os.environ, **SAFE_ENV})
+        if r.returncode == 0:
+            return subprocess.run(["git", *SAFE_GIT, "merge-base", "--is-ancestor", commit, r.stdout.strip()], cwd=repo,
+                                  capture_output=True, env={**os.environ, **SAFE_ENV}).returncode == 0
+    return False
 
 
 def merge_matches(repo: Path, merge_commit: str, approved_head: str) -> dict[str, Any]:

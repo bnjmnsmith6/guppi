@@ -3,28 +3,29 @@
 Each procedure the owner asked for, and what enforces it. Four kinds of enforcement, from strongest to weakest:
 
 - **refused**: the recorder or the state machine refuses the event, and records the refusal;
-- **CI**: `agentops ci-check`, the pytest gate, or CI's replay fails the pull request or push;
+- **CI**: `agentops ci-check` (including, for a real task's log, the replay of acceptance and the recomputations from
+  git) or the pytest gate fails the pull request or push;
 - **flagged**: a detector raises a finding that blocks acceptance or approval until someone allowed disposes of it;
 - **owner only**: only a GitHub setting or the owner's review can enforce it. The tooling says so where it matters.
 
 | Procedure | Enforcement |
 |---|---|
-| Agents work only on branches or worktrees | refused: a candidate on `main` (`main_branch`); owner only: a ruleset that stops anyone pushing to `main` |
+| Agents work only on branches or worktrees | refused: a candidate on `main`, by name or because its head is already on main (computed by the recorder from git; `main_branch`); owner only: a ruleset that stops anyone pushing to `main` |
 | Agents never commit directly to `main` | owner only (a ruleset); this repository has none today |
-| Agents never merge without the owner's approval | refused in a real task: MERGED needs a merge verified on GitHub as the owner's, of the approved head; owner only: merge rights |
-| No secrets in prompts, logs, artifacts or commits | refused: secret and personal-data scan before every event is sealed and on export; CI rescans committed records |
+| Agents never merge without the owner's approval | refused in a real task: MERGED needs a merge verified on GitHub as the owner's, recorded after the approval, of the approved head; no worker transcribes the owner's decisions; owner only: merge rights |
+| No secrets in prompts, logs, artifacts or commits | refused: secret and personal-data scan of the whole event before it is sealed and on export; a refusal never echoes what it refused; CI rescans every file under `dev-records/` |
 | Least privilege for repository and tool access | flagged: commands outside the work order's allowed tools (TOOL), files outside its scope (SCOPE); owner only: token scopes |
-| No destructive repository operation without approval | owner only (rulesets); a records branch that was rewritten is refused by every reader and by CI; otherwise a manual check by the Release Guardian (below), not built |
+| No destructive repository operation without approval | owner only (rulesets); a records branch whose log no longer extends what a reader saw, or that holds a merge commit, is refused by that reader and by push CI; otherwise a manual check by the Release Guardian (below), not built |
 | No rewriting test expectations to make a failing change pass | refused: acceptance judges the candidate with the base's tests and configuration; flagged: any oracle change (ORACLE, owner-only disposal) |
 | A changed acceptance criterion is called out separately | refused: criteria are the owner's, frozen by hash; a change voids every earlier verdict |
-| Existing falsifications and failed experiments stay in history | refused: logs are append-only; CI: committed logs only grow, commit by commit; the historian's report lists failed attempts and refusals |
+| Existing falsifications and failed experiments stay in history | refused: logs are append-only, and only free-text events can be expunged (never a refusal, a verdict or a run); CI: committed logs only grow, commit by commit and against the merge base; the historian's report lists failed attempts and refusals |
 | A reviewer can tell code changes from test-oracle changes | computed: every changed file's class (control plane, oracle, records, code), from git, reported by CI |
 | Skipped tests are visible and justified | CI: any skipped, xfailed, xpassed or deselected test fails the job; refused: a skipped or missing criterion test is never acceptance evidence |
-| A CI failure cannot be overridden silently | flagged: a failed attempt of a CI run on the candidate (CI_FAILED), even if a re-run passed; owner only: required checks |
+| A CI failure cannot be overridden silently | flagged: a recorded failed attempt of a CI run on the candidate (CI_FAILED), even if a re-run passed; refused in a real task: APPROVED needs a verified CI run of the candidate head with every attempt successful; owner only: required checks |
 | Rollback instructions when persistent state is affected | refused: a patch touching a persistent-state path without them (`rollback_required`) |
 | A failed verification returns to investigation, never an automatic second patch | refused: REJECTED leads only to a hypothesis or to triage; a rejected candidate is never accepted |
 | No silent jump from IMPLEMENTED to ACCEPTED | refused: `invalid_transition`; acceptance needs an independent verifier's evidence |
-| No role silently grants itself acceptance | refused: roles come only from the owner; authors cannot verify; refusals are recorded |
+| No role silently grants itself acceptance | refused: roles come only from the owner, transcribed by a principal that holds no role; authors and implementers cannot verify, dispose of findings, assess the cause or move the task through release; refusals are recorded |
 
 ## The owner's GitHub settings (what only the owner can do)
 
@@ -48,6 +49,15 @@ To make approval a control, in order of value:
    auto-merge off.
 5. **An agent permission deny list** for the owner to adopt in agent sessions: merging a pull request, enabling auto-merge,
    approving reviews, pushing to `main`, deleting Actions runs. No agent may apply this to itself.
+6. **Optionally, GitHub verification in CI.** CI runs offline and does not repeat the release guardian's GitHub check.
+   A CI job with a read-only token (`pull-requests: read`) running `agentops verify-github` for the real-task logs a
+   pull request adds would close that. It is the owner's call: the job would see a token in a run that also executes the
+   pull request's code.
+
+**How the owner records a decision.** In an issue or pull-request comment that names the task and carries the
+decision's line, `Agent-Decision: <kind> <sha256>`, where the hash is of the transcribed decision without its reason
+(`github.decision_line`). The transcriber prints the line to paste; the guardian's verification fails if the comment
+does not carry it, so one comment cannot verify a different decision.
 
 ## Destructive operations
 
@@ -62,9 +72,12 @@ here and not built in this foundation.
 ## If a secret leaks
 
 1. Rotate the credential first, and assume it was used once pushed.
-2. The owner approves an expunge in a comment naming the event; a worker records `owner.decision` `expunge` with the
-   event id, and replaces that line's body with `{"expunged": true}`. The ids and the chain still verify, and CI accepts
-   exactly that change (`records.append_only_with_expunges`).
+2. If the event is free text (an observation, a question, a review, or a gap, history or instrumentation report), the
+   owner approves an expunge in a comment naming the event; the transcriber records `owner.decision` `expunge` with the
+   event id, and that line's body is replaced by `{"expunged": true}`. The ids and the chain still verify, the log still
+   replays, and CI accepts exactly that change (`records.append_only_with_expunges`); a marker without a later decision
+   naming it is invalid. A refusal, a verdict, a run, or any event whose body the state machine reads cannot be
+   expunged (`not_expungeable`): for those, rewriting history is the owner's destructive decision.
 3. The value remains in git history. Removing it from history is a destructive operation for the owner to decide.
 
 ## Running agents in this foundation

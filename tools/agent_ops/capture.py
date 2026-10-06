@@ -49,7 +49,8 @@ def _tail(data: bytes, cwd: Path | None = None) -> tuple[str, int, str]:
     """Scrub the whole output first, then keep a bounded tail cut at a line boundary, so a credential can never be
     split across the cut and survive half-redacted.  Returns the tail, the redaction count, and the sha256 of the whole
     scrubbed output (recorded instead of a hash of the raw bytes, which would let a short secret be brute-forced)."""
-    full, n = scrub(normalize(data.decode("utf-8", errors="replace"), cwd))
+    full, n = scrub(data.decode("utf-8", errors="replace"))      # scrub before the placeholders hide a known value
+    full = normalize(full, cwd)
     text = full
     if len(text) > TAIL_BYTES:
         text = text[-TAIL_BYTES:]
@@ -86,7 +87,7 @@ def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
             "platform": platform.platform(terse=True), "executable": Path(sys.executable).name,
             "virtualenv": sys.prefix != sys.base_prefix, "git": git, "pytest": _version("pytest"),
             "packages_sha256": sha256_bytes("\n".join(dists).encode()), "packages": len(dists),
-            "vars": {k: scrub(normalize(env[k]))[0] for k in OUTCOME_VARS if k in env},
+            "vars": {k: normalize(scrub(env[k])[0]) for k in OUTCOME_VARS if k in env},
             "var_names_sha256": sha256_bytes("\n".join(sorted(env)).encode())}
 
 
@@ -127,17 +128,26 @@ def _git(args: list[str], cwd: Path, strip: bool = True) -> str | None:
 
 
 _CACHE_PARTS = ("__pycache__/", ".pytest_cache", ".pyc")
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+MAX_LISTED = 100                     # paths listed per kind; an ignored directory is one entry, never its contents
 
 
 def git_state(cwd: Path) -> dict[str, Any]:
     """The checkout a command ran against: head commit, branch, tracked changes, and untracked or ignored files
-    (byte-code caches excepted).  ``error`` is set when git could not answer, so a missing value is never ambiguous."""
+    (byte-code caches excepted; an ignored directory such as a virtualenv is one entry, and at most ``MAX_LISTED``
+    paths are listed, with the total in ``stray_count``).  ``error`` is set when git could not answer, so a missing
+    value is never ambiguous."""
     head = _git(["rev-parse", "HEAD"], cwd)
     if head is None:
-        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "clean": None,
+        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "clean": None,
                 "error": "not a git checkout, or git failed"}
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
-    status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored"], cwd, strip=False) or ""
+    # attributes from the empty tree: a .gitattributes the candidate committed cannot select a filter driver here
+    status = _git(["--attr-source=" + EMPTY_TREE, "-c", "core.attributesFile=/dev/null", "status", "--porcelain",
+                   "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
+    if status is None:                           # a git older than 2.40 has no --attr-source
+        status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
+    status = status or ""
     modified, stray = [], []
     for line in status.splitlines():
         code, path = line[:2], line[3:]
@@ -146,8 +156,9 @@ def git_state(cwd: Path) -> dict[str, Any]:
                 stray.append(path)
         else:
             modified.append(path)
-    return {"head_commit": head, "branch": branch, "modified": sorted(modified), "stray": sorted(stray),
-            "clean": not modified and not stray, "error": None}
+    return {"head_commit": head, "branch": branch, "modified": sorted(modified)[:MAX_LISTED],
+            "stray": sorted(stray)[:MAX_LISTED], "stray_count": len(stray), "clean": not modified and not stray,
+            "error": None}
 
 
 def diff_facts(cwd: Path, base: str, head: str) -> dict[str, Any]:
@@ -251,7 +262,8 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     shown_argv = [a for a in argv if not (junit_path and a == f"--junitxml={junit_path}")]
     if isolate and confinement["net"] == "off":
         shown_argv = shown_argv[2:]
-    shown_argv, n_argv = scrub_argv([normalize(a, cwd) for a in shown_argv])
+    shown_argv, n_argv = scrub_argv(shown_argv)
+    shown_argv = [normalize(a, cwd) for a in shown_argv]
     out_tail, n_out, out_hash = _tail(out, cwd)
     err_tail, n_err, err_hash = _tail(err, cwd)
     parsed, outputs = None, {"stdout": out, "stderr": err}

@@ -1,7 +1,7 @@
 # Development records
 
 Data only: no code, nothing executable, nothing the GUPPI runtime reads. CI (`agentops ci-check`) checks the shape of
-this directory on every pull request and push.
+this directory on every pull request and push, and scans every file in it for secrets and personal data.
 
 - `agent-ops/tasks/<task-id>.jsonl`: one hash-chained log per task (`guppi.agentops.event/1`,
   docs/agent-ops/event-schema.md). A committed log is only ever extended: CI fails a change that rewrites, truncates or
@@ -11,5 +11,8 @@ this directory on every pull request and push.
   (docs/agent-ops/experiment-01.md), produced by `python3 -m agent_ops.experiment.run` from `tools/`.
 
 Every log here today is **synthetic**: the first experiment's incident in a throwaway sandbox repository, with a
-labelled synthetic owner. None describes a change to GUPPI. Read one with `python3 tools/agentops.py --store
+labelled synthetic owner. None describes a change to GUPPI. `T-20261005-11e0a1` is the live run, written by Claude
+subagents playing every worker role through `tools/agentops.py`; the others were written by the experiment's scripted
+workers. Logs that are doctored or forged by design (rows R1, R2 and F1) are not here; their outcome is in the results
+file. Read one with `python3 tools/agentops.py --store
 local:dev-records/agent-ops status --task <task-id>`, or replay them all with `validate`.

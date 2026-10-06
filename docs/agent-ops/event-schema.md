@@ -12,20 +12,22 @@ refused (`schema.parse_line`). `tests/agent_ops/test_docs.py` checks the kinds l
 | `task_id` | the correlation id `T-YYYYMMDD-xxxxxx`, the same in every event of the task |
 | `seq` | position in the log, from 0; a gap, a fork or a reordering fails validation |
 | `prev` | the `event_id` before it (null for the first): the hash chain |
-| `ts` | UTC write time from the recorder's clock (a claim; the order is `seq`) |
+| `ts` | UTC write time from the recorder's clock (a claim; the order is `seq`), validated as a timestamp |
 | `kind` | the operation type (below) |
-| `actor` | the writer: `worker_id`, `principal` (whom the worker acts for, bound by the owner's assignment), `worker_type` (`human`, `agent`, `ci`, `tool`, `script`), `role`, `model`, `tool`, `session` {`id`, `parent_id`, `launcher`}, `synthetic` |
+| `actor` | the writer: `worker_id`, `principal` (whom the worker acts for, bound by the owner's assignment), `worker_type` (`human`, `agent`, `ci`, `tool`, `script`), `role`, `model`, `tool`, `session` {`id` (required for a worker), `parent_id`, `launcher`}, `synthetic` |
 | `basis` | `self_reported`, `tool_recorded` or `external` (architecture.md, section 1) |
 | `origin` | who asked for the action: {`kind`: `owner`, `agent`, `script`, `self`, `ci`; `ref`} |
 | `repo` | the checkout it was taken in: {`name`, `branch`, `worktree_id` (a label, never a path), `head_commit`} |
-| `recorder` | the software that wrote it: {`name`, `schema_version`, `code_sha256` of the tool's source} |
-| `refs` | `acknowledges` (failed runs the writer has seen), `based_on` (the last event it read), `github` {`type`, `id`, `pr`} for an owner decision, `synthetic`, `idempotency_key` |
+| `recorder` | the software that wrote it: {`name`, `schema_version`, `code_sha256` of the tool's source}, validated exactly |
+| `refs` | `acknowledges` (failed runs the writer has seen), `based_on` (the last event it read), `github` {`type`, `id`, `pr`} for an owner decision, `synthetic`, `idempotency_key` (a retry under it returns the event already written; a different event under it is refused), `attempt` (a per-attempt nonce on a records branch, so a push whose acknowledgement was lost is not written twice) |
 | `body_sha256` | sha256 of the canonical body |
 | `body` | the kind-specific content |
 | `event_id` | sha256 of the canonical envelope without `event_id` and `body` (it commits to the body through `body_sha256`) |
 
 Because the id commits to the body only through its hash, an owner-approved expunge can replace a body that leaked a
-secret with `{"expunged": true}` while every id and the chain still verify (procedures.md, "If a secret leaks").
+secret with `{"expunged": true}` while every id and the chain still verify (procedures.md, "If a secret leaks"). Only
+free-text kinds can be expunged (`observation`, `question`, `review`, `gap.report`, `history.report`,
+`instrumentation.proposed`), and a marker is valid only where a later `owner.decision` `expunge` names the event.
 
 ## Kinds
 
@@ -33,22 +35,22 @@ Who may write each kind, and its basis (`state-machine.md` has the rules about w
 
 ```kinds
 task.reported: first event of a task; anyone; self_reported
-criteria.set: owner decision, transcribed; external
-role.assigned: owner decision, transcribed; external
-approval: owner decision, transcribed; external
-merge: owner decision, transcribed; external
-owner.decision: owner decision, transcribed; external
-ci.result: any assigned worker; external
+criteria.set: owner decision, transcribed by a principal holding no role; external
+role.assigned: owner decision, transcribed by a principal holding no role; external
+approval: owner decision, transcribed by a principal holding no role; external
+merge: owner decision, transcribed by a principal holding no role; external
+owner.decision: owner decision, transcribed by a principal holding no role; external
+ci.result: any assigned non-author; external
 transition.refused: written by the store itself; tool_recorded
 observation: any assigned worker; self_reported
 hypothesis: any assigned worker; self_reported
-hypothesis.status: any assigned worker (not for its own hypothesis, except withdraw or supersede); self_reported
+hypothesis.status: any assigned worker (not for its own hypothesis, except withdraw or supersede; never an author or implementer for support or refutation); self_reported
 question: any assigned worker; self_reported
 review: any assigned worker; self_reported
-finding.disposed: a non-author (not for owner-only findings); self_reported
+finding.disposed: a non-author not holding the implementer role (not for owner-only findings); self_reported
 run: any assigned worker, through the recorder; tool_recorded
 task.transition: any assigned worker, subject to the guards; self_reported
-external.verified: a non-author; external
+external.verified: a release guardian that authored nothing; external
 patch.submitted: implementer; self_reported
 verification.verdict: verifier; self_reported
 release.check: release_guardian; self_reported
@@ -74,22 +76,25 @@ history.report: historian; self_reported
   `refuted`, `withdrawn`, `superseded`), `because` (event ids of recorded runs).
 - **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
   `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
-  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray`,
-  `modified`, `clean`}; `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
+  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray` (an
+  ignored directory is one entry; at most 100 paths, with `stray_count` when there are more), `modified`, `clean`};
+  `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
   `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;
   `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]}; `env` (interpreter, platform, git and pytest versions, a hash of
   the installed distributions, allow-listed variable values); `confinement` {`env`: `allowlist` | `inherited`, `net`: `off` |
   `unavailable` | `inherited`}; `env_dropped_count`.
-- **`patch.submitted`**: `hypothesis_id`; `candidate` {`base_commit`, `head_commit`, `code_tree`, `change_id`, `branch`}
-  (computed from git, never declared); `classification` (control plane, oracle, records, code, oracle changes, test
-  additions, persistent state, violations; computed); `files`; `test_awareness` hits; `claims` [{`claim_id`,
-  `criterion_id`, `assertion`, `tests`, `supported_by`: run event ids}]; `uncertainties` (non-empty); `rollback`
-  {`persistent_state`, `instructions`}. No `status` or `done` field is accepted.
+- **`patch.submitted`**: `hypothesis_id`; `candidate` {`base_commit`, `head_commit`, `code_tree`, `change_id`, `on_main`
+  (computed from git), `branch` (the worker's label)}; `classification` (control plane, oracle, records, code, oracle
+  changes, test additions, persistent state, violations; computed); `files`; `test_awareness` hits; `claims`
+  [{`claim_id` (unique), `criterion_id` (a criterion of the task), `assertion` (`passes`), `tests` (some of that
+  criterion's node ids), `supported_by`: run event ids}], each checked when the patch is written; `uncertainties`
+  (non-empty); `rollback` {`persistent_state`, `instructions`}. No `status` or `done` field is accepted.
 - **`verification.verdict`**: `verdict` (`accept` | `reject`), `candidate` {`head_commit`, `code_tree`}, `criteria_hash`,
   `per_criterion` [{`criterion_id`, `base_run`, `candidate_run`}], `cause_assessment` {`hypothesis_id`, `assessment`:
   `corroborated` | `untested` | `refuted` | `disagree`, `alternative_cause`}, `challenges`, `uncertainties`, `reason`.
 - **`approval`** (owner): `decision` (`approve` | `decline`), `candidate`. **`merge`** (owner): `merge_commit`,
-  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed by the recorder, recomputed by CI),
+  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed by the recorder; recomputed by CI for a
+  real task's log),
   `deployment_state` (`not_applicable` until a deployment exists).
 - **`owner.decision`**: `decision` (`unblock`, `close` with `resolution`, `reopen`, `rollback` with `revert_commit`,
   `dispose` with `keys`, `defer`, `decline`, `approve_oracle_change` with `paths`, `expunge` with `event_id`), `reason`.

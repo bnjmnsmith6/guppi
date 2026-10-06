@@ -1,10 +1,20 @@
 """``agentops ci-check``: what CI checks on every pull request and every push, offline and without a token.
 
-1. Committed task logs only grow: at every commit of the range, each log is a byte extension of its version at the
-   commit before (an owner-approved expunge excepted), no log is deleted, and every log replays without a refusal.
-   (In the change that introduces this tooling, logs new to it are judged at its head only.)
-2. Committed records are rescanned for secrets and personal data.
-3. ``dev-records/`` holds only regular, non-executable data files (no links, submodules or executables).
+1. Committed task logs only grow: at every commit of the range (merges and a pull request's own commits included),
+   each log is a byte extension of its version at each parent (an owner-approved expunge excepted); every log that
+   exists at the merge base is an extension of it at the head; no log is deleted; every log replays without a refusal.
+   (In the change that introduces this tooling, logs new to it are judged at its head only.  A push to a records
+   branch never gets that exception, may change only task logs, and may hold no merge commit.)  For a push, the
+   previous tip must be an ancestor of the new one.
+2. Everything under ``dev-records/`` is rescanned for secrets and personal data: task logs event by event, envelope
+   included, and every other data file as a whole.
+3. ``dev-records/`` holds only regular, non-executable data files (no links, submodules or executables), and the tasks
+   directory holds only ``<task id>.jsonl`` files.
+8. A real task's log that the change adds or extends is re-derived from git: the candidate's identity, classes, files
+   and test-awareness hits (``verify.recompute_candidate``), each merge's tree check (``verify.recompute_merges``), and,
+   once the task is accepted, the criteria re-run against the base and the candidate (``verify.replay_acceptance``).
+   Synthetic logs cannot be: their commits live in a sandbox that does not exist in CI.  GitHub facts are not
+   re-checked here (no token): see verify.py.
 4. The change is classified (control plane, oracle, records, code); control-plane and oracle changes are reported.
 5. Task ids named by commit trailers and the PR body agree; a code change never also carries records (except in the
    pull request that introduces this tooling, whose merge base has no validator).
@@ -18,6 +28,7 @@ Everything printed passes through ``ci_safe``: record text cannot start a workfl
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -55,57 +66,118 @@ def _blob(repo: Path, rev: str, path: str) -> bytes | None:
         return None
 
 
-def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, Any]:
+def _log_paths(repo: Path, rev: str, tasks_dir: str) -> list[str]:
+    try:
+        out = _git(repo, "ls-tree", "-r", "--name-only", rev, "--", tasks_dir)
+    except subprocess.CalledProcessError:
+        return []
+    return [p for p in out.splitlines() if p]
+
+
+def _approved_expunges(data: bytes, tid: str) -> set[str]:
+    try:
+        return {e["body"].get("event_id") for e in records.validate(records.split_lines(data, tid), tid)
+                if e["kind"] == "owner.decision" and e["body"].get("decision") == "expunge"}
+    except records.LogError:
+        return set()
+
+
+def _scan_file(path: str, data: bytes) -> list[tuple[str, str]]:
+    """Secret and personal-data findings in a committed data file (task logs are scanned event by event)."""
+    from . import redact
+    text = data.decode("utf-8", errors="replace")
+    value: Any = text
+    if path.endswith(".json"):
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = text
+    return redact.find_secrets(value) + redact.find_pii(value)
+
+
+def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = False,
+          records_branch: bool = False, replay: bool = True) -> dict[str, Any]:
+    """``base`` is the pull request's base or, for a push, the previous tip (``push``: it must be an ancestor of
+    ``head``, or the push rewrote history).  ``records_branch``: a push to ``agent-ops/records/**``, which may change
+    nothing but task logs, never holds a merge commit, and never gets the foundation exception."""
+    from . import machine, verify
     problems: list[str] = []
     warnings: list[str] = []
     head = change.resolve(repo, head)
-    merge_base = _git(repo, "merge-base", base, head).strip()
+    if push and not _is_ancestor(repo, base, head):
+        problems.append("the push rewrote history: the previous tip is not an ancestor of the new one")
+    try:
+        merge_base = _git(repo, "merge-base", base, head).strip()
+    except subprocess.CalledProcessError:
+        problems.append("the change shares no history with its base")
+        return {"ok": False, "problems": problems, "warnings": warnings, "merge_base": None, "head": head,
+                "commits": 0, "task_ids": [], "task_states": {}, "introduces_tooling": False, "kernel_diff": None,
+                "rederived": [], "classes": {}}
     tasks_dir = records.EXPORT_DIR.as_posix()
 
-    # 3. the shape of dev-records/
+    # 3. the shape of dev-records/: regular data files, task logs exactly at tasks/<task id>.jsonl, nothing sensitive
     listing = _git(repo, "ls-tree", "-r", head, "--", "dev-records")
+    task_logs = []
     for line in listing.splitlines():
         meta, path = line.split("\t", 1)
         mode = meta.split(" ")[0]
         if mode != "100644":
             problems.append(f"{path}: mode {mode}: dev-records holds only regular, non-executable files")
-        if not path.endswith(("jsonl", ".json", ".md")) or path.endswith(".gitattributes"):
+        if not path.endswith((".jsonl", ".json", ".md")):
             problems.append(f"{path}: not a data file")
-        if path.startswith(tasks_dir + "/") and not correlation.is_task_id(Path(path).stem):
-            problems.append(f"{path}: a task log is named after its task id")
+        if path.startswith(tasks_dir + "/"):
+            name = path[len(tasks_dir) + 1:]
+            if "/" in name or not name.endswith(".jsonl") or not correlation.is_task_id(name[:-6]):
+                problems.append(f"{path}: the tasks directory holds only <task id>.jsonl files")
+            else:
+                task_logs.append(path)
+        else:
+            found = _scan_file(path, _blob(repo, head, path) or b"")
+            if found:
+                problems.append(f"{path}: sensitive content ({', '.join(sorted({d for _, d in found}))})")
 
-    # 1. append-only, commit by commit.  The one exception: in the change that introduces this tooling (its merge base
-    # has no validator), logs that did not exist at the merge base are judged at the head only, because they were
-    # produced by the tooling being introduced and regenerated as it changed.  Every log that exists at the merge base,
-    # and every push to a records branch, keeps the commit-by-commit rule.
+    # 1. append-only.  Every commit of the range, merges and the commits of a pull request's own branch included,
+    # against each of its parents; and every log that exists at the merge base, directly against its version there.
+    # The one exception: in the change that introduces this tooling (its merge base has no validator), logs that did
+    # not exist at the merge base are judged at the head only, because they were produced by the tooling being
+    # introduced.  A push to a records branch never gets it.
     introduces_tooling = not _exists(repo, f"{merge_base}:tools/agent_ops/machine.py")
-    commits = _git(repo, "rev-list", "--reverse", "--first-parent", f"{merge_base}..{head}").split()
-    for c in commits:
-        parent = _git(repo, "rev-parse", f"{c}^1").strip()
-        for status, path in change.changed_files(repo, parent, c):
-            if not (path.startswith(tasks_dir + "/") and path.endswith(".jsonl")):
-                continue
-            if introduces_tooling and not _exists(repo, f"{merge_base}:{path}"):
-                continue
-            if status == "D":
-                problems.append(f"{path}: deleted at {c[:12]}")
-                continue
-            old, new = _blob(repo, parent, path) or b"", _blob(repo, c, path) or b""
-            approved = set()
-            try:
-                for e in records.validate(records.split_lines(new, Path(path).stem), Path(path).stem):
-                    if e["kind"] == "owner.decision" and e["body"].get("decision") == "expunge":
-                        approved.add(e["body"].get("event_id"))
-            except records.LogError:
-                pass
-            if not records.append_only_with_expunges(old, new, approved):
-                problems.append(f"{path}: rewritten, not extended, at {c[:12]}")
+    if records_branch and introduces_tooling:
+        problems.append("a records branch must start from a main that has the agent-ops validator")
+        introduces_tooling = False
+    rows = _git(repo, "rev-list", "--reverse", "--parents", f"{merge_base}..{head}").splitlines()
+    commits = [r.split()[0] for r in rows]
+    for row in rows:
+        c, *parents = row.split()
+        if records_branch and len(parents) > 1:
+            problems.append(f"{c[:12]}: a merge commit on a records branch (the recorder never writes one)")
+        for parent in parents:
+            for status, path in change.changed_files(repo, parent, c):
+                if records_branch and not path.startswith(tasks_dir + "/"):
+                    problems.append(f"{path}: a records branch changes only task logs")
+                if not (path.startswith(tasks_dir + "/") and path.endswith(".jsonl")):
+                    continue
+                if introduces_tooling and not _exists(repo, f"{merge_base}:{path}"):
+                    continue
+                if status == "D":
+                    problems.append(f"{path}: deleted at {c[:12]}")
+                    continue
+                old, new = _blob(repo, parent, path) or b"", _blob(repo, c, path) or b""
+                if not records.append_only_with_expunges(old, new, _approved_expunges(new, Path(path).stem)):
+                    problems.append(f"{path}: rewritten, not extended, at {c[:12]}")
+    for path in _log_paths(repo, merge_base, tasks_dir):
+        old, new = _blob(repo, merge_base, path) or b"", _blob(repo, head, path)
+        if new is None:
+            problems.append(f"{path}: a committed task log was deleted")
+        elif not records.append_only_with_expunges(old, new, _approved_expunges(new, Path(path).stem)):
+            problems.append(f"{path}: rewritten, not extended, since {merge_base[:12]}")
 
-    # 1-2, 6. every committed log at head: valid, replays, holds nothing sensitive, synthetic stays synthetic
-    from . import machine
+    # 1-2, 6. every committed log at head: valid, replays, holds nothing sensitive, synthetic stays synthetic;
+    # a real task's log that this change adds or extends is re-derived from git (verify.py)
     guppi_root = _git(repo, "rev-list", "--max-parents=0", head).split()
-    task_logs = [p.split("\t", 1)[1] for p in listing.splitlines() if p.split("\t", 1)[1].startswith(tasks_dir + "/")]
+    changed = {p for _, p in change.changed_files(repo, merge_base, head)}
     states = {}
+    rederived = []
     for path in task_logs:
         tid = Path(path).stem
         data = _blob(repo, head, path) or b""
@@ -126,6 +198,12 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, A
             problems.append(f"{path}: a synthetic task cites this repository's own history")
         if not task.synthetic and root and root not in guppi_root:
             problems.append(f"{path}: a real task from another repository")
+        if not task.synthetic and path in changed and replay:
+            rederived.append(tid)
+            found = verify.recompute_candidate(repo, task) + verify.recompute_merges(repo, task)
+            if task.candidate and task.state in ("ACCEPTED", "APPROVED", "MERGED", "OBSERVING", "CLOSED"):
+                found += [p["problem"] for p in verify.replay_acceptance(repo, task)]
+            problems += [f"{path}: {p}" for p in found]
 
     # 4. classification
     cls = change.classify(repo, merge_base, head)["summary"]
@@ -138,7 +216,7 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, A
     if cls["records"] and code_changes and not introduces_tooling:
         problems.append("a pull request carries both records and code: records go through the records branch")
 
-    # 5. correlation
+    # 5. correlation: the trailers of every commit of the range (a pull request's own commits included) and the body
     named: set[str] = set()
     for c in commits:
         named.update(correlation.from_text(_git(repo, "log", "-1", "--format=%B", c)))
@@ -150,8 +228,16 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "") -> dict[str, A
     kernel = _git(repo, "diff", "--stat", merge_base, head, "--", "src/guppi/kernel").strip()
     return {"ok": not problems, "problems": problems, "warnings": warnings, "merge_base": merge_base, "head": head,
             "commits": len(commits), "task_ids": sorted(named), "task_states": states,
-            "introduces_tooling": introduces_tooling, "kernel_diff": kernel or None,
+            "introduces_tooling": introduces_tooling, "kernel_diff": kernel or None, "rederived": rederived,
             "classes": {k: len(v) for k, v in cls.items()}}
+
+
+def _is_ancestor(repo: Path, a: str, b: str) -> bool:
+    try:
+        change._git(repo, "merge-base", "--is-ancestor", a, b)
+        return True
+    except subprocess.CalledProcessError:
+        return False
 
 
 def render(report: dict[str, Any]) -> str:

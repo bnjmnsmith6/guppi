@@ -8,8 +8,13 @@
   the patch event recorded.
 * ``verify_external``: every owner decision, approval, merge and CI result in a real task, checked through the GitHub
   API (github.py).  A synthetic task has none to check, and says so.
-* ``check_committed``: committed logs only grow (byte prefix, or an owner-approved expunge), hold only regular
-  data files, and replay without a refusal.
+* ``recompute_merges``: each merge event's tree check, recomputed with ``change.merge_matches``.
+
+``agentops ci-check`` (ci.py) runs ``replay_acceptance``, ``recompute_candidate`` and ``recompute_merges`` for every
+committed real-task log the change adds or extends, whose commits are in the repository.  A synthetic task's commits
+live in a throwaway sandbox, so for synthetic logs these run only where the sandbox exists (the experiment).
+``verify_external`` needs the GitHub API: CI runs offline, without a token, so it is the release guardian's step
+(``agentops verify-github``), recorded as ``external.verified``, and not re-checked by CI.
 """
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from . import audit, capture, change, machine, records
+from . import audit, capture, change, machine
 
 
 def _outcomes(repo: Path, commit: str, oracle_ref: str, tests: list[str], task_id: str) -> dict[str, str]:
@@ -46,29 +51,54 @@ def replay_acceptance(repo: Path, task: machine.Task) -> list[dict[str, Any]]:
         on_base = {base[t] for t in ts}
         on_head = {head[t] for t in ts}
         if on_head != {"passed"}:
-            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not pass on the candidate in CI's replay"})
+            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not pass on the candidate in the "
+                                                              f"independent replay"})
         if c["type"] == "defect" and "failed" not in on_base:
-            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not fail on the base in CI's replay"})
+            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not fail on the base in the "
+                                                              f"independent replay"})
         if c["type"] == "preserve" and on_base != {"passed"}:
-            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not pass on the base in CI's replay"})
+            problems.append({"criterion": c["id"], "problem": f"{c['id']} does not pass on the base in the "
+                                                              f"independent replay"})
     return problems
 
 
 def recompute_candidate(repo: Path, task: machine.Task) -> list[str]:
-    """Differences between the recorded candidate and what git says about it."""
+    """Differences between each recorded candidate and what git says about it: the code tree, the change id, the
+    change classes, the changed files and the test-awareness hits (a hand-written patch event cannot hide one)."""
     problems = []
     for patch in task.patches:
         cand = patch["body"]["candidate"]
         try:
             ident = change.candidate_identity(repo, cand["base_commit"], cand["head_commit"])
-            cls = change.classify(repo, cand["base_commit"], cand["head_commit"])["summary"]
-        except subprocess.CalledProcessError:
+            cls = change.classify(repo, cand["base_commit"], cand["head_commit"])
+            aware = change.test_awareness(repo, cand["base_commit"], cand["head_commit"])
+        except (subprocess.CalledProcessError, KeyError, TypeError):
             problems.append(f"seq {patch['seq']}: the candidate's commits are not in the repository")
             continue
-        if ident["code_tree"] != cand["code_tree"]:
-            problems.append(f"seq {patch['seq']}: recorded code tree differs from the commit's")
-        if cls != patch["body"]["classification"]:
+        if ident["code_tree"] != cand.get("code_tree") or ident.get("change_id") != cand.get("change_id"):
+            problems.append(f"seq {patch['seq']}: recorded code tree or change id differs from the commit's")
+        if cls["summary"] != patch["body"]["classification"]:
             problems.append(f"seq {patch['seq']}: recorded change classes differ from git's")
+        files = [{"path": f["path"], "status": f["status"], "class": f["class"]} for f in cls["files"]]
+        if files != patch["body"].get("files"):
+            problems.append(f"seq {patch['seq']}: recorded changed files differ from git's")
+        if aware != patch["body"].get("test_awareness"):
+            problems.append(f"seq {patch['seq']}: recorded test-awareness hits differ from git's")
+    return problems
+
+
+def recompute_merges(repo: Path, task: machine.Task) -> list[str]:
+    """Each merge event's tree check, recomputed."""
+    problems = []
+    for m in task.merges:
+        b = m["body"]
+        try:
+            r = change.merge_matches(repo, b["merge_commit"], b["approved_head"])
+        except (subprocess.CalledProcessError, KeyError):
+            problems.append(f"seq {m['seq']}: the merge's commits are not in the repository")
+            continue
+        if r != b.get("tree_check"):
+            problems.append(f"seq {m['seq']}: the recorded tree check differs from git's ({r['problem'] or 'matches'})")
     return problems
 
 
@@ -78,6 +108,7 @@ def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:
     if task.synthetic:
         return []
     out = []
+    cited: dict[tuple[str, Any], str] = {}
     for ev in task.events:
         if ev["kind"] not in machine.EXTERNAL_KINDS:
             continue
@@ -92,44 +123,9 @@ def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:
         elif kind == "ci.result":
             r = github.verify_ci_run(gh, run_id=body.get("run_id", 0), head_sha=body.get("head_sha", ""))
         else:
-            r = github.verify_comment(gh, comment_id=ref.get("id", 0), task_id=task.task_id)
+            r = github.verify_comment(gh, comment_id=ref.get("id", 0), task_id=task.task_id, kind=kind, body=body)
+            if (kind, ref.get("id")) in cited and cited[(kind, ref.get("id"))] != ev["body_sha256"]:
+                r = {**r, "verified": False, "problems": r["problems"] + ["one comment cited by two different decisions"]}
+            cited.setdefault((kind, ref.get("id")), ev["body_sha256"])
         out.append({"event_id": ev["event_id"], "seq": ev["seq"], "kind": kind, **r})
     return out
-
-
-def check_committed(repo: Path, base: str, head: str, tasks_dir: Path = records.EXPORT_DIR) -> list[str]:
-    """CI's check of committed task logs between ``base`` and ``head``."""
-    problems = []
-    listing = change._git(repo, "ls-tree", "-r", head, "--", "dev-records")
-    for line in listing.splitlines():
-        meta, path = line.split("\t", 1)
-        mode = meta.split(" ")[0]
-        if mode != "100644":
-            problems.append(f"{path}: mode {mode} (only regular, non-executable files are allowed in dev-records)")
-        if not path.endswith((".jsonl", ".json", ".md")):
-            problems.append(f"{path}: not a data file")
-    for status, path in change.changed_files(repo, base, head):
-        if not path.startswith(f"{tasks_dir.as_posix()}/") or not path.endswith(".jsonl"):
-            continue
-        task_id = Path(path).stem
-        new = change._git(repo, "cat-file", "blob", f"{head}:{path}", text=False) if status != "D" else b""
-        if status == "D":
-            problems.append(f"{path}: a committed task log was deleted")
-            continue
-        if status == "M":
-            old = change._git(repo, "cat-file", "blob", f"{base}:{path}", text=False)
-            try:
-                events = records.validate(records.split_lines(new, task_id), task_id)
-            except records.LogError as exc:
-                problems.append(f"{path}: {exc}")
-                continue
-            approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
-                        and e["body"].get("decision") == "expunge"}
-            if not records.append_only_with_expunges(old, new, approved):
-                problems.append(f"{path}: the committed log was rewritten, not extended")
-        try:
-            events = records.validate(records.split_lines(new, task_id), task_id)
-            machine.replay(task_id, events)
-        except (records.LogError, records.Refused) as exc:
-            problems.append(f"{path}: {exc}")
-    return problems

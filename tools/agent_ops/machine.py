@@ -7,15 +7,18 @@ path the guards would refuse fails validation, whoever wrote it.
 Authority (docs/agent-ops/architecture.md, section 1):
 
 * **Owner decisions** are the kinds in ``OWNER_KINDS``.  Each must cite the GitHub object in which the owner made the
-  decision (``refs.github``), and is checked through the API in CI (``github.py``).  Any worker may *transcribe* one;
-  nobody can make one by writing it.  In a synthetic task (the experiment) the owner is a labelled stand-in and the
-  reference is ``refs.synthetic``; a real task refuses synthetic decisions.
+  decision (``refs.github``), which the release guardian checks through the API (``github.py``) and records.  A
+  transcriber that holds no role in the task copies each one in; no worker can, and nobody can make one by writing it.
+  In a synthetic task (the experiment) the owner is a labelled stand-in and the reference is ``refs.synthetic``; a real
+  task refuses synthetic decisions.
 * **Roles** come only from the owner's ``role.assigned``.  A writer must be an assigned worker writing under its
-  assigned principal.  Whoever submitted any patch in the task (an *author*) can never verify, release-check or
-  dispose of a finding about it.
-* **Evidence** for acceptance is the verifier's own recorded runs in an acceptance worktree (oracle restored from the
-  base, sanitized environment, nothing stray) at exactly the candidate commit, plus a failing run on the base for every
-  defect criterion; *every* qualifying run must agree.
+  assigned principal, with a session id.  Whoever submitted any patch in the task (an *author*), or holds the
+  implementer role, can never verify, release-check, move the task through release, assess the cause or dispose of a
+  finding.
+* **Evidence** for acceptance is the verifier's own recorded acceptance runs since the task entered VERIFYING (exports
+  with the oracle restored from the base, an allow-listed environment) at exactly the candidate commit, and its own
+  failing runs on the base for every defect criterion; *every* run that ran a criterion's tests must agree.  Every
+  guard reads only evidence of the current cycle, and every gate re-checks the blocking findings.
 """
 from __future__ import annotations
 
@@ -24,7 +27,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from . import audit, policy, schema
+from . import audit, policy, records, schema
 from .records import Refused
 
 STATES = ("REPORTED", "TRIAGED", "REPRODUCED", "HYPOTHESIS_PROPOSED", "IMPLEMENTING", "IMPLEMENTED", "VERIFYING",
@@ -72,7 +75,10 @@ DATA_CLASSES = ("synthetic", "repository")          # household data is refused 
 NODE_ID = re.compile(r"tests/[A-Za-z0-9_./-]+\.py(::[A-Za-z0-9_\[\]\-.]+)+")
 DONE_WORDS = ("status", "done", "complete", "completed", "finished")
 MAX_TEXT = 4096
-CONTROLS = "main_branch_controls"                    # the subject of a verified check of main's GitHub rules
+CONTROLS = "main_branch_controls"
+# Kinds whose body is free text that no guard reads: only these may be expunged (a leaked secret in a body that drives
+# state, or in a refusal or a verdict, needs the owner to rotate the credential and rewrite history; procedures.md).
+EXPUNGEABLE = ("observation", "question", "review", "gap.report", "history.report", "instrumentation.proposed")                    # the subject of a verified check of main's GitHub rules
 
 
 def criteria_hash(criteria: list[dict[str, Any]]) -> str:
@@ -101,7 +107,9 @@ class Task:
     runs: list[dict[str, Any]] = field(default_factory=list)
     verdicts: list[dict[str, Any]] = field(default_factory=list)
     reviews: list[dict[str, Any]] = field(default_factory=list)
-    disposed: set[str] = field(default_factory=set)
+    disposals: list[dict[str, Any]] = field(default_factory=list)      # key, seq, principal, event_id, disposition
+    declined_trees: set[str] = field(default_factory=set)               # code trees the owner declined
+    transcribers: set[str] = field(default_factory=set)                 # principals that transcribed owner decisions
     decisions: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
     merges: list[dict[str, Any]] = field(default_factory=list)
@@ -111,14 +119,16 @@ class Task:
     post_checks: list[dict[str, Any]] = field(default_factory=list)
     reports: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     refusals: list[dict[str, Any]] = field(default_factory=list)
-    verified: dict[str, bool] = field(default_factory=dict)            # subject (event id or CONTROLS) -> latest result
+    verified: dict[str, list[bool]] = field(default_factory=dict)      # subject (event id or CONTROLS) -> every result
     require_fp_review: bool = False
     data_class: str | None = None
     OWNER_KINDS = OWNER_KINDS
 
     def is_verified(self, subject: str) -> bool:
-        """A synthetic task has nothing to verify; a real one needs a recorded, successful GitHub check."""
-        return self.synthetic or self.verified.get(subject) is True
+        """A synthetic task has nothing to verify; a real one needs a recorded, successful GitHub check, and no recorded
+        failed one: a later record never overrides a failed check (a new GitHub object is a new subject)."""
+        results = self.verified.get(subject) or []
+        return self.synthetic or (bool(results) and all(results))
 
     def principal_of(self, event: dict[str, Any]) -> str:
         if event["kind"] in OWNER_KINDS:
@@ -136,10 +146,10 @@ class Task:
         pred = kind_or_pred if callable(kind_or_pred) else (lambda e: e["kind"] == kind_or_pred)
         return [e for e in self.events if e["seq"] > after_seq and pred(e)]
 
-    def entered(self, state: str) -> int:
-        """seq of the latest transition into ``state`` (-1 if never)."""
+    def entered(self, state: str, before: int | None = None) -> int:
+        """seq of the latest transition into ``state`` (before seq ``before``, if given); -1 if never."""
         for t in reversed(self.transitions):
-            if t["body"]["to"] == state:
+            if t["body"]["to"] == state and (before is None or t["seq"] < before):
                 return t["seq"]
         return -1
 
@@ -190,12 +200,27 @@ def _writer(task: Task, ev: dict[str, Any]) -> str:
         _refuse("actor_incomplete", "actor needs worker_id and principal")
     if principal == "owner" or a.get("role") == "owner":
         _refuse("not_owner", "no worker writes as the owner; owner decisions are transcribed with a GitHub reference")
+    session = a.get("session")
+    if not isinstance(session, dict) or not isinstance(session.get("id"), str) or not session["id"].strip():
+        _refuse("actor_incomplete", "actor needs a session id (actor.session.id)")
     assigned = task.workers.get(wid)
     if assigned is None:
         _refuse("not_assigned", f"worker {wid} holds no role in {task.task_id}")
     if assigned != principal:
         _refuse("principal_mismatch", f"worker {wid} is assigned to principal {assigned}, not {principal}")
     return principal
+
+
+def _transcriber(task: Task, ev: dict[str, Any]) -> None:
+    """Who may transcribe an owner decision: a principal that holds no role in the task and authored nothing (a
+    transcriber, such as the launcher), never a worker, so no worker records the owner's decisions, least of all about
+    its own work.  The decision itself is the owner's, checked on GitHub in a real task."""
+    a = ev["actor"]
+    principal = a.get("principal")
+    if not a.get("worker_id") or not principal:
+        _refuse("actor_incomplete", "actor needs worker_id and principal")
+    if principal in task.authors or any(principal in holders for holders in task.roles.values()):
+        _refuse("author_cannot_transcribe", "a worker of this task cannot transcribe the owner's decisions")
 
 
 def _criterion_tests(c: dict[str, Any]) -> list[str]:
@@ -221,17 +246,20 @@ def _base_run(task: Task, run: dict[str, Any]) -> bool:
 def acceptance_evidence(task: Task, verifier: str) -> list[str]:
     """Why the current candidate cannot be accepted on the verifier's evidence (empty when it can).
 
-    On the candidate: at least one acceptance run by the verifier (a materialized export with the task's oracle, an
-    allow-listed environment) that exited 0 with every criterion test passed.  On the base: for a defect criterion a
-    run that exited 1 with a criterion test failed; for a preserve criterion one with all its tests passed.  Runs that
-    disagree with each other are an AMBIGUOUS finding (audit.py), which blocks separately."""
+    On the candidate: at least one acceptance run by the verifier since the task last entered VERIFYING (a
+    materialized export with the task's oracle, an allow-listed environment) that exited 0 with every criterion test
+    passed.  On the base, also the verifier's own acceptance runs (the verifier reproduces the failure itself): for a
+    defect criterion one that exited 1 with a criterion test failed; for a preserve criterion one with all its tests
+    passed.  Runs that disagree with each other are an AMBIGUOUS finding (audit.py), which blocks separately."""
     problems = []
     cand = task.candidate
     if cand is None:
         return ["there is no candidate"]
     head = cand["head_commit"]
-    mine = [r for r in task.runs if task.principal_of(r) == verifier and _acceptance_run(task, r, head)]
-    base = [r for r in task.runs if _base_run(task, r)]
+    since = task.entered("VERIFYING")
+    mine = [r for r in task.runs if task.principal_of(r) == verifier and _acceptance_run(task, r, head)
+            and r["seq"] > since]
+    base = [r for r in task.runs if task.principal_of(r) == verifier and _acceptance_run(task, r, task.base_commit)]
     for c in task.criteria:
         tests = _criterion_tests(c)
         if not any(r["body"]["exit_code"] == 0 and audit.run_outcome(r, tests) == "passed" for r in mine):
@@ -257,26 +285,60 @@ def _same_candidate(body_cand: dict[str, Any] | None, cand: dict[str, Any] | Non
                 and body_cand.get("code_tree") == cand["code_tree"])
 
 
-def _blocking(task: Task) -> list[str]:
-    return [f.key for f in audit.blocking(task)]
-
-
 def _decision(task: Task, decision: str, after: int, **match: Any) -> dict[str, Any] | None:
     return _latest(task.decisions, lambda d: d["seq"] > after and d["body"]["decision"] == decision
                    and all(d["body"].get(k) == v for k, v in match.items()))
 
 
+def _current_verdict(task: Task, writer: str | None = None) -> dict[str, Any] | None:
+    """The latest verdict on the current candidate since the task last entered VERIFYING (evidence from an earlier
+    cycle, before a rework, a rejection or a rollback, never carries over)."""
+    since = task.entered("VERIFYING")
+    return _latest(task.verdicts, lambda e: e["seq"] > since and (writer is None or task.principal_of(e) == writer)
+                   and _same_candidate(e["body"].get("candidate"), task.candidate))
+
+
+def _still_accepted(task: Task) -> None:
+    """After ACCEPTED: the acceptance must still stand on the current criteria."""
+    v = _current_verdict(task)
+    if v is None or v["body"]["verdict"] != "accept" or v["body"].get("criteria_hash") != task.criteria_hash:
+        _refuse("stale_criteria", "the criteria changed after acceptance, or no accept verdict of this cycle stands: "
+                                  "the candidate must be verified again")
+
+
+def _gate(task: Task, pending: dict[str, Any] | None) -> None:
+    """What every gate towards acceptance, approval, merge, observation and closure re-checks: no blocking finding
+    (with the transition being attempted counted as further work), and in a real task no owner decision that GitHub
+    has not verified (criteria, roles, dispositions and oracle approvals take effect only once verified)."""
+    keys = [f.key for f in audit.blocking(task, pending)]
+    if keys:
+        _refuse("blocking_findings", ", ".join(keys))
+    if not task.synthetic:
+        unverified = [e["seq"] for e in task.events if e["kind"] in OWNER_KINDS and not task.is_verified(e["event_id"])]
+        if unverified:
+            _refuse("owner_decision_unverified", f"owner decisions not verified on GitHub: seq "
+                                                 f"{', '.join(map(str, unverified))}")
+
+
 # -- the transition guards (evidence conditions; who may write them is checked in _check_transition) -------------------
 
-def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> None:
+RELEASE_STATES = ("APPROVED", "MERGED", "OBSERVING", "CLOSED")
+
+
+def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, pending: dict[str, Any] | None = None,
+              frm: str | None = None, since: int | None = None) -> None:
     """Refuse unless the log supports entering ``to``.  ``writer`` is the transition's principal (None when re-checking
-    a state on unblock, where only the evidence matters)."""
+    a state on unblock, where only the evidence matters).  ``frm`` is the state being left and ``since`` the seq at
+    which it was entered: on unblock, the state the task left when it first entered the state it returns to."""
     cand = task.candidate
+    frm = task.state if frm is None else frm
+    since = task.entered(frm) if since is None else since
+    if to in RELEASE_STATES and writer is not None and writer in task.authors:
+        _refuse("author_cannot_release", f"an author of a patch in this task cannot move it to {to}")
     if to == "TRIAGED":
         if not task.criteria or not any(c["type"] == "defect" for c in task.criteria):
             _refuse("no_criteria", "the owner's criteria with at least one defect criterion come first")
-        if task.state == "REJECTED" and not _decision(task, "reopen", task.entered("REJECTED")) \
-                and task.since("criteria.set", task.entered("REJECTED")) == []:
+        if frm == "REJECTED" and not _decision(task, "reopen", since) and task.since("criteria.set", since) == []:
             _refuse("rejected_needs_new_criteria", "back to triage after a rejection needs new criteria or the owner")
     elif to == "REPRODUCED":
         runs = [r for r in task.runs if r["body"]["intent"]["purpose"] == "reproduce" and _base_run(task, r)
@@ -286,8 +348,8 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
             _refuse("not_reproduced", "no recorded run on the base commit fails a defect criterion's tests (exit 1, "
                                       "the named test failed, not errored or missing)")
     elif to == "HYPOTHESIS_PROPOSED":
-        fresh = [h for h in task.hypotheses.values() if h["status"] == "open" and h["seq"] > task.entered(task.state)]
-        if writer is not None and task.state == "IMPLEMENTING":
+        fresh = [h for h in task.hypotheses.values() if h["status"] == "open" and h["seq"] > since]
+        if writer is not None and frm == "IMPLEMENTING":
             fresh = [h for h in fresh if h["principal"] == writer]
         if not fresh:
             _refuse("no_fresh_hypothesis", "a hypothesis recorded since entering the current state is required")
@@ -302,47 +364,51 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
         if writer is not None and (not task.holds(writer, "verifier") or writer in task.authors):
             _refuse("verifier_not_independent", "only an assigned verifier that authored no patch may verify")
     elif to == "ACCEPTED":
-        v = _latest(task.verdicts, lambda e: (writer is None or task.principal_of(e) == writer)
-                    and _same_candidate(e["body"].get("candidate"), cand))
+        v = _current_verdict(task, writer)
         if v is None or v["body"]["verdict"] != "accept":
-            _refuse("no_accept_verdict", "an accept verdict on the current candidate by its verifier is required")
+            _refuse("no_accept_verdict", "an accept verdict on the current candidate by its verifier, recorded since "
+                                         "the task entered VERIFYING, is required")
         if v["body"].get("criteria_hash") != task.criteria_hash:
             _refuse("stale_criteria", "the verdict judged a different set of criteria")
         if task.principal_of(v) in task.authors:
             _refuse("author_cannot_verify", "the verdict's author submitted a patch in this task")
         rejects = [e for e in task.verdicts if e["body"]["verdict"] == "reject"
-                   and _same_candidate(e["body"].get("candidate"), cand)]
-        if rejects:
-            _refuse("rejected_candidate", "a verifier rejected this candidate; only a new candidate gets past a "
-                                          "rejection")
+                   and (e["body"].get("candidate") or {}).get("code_tree") == cand["code_tree"]]
+        if rejects or cand["code_tree"] in task.declined_trees:
+            _refuse("rejected_candidate", "this code was rejected by a verifier or declined by the owner; only new code "
+                                          "gets past a rejection (a new commit with the same tree does not)")
         problems = acceptance_evidence(task, task.principal_of(v))
         if problems:
             _refuse("insufficient_evidence", "; ".join(problems))
-        if _blocking(task):
-            _refuse("blocking_findings", ", ".join(_blocking(task)))
+        _gate(task, pending)
     elif to == "REJECTED":
-        if task.state == "ACCEPTED":
-            if not _decision(task, "decline", task.entered("ACCEPTED")):
+        if frm == "ACCEPTED":
+            if not _decision(task, "decline", since):
                 _refuse("owner_decline_required", "leaving ACCEPTED for REJECTED is the owner's decision")
         else:
-            v = _latest(task.verdicts, lambda e: (writer is None or task.principal_of(e) == writer)
-                        and _same_candidate(e["body"].get("candidate"), cand))
+            v = _current_verdict(task, writer)
             if v is None or v["body"]["verdict"] != "reject":
                 _refuse("no_reject_verdict", "a reject verdict on the current candidate is required")
     elif to == "APPROVED":
-        a = _latest(task.approvals, lambda e: _same_candidate(e["body"].get("candidate"), cand))
+        accepted = task.entered("ACCEPTED")
+        a = _latest(task.approvals, lambda e: e["seq"] > accepted and _same_candidate(e["body"].get("candidate"), cand))
         if a is None or a["body"].get("decision") != "approve":
-            _refuse("no_owner_approval", "the owner's approval of exactly this candidate is required")
-        rc = _latest(task.release_checks, lambda e: _same_candidate(e["body"].get("candidate"), cand)
+            _refuse("no_owner_approval", "the owner's approval of exactly this candidate, since its acceptance, is "
+                                         "required")
+        rc = _latest(task.release_checks, lambda e: e["seq"] > accepted and _same_candidate(e["body"].get("candidate"),
+                                                                                          cand)
                      and e["body"].get("criteria_hash") == task.criteria_hash)
         if rc is None or rc["body"].get("passed") is not True or task.principal_of(rc) in task.authors:
-            _refuse("no_release_check", "a passing release check of this candidate by a non-author is required")
+            _refuse("no_release_check", "a passing release check of this candidate by a non-author, since its "
+                                        "acceptance, is required")
         fp = [r for r in task.reviews if r["body"].get("lens") == "first_principles"
-              and task.principal_of(r) not in task.authors and _same_candidate(r["body"].get("candidate"), cand)]
+              and task.holds(task.principal_of(r), "first_principles_reviewer")
+              and task.principal_of(r) not in task.authors and _same_candidate(r["body"].get("candidate"), cand)
+              and r["seq"] > task.patches[-1]["seq"]]
         if task.require_fp_review and not fp:
-            _refuse("no_first_principles_review", "the owner asked for a first-principles review of this candidate")
-        if _blocking(task):
-            _refuse("blocking_findings", ", ".join(_blocking(task)))
+            _refuse("no_first_principles_review", "the owner asked for a first-principles review of this candidate by "
+                                                  "an assigned first-principles reviewer")
+        _still_accepted(task)
         if not task.is_verified(a["event_id"]):
             _refuse("approval_unverified", "the owner's approval has not been verified on GitHub (a review by the owner "
                                            "login, on this candidate, of a pull request the agent did not open "
@@ -350,39 +416,55 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
         if not task.is_verified(CONTROLS):
             _refuse("owner_review_not_enforced", "main does not require the owner's review on GitHub: owner approval "
                                                  "is a convention there, not a control")
+        if not task.synthetic and not any(
+                e["body"].get("head_sha") == cand["head_commit"] and e["body"].get("conclusion") == "success"
+                and all(x.get("conclusion") == "success" for x in e["body"].get("attempts") or [])
+                and task.is_verified(e["event_id"]) for e in task.ci_results):
+            _refuse("no_ci_result", "a real task needs a CI run of the candidate head, every attempt successful, "
+                                    "verified on GitHub")
+        _gate(task, pending)
     elif to == "MERGED":
-        a = _latest(task.approvals, lambda e: e["body"].get("decision") == "approve")
-        m = _latest(task.merges, lambda e: True)
-        if m is None or a is None or m["body"].get("approved_head") != a["body"]["candidate"]["head_commit"] \
-                or not _same_candidate(a["body"]["candidate"], cand):
-            _refuse("merge_mismatch", "the merge must merge exactly the approved head")
+        a = _latest(task.approvals, lambda e: e["seq"] > task.entered("ACCEPTED") and e["body"].get("decision") ==
+                    "approve" and _same_candidate(e["body"].get("candidate"), cand))
+        m = _latest(task.merges, lambda e: a is not None and e["seq"] > a["seq"])
+        if m is None or a is None or m["body"].get("approved_head") != a["body"]["candidate"]["head_commit"]:
+            _refuse("merge_mismatch", "the merge, recorded after the approval, must merge exactly the approved head")
         if (m["body"].get("tree_check") or {}).get("matches") is not True:
             _refuse("merge_tree_mismatch", "the merged tree must equal a clean merge of the approved head onto main")
         if not task.is_verified(m["event_id"]):
             _refuse("merge_unverified", "the merge has not been verified on GitHub")
+        _still_accepted(task)
+        _gate(task, pending)
     elif to == "OBSERVING":
-        plan = _latest(task.plans, lambda e: True)
+        plan = _latest(task.plans, lambda e: e["seq"] > task.entered("MERGED"))
         if plan is None:
-            _refuse("no_observation_plan", "an observation plan (checks, window, reopen trigger) is required")
+            _refuse("no_observation_plan", "an observation plan (checks, window, reopen trigger), recorded since the "
+                                           "merge, is required")
         missing = {t for c in task.criteria for t in c["check"]["tests"]} - set(plan["body"].get("checks") or [])
         if missing:
             _refuse("plan_misses_criteria", f"the observation plan must watch every criterion test ({len(missing)} "
                                             f"missing)")
+        _still_accepted(task)
+        _gate(task, pending)
     elif to == "CLOSED":
         res = body.get("resolution")
         if res not in RESOLUTIONS:
             _refuse("resolution_required", f"resolution must be one of {', '.join(RESOLUTIONS)}")
         if res == "fixed":
-            if task.state != "OBSERVING":
+            if frm != "OBSERVING":
                 _refuse("fixed_needs_observation", "a fixed task closes from OBSERVING")
             merge = task.merges[-1]["body"]["merge_commit"]
-            ok = [p for p in task.post_checks if p["body"].get("merge_commit") == merge and p["body"].get("passed") is True
-                  and task.principal_of(p) not in task.authors and _merge_evidence(task, p, merge)]
+            observing = task.entered("OBSERVING")
+            ok = [p for p in task.post_checks if p["seq"] > observing and p["body"].get("merge_commit") == merge
+                  and p["body"].get("passed") is True and task.principal_of(p) not in task.authors
+                  and _merge_evidence(task, p, merge)]
             if not ok:
                 _refuse("no_post_change_check", "a passing post-change check of the merge commit by a non-author, citing "
-                                                "a passing run or CI result of that commit")
+                                                "a passing run or CI result of that commit, since OBSERVING")
+            _still_accepted(task)
+            _gate(task, pending)
         else:
-            if not _decision(task, "close", task.entered(task.state), resolution=res):
+            if not _decision(task, "close", since, resolution=res):
                 _refuse("owner_close_required", "closing without a fix is the owner's decision")
             if res == "not_reproduced" and not [r for r in task.runs if r["body"]["intent"]["purpose"] == "reproduce"]:
                 _refuse("no_reproduction_attempt", "not_reproduced needs the recorded reproduction attempts")
@@ -394,14 +476,17 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any]) -> 
         if unverified:
             _refuse("external_unverified", f"owner decisions and CI results not yet verified on GitHub: seq "
                                            f"{', '.join(map(str, unverified))}")
+        cycle = task.entered("REOPENED")
         for kind in ("history.report", "gap.report"):
-            if not [r for r in task.reports.get(kind, []) if task.principal_of(r) not in task.authors]:
-                _refuse(f"no_{kind.replace('.', '_')}", f"a {kind} by a non-author is required before closing")
+            if not [r for r in task.reports.get(kind, []) if task.principal_of(r) not in task.authors
+                    and r["seq"] > cycle]:
+                _refuse(f"no_{kind.replace('.', '_')}", f"a {kind} by a non-author, since the task was last reopened, "
+                                                       f"is required before closing")
     elif to == "ROLLED_BACK":
-        if not _decision(task, "rollback", task.entered(task.state)):
+        if not _decision(task, "rollback", since):
             _refuse("owner_rollback_required", "a rollback is the owner's decision, with the revert commit")
     elif to == "REOPENED":
-        if not _decision(task, "reopen", task.entered(task.state)):
+        if not _decision(task, "reopen", since):
             _refuse("owner_reopen_required", "reopening is the owner's decision")
 
 
@@ -442,11 +527,48 @@ def _check_transition(task: Task, ev: dict[str, Any], writer: str) -> None:
             _refuse("unblock_to_origin", f"a blocked task returns only to {task.blocked_from}")
         if not _decision(task, "unblock", task.entered("BLOCKED")):
             _refuse("owner_unblock_required", "only the owner unblocks a task")
-        condition(task, to, None, body)               # the evidence for the restored state must still hold
+        # the evidence for the restored state must still hold, judged as when the task first entered it
+        blocked = task.entered("BLOCKED")
+        prior = _latest(task.transitions, lambda t: t["body"]["to"] == to and t["seq"] < blocked)
+        frm = prior["body"]["from"] if prior else None
+        since = task.entered(frm, before=prior["seq"]) if prior else -1
+        condition(task, to, None, body, frm=frm or "BLOCKED", since=since)
         return
     if task.state not in EDGES.get(to, ()):
         _refuse("invalid_transition", f"{task.state} -> {to} is not a transition")
-    condition(task, to, writer, body)
+    condition(task, to, writer, body, pending=ev)
+
+
+CLAIM_ASSERTIONS = ("passes",)
+
+
+def _check_claims(task: Task, body: dict[str, Any]) -> None:
+    """A patch's claims are checkable, or refused: each names a criterion of the task, asserts that its tests pass,
+    lists some of that criterion's own tests, and cites recorded runs by id."""
+    cand = body.get("candidate")
+    if not isinstance(cand, dict) or not all(isinstance(cand.get(k), str) for k in ("head_commit", "code_tree")):
+        _refuse("bad_candidate", "the candidate names its head commit and code tree")
+    claims = body.get("claims", [])
+    if not isinstance(claims, list) or not all(isinstance(c, dict) for c in claims):
+        _refuse("bad_claim", "claims is a list of objects")
+    crit = {c["id"]: c for c in task.criteria}
+    seen: set[str] = set()
+    for c in claims:
+        cid = c.get("claim_id")
+        if not isinstance(cid, str) or not cid or cid in seen:
+            _refuse("bad_claim", "every claim has its own claim_id")
+        seen.add(cid)
+        if c.get("criterion_id") not in crit:
+            _refuse("bad_claim", f"claim {cid} names no criterion of this task")
+        if c.get("assertion") not in CLAIM_ASSERTIONS:
+            _refuse("bad_claim", f"claim {cid}: assertion is one of {', '.join(CLAIM_ASSERTIONS)}")
+        tests = c.get("tests")
+        own = crit[c["criterion_id"]]["check"]["tests"]
+        if not isinstance(tests, list) or not tests or not all(isinstance(t, str) and t in own for t in tests):
+            _refuse("bad_claim", f"claim {cid} lists tests of its criterion {c['criterion_id']}")
+        support = c.get("supported_by", [])
+        if not isinstance(support, list) or not all(isinstance(x, str) for x in support):
+            _refuse("bad_claim", f"claim {cid}: supported_by lists run event ids")
 
 
 def check(task: Task, ev: dict[str, Any]) -> None:
@@ -473,6 +595,7 @@ def check(task: Task, ev: dict[str, Any]) -> None:
     body = ev["body"]
     if kind in OWNER_KINDS:
         _check_owner_decision(task, ev)
+        _transcriber(task, ev)
         if kind == "criteria.set":
             _require(body, "criteria", "base_commit")
             ids = [c.get("id") for c in body["criteria"]]
@@ -492,6 +615,9 @@ def check(task: Task, ev: dict[str, Any]) -> None:
                 _refuse("unknown_role", repr(body["role"]))
             if body["principal"] == "owner":
                 _refuse("not_owner", "no worker is assigned the owner's principal")
+            if body["principal"] in task.transcribers or body["principal"] == ev["actor"].get("principal"):
+                _refuse("independence", "a transcriber of the owner's decisions holds no role in the task (and never "
+                                        "transcribes its own)")
             known = task.workers.get(body["worker_id"])
             if known is not None and known != body["principal"]:
                 _refuse("principal_mismatch", "a worker id names one principal for the whole task")
@@ -513,11 +639,17 @@ def check(task: Task, ev: dict[str, Any]) -> None:
                 _require(body, "revert_commit")
             if body["decision"] == "expunge":
                 _require(body, "event_id")
+                target = next((e for e in task.events if e["event_id"] == body["event_id"]), None)
+                if target is None or target["kind"] not in EXPUNGEABLE:
+                    _refuse("not_expungeable", f"only an earlier event of a free-text kind ({', '.join(EXPUNGEABLE)}) "
+                                               f"can be expunged")
             if body["decision"] in ("dispose", "approve_oracle_change"):
                 _require(body, "keys" if body["decision"] == "dispose" else "paths")
         return
     if kind == "ci.result":
         _require(body, "run_id", "head_sha", "conclusion")
+        if _writer(task, ev) in task.authors:
+            _refuse("author_cannot_transcribe", "an author cannot record the CI results that judge its change")
         return
     if ev["basis"] == "self_reported":
         _check_text(body)
@@ -548,6 +680,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         else:
             if writer == h["principal"]:
                 _refuse("self_assessment", "a hypothesis is supported or refuted by someone other than its author")
+            if writer in task.authors or task.holds(writer, "implementer"):
+                _refuse("author_cannot_assess", "an implementer or patch author cannot support or refute a cause")
             if status == "refuted" and any(
                     o["principal"] == writer and o["id"] != h["id"] and o["status"] in ("open", "supported")
                     and (o["location"] != h["location"] or h["id"] in o["competes_with"]
@@ -573,12 +707,13 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         cand = body["candidate"]
         if cand.get("base_commit") != task.base_commit:
             _refuse("wrong_base", "the candidate must be based on the task's base commit")
-        if cand.get("branch") in ("main", "master", None):
-            _refuse("main_branch", "candidates are never on main")
+        if cand.get("branch") in ("main", "master", None) or cand.get("on_main") is True:
+            _refuse("main_branch", "candidates are never on main (the recorder checks the head is not on main)")
         if body["classification"].get("records") or body["classification"].get("violations"):
             _refuse("records_in_patch", "a patch never carries dev-records/ changes")
         if any(w in body for w in DONE_WORDS):
             _refuse("no_done_field", "a patch reports a candidate, evidence and uncertainties, never a status or 'done'")
+        _check_claims(task, body)
         if body["classification"].get("persistent_state"):
             rb = body.get("rollback") or {}
             if rb.get("persistent_state") is not True or not rb.get("instructions"):
@@ -609,14 +744,15 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         detector = body["key"].split(":", 1)[0]
         if detector in audit.OWNER_ONLY:
             _refuse("owner_only_finding", f"{detector} findings are disposed of by the owner")
-        if writer in task.authors:
-            _refuse("author_cannot_dispose", "an author cannot dispose of a finding about its own work")
+        if writer in task.authors or task.holds(writer, "implementer"):
+            _refuse("author_cannot_dispose", "an author or implementer cannot dispose of a finding about its own work")
     elif kind == "external.verified":
         _require(body, "subject", "verified_at")
         if not isinstance(body.get("verified"), bool):
             _refuse("missing_field", "verified is true or false")
-        if writer in task.authors:
-            _refuse("author_cannot_verify", "an author cannot record the verification of an owner decision")
+        if writer in task.authors or not task.holds(writer, "release_guardian"):
+            _refuse("author_cannot_verify", "GitHub verifications are recorded by a release guardian that authored no "
+                                            "patch")
         if body["subject"] != CONTROLS and body["subject"] not in {e["event_id"] for e in task.events
                                                                      if e["kind"] in EXTERNAL_KINDS}:
             _refuse("unknown_subject", "the subject is an owner decision or CI result of this task, or main's controls")
@@ -641,6 +777,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
 def apply(task: Task, ev: dict[str, Any]) -> None:
     task.events.append(ev)
     kind, body = ev["kind"], ev["body"]
+    if kind in OWNER_KINDS and ev["actor"].get("principal"):
+        task.transcribers.add(ev["actor"]["principal"])
     if kind == "task.reported":
         task.synthetic = body.get("synthetic") is True
         task.data_class = body.get("data_class")
@@ -682,17 +820,22 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
     elif kind == "review":
         task.reviews.append(ev)
     elif kind == "finding.disposed":
-        task.disposed.add(body["key"])
+        task.disposals.append({"key": body["key"], "seq": ev["seq"], "principal": task.principal_of(ev),
+                               "event_id": ev["event_id"], "disposition": body["disposition"]})
     elif kind == "owner.decision":
         task.decisions.append(ev)
-        if body["decision"] == "dispose":
-            task.disposed.update(body["keys"])
+        if body["decision"] in ("dispose", "defer"):
+            for key in (body.get("keys") or []):
+                task.disposals.append({"key": key, "seq": ev["seq"], "principal": "owner", "event_id": ev["event_id"],
+                                       "disposition": body["decision"]})
         elif body["decision"] == "approve_oracle_change":
             task.approved_oracle_paths.extend(body["paths"])
-        elif body["decision"] == "defer":
-            task.disposed.update(body.get("keys") or [])
+        elif body["decision"] == "decline" and task.candidate:
+            task.declined_trees.add(task.candidate["code_tree"])
     elif kind == "approval":
         task.approvals.append(ev)
+        if body.get("decision") == "decline" and isinstance(body.get("candidate"), dict):
+            task.declined_trees.add(body["candidate"].get("code_tree"))
     elif kind == "merge":
         task.merges.append(ev)
     elif kind == "release.check":
@@ -702,7 +845,7 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
     elif kind == "ci.result":
         task.ci_results.append(ev)
     elif kind == "external.verified":
-        task.verified[body["subject"]] = body["verified"]
+        task.verified.setdefault(body["subject"], []).append(body["verified"])
     elif kind == "post_change.check":
         task.post_checks.append(ev)
     elif kind in ("gap.report", "history.report", "instrumentation.proposed"):
@@ -713,7 +856,15 @@ def replay(task_id: str, events: list[dict[str, Any]], *, strict: bool = True) -
     """The task as the log says it is.  With ``strict``, each event is checked against the events before it (a refused
     attempt recorded as ``transition.refused`` is itself valid) and the first violation raises ``Refused``."""
     task = Task(task_id)
+    approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
+                and e["body"].get("decision") == "expunge"}
     for ev in events:
+        if ev["body"] == records.EXPUNGED:          # its content is gone; its place in the log and its actor are not
+            if ev["event_id"] not in approved or ev["kind"] not in EXPUNGEABLE:
+                raise Refused("expunged_without_decision", f"seq {ev['seq']}: an expunged {ev['kind']} with no owner "
+                                                           f"decision allowing it")
+            apply(task, ev)
+            continue
         if strict:
             try:
                 check(task, ev)
@@ -733,7 +884,8 @@ def status(task: Task) -> dict[str, Any]:
     """A summary for people: state, candidate, open findings, refusals, and owner decisions awaiting verification."""
     return {"task_id": task.task_id, "state": task.state, "synthetic": task.synthetic,
             "blocked_from": task.blocked_from, "candidate": task.candidate, "criteria_hash": task.criteria_hash,
-            "authors": sorted(task.authors), "findings": [f.as_dict() for f in audit.findings(task)],
+            "authors": sorted(task.authors),
+            "findings": [{**f.as_dict(), "disposed": audit.disposal(task, f) is not None} for f in audit.findings(task)],
             "blocking": [f.key for f in audit.blocking(task)], "refusals": len(task.refusals),
             "owner_decisions_to_verify": [e["event_id"] for e in task.events
                                           if e["kind"] in EXTERNAL_KINDS and not task.synthetic]}

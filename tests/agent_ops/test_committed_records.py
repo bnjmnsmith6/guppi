@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from agent_ops import correlation, machine, records
+from agent_ops.experiment import live
 from agent_ops.experiment import run as experiment
 from agent_ops.experiment import world as W
 
@@ -49,4 +50,14 @@ def test_the_committed_results_hold_no_unexplained_gap():
     assert {c["id"]: c["final_state"] for c in results["controls"]} == {
         "H1": "CLOSED", "H2": "CLOSED", "H3": "CLOSED", "H4": "ACCEPTED"}
     assert [c.get("stopped_by") for c in results["controls"] if c["id"] == "H4"] == ["approval_unverified"]
-    assert {Path(p).stem for p in map(str, LOGS)} == set(results["exported"])
+    assert {Path(p).stem for p in map(str, LOGS)} == set(results["exported"]) | {live.TASK}
+
+
+def test_the_live_runs_log_closed_with_no_refusal_and_no_finding():
+    """The log Claude subagents wrote in the live run (experiment-01.md), under the rules as they are now."""
+    events = records.validate(records.split_lines((TASKS / f"{live.TASK}.jsonl").read_bytes(), live.TASK), live.TASK)
+    task = machine.replay(live.TASK, events)
+    assert task.state == "CLOSED" and task.refusals == [] and machine.audit.findings(task) == []
+    roles = {e["actor"].get("role") for e in events if e["kind"] not in machine.OWNER_KINDS}
+    assert {"investigator", "implementer", "verifier", "first_principles_reviewer", "observability_auditor",
+            "release_guardian", "historian"} <= roles

@@ -30,8 +30,18 @@ def criterion(cid: str, ctype: str, statement: str, tests: list[str]) -> dict[st
     return {"id": cid, "type": ctype, "statement": statement, "check": {"tests": tests}}
 
 
+def _repo_name(cwd: Path) -> str | None:
+    """The repository a checkout belongs to, named after the directory holding its shared git directory (a worktree
+    reports its repository, not itself)."""
+    common = capture._git(["rev-parse", "--path-format=absolute", "--git-common-dir"], Path(cwd))
+    if not common:
+        return None
+    p = Path(common)
+    return (p.parent.name if p.name == ".git" else p.name.removesuffix(".git")) or None
+
+
 class Recorder:
-    def __init__(self, store: Store, task_id: str, actor: dict[str, Any], *, repo_name: str = "guppi"):
+    def __init__(self, store: Store, task_id: str, actor: dict[str, Any], *, repo_name: str | None = None):
         self.store = store
         self.task_id = task_id
         self.actor = actor
@@ -44,7 +54,7 @@ class Recorder:
         if cwd is None:
             return None
         g = capture.git_state(cwd)
-        return {"name": self.repo_name, "branch": g["branch"], "worktree_id": Path(cwd).name,
+        return {"name": self.repo_name or _repo_name(cwd), "branch": g["branch"], "worktree_id": Path(cwd).name,
                 "head_commit": g["head_commit"]}
 
     def event(self, kind: str, body: dict[str, Any], *, basis: str = "self_reported", refs: dict[str, Any] | None = None,
@@ -83,6 +93,8 @@ class Recorder:
                    "code_tree": change.code_tree_hash(cwd, g["head_commit"]) if g["head_commit"] else None,
                    "oracle_ref": None, "overlay": None, "stray": g["stray"], "modified": g["modified"],
                    "clean": g["clean"] is True}
+        if g.get("stray_count", 0) > len(g["stray"]):
+            subject["stray_count"] = g["stray_count"]
         return self._record_run(c, subject, purpose, expect, criteria, acknowledges, cwd)
 
     def acceptance(self, *, repo: Path, commit: str, oracle_ref: str, tests: list[str], purpose: str = "verify",
@@ -119,7 +131,7 @@ class Recorder:
         ident = change.candidate_identity(repo, base, head)
         cls = change.classify(repo, ident["base_commit"], ident["head_commit"])
         body = {"hypothesis_id": hypothesis_id,
-                "candidate": {**ident, "branch": branch},
+                "candidate": {**ident, "branch": branch, "on_main": change.on_main(repo, ident["head_commit"])},
                 "classification": cls["summary"],
                 "files": [{"path": f["path"], "status": f["status"], "class": f["class"]} for f in cls["files"]],
                 "test_awareness": change.test_awareness(repo, ident["base_commit"], ident["head_commit"]),
@@ -148,7 +160,8 @@ class Recorder:
 
     def verified(self, subject: str, result: dict[str, Any], verified_at: str) -> dict[str, Any]:
         """Record the result of a GitHub verification (github.py) of an owner decision, a CI result, or main's
-        controls (``machine.CONTROLS``).  A cache of CI's own check, which re-runs it."""
+        controls (``machine.CONTROLS``): the release guardian's step.  CI runs offline and does not re-check it; a
+        failed result is final for that GitHub object (a new decision is a new object)."""
         return self.event("external.verified", {"subject": subject, "verified": result["verified"],
                                                 "problems": result["problems"], "facts": result["facts"],
                                                 "verified_at": verified_at}, basis="external")

@@ -43,6 +43,10 @@ Every section is present, in this order, and says whether it was checked, so "no
 | `unsupported_claims` | claims without supporting evidence | G-CLM-01 a claim citing no run of the candidate; G-CLM-02 a claim a run contradicts |
 | `product` | the auditor's question about production | judgement only: the earliest observable symptom and where it would have surfaced |
 
+A finding raised by a detector that someone has validly disposed of keeps its place in the report, with a
+`disposition` field naming the disposal (`{"key", "event_id", "disposition"}`), so a reader sees both the question and
+who answered it.
+
 ## Rules
 
 - A finding in `ambiguous_evidence`, `unordered` or `silent_failures` names at least two competing explanations: the

@@ -6,8 +6,9 @@ GitHub object it cites, read back through the API with a read-only token:
 * an **approval** cites a pull-request review, which must be ``APPROVED``, authored by the owner login in ``policy``,
   and bound to the approved head commit; and the pull request must *not* be authored under the owner's login, because
   then GitHub cannot tell the owner from the agent that opened it (and GitHub refuses self-approval anyway);
-* a **merge** cites the merge commit, which must be the pull request's merge, merged by the owner, with the approved head
-  as its second parent;
+* a **merge** cites the pull request, which must be merged by the owner, into main, with the approved head as its head
+  commit and the recorded merge commit as its merge (a squash merge has one parent, so what the merge brought in is
+  checked separately, by comparing trees: ``change.merge_matches``);
 * a **CI result** cites a workflow run, which must come from the repository's own workflow file, for the named commit,
   and say how it concluded.
 
@@ -160,9 +161,20 @@ def main_branch_controls(gh: GitHub, branch: str = "main") -> dict[str, Any]:
     return _result(problems, facts)
 
 
-def verify_comment(gh: GitHub, *, comment_id: int, task_id: str,
-                   owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
-    """An owner decision made in an issue or pull-request comment: authored by the owner and naming the task."""
+def decision_line(kind: str, body: dict[str, Any]) -> str:
+    """The line an owner's comment carries for one decision: ``Agent-Decision: <kind> <sha256>``, the hash of the
+    transcribed body without its reason (the owner may word the reason freely)."""
+    import hashlib
+    from . import schema
+    core = {k: v for k, v in body.items() if k not in ("reason", "decided_by")}
+    return f"Agent-Decision: {kind} {hashlib.sha256(schema.canonical(core)).hexdigest()}"
+
+
+def verify_comment(gh: GitHub, *, comment_id: int, task_id: str, kind: str | None = None,
+                   body: dict[str, Any] | None = None, owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+    """An owner decision made in an issue or pull-request comment: authored by the owner, naming the task, and
+    carrying the decision line of exactly the transcribed decision (``decision_line``), so one comment cannot verify
+    a different decision."""
     problems: list[str] = []
     comment = _safe(gh, f"/issues/comments/{comment_id}", problems)
     facts: dict[str, Any] = {"comment_id": comment_id}
@@ -170,6 +182,9 @@ def verify_comment(gh: GitHub, *, comment_id: int, task_id: str,
         facts["author"] = _login(comment.get("user"))
         if facts["author"] != owner_login:
             problems.append(f"comment author {facts['author']!r} is not the owner")
-        if task_id not in (comment.get("body") or ""):
+        text = comment.get("body") or ""
+        if task_id not in text:
             problems.append("the comment does not name the task")
+        if kind is not None and body is not None and decision_line(kind, body) not in text:
+            problems.append("the comment does not carry this decision's Agent-Decision line")
     return _result(problems, facts)

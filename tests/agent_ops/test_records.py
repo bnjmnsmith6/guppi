@@ -243,21 +243,36 @@ def test_household_personal_data_is_refused(tmp_path):
     s.append(T, kind="observation", actor=ACTOR, basis="self_reported", body={"text": "sandbox@example.invalid is fine"})
 
 
-def test_an_expunged_body_keeps_the_chain_and_needs_an_approved_id(tmp_path):
-    s = store(tmp_path)
-    for i in range(3):
-        note(s, i)
-    before = s.path(T).read_bytes()
+def test_an_expunge_keeps_the_chain_replays_and_needs_the_owners_decision(tmp_path):
+    """The procedure end to end: a free-text event that leaked something is named by the owner's expunge decision,
+    its body is replaced by the marker, and the log still validates, replays and only extends its committed copy.
+    Without the decision the marker is invalid; a kind whose body drives state cannot be expunged at all."""
+    from agent_ops import machine
+    from agent_ops.experiment import world as W
+    w = W.make_world(tmp_path)
+    W.report_and_triage(w)
+    run = W.reproduce(w)
+    obs = w.rec["investigator"].event("observation", {"text": "notes that should not have been written"})
+    with pytest.raises(records.Refused) as exc:
+        w.owner_decides("owner.decision", {"decision": "expunge", "event_id": run["event_id"], "reason": "no"})
+    assert exc.value.code == "not_expungeable"
+    w.owner_decides("owner.decision", {"decision": "expunge", "event_id": obs["event_id"], "reason": "a leak"})
+    path = w.store.path(W.TASK)
+    before = path.read_bytes()
     lines = before.decode().splitlines()
-    target = json.loads(lines[1])["event_id"]
-    lines[1] = records.expunge_line(lines[1])
+    i = next(n for n, ln in enumerate(lines) if json.loads(ln)["event_id"] == obs["event_id"])
+    lines[i] = records.expunge_line(lines[i])
     after = ("\n".join(lines) + "\n").encode()
-    s.path(T).write_bytes(after)
-    events = s.read(T)                                            # ids and chain still verify
-    assert events[1]["body"] == records.EXPUNGED and events[1]["event_id"] == target
-    assert records.append_only_with_expunges(before, after, {target})
+    path.write_bytes(after)
+    events = w.store.read(W.TASK)                                       # ids and chain still verify
+    assert events[i]["body"] == records.EXPUNGED and events[i]["event_id"] == obs["event_id"]
+    assert machine.replay(W.TASK, events).state == "REPRODUCED"         # and the log replays
+    assert records.append_only_with_expunges(before, after, {obs["event_id"]})
     assert not records.append_only_with_expunges(before, after, set())
-    assert not records.is_append_only(before, after)
+    # the log as it stood before the decision, with the marker: invalid
+    with pytest.raises(records.LogError) as err:
+        records.validate(lines[:i + 1], W.TASK)
+    assert "no owner decision" in str(err.value)
 
 
 def test_a_symbolic_link_in_place_of_a_log_is_refused(tmp_path):
@@ -301,7 +316,8 @@ def test_a_seeded_secret_printed_by_a_recorded_command_never_reaches_the_log(tmp
         owner = W.Recorder(s, T, {"worker_id": "h", "principal": "harness", "worker_type": "script"})
         owner.owner("role.assigned", {"worker_id": "w1", "principal": "agent:w1", "role": "investigator"},
                     synthetic_owner="synthetic-owner")
-        worker = W.Recorder(s, T, {"worker_id": "w1", "principal": "agent:w1", "worker_type": "script"})
+        worker = W.Recorder(s, T, {"worker_id": "w1", "principal": "agent:w1", "worker_type": "script",
+                                   "session": {"id": "s-w1"}})
         ev = worker.run([sys.executable, "-c", "import os; print('token is', os.environ['HUB_ACCESS_TOKEN'])"],
                         cwd=tmp_path, purpose="explore", expect="pass", junit=False)
         raw = s.path(T).read_text()

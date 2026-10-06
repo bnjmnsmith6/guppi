@@ -46,10 +46,14 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("xai_key", re.compile(r"\bxai-[A-Za-z0-9_-]{20,}")),
     ("other_vendor_token", re.compile(r"\b(?:glpat-|hf_|npm_|pypi-|sk_live_|rk_live_)[A-Za-z0-9_-]{16,}")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
-    ("auth_scheme", re.compile(r"(?i)\b(?:bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{12,}")),
+    # a scheme and a credential-like value: capitalised scheme, a value with a digit (prose such as "basic
+    # functionality" or "token verification" is not a credential)
+    ("auth_scheme", re.compile(r"\b(?:Bearer|Basic|Token|bearer)\s+(?=[A-Za-z0-9._~+/=-]*\d)[A-Za-z0-9._~+/=-]{12,}"
+                               r"|(?i:\bauthorization\b)\s*[:=]\s*(?:[A-Za-z]+\s+)?[A-Za-z0-9._~+/=-]{8,}")),
     ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/@]+@")),
-    ("assignment", re.compile(r"(?i)[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*[:=]\s*(?!\[REDACTED\])"
-                              r"['\"]?[^\s'\",;]{6,}")),
+    # name=value or name: value; never the "::" of a pytest node id, nor a "[name=value]" test parameter
+    ("assignment", re.compile(r"(?i)(?<![\[,])\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*(?:=|:(?!:))\s*"
+                              r"(?!\[REDACTED\])(?!:)['\"]?[^\s'\",;\]]{6,}")),
 )
 
 # Field names whose presence alone is refused in a record body (a value of exactly REDACTED is allowed).
@@ -66,18 +70,25 @@ _known: list[tuple[str, str]] | None = None
 
 
 def _encodings(value: str) -> Iterable[str]:
+    """The value raw, in hex (both cases), percent-encoded (both cases of the escapes) and in standard and URL-safe
+    base64 at each alignment."""
     raw = value.encode()
-    yield value
-    yield raw.hex()
-    q = urllib.parse.quote(value, safe="")
-    if q != value:
-        yield q
+    seen: set[str] = set()
+    forms = [value, raw.hex(), raw.hex().upper()]
+    for q in (urllib.parse.quote(value, safe=""), urllib.parse.quote(value)):      # the default keeps "/"
+        if q != value:
+            forms += [q, re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), q)]
     for offset in range(3):                      # base64 of the value at each alignment, without the unstable edges
-        b = base64.b64encode(b"\0" * offset + raw).decode()
-        start = (offset * 4 + 2) // 3 + (1 if offset else 0)
-        core = b[start:len(b) - 3]
-        if len(core) >= 8:
-            yield core
+        for enc in (base64.b64encode, base64.urlsafe_b64encode):
+            b = enc(b"\0" * offset + raw).decode()
+            start = (offset * 4 + 2) // 3 + (1 if offset else 0)
+            core = b[start:len(b) - 3]
+            if len(core) >= 8:
+                forms.append(core)
+    for f in forms:
+        if f not in seen:
+            seen.add(f)
+            yield f
 
 
 def load_known_values(env: dict[str, str] | None = None, extra: Iterable[str] = ()) -> int:
@@ -152,6 +163,17 @@ def _secret_hits(value: str, path: str) -> list[tuple[str, str]]:
     return [(path, n) for n in _string_findings(value)]
 
 
+_PLAIN_KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
+
+
+def _segment(key: str) -> str:
+    """A dict key as it may appear in a reported path: a plain lower-case field name that itself holds nothing
+    sensitive, or the placeholder ``<key>`` (a refusal record must never echo what it refused)."""
+    if _PLAIN_KEY.fullmatch(key) and not _string_findings(key) and not _pii_hits(key, ""):
+        return key
+    return "<key>"
+
+
 def _find(value: Any, path: str, depth: int, hits) -> list[tuple[str, str]]:
     if depth > MAX_DEPTH:
         return [(path, "too_deep")]
@@ -163,10 +185,11 @@ def _find(value: Any, path: str, depth: int, hits) -> list[tuple[str, str]]:
     if isinstance(value, dict):
         for k, v in value.items():
             key = str(k)
+            seg = _segment(key)
             if hits is _secret_hits and SENSITIVE_KEYS.match(key) and v not in (None, REDACTED):
-                found.append((f"{path}.{key}", "sensitive_key"))
-            found.extend(_find(key, f"{path}.<a key>", depth + 1, hits))
-            found.extend(_find(v, f"{path}.{key}", depth + 1, hits))
+                found.append((f"{path}.{seg}", "sensitive_key"))
+            found.extend(_find(key, f"{path}.<key>", depth + 1, hits))
+            found.extend(_find(v, f"{path}.{seg}", depth + 1, hits))
     elif isinstance(value, (list, tuple)):
         for i, v in enumerate(value):
             found.extend(_find(v, f"{path}[{i}]", depth + 1, hits))

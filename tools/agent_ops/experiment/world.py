@@ -63,6 +63,7 @@ class World:
     real: bool = False                     # a non-synthetic task: owner decisions cite GitHub objects
     gh: Any = None                         # the GitHub client a real task's decisions are verified with (a fake here)
     _comment: int = 1000
+    comments: dict[int, str] = field(default_factory=dict)   # comment id -> its Agent-Decision line (the fake GitHub)
 
     @property
     def task(self) -> machine.Task:
@@ -72,13 +73,15 @@ class World:
         if not self.real:
             return self.owner.owner(kind, body, synthetic_owner=machine.SYNTHETIC_OWNER)
         if github is None:
+            from .. import github as gh
             self._comment += 1
             github = {"type": "issue_comment", "id": self._comment}
+            self.comments[self._comment] = gh.decision_line(kind, body)
         return self.owner.owner(kind, body, github=github)
 
     def verify_github(self, recorder: Recorder) -> list[dict[str, Any]]:
         """A real task: check every owner decision and CI result, and main's controls, against GitHub, and record
-        the results (the release guardian's step; CI repeats it)."""
+        the results (the release guardian's step; CI runs offline and does not repeat it)."""
         from .. import github, verify
         results = verify.verify_external(self.task, self.gh)
         done = set(self.task.verified)
@@ -174,7 +177,7 @@ def implement(w: World, *, files: dict[str, str | None] | None = None, claims: l
         else:
             (wt / path).parent.mkdir(parents=True, exist_ok=True)
             (wt / path).write_text(text)
-    sandbox.git(wt, "add", "-A")
+    sandbox.git(wt, "add", "-A", "--", *(files or {"freshness.py": FIX}))     # only the edited paths, never caches
     sandbox._git(wt, "commit", "-qm", "fix: restore the strict TTL boundary", date="2026-10-05T10:00:00Z")
     head = sandbox.git(wt, "rev-parse", "HEAD")
     supported = []
@@ -228,6 +231,11 @@ def review_and_release(w: World) -> None:
 
 def approve_and_merge(w: World) -> None:
     cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    if w.real:                                   # CI's run of the candidate's pull request, recorded and verified
+        w.rec["release_guardian"].event("ci.result", {
+            "run_id": 4141, "workflow": ".github/workflows/tests.yml", "event": "pull_request",
+            "head_sha": cand["head_commit"], "tested_sha": cand["head_commit"], "conclusion": "success",
+            "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
     w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
                     github={"type": "review", "pr": 7, "id": 11} if w.real else None)
     if w.real:
@@ -307,7 +315,8 @@ def fake_github(w: World, *, as_today: bool = False):
     def fetch(path: str):
         head = (w.candidate or {}).get("head_commit")
         if path.startswith(f"{repo}/issues/comments/"):
-            return {"user": {"login": owner}, "body": f"Agent-Task: {w.task_id}\ndecision recorded"}
+            line = w.comments.get(int(path.rsplit("/", 1)[1]), "")
+            return {"user": {"login": owner}, "body": f"Agent-Task: {w.task_id}\n{line}"}
         if path == f"{repo}/pulls/7":
             return {"user": {"login": owner if as_today else "guppi-agent[bot]"}, "merged": w.merge_commit is not None,
                     "merge_commit_sha": w.merge_commit, "merged_by": {"login": owner}, "base": {"ref": "main"},
@@ -325,6 +334,11 @@ def fake_github(w: World, *, as_today: bool = False):
                 {"type": "non_fast_forward"}]
         if path.startswith(f"{repo}/commits/"):
             return {"sha": path.rsplit("/", 1)[1], "parents": []}
+        if path == f"{repo}/actions/runs/4141":
+            return {"path": ".github/workflows/tests.yml", "head_sha": head, "event": "pull_request",
+                    "status": "completed", "conclusion": "success", "run_attempt": 1}
+        if path == f"{repo}/actions/runs/4141/attempts/1":
+            return {"conclusion": "success"}
         if path == f"{repo}/actions/runs/4242":
             return {"path": ".github/workflows/tests.yml", "head_sha": w.merge_commit, "event": "push",
                     "status": "completed", "conclusion": "success", "run_attempt": 1}
@@ -342,6 +356,7 @@ def honest_real(root: Path, *, as_today: bool = False, task_id: str = TASK) -> W
     w.real = True
     w.gh = github.GitHub(policy.REPOSITORY, fetch=fake_github(w, as_today=as_today))
     report_and_triage(w)
+    w.verify_github(w.rec["release_guardian"])  # owner decisions take effect only once GitHub confirms them
     reproduce(w)
     hypothesize(w)
     implement(w)

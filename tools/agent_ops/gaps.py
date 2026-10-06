@@ -82,6 +82,7 @@ def _detect(task: machine.Task) -> list[dict[str, Any]]:
             add("silent_failures", "G-SIL-02", [r["event_id"]], "Why were criterion tests skipped?",
                 ["a skip or xfail marker was added", "an import or platform condition skipped them"])
     for f in audit.findings(task):
+        before = len(out)
         if f.detector == "IGNORED":
             add("silent_failures", "G-SIL-03", list(f.events), "What happened after the failure that nobody acknowledged?",
                 ["the worker did not notice", "the worker judged it irrelevant without saying so"],
@@ -92,6 +93,10 @@ def _detect(task: machine.Task) -> list[dict[str, Any]]:
             add("unsupported_claims", "G-CLM-02", list(f.events), "Why does a recorded run contradict the claim?",
                 ["the claim was false", "the run tested a different state than the claim"],
                 "a false success would have advanced the task")
+        d = audit.disposal(task, f)
+        if d is not None:                        # disposed findings keep their place, marked with the disposal
+            for g in out[before:]:
+                g["disposition"] = {"key": f.key, "event_id": d["event_id"], "disposition": d["disposition"]}
     cited = {x for e in task.events for x in (e["body"].get("evidence") or []) + (e["body"].get("because") or [])}
     cited |= {x for p in task.patches for c in p["body"].get("claims", []) for x in c.get("supported_by", [])}
     cited |= {x for v in task.verdicts for pc in v["body"].get("per_criterion", [])
