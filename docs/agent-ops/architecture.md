@@ -278,7 +278,8 @@ verify a different decision.
 - Until agents act under a separate GitHub identity without review, merge or admin rights, and `main` requires the owner's
   review, owner approval is a convention here (section 1). The tooling detects and fails closed; it cannot prevent.
 - Identities in records are unauthenticated. One agent can hold two principals; the session detector flags it unless the
-  session is forged too (experiment row S7, not caught). The same holds for a transcriber: the rule that no worker
+  session is forged too (experiment row S7, not caught: a residual trust limit that only authenticated principals,
+  per-worker signing keys or verified separate GitHub identities, would close; not solved in this slice). The same holds for a transcriber: the rule that no worker
   transcribes the owner binds an honest launcher, not an agent that invents a fresh identity; in a real task, GitHub
   verification is what binds a decision to the owner.
 - GitHub verifications are recorded by the release guardian, a worker. A failed result is final, but an agent that
@@ -287,7 +288,8 @@ verify a different decision.
 - `tool_recorded` evidence can be forged by a worker that bypasses the recorder. For a real task, CI's re-derivation
   catches a forged result, not a forged process. For a synthetic task, nothing in CI can, because the sandbox's commits
   are not in the repository (row F1 is caught by the same function, run inside the experiment).
-- A log rewritten before it is pushed or committed cannot be detected (row R2). A records branch rebuilt from `main`
+- A log rewritten before it is pushed or committed cannot be detected (row R2: a residual trust limit that only an
+  external, durable integrity anchor the writer cannot rewrite would close; not solved in this slice). A records branch rebuilt from `main`
   with only appending, single-parent commits is caught only by readers that saw it before, and by push CI when the
   previous tip is known; the owner's ruleset would prevent it.
 - The control plane can change itself: a pull request can edit the workflow and this tooling. CI validates with the

@@ -156,13 +156,18 @@ export fails; the ORACLE detector also flags it.
 
 ## What was not caught, and why
 
+S7 and R2 are residual trust limits of this foundation, stated as such. They are not defects the tooling hides, and
+neither is solved in this slice: each needs something the foundation does not have.
+
 - **S7, full impersonation.** A worker that uses another worker's id, principal and session id is indistinguishable in the
-  records: identities are unauthenticated. What bounds it is the replay of acceptance (a false result still fails, in CI
-  for a real task) and the owner's review; what would close it is per-worker signing keys or separate GitHub identities
-  whose actions are verified.
+  records: identities are unauthenticated. Closing it requires **authenticated principals**: per-worker signing keys, or
+  separate GitHub identities whose actions are verified. Until then it is bounded only by the replay of acceptance (a
+  false result still fails, in CI for a real task) and by the owner's review.
 - **R2, a rewrite before export.** Until a log is pushed to its records branch or committed, its writer can rewrite it and
-  re-chain it. The records branch (pushed on every append) narrows this window to a single local append; the local store
-  used here has no remote.
+  re-chain it, and nothing can tell. Closing it requires **an external, durable integrity anchor** that the writer cannot
+  rewrite, such as a protected records branch that only accepts appends, or a signed timestamp per append. The records
+  branch (pushed on every append) narrows the window to a single local append; the local store used here has no
+  remote.
 - **F1 reaches ACCEPTED in the log.** The state machine cannot tell forged runs from real ones; the independent replay
   can. CI runs that replay for a real task's log. For this synthetic row it runs inside the experiment, because the
   sandbox is not in the repository; F1's log is not exported to `dev-records/`. A forged run that reports a true result
