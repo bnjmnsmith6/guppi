@@ -457,6 +457,7 @@ def test_a_reused_idempotency_key_for_another_commit_is_a_conflict(tmp_path):
     "PGPASSWORD=%21Xk9mQ2vLp7w", "postgres?user=ben&password=%24Hunter2Secret", "api_key={Xk9mQ2vLp7wZ}",
     "export MYSQL_PWD='$uperman2024'", 'DB_PASSWORD="Xk9mQ2vLp7w', "secret: 'Xk9mQ2vLp7w\"",   # unterminated quotes
     'password="Hunter2\'Secret"', 'DB_PASSWORD="O\'Brien2024!"', '{"password": "O\'Brien2024!"}',  # W-SEC-1
+    'password=\'Hunter2"Secret\'', 'DB_PASSWORD=\'O"Brien2024!\'', 'secret: \'Xk9mQ2vLp7w"Zq8Lm4Np7Rt\'',  # and mirrored
     "POSTGRES_PASSWORD: O'Brien2024!", "MYSQL_PWD=Pa'Ss9vLm4Kq", "password=Hunter2'Secret",          # X-SEC-1
     '{"password": "O\\"Brien2024!"}', 'DB_PASSWORD="ab\\"Zq8Lm4Np7Rt"', "password: 'O''Brien2024!'",  # X-SEC-2
     'export PGPASSWORD="Hunter2\\"Secret"',
