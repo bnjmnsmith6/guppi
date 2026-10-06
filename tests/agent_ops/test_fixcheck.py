@@ -1160,3 +1160,16 @@ def test_a_run_labelled_checkout_never_reproduces_whatever_else_it_claims(tmp_pa
     with pytest.raises(records.Refused) as exc:
         w.rec["investigator"].transition("TRIAGED", "REPRODUCED", "a run labelled checkout")
     assert exc.value.code == "not_reproduced"
+
+
+def test_closure_and_the_history_read_the_merge_in_effect_not_the_last_one_recorded(tmp_path):
+    """X-AUTH-01 for closing (dormant merge path): a wrong observation recorded after the correct one must not become the
+    merge the task closes on or the history names.  The full mutation run showed both untested once the rewritten
+    merge tests recorded wrong observations only before the correct one (AO107 and AO108 survived)."""
+    w, cand = _approved_and_merged_on_github(tmp_path)
+    W.observe_merge(w)
+    w.rec["release_guardian"].event("merge.observed", _observation(w, **WRONG["typo"]), basis="external")
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
+    W.observe_and_close(w)
+    assert w.task.state == "CLOSED"
+    assert history.generate(w.task)["outcome"]["merge_commit"] == w.merge_commit

@@ -382,22 +382,22 @@ defaults; the attack table changed in the controls (H1 to H3 end at APPROVED) an
 
 ## Mutation testing
 
-126 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run
-against `tests/agent_ops`: **124 killed, 2 declared equivalent, 0 unexpected** on the final code.
+151 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run
+against `tests/agent_ops` on the final head (56ed53e, v1 defaults; the test modules that cover the dormant merge path
+turn it on): **146 killed, 2 declared equivalent (AO01, AO02), 3 survivors, each a gap in the tests**:
+- AO33: a run with no outcome for the claimed tests contradicts the claim. The tests that pinned it had become
+  checkout runs, which never contradict an uncited claim, so the rule was no longer reached.
+- AO107 and AO108: closing and the history read the last merge recorded rather than the merge in effect. The rewritten
+  merge tests recorded wrong observations only before the correct one.
 
-- The run was made in two parts because the container restarted mid-run. AO01 to AO61 ran on 5461588; the remaining 65,
-  with AO09 and AO52 again, ran on 4e51b73. The agent-ops code is identical in both; the commits between them change
-  only tests and documents.
-- The first part had two survivors besides the equivalent pair, both gaps in the tests rather than in the code:
-  - AO09: an approval not yet checked on GitHub. Since the third round's fix, a failed approval is set aside earlier in
-    the gate, so only an unchecked one reaches that check, and no test had one.
-  - AO52: the rule that only the verifier principal named in `policy.py` records GitHub checks in a real task. Its
-    only test used a worker holding no release-guardian role, which another clause refuses first.
+Each now has a test (`test_review_fixes.py`, `test_fixcheck.py`). The three were then run again and **killed** (below);
+so the catalogue stands at **149 killed, 2 declared equivalent, 0 unexpected**.
 
-  Each now has its own test, and both were killed on 4e51b73.
-- AO45 to AO126 were added with the later review and verification rounds, one or more per finding; architecture.md
-  sections 15 and 16 name the findings. AO22, AO49, AO80, AO92, AO95, AO98, AO100, AO101, AO103, AO104 and AO112 to
-  AO114 were retargeted as the code changed; AO95, AO112 and AO113 now test a different rule, named in their titles.
+Earlier, on rules v2 before the disables, the 36 new or retargeted mutants left AO101, AO133 and AO138: two test gaps
+(a citation whose check failed still using its object up; a run labelled checkout reproducing) and a mutant that did
+not reach its target (AO138, retargeted to replace the controller clone itself). AO127 to AO151 were added in the final
+round; AO22, AO34, AO41, AO46, AO52, AO100, AO101, AO103, AO104, AO115 to AO119 and AO138, AO141 to AO146 were
+retargeted as the code changed, the last five to the v1 recording rules.
 
 The rest of this section is the history of the first 44 mutants:
 

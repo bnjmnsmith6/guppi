@@ -78,10 +78,10 @@ Standing rules for this branch:
 
 | Condition | State |
 |---|---|
-| Final mutation catalogue fully accounted for | see "The final round" (151 agent-ops mutants on the final head) |
+| Final mutation catalogue fully accounted for | yes: 151 mutants, 149 killed, 2 declared equivalent (AO01, AO02), 0 unexpected (three test gaps found by the run were closed with tests and the three mutants rerun; experiment-01.md, "Mutation testing") |
 | Independent review leaves no blocker or major unresolved | the final round's majors are not fixed: their capabilities are disabled in v1 under the hard stop (architecture.md section 17); the owner decides |
 | Regenerated experiment records committed | yes, with the v1 defaults (H1 to H3 end at APPROVED) |
-| Full repository suite and CI pass | see "The final round" |
+| Full repository suite and CI pass | yes: CI green on 56ed53e ([run 37493122386](https://github.com/bnjmnsmith6/guppi/actions/runs/37493122386)), `agentops ci-check` ok; the agent-ops suite passes locally (597 in the mutation baseline) |
 | pyflakes clean | yes (`src`, `tests`, `tools`) |
 | Runtime-kernel diff empty | yes |
 
@@ -234,7 +234,7 @@ The mutation catalogue declares AO01 and AO02 equivalent, with the reasons, in `
 |---|---|
 | `tools/agent_ops/` | the tooling: `machine.py` (state machine and gates), `audit.py` (detectors), `change.py` (controller clone, exports, tree check), `capture.py` (recorded runs), `redact.py` (minimizing and secret scans), `github.py` and `verify.py` (owner-decision verification, merge observation), `ci.py` (CI's record check), `recorder.py`, `records.py`, `cli.py` |
 | `tools/agent_ops/experiment/` | the synthetic experiment: `world.py`, `scenarios.py`, `run.py` |
-| `tools/mutation_check.py` | the mutation catalogue (AO01 to AO148 for agent-ops) |
+| `tools/mutation_check.py` | the mutation catalogue (AO01 to AO151 for agent-ops) |
 | `tests/agent_ops/` | the tests; `test_fixcheck.py` holds each review finding as a test |
 | `docs/agent-ops/` | architecture (section 12 limits, section 16 findings), state machine, procedures, roles, event schema, experiment 01, gap report, OpenTelemetry, Grokbot proposal, this file |
 | `dev-records/agent-ops/` | the committed synthetic logs (rules v2), the archived live run (`archive/v1/`), and the experiment's attack table |

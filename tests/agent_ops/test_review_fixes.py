@@ -77,11 +77,11 @@ def test_only_an_export_that_ran_the_claimed_tests_can_contradict_a_claim(tmp_pa
     failed["cases"] = [dict(c, outcome="failed") for c in failed["cases"]]
     checkout = dict(good["body"]["subject"], kind="checkout", oracle_ref=None, overlay=None)
     changes = {
-        "no_test_outcomes": dict(junit=None, exit_code=0, subject=checkout,
+        "no_test_outcomes": dict(junit=None, exit_code=0,          # an export, with no test outcomes at all
                                  intent={"purpose": "explore", "expect": "pass", "criteria": ["C1", "C2", "C3"]}),
         "dirty_checkout": dict(junit=failed, exit_code=1, subject=dict(checkout, clean=False, modified=["freshness.py"]),
                                intent={"purpose": "mutation", "expect": "fail", "criteria": ["C1", "C2", "C3"]}),
-        "claimed_tests_absent": dict(junit=dict(failed, cases=[]), exit_code=0, subject=checkout,
+        "claimed_tests_absent": dict(junit=dict(failed, cases=[]), exit_code=0,     # an export that ran other tests
                                      intent={"purpose": "explore", "expect": "pass", "criteria": []}),
         "clean_checkout": dict(junit=failed, exit_code=1, subject=dict(checkout, clean=True),
                                intent={"purpose": "explore", "expect": "fail", "criteria": ["C1", "C2", "C3"]}),
