@@ -30,9 +30,9 @@ The owner's last instructions, quoted:
 > Then stop for owner review. No autonomous cluster, no merge authority, no credentials, no deployment.
 
 The draft PR was opened before those checks finished. It stays marked "not ready for review" in its status note until
-the gate below holds. After the fourth verification round, the owner chose one bounded **structural** fix round. That
-round is followed by a fifth verification round and the full mutation run, then a stop and a report whatever the
-result.
+the gate below holds. After the fourth verification round, the owner chose one bounded **structural** fix round,
+followed by a fifth verification round and the full mutation run, then a stop and a report whatever the result. That
+point has been reached: **the work is stopped for the owner's decision**, with 4 major findings open (below).
 
 Standing rules for this branch:
 - Never merge; never push to `main`; never force-push.
@@ -43,10 +43,10 @@ Standing rules for this branch:
 
 | Condition | State |
 |---|---|
-| Final mutation catalogue fully accounted for | **pending**: 126 agent-ops mutants; the full run on the structural round's commit has not run |
-| Independent review leaves no blocker or major unresolved | **pending**: the fifth verification round, on the structural round's commit, has not run |
+| Final mutation catalogue fully accounted for | **pending**: the full run of all 126 agent-ops mutants on 5461588 is in progress |
+| Independent review leaves no blocker or major unresolved | **not met**: the fifth verification round confirmed 4 majors (open, below) |
 | Regenerated experiment records committed | yes; the attack table is unchanged |
-| Full repository suite and CI pass | **pending** on the structural round's commit. On 08df8f9: 1690 passed locally and in CI |
+| Full repository suite and CI pass | yes on 5461588: [CI run 37431238940](https://github.com/bnjmnsmith6/guppi/actions/runs/37431238940) passed 1720 tests and `agentops ci-check` (28 commits, kernel diff none); the local agent-ops suite passed 519 |
 | pyflakes clean | yes (`src`, `tests`, `tools`) |
 | Runtime-kernel diff empty | yes |
 
@@ -73,7 +73,7 @@ tested in `tests/agent_ops/test_fixcheck.py`, which encodes each probe as a regr
 | Verification round 2 | 4 majors (`W-*`) | fixed |
 | Verification round 3 | 4 majors (`X-*`) | fixed for the cases named |
 | Verification round 4 | 6 majors (`Y-*`, plus `X-*` remainders) | closed structurally (owner's decision): see section 16 |
-| Verification round 5 | | **not run yet** |
+| Verification round 5 | 4 majors (`Z-AUTH-01`, `Z-INT-1`, `Z-SEC-1`, and X-SEC-2's remainder) | **open**: stopped as the owner directed; suggested fixes in section 16 |
 
 Round 4's findings fell in three areas that kept producing variants:
 - a merge citation that verifies on GitHub but can never take effect, wedging a real task in APPROVED;
@@ -88,6 +88,30 @@ The structural round closes each area as a whole:
 
 Y-INT-3 was rejected as a finding. A worker's own run can execute any command, so it is never acceptance evidence;
 section 12 states that.
+
+### What is open, and what to do next
+
+The fifth round confirmed the structural round closed what it targeted: every honest flow merges and closes, and no
+copy or replay takes effect. It also confirmed 4 majors, three of them introduced by that round. Each is reproduced by
+a skeptic; the probes are described in section 16, and each has a suggested fix that was **not applied**:
+
+1. **Z-AUTH-01:** `approved_head in heads` (in `machine.py`, the MERGED gate and `Task.merge_in_effect`) raises
+   TypeError for a list or object head, so one forged merge event holds a real task in APPROVED. Fix:
+   - refuse a merge or approval at append unless its commit ids are 40-hex strings;
+   - compare heads type-safely.
+
+   Add a test with a forged list or dict head that still reaches MERGED and CLOSED.
+2. **Z-INT-1:** `ident` or a clean filter in the worker's `.git/info/attributes` converts files before the private
+   index compares them, so a modified file reads as clean. Fix: in `capture.git_state`, record `clean` as unknown
+   when a worker-local `info/attributes` (git dir or common dir) is non-empty, or a path selects a filter driver.
+   Add tests for `ident` and for a filter.
+3. **Z-SEC-1 and X-SEC-2's remainder:** an escaped quote followed by `,` `;` `)` `]` `}` or whitespace closes a quoted
+   credential early (JSON `\"`, repr `\'`, bash `'\''`). Fix: add the escape-aware entry given in section 16 before the
+   dialect-free one in `redact.PATTERNS`. Add the round's cases to `test_explicit_credential_assignments_are_found`.
+
+These need the owner's decision. The owner directed a stop after the fifth round, so do not start a sixth fix round
+without it. Whoever continues should follow each fix with its own verification round. That matters most because each
+of the last two fix rounds introduced new majors.
 
 ### How a verification round is run
 

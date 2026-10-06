@@ -310,9 +310,10 @@ verify a different decision.
   whose name ends in a credential word (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is
   inside a longer name (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete
   test id never is. The value's extent does not depend on a quoting dialect: a quoted value runs to the first quote of
-  its kind followed by whitespace, `,`, `;`, a closing bracket or the end, whatever escapes or other quotes it holds; a
-  quote never closed runs to the end of the line; a bare value runs to the next whitespace. A value of fewer than six
-  characters is not found. A password written in prose with no name before it ("the password is hunter2") is not found unless
+  its kind followed by whitespace, `,`, `;`, a closing bracket or the end; a quote never closed runs to the end of the
+  line; a bare value runs to the next whitespace. A value of fewer than six characters is not found. **Open (round 5):**
+  an escaped quote (JSON's `\"`, repr's `\'`, bash's `'\''`) followed by one of those boundary characters closes the
+  value early, so the rest of the credential is recorded (Z-SEC-1, and X-SEC-2's remainder; section 16). A password written in prose with no name before it ("the password is hunter2") is not found unless
   it is held in a credential variable of the writer's environment. The writer's environment also decides which values are redacted
   from captured output, so a worker can have its own output redacted; a failed test whose id was redacted counts as a
   contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from the
@@ -321,7 +322,9 @@ verify a different decision.
   byte-code and pytest caches, which are cleared before every recorded run, and real virtualenvs (`pyvenv.cfg`, `bin`
   and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. The
   checkout is compared with HEAD through a private index built from it, never the worker's own index, so neither its
-  flags (assume-unchanged, skip-worktree) nor a staged file hide a change; a cache HEAD tracks counts as a change. When
+  flags (assume-unchanged, skip-worktree) nor a staged file hide a change; a cache HEAD tracks counts as a change.
+  **Open (round 5):** attributes in the worker's own `.git/info/attributes` (`ident`, or a clean filter) still convert
+  what is compared, so a modified file can read as clean (Z-INT-1; section 16). When
   git cannot answer (the run started outside a work tree, in the git directory say, or `git status` or the cache
   listing failed), the checkout is recorded with `clean` unknown, never as clean. A
   virtualenv the run itself uses is part of its environment, recorded with it; keep virtualenvs out of the checkout's
@@ -548,9 +551,38 @@ were retargeted to the new code (AO95, AO112 and AO113 with a new meaning, named
 | Y-INT-1 (W-INT-1's remainder) a planted byte-code file staged with `git add -f` was neither cleared nor reported | what is untracked is judged against HEAD, so a staged cache is cleared before the run; a cache HEAD tracks counts as a change |
 | Y-INT-2 index flags the worker sets (assume-unchanged, skip-worktree) hid a modified tracked file | the checkout is compared with HEAD through a private index built from it, with the settings that let git trust anything but file contents switched off |
 | Y-SEC-1 (a regression from X-SEC-2) a single-quoted credential ending in a backslash, as `bash -x`, `shlex.quote`, YAML and TOML write it, was recorded in full | the value's extent no longer depends on a quoting dialect (section 12); no escape is read |
-| X-SEC-1 and X-SEC-2 remainders: a double quote inside a bare value, and bash's `'\''` and `'"'"'` escapes, still leaked | the same: a bare value runs to the next whitespace, and a quoted one to the first quote of its kind at a boundary |
+| X-SEC-1 and X-SEC-2 remainders: a double quote inside a bare value, and bash's `'\''` and `'"'"'` escapes, still leaked | the same: a bare value runs to the next whitespace, and a quoted one to the first quote of its kind at a boundary (partly: an escaped quote followed by a boundary still leaks; see the fifth round below) |
 
 Not taken as a finding: Y-INT-3 (the clean flag judges the start directory's checkout, not what the command runs) was
 rejected by its skeptic as unchanged by these fixes. It is one instance of a property section 12 states: the recorder
 runs whatever command the worker chooses, so a worker's own run is never acceptance evidence; acceptance runs are made
 in fresh exports.
+
+A fifth verification round checked the structural round (619ea83). It confirmed Y-AUTH-01, Y-INT-1, Y-INT-2, Y-SEC-1,
+X-SEC-1 and the earlier W and X findings fixed. Every honest flow it tried merges and closes, and no copy or replay
+takes effect. It also confirmed 4 major findings, each reproduced by a skeptic. **They are open:** as the owner
+directed, the structural round was followed by this round and a stop, not by further fixes. Each has a suggested fix,
+not applied:
+
+| Open finding | Suggested fix (not applied) |
+|---|---|
+| Z-AUTH-01 (introduced by 619ea83) the merge gate's `approved_head in heads` raises TypeError for a list or object head, so one forged merge event (any pull request, or PR 7 with a false tree check) holds a real task in APPROVED; on 08df8f9 the same forgery merged and closed | refuse a merge or approval at append unless its commit ids are strings (40-hex), and compare heads type-safely (`isinstance(head, str) and head in heads`) |
+| Z-INT-1 (introduced by the zero-stat private index) `ident` or a clean filter in the worker's `.git/info/attributes` converts the file before it is compared, so a modified source is recorded clean, with a canonical argv and no finding | record `clean` as unknown when a worker-local `info/attributes` (in the git dir or the common dir) is non-empty or a path selects a filter driver; or compare raw work-tree bytes with what checking out HEAD would write |
+| Z-SEC-1 (regression from 619ea83) a JSON or repr credential holding an escaped quote followed by `,`, `;`, `)`, `]`, `}` or a space is recorded in full (08df8f9 redacted it) | add an escape-aware entry before the dialect-free one, closed at a quote followed by a boundary (the patterns below); scrub applies both, so the longer extent wins |
+| X-SEC-2 remainder: bash's `'\''` or `'"'"'` escape followed by one of those boundary characters still closes the value early | the same escape-aware entry |
+
+The escape-aware entry the skeptic proposed and tested in a control copy (the value part; the key and separator are as in
+the dialect-free entry):
+
+```
+single-quoted:  '(?:\\.|''|'\\''|'"'"'|[^\n\\'])*?'(?=[\s,;)\]}]|\Z)
+double-quoted:  "(?:\\.|""|[^\n\\"])*?"(?=[\s,;)\]}]|\Z)
+```
+
+Rejected by the skeptics as minor:
+- Z-INT-2: an honest checkout with a committed `eol=crlf`, `ident` or filter attribute reads as unclean. That fails
+  closed, and the supported route (`agentops check --purpose reproduce`, an export) still reproduces.
+- Z-SEC-2: the bare-value branch backtracks quadratically on long runs of `,`, `;` or `]`. The scrub was already
+  quadratic in other ways, so a hostile candidate could already slow the verifier's run.
+
+The verification rounds found 25, 6, 4, 4, 6, then 4 majors. Three of the last four came from the fix round before it.

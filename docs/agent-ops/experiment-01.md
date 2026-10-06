@@ -333,7 +333,12 @@ as clean; and three quoting forms still leaked a credential, one of them a regre
 not converged (25, 6, 4, 4, then 6 majors), so at the owner's direction one bounded round closed each area
 structurally: a merge citation that can never take effect does not use its pull request up, and the merge need only
 follow the acceptance; the checkout is compared with HEAD through a private index; and a credential value's extent no
-longer depends on a quoting dialect. A fifth verification round checked that round.
+longer depends on a quoting dialect. A fifth verification round checked that round: it confirmed those areas closed
+for every case named, with every honest flow merging and closing, and found 4 major defects, three of them introduced
+by the structural round. One forged merge with a malformed head crashes the merge gate. Attributes in the worker's own
+`.git/info/attributes` make a modified checkout read as clean. Escaped quotes followed by a delimiter still cut a
+credential short in JSON, repr and bash traces. As the owner directed, the work stopped there. The four are open,
+with suggested fixes, in architecture.md section 16.
 
 ## Mutation testing
 
