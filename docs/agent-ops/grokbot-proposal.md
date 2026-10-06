@@ -1,7 +1,13 @@
 # Integrating a future worker (Grokbot): proposal
 
-**Status: a proposal for the owner's review. Nothing here is wired up.** No Grokbot code, credential or connection exists
-in this repository. The interfaces below are the ones this foundation already enforces for any worker; this document says
+**Status: a proposal. Nothing here is wired up.** No Grokbot code, credential or connection exists in this repository.
+When the owner closed the agent-ops foundation v1 (2026-10-06), they approved phase 1 **only after** the repository's
+control plane is hardened with: a separate agent identity; a ruleset on `main` requiring the owner's review and
+preventing agent bypass; CODEOWNERS protecting the agent-ops control plane; protections for agent branches and agent-ops
+records; and least-privilege permissions that deny agents merge, admin, settings and secrets access. None was in place
+at that date ([`handoff.md`](handoff.md#grokbot-phase-1-the-gate) has the check). Once they are confirmed, the next step
+is a minimal phase 1 plan for the owner's review (one scoped task, an isolated branch or worktree, explicit allowed tools,
+acceptance criteria, evidence output, delivery by pull request only, no merge authority), not an implementation. The interfaces below are the ones this foundation already enforces for any worker; this document says
 what a new, untrusted worker would be given, what it would hand back, and how it would be phased in.
 
 ## What the worker receives: a task contract
@@ -66,7 +72,7 @@ secret values against its own environment before they leave it.
 
 | Phase | What the worker does | Gate to the next phase |
 |---|---|---|
-| 0, now | nothing: this document | the owner's settings in `procedures.md` (a separate agent identity, a ruleset on `main`, CODEOWNERS) are in place |
+| 0, now | nothing: this document | the five controls above (items 1 to 5 of the owner's settings in `procedures.md`) are in place and confirmed, and the owner approves a minimal phase 1 plan |
 | 1 | implementer on synthetic sandbox tasks only, with a scripted verifier and a human owner; its records go through the inbox | the inbox and sequencer are built and tested; the experiment's attack table re-run with the worker as the implementer, and no row regresses |
 | 2 | implementer on small, real GUPPI tasks outside `src/guppi/kernel`, with an independent verifier from another vendor or a human | a number of tasks closed with no blocking finding left undisposed, and its gap reports reviewed |
 | 3 | additional roles (investigator, auditor) as the owner decides | the owner's decision |

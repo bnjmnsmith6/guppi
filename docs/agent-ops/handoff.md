@@ -1,13 +1,100 @@
 # Agent-ops foundation: hand-off
 
-This file lets anyone, a person or another agent, continue this work from the repository alone. It is the state of
-draft pull request [bnjmnsmith6/guppi#6](https://github.com/bnjmnsmith6/guppi/pull/6), branch
-`claude/determined-pasteur-60c4fd`. The PR body gives the summary; this file gives the working detail. Update both
-together.
+This file lets anyone, a person or another agent, continue this work from the repository alone. It records the
+agent-ops foundation v1, merged into `main` from pull request
+[bnjmnsmith6/guppi#6](https://github.com/bnjmnsmith6/guppi/pull/6) at head `8aadf4d` (merge commit `d0937bf`). The PR
+body gives the summary of what was built; this file gives the working detail.
 
-## The owner's binding instructions
+## Status: v1 complete
 
-The owner's last instructions, quoted:
+**The agent-ops foundation v1 is complete.** The owner closed it on 2026-10-06 and approved the merge on conditions;
+each condition was checked on `8aadf4d` before the merge (table below). No further agent-ops hardening round is to be
+started.
+
+The owner's close-out decision, quoted:
+
+> Owner decision: close agent-ops foundation v1.
+>
+> Keep merge observation disabled. v1 ends at APPROVED; the owner performs merges directly in GitHub outside the
+> agent-ops state machine.
+>
+> Do not fix or re-enable the dormant merge-observation implementation in this PR. Preserve its findings and residual
+> limitations for future work.
+>
+> S7 and R2 remain explicit residual trust limits.
+>
+> I approve merging PR #6 provided head 8aadf4d remains unchanged in substance, CI remains green, pyflakes is clean, the
+> final mutation result remains 149 killed / 2 equivalent / 0 unexpected, and the runtime-kernel diff remains empty.
+>
+> After merge, mark the agent-ops foundation v1 complete.
+>
+> Do not begin another agent-ops hardening round.
+>
+> Grokbot Phase 1 is approved only after the repository control plane is hardened with:
+>
+> * a separate agent identity;
+> * a main ruleset requiring owner review and preventing agent bypass;
+> * CODEOWNERS protecting the agent-ops control plane;
+> * protections for agent branches / agent-op records;
+> * least-privilege permissions that deny agents merge/admin/settings/secrets access.
+>
+> Once those controls are confirmed, return with a minimal Grokbot Phase 1 plan: scoped task, isolated branch/worktree,
+> explicit allowed tools, acceptance criteria, evidence output, PR-only delivery, and no merge authority.
+>
+> No credentials, deployment or autonomous agent cluster yet.
+
+What that means for anyone continuing:
+- **v1 ends at APPROVED.** Merge observation stays disabled (`policy.MERGE_OBSERVATION_ENABLED = False`). The owner
+  merges in GitHub, outside the state machine.
+- **The dormant merge-observation implementation is kept, neither fixed nor re-enabled.** Its findings (V2-MERGE-01 to
+  03, V2-INTEGRATION-01), their proposed fixes and its residual limits stay in architecture.md section 17 for future
+  work.
+- **S7 and R2 remain explicit residual trust limits** ("Known residual limits" below).
+- **No new agent-ops hardening round.**
+- **No credentials, no deployment, no autonomous agent cluster, and no merge authority for any agent.**
+- **Grokbot phase 1 waits on five repository controls** (below), then on the owner's review of a minimal plan.
+
+### The owner's merge conditions, as checked before the merge
+
+| Condition | Checked on `8aadf4d` |
+|---|---|
+| Head `8aadf4d` unchanged in substance | the PR head was exactly `8aadf4d8fb49`; the merge was made with that expected head, and the merge commit `d0937bf` has the same tree as `8aadf4d` |
+| CI green | [run 37517672360](https://github.com/bnjmnsmith6/guppi/actions/runs/37517672360): success |
+| pyflakes clean | `python3 -m pyflakes src tests tools`: no output |
+| Mutation result 149 / 2 / 0 | a complete fresh run of the agent-ops catalogue (`--only AO --jobs 4`) on a clean checkout of `8aadf4d`: 149 killed, 2 declared equivalent (AO01, AO02), 0 unexpected (AO01 to AO134 in one invocation; AO135 to AO151 in a second, after the first reached its time limit) |
+| Runtime-kernel diff empty | `git diff --stat 0296ad9 8aadf4d -- src` prints nothing (0296ad9 is the merge base) |
+
+### Grokbot phase 1: the gate
+
+The owner approves phase 1 only once these controls are in place and confirmed:
+1. a separate agent identity;
+2. a ruleset on `main` requiring the owner's review and preventing agent bypass;
+3. CODEOWNERS protecting the agent-ops control plane;
+4. protections for agent branches and agent-ops records;
+5. least-privilege permissions that deny agents merge, admin, settings and secrets access.
+
+They match items 1 to 5 of [the owner's GitHub settings](procedures.md#the-owners-github-settings-what-only-the-owner-can-do).
+Only the owner can apply them, and no agent may apply them to itself.
+
+Their state when v1 closed, checked read-only on 2026-10-06:
+
+| Control | State |
+|---|---|
+| 1. Separate agent identity | **not in place**: agent sessions still act as `bnjmnsmith6`, the owner's login |
+| 2. Ruleset on `main` | **not in place**: no ruleset in the repository, no rule applies to `main`, and the branch is unprotected |
+| 3. CODEOWNERS | **not in place**: no CODEOWNERS file on `main` (root, `.github/` or `docs/`) |
+| 4. Agent branches and records | **not in place**: no branch is protected and no ruleset exists |
+| 5. Least-privilege deny list | **not confirmed**: it depends on 1; an agent session today holds the owner's admin rights |
+
+When the owner reports them in place, an agent confirms each one read-only (through the GitHub API, as above), and only
+then returns with a minimal phase 1 plan for the owner's review: one scoped synthetic task, an isolated branch or
+worktree, explicit allowed tools, acceptance criteria, the evidence it outputs, delivery by pull request only, and no
+merge authority. Nothing is built or connected before the owner approves that plan.
+[`grokbot-proposal.md`](grokbot-proposal.md) is the starting point.
+
+## Earlier instructions (history)
+
+The owner's instructions before the final round, quoted:
 
 > Finish the two running checks before opening the PR. Do not add new features or broaden scope.
 >
@@ -65,16 +152,17 @@ After the fifth verification round the owner gave a final decision, quoted:
 >
 > Keep PR #6 draft until this bounded round is complete.
 
-**Where it stands: the round is complete and the hard stop was applied.** The verification confirmed majors in merge
-observation and in what records kept, so those capabilities are disabled in v1, the residual limits are documented, and
-the work is returned for the owner's review ("The final round" below). The PR stays a draft.
+The round was completed and the hard stop applied: the verification confirmed majors in merge observation and in what
+records kept, so those capabilities were disabled in v1, the residual limits documented, and the work returned for the
+owner's review ("The final round" below). The owner then closed v1 ("Status: v1 complete" above).
 
-Standing rules for this branch:
-- Never merge; never push to `main`; never force-push.
-- Add no credentials, no deployment, no autonomous agents, and no change under `src/`.
+Standing rules:
+- Never push to `main` and never force-push. Nothing is merged without the owner's explicit approval of that pull
+  request.
+- Add no credentials, no deployment, no autonomous agents, and no change under `src/` from agent-ops work.
 - Grokbot is a proposal only (`grokbot-proposal.md`). Nothing is wired up.
 
-## The gate (the earlier instructions), at the time of writing
+## The gate (the earlier instructions), when the PR was opened
 
 | Condition | State |
 |---|---|
@@ -242,12 +330,12 @@ The mutation catalogue declares AO01 and AO02 equivalent, with the reasons, in `
 
 ## Known residual limits
 
-These are not defects to fix in this slice:
+These are not defects to fix in v1:
 - **S7, full actor impersonation.** Closing it needs authenticated principals.
 - **R2, a local log rewritten before it is pushed.** Closing it needs an external, durable integrity anchor.
-- **Real tasks stop at ACCEPTED** against this repository's GitHub settings today.
+- **Real tasks stop at ACCEPTED** against this repository's GitHub settings today. That is the intended result until the
+  owner applies the settings in `procedures.md`.
 - **v1 ends at APPROVED**: merge observation is disabled, and watching `main` after the owner's merge is the owner's.
-- **A hand-written log with a non-object event body** makes replay raise rather than refuse; it never passes CI. That is the intended result until
-  the owner applies the settings in `procedures.md`.
+- **A hand-written log with a non-object event body** makes replay raise rather than refuse; it never passes CI.
 
 The other stated limits are in architecture.md section 12.

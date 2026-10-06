@@ -1,5 +1,10 @@
 # Agent operations: the engineering feedback loop (architecture)
 
+**v1 is complete:** merged from pull request #6 at head `8aadf4d` (merge commit `d0937bf`) and closed by the owner on
+2026-10-06. v1 ends at APPROVED: merge observation stays disabled, and its dormant implementation, findings and
+proposed fixes (section 17) are kept for future work, neither fixed nor re-enabled. S7 and R2 remain residual trust
+limits (section 12). No further hardening round is planned; [`handoff.md`](handoff.md) has the owner's decision.
+
 **Status: version 2, revised after an adversarial design critique and, once built, an adversarial implementation
 review; it describes the code in this pull request.** Version 1 was the proposal, committed before any implementation
 (f672684). Five independent critics reviewed it (first principles, an untrusted agent as adversary, forensic
