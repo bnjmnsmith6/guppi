@@ -461,19 +461,26 @@ def test_a_reused_idempotency_key_for_another_commit_is_a_conflict(tmp_path):
     "POSTGRES_PASSWORD: O'Brien2024!", "MYSQL_PWD=Pa'Ss9vLm4Kq", "password=Hunter2'Secret",          # X-SEC-1
     '{"password": "O\\"Brien2024!"}', 'DB_PASSWORD="ab\\"Zq8Lm4Np7Rt"', "password: 'O''Brien2024!'",  # X-SEC-2
     'export PGPASSWORD="Hunter2\\"Secret"',
+    "+ PGPASSWORD='Zq8,Lm4Np7Rt\\'", "export REDIS_PASSWORD='Wv3 Rt9Zk2\\'", "password: 'Zq8: Lm4Np7Rt\\'",  # Y-SEC-1
+    "env DB_PASSWORD='Zq8Lm4\\' API_TOKEN='Wv3Rt9Zk2Xy!' ./deploy",
+    'MYSQL_PWD=Ab"Zq8Lm4Np7Rt', 'POSTGRES_PASSWORD: Ab"Zq8Lm4Np7Rt', "PASSWORD=Ab''Zq8Lm4Np7Rt",  # X-SEC-1, a " or ''
+    '"Env": ["MYSQL_PWD=Ab\\"Zq8Lm4Np7Rt", "PATH=/usr/bin"]', 'SMTP_PASSWORD=Wv3Rt9"Zk2Xy',
+    "+ PGPASSWORD='O'\\''Brien2024!'", "+ export 'PGPASSWORD=O'\\''Brien2024!'",  # X-SEC-2: bash -x, shlex.quote
+    "+ DB_PASSWORD='it'\\''s-Zq8Lm4Np7Rt'", "export PGPASSWORD='O'\"'\"'Brien2024!'",
     "api_token=kq2LmN0pZ8f9(rotated)", "PGPASSWORD=xk9mQ2vLp7w(prod)", "password=hunter22(old)",  # V-SEC-2: not calls
     "secret: q7Zx9vBm2Lk(staging)",
 ])
 def test_explicit_credential_assignments_are_found(text):
     """FC-SEC-1, 2, 8: the re-review's narrowing of the assignment pattern let these through.  W-SEC-1: and no part of
     a quoted value survives the scrub.  X-SEC-1, 2: nor of a bare value holding an apostrophe, or a quoted value
-    holding an escaped or doubled quote."""
+    holding an escaped or doubled quote.  Y-SEC-1 and what X-SEC-1, 2 left: a single-quoted value ending in a backslash,
+    a bare value holding a double quote, and bash's own escapes; the value's extent no longer depends on a dialect."""
     from agent_ops import redact
     redact.load_known_values({})
     assert redact.find_secrets(text), text
     scrubbed, n = redact.scrub(text)
     assert n >= 1
-    for fragment in ("Secret", "Brien2024", "Xk9mQ2vLp7w", "horse battery", "Ss9vLm4Kq", "Zq8Lm4Np7Rt"):
+    for fragment in ("Secret", "Brien2024", "Xk9mQ2vLp7w", "horse battery", "Ss9vLm4Kq", "Lm4Np7Rt", "Rt9Zk2", "Zk2Xy"):
         assert fragment not in scrubbed or fragment not in text, scrubbed
 
 
@@ -485,6 +492,7 @@ def test_explicit_credential_assignments_are_found(text):
     "test_rotate[secret=current]",
     "password=${DB_PASSWORD}", "password=%(password)s", "password=<your-password>", "password={{ vault_password }}",
     "token = get_token()", "password=$password",
+    '{"password": "", "user": "ben"}', "token: expired.", "the password: see the vault",
 ])
 def test_code_states_and_test_ids_are_not_credentials(text):
     """FC-SEC-1, 2, 8: the honest texts the re-review's F7 protected stay unflagged."""
@@ -850,3 +858,140 @@ def test_a_checkout_git_cannot_read_is_never_recorded_clean(tmp_path):
     subprocess.run(["git", "config", "--unset", "status.renameLimit"], cwd=repo, check=True)
     (repo / "freshness.py").write_text(W.sandbox.REGRESSION)
     assert capture.git_state(repo)["clean"] is True
+
+
+# -- the fourth verification round (Y-), each reproduced by an independent skeptic --------------------------------------
+
+def _accepted_and_merged_on_github(tmp_path) -> tuple[W.World, dict]:
+    """A real task at ACCEPTED, its CI verified, whose pull request the owner has approved and merged on GitHub; neither
+    the approval nor the merge is transcribed yet."""
+    w = _real(tmp_path)
+    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release):
+        step(w)
+    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    w.rec["release_guardian"].event("ci.result", {
+        "run_id": 4141, "workflow": ".github/workflows/tests.yml", "event": "pull_request",
+        "head_sha": cand["head_commit"], "tested_sha": cand["head_commit"], "conclusion": "success",
+        "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
+    W.sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "Merge the fix", f"agent/{W.TASK}/fix",
+                   date="2026-10-05T11:00:00Z")
+    w.merge_commit = W.sandbox.git(w.sb.path, "rev-parse", "HEAD")
+    return w, cand
+
+
+def _approve(w: W.World, cand: dict) -> None:
+    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
+                    github={"type": "review", "pr": 7, "id": 11})
+    w.verify_github(w.rec["release_guardian"])
+
+
+@pytest.mark.parametrize("first", ["honest_merge", "forged_true_merge", "forged_false_tree"])
+def test_a_merge_transcribed_before_the_approval_or_with_a_false_tree_check_cannot_hold_a_task(tmp_path, first):
+    """Y-AUTH-01: a merge citation GitHub verifies but that could never take effect used the pull request up: the
+    owner's merge transcribed before the approval (no attacker), or a forger's citation of the real merge with a false
+    tree check.  Now the order of transcription does not matter, and a merge whose tree check does not match never
+    uses its pull request up."""
+    w, cand = _accepted_and_merged_on_github(tmp_path)
+    true_check = change.merge_matches(w.sb.path, w.merge_commit, cand["head_commit"])
+    body = {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"], "merge_method": "merge",
+            "reason": "the owner merged PR 7", "tree_check": true_check}
+    gh = {"type": "pull_request", "pr": 7, "id": 7}
+    if first == "honest_merge":
+        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
+                      merge_method="merge", reason="the owner merges", github=gh)
+    else:
+        forged = {**body, "tree_check": {"matches": False, "problem": "x"}} if first == "forged_false_tree" else body
+        W.Recorder(w.store, W.TASK, FRESH).owner("merge", forged, github=gh)
+    w.verify_github(w.rec["release_guardian"])
+    _approve(w, cand)
+    w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
+    if first == "forged_false_tree":                          # the honest transcription is not refused as a reuse
+        _merge_and_close(w, cand)
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+    assert w.task.merge_in_effect()["body"]["merge_commit"] == w.merge_commit
+    W.observe_and_close(w)
+    assert w.task.state == "CLOSED"
+
+
+def test_a_merge_recorded_before_the_acceptance_is_not_the_merge_in_effect(tmp_path):
+    """Y-AUTH-01: with the order of approval and merge free, a merge still counts only within the cycle it belongs to:
+    one recorded before the task was last accepted never stands for this acceptance."""
+    w = _real(tmp_path)
+    for step in (W.reproduce, W.hypothesize, W.implement, W.verify):
+        step(w)
+    head = W.sandbox.git(w.sb.path, "rev-parse", f"agent/{W.TASK}/fix")
+    W.sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "Merge early", f"agent/{W.TASK}/fix",
+                   date="2026-10-05T11:00:00Z")
+    w.merge_commit = W.sandbox.git(w.sb.path, "rev-parse", "HEAD")
+    w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=head, merge_method="merge",
+                  reason="merged before the acceptance", github={"type": "pull_request", "pr": 7, "id": 7})
+    w.verify_github(w.rec["release_guardian"])
+    for step in (W.accept, W.review_and_release):
+        step(w)
+    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    w.rec["release_guardian"].event("ci.result", {
+        "run_id": 4141, "workflow": ".github/workflows/tests.yml", "event": "pull_request",
+        "head_sha": cand["head_commit"], "tested_sha": cand["head_commit"], "conclusion": "success",
+        "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
+    _approve(w, cand)
+    w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
+    assert w.task.merge_in_effect() is None
+    with pytest.raises(records.Refused) as exc:
+        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+    assert exc.value.code == "merge_mismatch"
+
+
+@pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
+def test_index_flags_the_worker_sets_never_hide_a_change(tmp_path, flag):
+    """Y-INT-2: git status read the worker's own index, so a modified tracked file marked assume-unchanged or
+    skip-worktree was recorded clean.  The checkout is now compared with HEAD through a private index."""
+    import subprocess
+    from agent_ops import capture
+    repo = _sandbox_with_excludes(tmp_path, "")
+    (repo / "freshness.py").write_text(W.FIX)
+    subprocess.run(["git", "update-index", flag, "freshness.py"], cwd=repo, check=True)
+    g = capture.git_state(repo)
+    assert g["clean"] is False and g["modified"] == ["freshness.py"]
+
+
+def test_a_staged_planted_cache_is_cleared_and_a_tracked_one_counts(tmp_path):
+    """Y-INT-1: a planted byte-code file staged with git add -f was neither cleared (only untracked caches were) nor
+    reported (cache paths were skipped whatever their status).  Now what is untracked is judged against HEAD, so a
+    staged cache is cleared, and a cache path HEAD tracks counts as a change."""
+    import subprocess
+    from agent_ops import capture
+    repo = _sandbox_with_excludes(tmp_path, "")
+    planted = repo / "__pycache__" / "freshness.cpython-311.pyc"
+    planted.parent.mkdir()
+    planted.write_bytes(b"planted")
+    subprocess.run(["git", "add", "-f", str(planted)], cwd=repo, check=True)
+    assert capture.clear_byte_code(repo) == 1 and not planted.exists()
+    planted.parent.mkdir(exist_ok=True)
+    planted.write_bytes(b"committed")
+    subprocess.run(["git", "add", "-f", str(planted)], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "track a cache"], cwd=repo,
+                   check=True)
+    planted.write_bytes(b"changed")
+    g = capture.git_state(repo)
+    assert g["clean"] is False and g["modified"] == ["__pycache__/freshness.cpython-311.pyc"]
+
+
+@pytest.mark.parametrize("text,kept", [
+    ('{"password": "Hunter2\'Secret", "user": "ben"}', '"user": "ben"}'),
+    ("password='O\"Brien2024!' user=ben", " user=ben"),
+    ("DB_PASSWORD='Zq8Lm4Np7Rt' # rotated monthly", " # rotated monthly"),
+])
+def test_a_closed_quoted_value_leaves_the_rest_of_the_line(text, kept):
+    """Y-SEC-1: a quoted value runs to the first quote of its kind followed by a boundary, so what follows a closed
+    value survives the scrub; only a quote never closed runs to the end of the line."""
+    from agent_ops import redact
+    redact.load_known_values({})
+    scrubbed, n = redact.scrub(text)
+    assert n == 1 and scrubbed.endswith(kept), scrubbed
+
+
+def test_a_quote_never_closed_hides_nothing_after_it(tmp_path):
+    from agent_ops import redact
+    redact.load_known_values({})
+    scrubbed, _ = redact.scrub('DB_PASSWORD="Hunter2 Secret word')
+    assert "Secret" not in scrubbed and "word" not in scrubbed, scrubbed

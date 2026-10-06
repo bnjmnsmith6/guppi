@@ -99,11 +99,15 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
                                r"|(?i:\bauthorization\b)\s*[:=]\s*(?:[A-Za-z]+\s+)?[A-Za-z0-9._~+/=-]{8,}")),
     ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://(?!git@)[^\s/@]+@")),
     # name=value or name: value, with a credential-shaped value (see _credential_like); never the "::" of a pytest
-    # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()"
+    # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()".  The value's extent
+    # does not depend on any quoting dialect: a quoted value runs to the first quote of its kind followed by a boundary
+    # (whitespace, , ; ) ] } or the end), whatever escapes, doubled or other quotes it holds; a quote never closed so
+    # runs to the end of the line; a bare value runs to the next whitespace, less trailing , ; ]
     ("assignment", _Filtered(re.compile(r"(?i)(?P<key>\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*)['\"]?\s*"
                                         r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)"
-                                        r"(?:(?P<q>['\"])(?P<quoted>(?:\\.|(?P=q)(?P=q)|(?!(?P=q))[^\n\\]){6,}?)(?P=q)(?!(?P=q))"
-                                        r"|['\"]?(?P<value>[^\s'\",;\]](?:'?[^\s'\",;\]]){5,}))"),
+                                        r"(?:(?P<q>['\"])(?P<quoted>[^\n]*?)(?P=q)(?=[\s,;)\]}]|\Z)"
+                                        r"|['\"](?P<open>[^\n]*)"
+                                        r"|(?P<value>[^\s'\"]\S*?)(?=[,;\]]*(?:\s|\Z)))"),
                              lambda m: _assignment(m))),
 )
 
@@ -113,19 +117,23 @@ def _assignment(m: re.Match[str]) -> bool:
     (``required``, ``expired``) or stands in for one (``$VAR``, ``<value>``); when the word is inside a longer name
     (``token_count``, ``password_reset``), only a credential-shaped value does.  Never a call (``_source_tokens()``) or
     a dotted reference that is not credential-shaped, a placeholder matched in full, or a parameter inside a complete
-    test id.  A quoted value runs to the unescaped quote that opened it (the other quote, a backslash escape or a
-    doubled quote is part of it); an opening quote with no closing quote falls back to the bare value after it, which
-    may hold an apostrophe between its characters (``O'Brien2024!``, as YAML and ``printenv`` write it)."""
-    value = m.group("quoted") or m.group("value") or ""
+    test id.  The value is what the pattern spans, its surrounding quotes set aside; a subscript such as
+    ``os.environ["TOKEN"]`` is judged by the reference before it."""
+    raw = m.group("quoted") if m.group("q") else m.group("open") if m.group("open") is not None else m.group("value")
+    value = (raw or "").strip().strip("'\"")
+    if len(value) < 6:
+        return False
     start = max(m.string.rfind(c, 0, m.start()) for c in " \t\n\r") + 1
     token = re.match(r"\S*", m.string[start:]).group(0)
+    head = re.match(r"[^'\",;\]\s]*", value).group(0)
     call = _CALL.fullmatch(value)
+    subscript = head.endswith(("[", "(")) and _REFERENCE.fullmatch(head) and not _credential_like(head)
     if _TEST_ID.fullmatch(token) or (call and not _credential_like(call.group("name"))) \
-            or (_REFERENCE.fullmatch(value) and not _credential_like(value)):
+            or (_REFERENCE.fullmatch(value) and not _credential_like(value)) or subscript:
         return False
     if re.search(_CRED_WORDS + r"$", m.group("key"), re.I):
         placeholder = _PLACEHOLDER.fullmatch(value) and not _credential_like(re.sub(r"[^A-Za-z0-9]", "", value))
-        return value.lower() not in _NOT_A_VALUE and not placeholder
+        return value.rstrip(".!?:").lower() not in _NOT_A_VALUE and not placeholder
     return _credential_like(value)
 
 

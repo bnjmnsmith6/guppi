@@ -326,6 +326,15 @@ secret-pattern gaps (an apostrophe in a bare value; an escaped or doubled quote 
 the same way: a failed citation records nothing, the gates read only verified events, an unanswered `git status` is
 never clean, and the patterns take those values whole.
 
+A fourth round confirmed those fixes for the cases they named and found 6 major defects still open, residues of the
+same three areas: a merge transcribed before the approval (no attacker), or a forger's merge with a false tree check,
+could still hold a real task in APPROVED; index flags and a staged byte-code file could make a modified checkout read
+as clean; and three quoting forms still leaked a credential, one of them a regression. Fixing variant by variant had
+not converged (25, 6, 4, 4, then 6 majors), so at the owner's direction one bounded round closed each area
+structurally: a merge citation that can never take effect does not use its pull request up, and the merge need only
+follow the acceptance; the checkout is compared with HEAD through a private index; and a credential value's extent no
+longer depends on a quoting dialect. A fifth verification round checked that round.
+
 ## Mutation testing
 
 44 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run

@@ -57,7 +57,7 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 | ACCEPTED | that verifier | its accept verdict, since VERIFYING, on the current candidate (head commit and code tree) and the current criteria hash; no reject verdict and no owner decline of this code (matched on the code tree, so a new commit with the same tree does not get past a rejection); its own acceptance runs since VERIFYING (exports with the task's oracle, allow-listed environment): on the candidate one that exited 0 with every criterion test passed, and on the base, for each defect criterion one that exited 1 with its tests failed and for each preserve criterion one with its tests passed (the verifier reproduces the failure itself); the gate checks |
 | REJECTED | the verifier, or anyone after the owner declines | from VERIFYING: a reject verdict on the current candidate since VERIFYING; from ACCEPTED: the owner's `decline` |
 | APPROVED | any non-author (normally the release guardian) | the owner's approval of exactly this candidate and a passing release check of it by a non-author bound to the criteria hash, both since ACCEPTED; a first-principles review of this candidate by an assigned first-principles reviewer if the owner's criteria ask for one; the acceptance still standing on the current criteria; in a real task, the approval verified on GitHub, branch rules on main that require the owner's review, and a CI run of the candidate head, every attempt successful, verified on GitHub; the gate checks |
-| MERGED | any non-author | the owner's merge, recorded after the approval, of the approved head, whose tree check matches (the merged tree equals a clean merge of the approved head onto main, and is not a no-op); the acceptance still standing; in a real task, the merge and that approval verified on GitHub (the merge in effect); the gate checks |
+| MERGED | any non-author | the owner's merge, recorded since ACCEPTED (before or after the approval's transcription), of the approved head, whose tree check matches (the merged tree equals a clean merge of the approved head onto main, and is not a no-op); the acceptance still standing; in a real task, the merge and that approval verified on GitHub (the merge in effect); the gate checks |
 | OBSERVING | any non-author | an observation plan since MERGED watching every criterion test, with a window and a reopen trigger; the gate checks |
 | CLOSED (fixed) | any non-author | from OBSERVING; a passing post-change check since OBSERVING of the merge commit by a non-author, citing a successful CI result of that commit (verified, every attempt successful; in a synthetic task, a clean recorded run in which every check of the observation plan passed stands in); no failed clean run of the merge commit since the merge (REGRESSION); the gate checks |
 | CLOSED (other) | any non-author | the owner's `close` decision with that resolution; `not_reproduced` needs the recorded reproduction attempts; `no_change_needed` needs a clean run where every criterion passes |
@@ -89,11 +89,11 @@ failure blocks its own transition), and, in a real task, while any owner decisio
   whose check failed keep blocking until the owner sets criteria again). An appointment not yet checked, or whose check
   failed, still counts for the independence and author exclusions. One owner action on GitHub (a comment, a review,
   a merge) records one decision: an event citing a GitHub object an earlier owner decision already cites is refused
-  (`github_object_reused`), whatever else its reference says, unless that earlier citation's check failed (a failed
-  citation records nothing, so it never uses the object up). The gates read only what verified: APPROVED the latest
-  approval of the candidate not refuted on GitHub; MERGED, CLOSED, the REGRESSION detector and the history the merge
-  in effect (the latest merge verified on GitHub, with a matching tree check, recorded after a verified approval of
-  that head). A check that only reports a
+  (`github_object_reused`), whatever else its reference says, unless that earlier citation can never take effect: its
+  check failed, or it is a merge whose tree check does not match. The gates read only what verified: APPROVED the
+  latest approval of the candidate not refuted on GitHub; MERGED, CLOSED, the REGRESSION detector and the history the
+  merge in effect (the latest merge recorded since the acceptance, verified on GitHub, with a matching tree check, of
+  the head a verified approval of the candidate names; the two may be transcribed in either order). A check that only reports a
   transport error is inconclusive; a cited object that does not exist fails it, when the repository itself can be read
   (GitHub answers 404 to a client that may not see a private repository). Main's controls, which change over time, are
   judged on their latest conclusive check.
@@ -139,14 +139,14 @@ duplicate_hypothesis: a hypothesis id is used twice
 expunged_without_decision: an expunged body with no owner decision allowing it, or of a kind that cannot be expunged
 external_unverified: a real task's owner decisions and CI results are not all verified
 fixed_needs_observation: a fixed task closes from OBSERVING
-github_object_reused: in a real task, an earlier owner decision whose check has not failed already cites this GitHub object; one owner action records one decision
+github_object_reused: in a real task, an earlier owner decision that can still take effect (its check has not failed; for a merge, its tree check matches) already cites this GitHub object; one owner action records one decision
 guard_error: the guard could not evaluate the event; it is refused
 idempotency_conflict: an idempotency key already names a different event
 independence: an implementer cannot hold an independent role in either order, nor a transcriber hold a role
 insufficient_evidence: the acceptance evidence is missing (the detail lists what)
 invalid_transition: not an edge of the machine
 main_branch: a candidate on main (by name, or a head already on main)
-merge_mismatch: the merge is not of the approved head
+merge_mismatch: no merge since the acceptance is of the head the owner's verified approval names
 merge_tree_mismatch: the merged tree is not exactly the approved change
 merge_unverified: a real task's merge is not verified on GitHub
 missing_field: a required field is missing

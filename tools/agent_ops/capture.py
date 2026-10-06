@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -116,10 +117,16 @@ def network_off_available() -> bool:
     return _NET_OFF
 
 
-def _git(args: list[str], cwd: Path, strip: bool = True) -> str | None:
+# With a private index (``_head_index``): settings that would let git trust anything but the files' contents are off
+FRESH_INDEX_GIT = ("-c", "core.untrackedCache=false", "-c", "core.sparseCheckout=false", "-c", "core.ignoreStat=false",
+                   "-c", "core.splitIndex=false")
+
+
+def _git(args: list[str], cwd: Path, strip: bool = True, index: Path | None = None) -> str | None:
+    env = {**os.environ, **SAFE_ENV, **({"GIT_INDEX_FILE": str(index)} if index else {})}
     try:
-        r = subprocess.run(["git", *SAFE_GIT, *args], cwd=cwd, capture_output=True, text=True, timeout=60,
-                           env={**os.environ, **SAFE_ENV})
+        r = subprocess.run(["git", *SAFE_GIT, *(FRESH_INDEX_GIT if index else ()), *args], cwd=cwd, capture_output=True,
+                           text=True, timeout=60, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if r.returncode != 0:
@@ -158,26 +165,39 @@ def _toplevel(cwd: Path) -> Path | None:
     return Path(top) if top else None
 
 
+@contextmanager
+def _head_index(cwd: Path):
+    """A private index file holding exactly HEAD's tree, or None when it could not be built.  The checkout is judged
+    against it, never against the worker's own index, whose flags (assume-unchanged, skip-worktree), staged files and
+    stat cache would otherwise decide what git reports as changed."""
+    with tempfile.TemporaryDirectory(prefix="agentops-index-") as d:
+        index = Path(d) / "index"
+        yield index if _git(["read-tree", "HEAD"], cwd, index=index) is not None else None
+
+
 def clear_byte_code(cwd: Path) -> int | None:
     """Remove the byte-code caches (``__pycache__``) and ``.pytest_cache`` of the whole checkout, wherever the run
     starts, before a recorded run, so the run cannot read byte code planted there (an isolated ``python -I`` ignores
     ``PYTHONPYCACHEPREFIX``).  Only untracked or git-ignored cache directories are removed, never a tracked file; a
-    link is removed, never followed.  Returns how many were removed, or None when the caches could not be listed
-    (not in a work tree, or git failed): the run is then not recorded as clean."""
+    link is removed, never followed.  What is untracked is judged against HEAD (``_head_index``), so a cache file the
+    worker staged is removed too.  Returns how many were removed, or None when the caches could not be listed (not in a
+    work tree, or git failed): the run is then not recorded as clean."""
     top = _toplevel(cwd)
     if top is None:
         return None
     listing = ""
-    for extra in ([], ["--ignored", "--exclude-standard"]):
-        part = _git(["ls-files", "--others", "--directory", *extra], top, strip=False)
-        if part is None:
+    with _head_index(top) as index:
+        if index is None:
             return None
-        listing += part
+        for extra in ([], ["--ignored", "--exclude-standard"]):
+            part = _git(["ls-files", "--others", "--directory", *extra], top, strip=False, index=index)
+            if part is None:
+                return None
+            listing += part
     removed = 0
     for rel in listing.splitlines():
         p = top / rel.rstrip("/")
-        if p.name not in ("__pycache__", ".pytest_cache") or not (p.exists() or p.is_symlink()) \
-                or not p.parent.resolve().is_relative_to(top.resolve()):
+        if not _cache(rel) or not (p.exists() or p.is_symlink()) or not p.parent.resolve().is_relative_to(top.resolve()):
             continue
         if p.is_symlink() or p.is_file():
             p.unlink()
@@ -202,7 +222,9 @@ def git_state(cwd: Path) -> dict[str, Any]:
     the import path can change a test run (a package, a ``.pth``, an extension module, a sourceless ``.pyc``, package
     metadata naming a pytest plugin); files inside an ignored directory are judged one by one.  At most
     ``MAX_LISTED`` paths are listed per kind, with the totals.  ``error`` is set, and ``clean`` is None, whenever git
-    could not answer (outside a work tree, or ``git status`` failed): never a clean checkout by default."""
+    could not answer (outside a work tree, or ``git status`` failed): never a clean checkout by default.  The checkout
+    is compared with HEAD through a private index (``_head_index``), so nothing the worker set in its own index hides a
+    change; a cache path counts as changed when HEAD tracks it."""
     head = _git(["rev-parse", "HEAD"], cwd)
 
     def unknown(why: str) -> dict[str, Any]:
@@ -214,17 +236,25 @@ def git_state(cwd: Path) -> dict[str, Any]:
     top = _toplevel(cwd)                         # status paths are relative to the top of the checkout
     if top is None:
         return unknown("not inside a work tree (a git directory?), or git failed")
+    with _head_index(top) as index:
+        if index is None:
+            return unknown("could not build an index of HEAD")
+        return _status(head, branch, top, cwd, index, unknown)
+
+
+def _status(head: str, branch: str | None, top: Path, cwd: Path, index: Path, unknown) -> dict[str, Any]:
     # attributes from the empty tree: a .gitattributes the candidate committed cannot select a filter driver here
     status = _git(["--attr-source=" + EMPTY_TREE, "-c", "core.attributesFile=/dev/null", "status", "--porcelain",
-                   "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
+                   "--untracked-files=all", "--ignored=matching"], cwd, strip=False, index=index)
     if status is None:                           # a git older than 2.40 has no --attr-source
-        status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
+        status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored=matching"], cwd, strip=False,
+                      index=index)
     if status is None:
         return unknown("git status failed")
     modified, stray, ignored = [], [], []
     for line in status.splitlines():
         code, path = line[:2], line[3:]
-        if _cache(path):
+        if code in ("??", "!!") and _cache(path):
             continue
         if code == "??":
             stray.append(path)
@@ -234,7 +264,8 @@ def git_state(cwd: Path) -> dict[str, Any]:
             elif _virtualenv(top / path):
                 ignored.append(path)
             else:
-                inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], top, strip=False)
+                inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], top, strip=False,
+                              index=index)
                 stray.extend(p for p in (inside or path).splitlines() if not _cache(p))
         else:
             modified.append(path)

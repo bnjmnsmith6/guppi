@@ -196,16 +196,18 @@ class Task:
         return {}
 
     def merge_in_effect(self) -> dict[str, Any] | None:
-        """The merge the task stands on: the latest merge of exactly an approved head, recorded after the owner's
-        verified approval of the current candidate (since it was last accepted), verified on GitHub, with a matching
-        tree check.  A merge or approval whose check failed, or a later approval, never displaces it."""
+        """The merge the task stands on: the latest merge, recorded since the task was last accepted, of exactly the
+        head of the owner's verified approval of the current candidate (also since then), verified on GitHub, with a
+        matching tree check.  The order in which the approval and the merge were transcribed does not matter (GitHub
+        verifies each).  A merge or approval whose check failed, or a later approval, never displaces it."""
         accepted = self.entered("ACCEPTED")
-        approved = [a for a in self.approvals if a["seq"] > accepted and a["body"].get("decision") == "approve"
-                    and _same_candidate(a["body"].get("candidate"), self.candidate) and self.is_verified(a["event_id"])]
+        heads = {a["body"]["candidate"]["head_commit"] for a in self.approvals
+                 if a["seq"] > accepted and a["body"].get("decision") == "approve"
+                 and _same_candidate(a["body"].get("candidate"), self.candidate) and self.is_verified(a["event_id"])}
         for m in reversed(self.merges):
-            if self.is_verified(m["event_id"]) and (m["body"].get("tree_check") or {}).get("matches") is True \
-                    and any(a["seq"] < m["seq"] and m["body"].get("approved_head") == a["body"]["candidate"]["head_commit"]
-                            for a in approved):
+            if m["seq"] > accepted and self.is_verified(m["event_id"]) \
+                    and (m["body"].get("tree_check") or {}).get("matches") is True \
+                    and m["body"].get("approved_head") in heads:
                 return m
         return None
 
@@ -253,8 +255,9 @@ def github_object(kind: str, ref: Any) -> tuple[Any, ...]:
 def _check_owner_decision(task: Task, ev: dict[str, Any]) -> None:
     """(The basis of an owner decision, external, is enforced with every kind's basis in ``check``.)  In a real task,
     one owner action on GitHub records one decision: an event citing a GitHub object that an earlier owner decision
-    already cites, verified or not yet checked, is refused, so a copy cannot replay the decision.  A citation whose
-    check failed never had effect and does not use the object up: a corrected transcription can be recorded."""
+    already cites, verified or not yet checked, is refused, so a copy cannot replay the decision.  A citation that can
+    never take effect does not use the object up, so a corrected transcription can be recorded: one whose check
+    failed, and a merge whose tree check does not match (GitHub's check never reads it)."""
     decided_by = (ev["body"].get("decided_by") or {}).get("login")
     if task.synthetic:
         if not ev["refs"].get("synthetic") or decided_by != SYNTHETIC_OWNER:
@@ -269,9 +272,17 @@ def _check_owner_decision(task: Task, ev: dict[str, Any]) -> None:
                                                 "the pull request, for an approval or a merge)")
         obj = github_object(ev["kind"], gh)
         if any(e["kind"] in OWNER_KINDS and github_object(e["kind"], e["refs"].get("github")) == obj
-               and not task.is_failed(e["event_id"]) for e in task.events):
+               and _may_take_effect(task, e) for e in task.events):
             _refuse("github_object_reused", "an earlier owner decision already cites this GitHub object: one owner "
                                             "action records one decision")
+
+
+def _may_take_effect(task: Task, ev: dict[str, Any]) -> bool:
+    """Whether an owner decision can still take effect: its GitHub check has not failed, and for a merge, its tree
+    check matches (a merge whose tree check does not match can never be the merge in effect)."""
+    if task.is_failed(ev["event_id"]):
+        return False
+    return ev["kind"] != "merge" or (ev["body"].get("tree_check") or {}).get("matches") is True
 
 
 def _check_text(value: Any) -> None:
@@ -546,11 +557,11 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
         accepted = task.entered("ACCEPTED")
         approved = [a for a in task.approvals if a["seq"] > accepted and a["body"].get("decision") == "approve"
                     and _same_candidate(a["body"].get("candidate"), cand) and task.is_verified(a["event_id"])]
-        after = [m for m in task.merges if any(a["seq"] < m["seq"] and m["body"].get("approved_head")
-                                               == a["body"]["candidate"]["head_commit"] for a in approved)]
+        heads = {a["body"]["candidate"]["head_commit"] for a in approved}
+        after = [m for m in task.merges if m["seq"] > accepted and m["body"].get("approved_head") in heads]
         if not after:
-            _refuse("merge_mismatch", "a merge of exactly the approved head, recorded after the owner's verified "
-                                      "approval, is required")
+            _refuse("merge_mismatch", "a merge of exactly the head the owner's verified approval names, recorded "
+                                      "since the acceptance, is required")
         if not any((m["body"].get("tree_check") or {}).get("matches") is True for m in after):
             _refuse("merge_tree_mismatch", "the merged tree must equal a clean merge of the approved head onto main")
         if task.merge_in_effect() is None:

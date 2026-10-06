@@ -54,11 +54,12 @@ evidence with a stated basis, never as a fact:
    In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
    a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub records one decision:
    an event citing a GitHub object that an earlier decision already cites is refused (`github_object_reused`), so a
-   copy can neither replay a decision nor shadow it at a gate. A citation whose check failed records nothing, so it
-   does not use the object up: the owner's real action can still be transcribed after a typo or a forgery. The gates
-   read only what verified: the latest owner approval of the candidate whose check did not fail, and the merge in
-   effect (the latest merge verified on GitHub, with a matching tree check, recorded after a verified approval of
-   that head), so neither a later event nor a failed one can displace them. A failed result is final for that event; a cited object
+   copy can neither replay a decision nor shadow it at a gate. A citation that can never take effect does not use the
+   object up (one whose check failed, or a merge whose tree check does not match, which GitHub's check never reads), so
+   the owner's real action can still be transcribed after a typo or a forgery. The gates read only what verified: the
+   latest owner approval of the candidate whose check did not fail, and the merge in effect (the latest merge since the
+   acceptance, verified on GitHub, with a matching tree check, of the head a verified approval names, in whichever
+   order the two were transcribed), so neither a later event nor a failed one can displace them. A failed result is final for that event; a cited object
    that does not exist fails the check (when the repository itself can be read), while a transport error decides
    nothing; main's controls follow their latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
@@ -308,14 +309,19 @@ verify a different decision.
   and a prompt are not (GitHub's secret scanning and push protection are the owner's settings). A `name=value` pair
   whose name ends in a credential word (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is
   inside a longer name (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete
-  test id never is. A password written in prose with no name before it ("the password is hunter2") is not found unless
+  test id never is. The value's extent does not depend on a quoting dialect: a quoted value runs to the first quote of
+  its kind followed by whitespace, `,`, `;`, a closing bracket or the end, whatever escapes or other quotes it holds; a
+  quote never closed runs to the end of the line; a bare value runs to the next whitespace. A value of fewer than six
+  characters is not found. A password written in prose with no name before it ("the password is hunter2") is not found unless
   it is held in a credential variable of the writer's environment. The writer's environment also decides which values are redacted
   from captured output, so a worker can have its own output redacted; a failed test whose id was redacted counts as a
   contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from the
   tree only, and only free-text kinds can be expunged; rotate the credential).
 - A recorded run's checkout is clean only with no tracked change and no untracked or ignored file other than
   byte-code and pytest caches, which are cleared before every recorded run, and real virtualenvs (`pyvenv.cfg`, `bin`
-  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. When
+  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. The
+  checkout is compared with HEAD through a private index built from it, never the worker's own index, so neither its
+  flags (assume-unchanged, skip-worktree) nor a staged file hide a change; a cache HEAD tracks counts as a change. When
   git cannot answer (the run started outside a work tree, in the git directory say, or `git status` or the cache
   listing failed), the checkout is recorded with `clean` unknown, never as clean. A
   virtualenv the run itself uses is part of its environment, recorded with it; keep virtualenvs out of the checkout's
@@ -529,3 +535,22 @@ AO116 (AO22, AO49, AO92, AO98 and AO100 retargeted to the new code, same meaning
 | X-INT-1 (W-INT-1's remainder) a run started in the git directory, or with a local configuration that broke `git status`, of modified code was recorded clean: a failed status read as an empty one | `git_state` fails closed (`clean` unknown, with the error) outside a work tree or when `git status` fails; so does a run whose caches could not be listed and cleared |
 | X-SEC-1 a bare credential holding an apostrophe (`MYSQL_PWD=Pa'Ss9vLm4Kq`) was cut at the apostrophe and passed | a bare value may hold single apostrophes |
 | X-SEC-2 a quoted credential holding an escaped or doubled quote (`"O\"Brien2024!"`, `'O''Brien2024!'`) was half recorded | a quoted value runs past escaped and doubled quotes to the quote that closes it; no part of it survives the scrub |
+
+A fourth verification round confirmed the third round's fixes for the cases they named, and found 6 major findings
+still open, residues of the same three areas, each reproduced by a skeptic. Fixing variant by variant had not
+converged, so at the owner's direction one bounded round closed each area structurally. Tests are in
+`tests/agent_ops/test_fixcheck.py`; mutants are AO117 to AO126. AO80, AO95, AO100, AO101, AO103, AO104 and AO112 to AO114
+were retargeted to the new code (AO95, AO112 and AO113 with a new meaning, named in their titles).
+
+| Finding | Fix |
+|---|---|
+| Y-AUTH-01 (X-AUTH-01's remainder) a merge citation GitHub verifies but that can never take effect still used the pull request up: the owner's merge transcribed before the approval (no attacker), or a forger's citation of the real merge with a false tree check | a merge whose tree check does not match never uses its pull request up; the merge in effect need only be recorded since the acceptance, not after the approval's transcription (GitHub verifies each) |
+| Y-INT-1 (W-INT-1's remainder) a planted byte-code file staged with `git add -f` was neither cleared nor reported | what is untracked is judged against HEAD, so a staged cache is cleared before the run; a cache HEAD tracks counts as a change |
+| Y-INT-2 index flags the worker sets (assume-unchanged, skip-worktree) hid a modified tracked file | the checkout is compared with HEAD through a private index built from it, with the settings that let git trust anything but file contents switched off |
+| Y-SEC-1 (a regression from X-SEC-2) a single-quoted credential ending in a backslash, as `bash -x`, `shlex.quote`, YAML and TOML write it, was recorded in full | the value's extent no longer depends on a quoting dialect (section 12); no escape is read |
+| X-SEC-1 and X-SEC-2 remainders: a double quote inside a bare value, and bash's `'\''` and `'"'"'` escapes, still leaked | the same: a bare value runs to the next whitespace, and a quoted one to the first quote of its kind at a boundary |
+
+Not taken as a finding: Y-INT-3 (the clean flag judges the start directory's checkout, not what the command runs) was
+rejected by its skeptic as unchanged by these fixes. It is one instance of a property section 12 states: the recorder
+runs whatever command the worker chooses, so a worker's own run is never acceptance evidence; acceptance runs are made
+in fresh exports.
