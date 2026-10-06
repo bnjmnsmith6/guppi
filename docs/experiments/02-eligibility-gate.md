@@ -1,8 +1,9 @@
 # Experiment 02, B-F2-5: the assessment-aware eligibility gate
 
-**Status: draft, for review. Not merged.** This is the second bounded slice of Experiment 02 (Milestone B). It holds only
-B-F2-5, its tests, this document, and the B-F2-3 proposal (`02-proposal-b-f2-3.md`), which is committed here as decided. Nothing in
-B-F2-3 is implemented.
+**Status: complete, as a synthetic research slice.** Merged into `main` on 2026-10-04 with the owner's approval: PR #4, merge
+commit `21d815b`, at head `70dad4d`. The owner's close-out decisions are in §12. This is the second bounded slice of Experiment 02
+(Milestone B). It holds only B-F2-5, its tests, this document, and the B-F2-3 proposal (`02-proposal-b-f2-3.md`), which is
+committed here as decided and retained as a proposal. Nothing in B-F2-3 is implemented.
 
 **What it is.** A pure, read-only, monotonic **research signal**. It answers one question: *does a kernel projection remain
 eligible once the applicable expectation assessments are considered?*
@@ -371,6 +372,11 @@ Refuted by the skeptics, and recorded:
 - **Governance is trusted.** A revocation ends a contradiction's denials, and re-issuing a meaning *without* re-deriving the
   history therefore resets them. That is a recorded, attributed operator act, but actors are not authenticated until
   Milestone D (Milestone A's P5; the B-F2-3 proposal's G-4 residual).
+  - This holds for this synthetic research prototype only (owner decision 3, §12).
+  - **Withdrawing a mapping does not establish that the underlying anomaly has been resolved.** It only takes the implicated
+    interpretation out of the evidence.
+  - **Re-issuing a meaning without re-deriving its history is a known limitation, not an acceptable production recovery
+    mechanism.**
 - **No resolution act and no bracket.** There is no operator "resolve" act, and no change-point bracket yet (B-F2-4).
 - **The lineage uses the kernel's event times.** A source whose device clock runs ahead of receipt, within the kernel's
   300 s allowance, delays its contradiction's denials by up to that skew. Until then, its own later samples, by event
@@ -409,3 +415,18 @@ python3 -m pytest -q -p no:cacheprovider                            # everything
 python3 tools/exp02_report.py                                       # exit 0 only if B-F2-1, B-F2-2, the withheld validation and B-F2-5 hold
 python3 tools/mutation_check.py --only eligibility:                 # mutants G01-G38
 ```
+
+## 12. Owner decisions at close-out (2026-10-04)
+
+The owner reviewed the close-out report and kept all four current behaviours. No implementation change was requested. The B-F2-3
+proposal and every limitation above are retained.
+
+| # | Decision | What it means |
+|---|---|---|
+| 1 | Keep denying rule-9 lifts of **both** `meaning_uncorroborated` and `value_not_validated`. | `MARKS` in `core.py` stays as it is. The `value_not_validated` denial, beyond the letter of invariant 2, is now the owner's decision. |
+| 2 | Keep voltage and current as required checks in the versioned experimental assessment plan. | `exp02.cw3.power_law` v1 stays as it is, and so does its cost: frames 20 to 30 after the split are `required_assessment_unevaluable`. |
+| 3 | Accept revocation as ending the gate's contradiction denials, **for this synthetic research prototype only**. | Withdrawing a mapping does not establish that the underlying anomaly has been resolved. Re-issuing a meaning without re-deriving its history remains a known limitation, not an acceptable production recovery mechanism (§9). |
+| 4 | Keep the conservative resource/property/source lineage until later change-point and resolution work provides a justified refinement. | A newer reading must not automatically erase an unresolved contradiction. |
+
+**Scope at merge.** B-F2-5 is complete as a synthetic research slice. B-F2-3 is not started, no live system is connected, and
+nothing consumes the gate. Each later slice needs its own authorization.

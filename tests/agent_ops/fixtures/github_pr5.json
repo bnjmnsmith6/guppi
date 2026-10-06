@@ -1,0 +1,35 @@
+{
+ "responses": {
+  "/repos/bnjmnsmith6/guppi/commits/0296ad93c5d41500647894dc4c8700c569184d9b": {
+   "parents": [
+    {
+     "sha": "21d815b89fc1012e1da2e1f1a1947b55a595d905"
+    },
+    {
+     "sha": "6ea9abcaa766802458b2be7e388c19e84bd61305"
+    }
+   ],
+   "sha": "0296ad93c5d41500647894dc4c8700c569184d9b"
+  },
+  "/repos/bnjmnsmith6/guppi/pulls/5": {
+   "base": {
+    "ref": "main"
+   },
+   "head": {
+    "sha": "6ea9abcaa766802458b2be7e388c19e84bd61305"
+   },
+   "merge_commit_sha": "0296ad93c5d41500647894dc4c8700c569184d9b",
+   "merged": true,
+   "merged_by": {
+    "login": "bnjmnsmith6"
+   },
+   "number": 5,
+   "user": {
+    "login": "bnjmnsmith6"
+   }
+  },
+  "/repos/bnjmnsmith6/guppi/pulls/5/reviews": [],
+  "/repos/bnjmnsmith6/guppi/rules/branches/main": []
+ },
+ "source": "GitHub REST API, unauthenticated read-only GETs on 2026-10-05, reduced to the fields the checks read"
+}
