@@ -995,3 +995,17 @@ def test_a_quote_never_closed_hides_nothing_after_it(tmp_path):
     redact.load_known_values({})
     scrubbed, _ = redact.scrub('DB_PASSWORD="Hunter2 Secret word')
     assert "Secret" not in scrubbed and "word" not in scrubbed, scrubbed
+
+
+def test_an_approval_not_yet_checked_on_github_does_not_approve(tmp_path):
+    """The APPROVED gate reads the latest approval not refuted on GitHub (X-AUTH-01); one not yet checked at all must
+    still not approve: the full mutation run showed only a failed approval was covered (AO09 survived)."""
+    w = _real(tmp_path)
+    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release):
+        step(w)
+    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
+    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
+                    github={"type": "review", "pr": 7, "id": 11})
+    with pytest.raises(records.Refused) as exc:
+        w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
+    assert exc.value.code == "approval_unverified"
