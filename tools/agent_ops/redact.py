@@ -102,7 +102,8 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()"
     ("assignment", _Filtered(re.compile(r"(?i)(?P<key>\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*)['\"]?\s*"
                                         r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)"
-                                        r"(?:(?P<q>['\"])(?P<quoted>(?:(?!(?P=q))[^\n]){6,}?)(?P=q)|['\"]?(?P<value>[^\s'\",;\]]{6,}))"),
+                                        r"(?:(?P<q>['\"])(?P<quoted>(?:\\.|(?P=q)(?P=q)|(?!(?P=q))[^\n\\]){6,}?)(?P=q)(?!(?P=q))"
+                                        r"|['\"]?(?P<value>[^\s'\",;\]](?:'?[^\s'\",;\]]){5,}))"),
                              lambda m: _assignment(m))),
 )
 
@@ -112,8 +113,9 @@ def _assignment(m: re.Match[str]) -> bool:
     (``required``, ``expired``) or stands in for one (``$VAR``, ``<value>``); when the word is inside a longer name
     (``token_count``, ``password_reset``), only a credential-shaped value does.  Never a call (``_source_tokens()``) or
     a dotted reference that is not credential-shaped, a placeholder matched in full, or a parameter inside a complete
-    test id.  A quoted value runs to the quote that opened it (an apostrophe inside double quotes is part of it); an
-    opening quote with no matching closing quote falls back to the bare value after it."""
+    test id.  A quoted value runs to the unescaped quote that opened it (the other quote, a backslash escape or a
+    doubled quote is part of it); an opening quote with no closing quote falls back to the bare value after it, which
+    may hold an apostrophe between its characters (``O'Brien2024!``, as YAML and ``printenv`` write it)."""
     value = m.group("quoted") or m.group("value") or ""
     start = max(m.string.rfind(c, 0, m.start()) for c in " \t\n\r") + 1
     token = re.match(r"\S*", m.string[start:]).group(0)

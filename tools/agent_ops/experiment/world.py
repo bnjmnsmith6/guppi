@@ -324,7 +324,7 @@ def fake_github(w: World, *, as_today: bool = False):
             return {"user": {"login": owner if as_today else "guppi-agent[bot]"}, "merged": w.merge_commit is not None,
                     "merge_commit_sha": w.merge_commit, "merged_by": {"login": owner}, "base": {"ref": "main"},
                     "head": {"sha": head}}
-        if path == f"{repo}/pulls/7/reviews/11":
+        if path in (f"{repo}/pulls/7/reviews/11", f"{repo}/pulls/7/reviews/12"):     # the owner's reviews of PR 7
             if as_today:
                 raise LookupError("no review")
             return {"user": {"login": owner}, "state": "APPROVED", "commit_id": head}

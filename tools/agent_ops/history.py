@@ -65,7 +65,7 @@ def generate(task: machine.Task) -> dict[str, Any]:
             disposed.append({"key": f.key, "disposition": d["disposition"], "by": d["principal"], "seq": d["seq"]})
     reported = events[0]["body"] if events and events[0]["kind"] == "task.reported" else {}
     cand = task.candidate
-    merge = task.merges[-1]["body"] if task.merges else None
+    merge = (task.merge_in_effect() or {}).get("body")
     closed = [t for t in task.transitions if t["body"]["to"] == "CLOSED"]
     added = sorted({p for e in task.patches for p in e["body"]["classification"].get("test_additions") or []})
     return {

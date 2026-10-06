@@ -150,20 +150,29 @@ def _virtualenv(path: Path) -> bool:
     return not any(p.suffix in (".py", ".pth", ".pyc", ".so", ".pyd") for p in path.iterdir())
 
 
-def _toplevel(cwd: Path) -> Path:
+def _toplevel(cwd: Path) -> Path | None:
+    """The top of the work tree ``cwd`` is in, or None when it is not in one (a git directory, or git failed)."""
+    if _git(["rev-parse", "--is-inside-work-tree"], cwd) != "true":
+        return None
     top = _git(["rev-parse", "--show-toplevel"], cwd)
-    return Path(top) if top else cwd
+    return Path(top) if top else None
 
 
-def clear_byte_code(cwd: Path) -> int:
+def clear_byte_code(cwd: Path) -> int | None:
     """Remove the byte-code caches (``__pycache__``) and ``.pytest_cache`` of the whole checkout, wherever the run
     starts, before a recorded run, so the run cannot read byte code planted there (an isolated ``python -I`` ignores
     ``PYTHONPYCACHEPREFIX``).  Only untracked or git-ignored cache directories are removed, never a tracked file; a
-    link is removed, never followed.  Returns how many were removed."""
+    link is removed, never followed.  Returns how many were removed, or None when the caches could not be listed
+    (not in a work tree, or git failed): the run is then not recorded as clean."""
     top = _toplevel(cwd)
+    if top is None:
+        return None
     listing = ""
     for extra in ([], ["--ignored", "--exclude-standard"]):
-        listing += _git(["ls-files", "--others", "--directory", *extra], top, strip=False) or ""
+        part = _git(["ls-files", "--others", "--directory", *extra], top, strip=False)
+        if part is None:
+            return None
+        listing += part
     removed = 0
     for rel in listing.splitlines():
         p = top / rel.rstrip("/")
@@ -178,6 +187,13 @@ def clear_byte_code(cwd: Path) -> int:
     return removed
 
 
+def _checked(state: dict[str, Any], cleared: int | None) -> dict[str, Any]:
+    """A checkout whose caches could not be cleared before the run is not recorded as clean."""
+    if cleared is None and state.get("clean") is True:
+        return {**state, "clean": None, "error": "the byte-code caches could not be cleared before the run"}
+    return state
+
+
 def git_state(cwd: Path) -> dict[str, Any]:
     """The checkout a command ran against: head commit, branch, tracked changes, untracked files (``stray``) and
     ignored virtualenvs (``ignored``, one entry each; see ``_virtualenv``).  ``__pycache__`` and ``.pytest_cache`` are
@@ -185,21 +201,28 @@ def git_state(cwd: Path) -> dict[str, Any]:
     compiled from the checkout's own sources.  Every other ignored file counts as stray, since any file on
     the import path can change a test run (a package, a ``.pth``, an extension module, a sourceless ``.pyc``, package
     metadata naming a pytest plugin); files inside an ignored directory are judged one by one.  At most
-    ``MAX_LISTED`` paths are listed per kind, with the totals.  ``error`` is set when git could not answer, so a
-    missing value is never ambiguous."""
+    ``MAX_LISTED`` paths are listed per kind, with the totals.  ``error`` is set, and ``clean`` is None, whenever git
+    could not answer (outside a work tree, or ``git status`` failed): never a clean checkout by default."""
     head = _git(["rev-parse", "HEAD"], cwd)
+
+    def unknown(why: str) -> dict[str, Any]:
+        return {"head_commit": head, "branch": None, "modified": [], "stray": [], "stray_count": 0, "ignored": [],
+                "ignored_count": 0, "clean": None, "error": why}
     if head is None:
-        return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "ignored": [],
-                "ignored_count": 0, "clean": None, "error": "not a git checkout, or git failed"}
+        return unknown("not a git checkout, or git failed")
     branch = _git(["rev-parse", "--abbrev-ref", "HEAD"], cwd)
     top = _toplevel(cwd)                         # status paths are relative to the top of the checkout
+    if top is None:
+        return unknown("not inside a work tree (a git directory?), or git failed")
     # attributes from the empty tree: a .gitattributes the candidate committed cannot select a filter driver here
     status = _git(["--attr-source=" + EMPTY_TREE, "-c", "core.attributesFile=/dev/null", "status", "--porcelain",
                    "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
     if status is None:                           # a git older than 2.40 has no --attr-source
         status = _git(["status", "--porcelain", "--untracked-files=all", "--ignored=matching"], cwd, strip=False)
+    if status is None:
+        return unknown("git status failed")
     modified, stray, ignored = [], [], []
-    for line in (status or "").splitlines():
+    for line in status.splitlines():
         code, path = line[:2], line[3:]
         if _cache(path):
             continue
@@ -309,8 +332,7 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     if junit:
         junit_path = scratch / "junit.xml"
         argv = argv + [f"--junitxml={junit_path}"]
-    if _git(["rev-parse", "--is-inside-work-tree"], cwd) == "true":
-        clear_byte_code(cwd)
+    cleared = clear_byte_code(cwd)              # None outside a work tree (an export) or when git failed
     started_at, start = _utc(), time.monotonic()
     timed_out, error = False, None
     try:
@@ -344,7 +366,7 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
                     ended_at=ended_at, duration_ms=duration, stdout_sha256=out_hash,
                     stderr_sha256=err_hash, stdout_bytes=len(out), stderr_bytes=len(err), stdout_tail=out_tail,
                     stderr_tail=err_tail, redactions=n_argv + n_out + n_err, timed_out=timed_out, error=error,
-                    env=environment(env), env_dropped=dropped, confinement=confinement, git=git_state(cwd),
+                    env=environment(env), env_dropped=dropped, confinement=confinement, git=_checked(git_state(cwd), cleared),
                     junit=parsed, outputs=outputs)
 
 

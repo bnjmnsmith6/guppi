@@ -317,7 +317,14 @@ All six are fixed, each with a test and a mutant, and mapped in architecture.md,
 round found that one of them was not fully fixed (a copy that added an unread reference field still verified), and
 three more major defects: a duplicate merge could wedge a real task, caches were cleared only under the run's
 directory, and a quoted credential holding the other quote character was half recorded. All four are fixed the same
-way.
+way. A third round found the duplicate-merge fix incomplete: a merge or approval citation whose check failed still
+used the pull request up, and the MERGED gate read the latest merge and approval whatever their checks said, so an
+honest typo, a merge transcribed through the CLI without a tree check, a second approving review or one forged event
+could hold a real task in APPROVED. It also found that a
+run started in the git directory, or with a configuration that broke `git status`, was recorded clean, and two more
+secret-pattern gaps (an apostrophe in a bare value; an escaped or doubled quote in a quoted one). All four are fixed
+the same way: a failed citation records nothing, the gates read only verified events, an unanswered `git status` is
+never clean, and the patterns take those values whole.
 
 ## Mutation testing
 

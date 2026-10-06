@@ -320,9 +320,10 @@ def reviews(task) -> list[Finding]:
 def regressions(task) -> list[Finding]:
     """After the merge: a clean recorded run of the merge commit that failed or timed out, whoever ran it and whoever
     closes."""
-    if not task.merges:
+    m = task.merge_in_effect()
+    if m is None:
         return []
-    merge = task.merges[-1]["body"].get("merge_commit")
+    merge = m["body"].get("merge_commit")
     since = task.entered("MERGED")
     return [Finding("REGRESSION", f"REGRESSION:{r['event_id'][:16]}",
                     f"a clean run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')}"

@@ -100,8 +100,9 @@ history.report: historian; self_reported
 - **`review`**: `lens` (for example `first_principles`), `candidate` {`head_commit`, `code_tree`} (optional), `blocking`,
   `findings`, `resolves` (event ids of the same reviewer's earlier blocking reviews that this one resolves).
 - **`approval`** (owner): `decision` (`approve` | `decline`), `candidate`. **`merge`** (owner): `merge_commit`,
-  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed by the recorder; recomputed by CI for a
-  real task's log),
+  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed from git by the recorder, and by
+  `agentops transcribe merge --repo <checkout>`, whatever the body says; a merge without one is refused; recomputed by
+  CI for a real task's log),
   `deployment_state` (`not_applicable` until a deployment exists).
 - **`owner.decision`**: `decision` (`unblock`, `close` with `resolution`, `reopen`, `rollback` with `revert_commit`,
   `dispose` with `keys`, `defer`, `decline`, `approve_oracle_change` with `paths`, `expunge` with `event_id`), `reason`.

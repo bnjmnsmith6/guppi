@@ -54,7 +54,11 @@ evidence with a stated basis, never as a fact:
    In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
    a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub records one decision:
    an event citing a GitHub object that an earlier decision already cites is refused (`github_object_reused`), so a
-   copy can neither replay a decision nor shadow it at a gate. A failed result is final for that object; a cited object
+   copy can neither replay a decision nor shadow it at a gate. A citation whose check failed records nothing, so it
+   does not use the object up: the owner's real action can still be transcribed after a typo or a forgery. The gates
+   read only what verified: the latest owner approval of the candidate whose check did not fail, and the merge in
+   effect (the latest merge verified on GitHub, with a matching tree check, recorded after a verified approval of
+   that head), so neither a later event nor a failed one can displace them. A failed result is final for that event; a cited object
    that does not exist fails the check (when the repository itself can be read), while a transport error decides
    nothing; main's controls follow their latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
@@ -311,7 +315,9 @@ verify a different decision.
   tree only, and only free-text kinds can be expunged; rotate the credential).
 - A recorded run's checkout is clean only with no tracked change and no untracked or ignored file other than
   byte-code and pytest caches, which are cleared before every recorded run, and real virtualenvs (`pyvenv.cfg`, `bin`
-  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. A
+  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. When
+  git cannot answer (the run started outside a work tree, in the git directory say, or `git status` or the cache
+  listing failed), the checkout is recorded with `clean` unknown, never as clean. A
   virtualenv the run itself uses is part of its environment, recorded with it; keep virtualenvs out of the checkout's
   import path.
 - Household data is not detected beyond e-mail addresses, private and link-local addresses and MAC addresses. Names,
@@ -511,3 +517,15 @@ fully, and four major findings were confirmed, each reproduced by a skeptic. All
 | W-AUTH-02 a duplicate merge, approval or criteria event failed as a duplicate and, being the latest, wedged a real task | duplicates never enter the log, so no gate reads one; the honest flow still merges and closes |
 | W-INT-1 caches were cleared only under the run's working directory, and only when git-ignored | caches are cleared across the whole checkout, untracked or ignored, wherever the run starts |
 | W-SEC-1 a quoted credential holding the other quote character was half recorded | a quoted value runs to the quote that opened it; no part of it survives the scrub |
+
+A third verification round re-ran those probes and their variants against the fixes: W-AUTH-01, W-INT-1 (for the
+paths it named) and W-SEC-1 were fixed; W-AUTH-02 was not fully, and four major findings were confirmed, each
+reproduced by a skeptic. All four are fixed, with tests in `tests/agent_ops/test_fixcheck.py` and mutants AO101 to
+AO116 (AO22, AO49, AO92, AO98 and AO100 retargeted to the new code, same meaning).
+
+| Finding | Fix |
+|---|---|
+| X-AUTH-01 (W-AUTH-02 not fully fixed) a merge or approval citation whose check failed used the GitHub object up, and the MERGED gate read the latest merge and approval whatever their checks said: an honest typo, a merge transcribed through the CLI without a tree check, a second approving review, or one forged event citing another pull request held a real task in APPROVED for good | a citation whose check failed never uses its object up; a merge without a tree check is refused, and the CLI computes the check from git; APPROVED reads the latest approval not refuted on GitHub; MERGED, CLOSED, REGRESSION and the history read the merge in effect (verified, tree-checked, after a verified approval of that head) |
+| X-INT-1 (W-INT-1's remainder) a run started in the git directory, or with a local configuration that broke `git status`, of modified code was recorded clean: a failed status read as an empty one | `git_state` fails closed (`clean` unknown, with the error) outside a work tree or when `git status` fails; so does a run whose caches could not be listed and cleared |
+| X-SEC-1 a bare credential holding an apostrophe (`MYSQL_PWD=Pa'Ss9vLm4Kq`) was cut at the apostrophe and passed | a bare value may hold single apostrophes |
+| X-SEC-2 a quoted credential holding an escaped or doubled quote (`"O\"Brien2024!"`, `'O''Brien2024!'`) was half recorded | a quoted value runs past escaped and doubled quotes to the quote that closes it; no part of it survives the scrub |

@@ -21,11 +21,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from . import correlation, gaps, history, machine, records, schema
+from . import change, correlation, gaps, history, machine, records, schema
 from .recorder import Recorder
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_INVALID, EXIT_STALE, EXIT_VERIFY = 0, 2, 3, 4, 5, 6
@@ -218,8 +219,17 @@ def cmd_transcribe(args) -> int:
         if args.github_id is not None else None
     if github is None and not args.synthetic_owner:
         raise Usage("name the GitHub object (--github-type and --github-id), or --synthetic-owner in a synthetic task")
+    body = _body(args)
+    if args.kind == "merge" and body.get("merge_commit") and body.get("approved_head"):
+        # the tree-equivalence check is computed from git, as Recorder.merge computes it, never taken from the body
+        # (a merge without one would use the pull request up and never pass MERGED); CI recomputes it
+        try:
+            body["tree_check"] = change.merge_matches(Path(args.repo), str(body["merge_commit"]),
+                                                      str(body["approved_head"]))
+        except (subprocess.CalledProcessError, KeyError, OSError):
+            raise Usage(f"the merge's commits are not in the repository at --repo ({args.repo})") from None
     return _append(args, store, tid, args.kind,
-                   lambda: rec.owner(args.kind, _body(args), github=github,
+                   lambda: rec.owner(args.kind, body, github=github,
                                      synthetic_owner=machine.SYNTHETIC_OWNER if args.synthetic_owner else None))
 
 
@@ -380,6 +390,7 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--github-id", dest="github_id", type=int)
     sp.add_argument("--pr", type=int)
     sp.add_argument("--synthetic-owner", dest="synthetic_owner", action="store_true")
+    sp.add_argument("--repo", default=".", help="for a merge: the checkout holding its commits (the tree check)")
     sp.set_defaults(fn=cmd_transcribe)
     sp = common(sub.add_parser("status"), writes=False)
     sp.set_defaults(fn=cmd_status)
