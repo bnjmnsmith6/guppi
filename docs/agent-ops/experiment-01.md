@@ -253,7 +253,33 @@ transcribing a role for itself), also fixed.
 
 ## Mutation testing
 
-MUTATION_RESULTS
+44 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run
+against `tests/agent_ops`: **42 killed, 2 declared equivalent, 0 unexpected** (on the final code; about 16 minutes).
+
+- AO01 and AO02 (an author moving its task to VERIFYING, or recording a verdict) cannot be reached through the
+  assignment rules, which never let an author hold the verifier role. They are declared equivalent, with the reason, and
+  still run.
+- AO28 to AO44 were added with the implementation review's fixes, one per rule the review showed was missing:
+  - a disposal that predates its evidence, or one by an implementer;
+  - a verdict from an earlier cycle;
+  - a worker transcribing the owner, or a later success overriding a failed verification;
+  - FALSE counting runs with no outcome, or runs of a modified checkout;
+  - a rejection matched on the commit rather than the code;
+  - a merge commit on a records branch, or CI walking first parents only;
+  - the attempted transition not counted as further work;
+  - anyone's base run counting as the verifier's;
+  - a refusal path echoing keys;
+  - findings not holding the merge, or an author moving its task through release;
+  - any owner comment verifying any decision;
+  - an expunge marker without the owner's decision.
+- Each of AO28 to AO44 was killed by a test written for the finding.
+- AO14, AO19 and AO26 were retargeted at the code as it now reads.
+- The first run of the original 27 mutants killed 18. Of its 9 survivors:
+  - AO01 and AO02 are the equivalent pair above;
+  - AO07 targeted dead code (removed, and the mutant retargeted);
+  - AO03, AO04, AO10, AO21, AO22 and AO26 were gaps in the tests, now covered.
+- The mutation copy has no git history, so one test that needs this branch's base commit skips there; in the repository
+  it runs.
 
 ## How to reproduce
 
