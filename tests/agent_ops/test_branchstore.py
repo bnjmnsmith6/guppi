@@ -128,7 +128,7 @@ def test_a_decision_on_a_stale_view_is_refused(tmp_path, origin):
     assert ok["refs"]["based_on"]
 
 
-def test_the_honest_incident_closes_through_the_records_branch(tmp_path):
+def test_the_honest_incident_closes_through_the_records_branch(tmp_path, merges_enabled):
     w = W.honest(tmp_path, branch_store=True)
     task = machine.replay(W.TASK, w.store.read(W.TASK))
     assert task.state == "CLOSED"

@@ -238,6 +238,10 @@ def cmd_observe_merge(args) -> int:
     ``--synthetic``, the synthetic owner's merge in the sandbox.  The merged tree is checked in a fresh clone of
     ``--repo``."""
     from . import github, policy
+    if not policy.MERGE_OBSERVATION_ENABLED:          # nothing is read from GitHub and nothing is recorded
+        return _out({"ok": False, "code": "merge_disabled",
+                     "missing": ["merge observation is disabled in v1 (policy.py): the control plane ends at APPROVED"]},
+                    EXIT_REFUSED)
     store, tid = _store(args), _task_id(args)
     rec = _recorder(args, store, tid)
     if args.synthetic:

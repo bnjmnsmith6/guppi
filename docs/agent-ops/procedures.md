@@ -12,8 +12,8 @@ Each procedure the owner asked for, and what enforces it. Four kinds of enforcem
 |---|---|
 | Agents work only on branches or worktrees | refused: a candidate on `main`, by name or because its head is already on main (computed by the recorder from git; `main_branch`); owner only: a ruleset that stops anyone pushing to `main` |
 | Agents never commit directly to `main` | owner only (a ruleset); this repository has none today |
-| Agents never merge without the owner's approval | no agent merges or records a merge: the v1 control plane has no merge action and no `merge` record. The owner merges on GitHub; MERGED needs the verifier's observation of that merge (merged by the owner into main, the merged tree exactly the approved change, the head the owner's verified approval names); owner only: merge rights |
-| No secrets in prompts, logs, artifacts or commits | records: structured and secret-minimized by construction (no command output is stored, only its sha256, size and line count; a suspicious test id or argv element is replaced whole; an environment value that is not short and plain is stored only as its sha256); then refused (a secret and personal-data scan of the whole event before it is sealed and on export; a refusal never echoes what it refused); CI rescans every file and event under `dev-records/` at the commit that adds it. Commits, diffs, commit messages and prompts: not scanned by this tooling; owner only (GitHub secret scanning and push protection). Detection is defense in depth, best effort (below) |
+| Agents never merge without the owner's approval | no agent merges or records a merge: v1 has no merge action, no `merge` record, and merge observation is disabled (`merge_disabled`), so its control plane ends at APPROVED. The owner merges on GitHub and watches `main` outside it; owner only: merge rights |
+| No secrets in prompts, logs, artifacts or commits | records: structured and secret-minimized by construction (no command output, command-line argument or environment value is stored; a test id is kept only in a plain shape that cannot hold an assignment); then refused (a secret and personal-data scan of the whole event before it is sealed and on export; a refusal never echoes what it refused); CI rescans every file and event under `dev-records/` at the commit that adds it. Commits, diffs, commit messages and prompts: not scanned by this tooling; owner only (GitHub secret scanning and push protection). Detection is defense in depth, best effort (below) |
 | Least privilege for repository and tool access | flagged: commands outside the work order's allowed tools (TOOL), files outside its scope (SCOPE); owner only: token scopes |
 | No destructive repository operation without approval | owner only (rulesets); a records branch whose log no longer extends what a reader saw, or that holds a merge commit, is refused by that reader; push CI refuses a push that does not extend the previous tip (a branch deleted and created again is caught only by readers that saw it); otherwise a manual check by the Release Guardian (below), not built |
 | No rewriting test expectations to make a failing change pass | refused: acceptance judges the candidate with the base's tests and configuration; flagged: any oracle change (ORACLE, owner-only disposal) |
@@ -54,8 +54,11 @@ To make approval a control, in order of value:
    pull request adds would close that. It is the owner's call: the job would see a token in a run that also executes the
    pull request's code.
 
-**How a merge is recorded.** The owner merges the pull request on GitHub; nothing else merges. The release guardian
-(in a real task, the verifier principal) then runs `agentops observe-merge --pr N --repo <a clone holding the merge>`:
+**How a merge is recorded.** In v1, it is not: merge observation is disabled (architecture.md section 17), so a task's
+record ends at APPROVED. The owner merges the pull request on GitHub, and nothing else merges; watching `main` after
+it is the owner's, outside the control plane. With the dormant implementation on (an owner decision, after its open
+findings are fixed), the release guardian (in a real task, the verifier principal) would run
+`agentops observe-merge --pr N --repo <a clone holding the merge>`:
 it reads the pull request through the GitHub API (read-only; `GITHUB_TOKEN` only if the repository is private), checks
 in a fresh controller clone that the merged tree is exactly the approved change, and records `merge.observed`. If
 GitHub cannot be read or answers with something that is not a pull request, nothing is recorded. A wrong observation
@@ -93,7 +96,8 @@ patterns find token prefixes, private keys, authorization headers, URL credentia
 when the name ends in a credential word, a credential-shaped value when the word is inside a longer name. A quoted
 value is taken as it stands only when it holds no quote character and no backslash; anything else after an opening
 quote is ambiguous and is redacted to the end of the line (over-redaction, never a guess). None of this is the
-boundary: command output, the one free-text stream a tool produces, is never recorded at all. Personal data
+boundary: command output, command-line arguments and environment values, the free text a tool produces or is
+given, are never recorded at all. Personal data
 means e-mail addresses, private and link-local addresses and MAC addresses. A credential with no recognisable shape
 held in no variable, a password written in prose with no name before it, a name, a street address or a phone number
 pass. Keep work synthetic, and treat a record as

@@ -623,6 +623,9 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
                                     "verified on GitHub")
         _gate(task, pending)
     elif to == "MERGED":
+        if not policy.MERGE_OBSERVATION_ENABLED:
+            _refuse("merge_disabled", "MERGED is disabled in v1 (policy.py): the control plane ends at APPROVED; the owner "
+                                      "merges on GitHub and watches main outside it")
         observed = [m for m in task.merges if m["seq"] > task.entered("ACCEPTED")]
         if not observed:
             _refuse("merge_not_observed", "the owner's merge has not been observed on GitHub since the acceptance "
@@ -803,6 +806,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         _refuse("wrong_basis", f"{kind} must have basis {' or '.join(allowed)}")
     if kind == "transition.refused":
         return
+    if kind == "merge.observed" and not policy.MERGE_OBSERVATION_ENABLED:
+        _refuse("merge_disabled", "merge observation is disabled in v1 (policy.py): the control plane ends at APPROVED")
     body = ev["body"]
     if kind in OWNER_KINDS:
         _check_owner_decision(task, ev)

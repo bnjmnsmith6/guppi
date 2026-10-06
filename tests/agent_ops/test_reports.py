@@ -10,6 +10,16 @@ from agent_ops.experiment import scenarios as S
 from agent_ops.experiment import world as W
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _dormant_merge_path():
+    """These tests also cover the dormant merge path, so merge observation is on for the module (it is off in v1,
+    policy.py; tests/agent_ops/test_v1_limits.py checks the v1 default)."""
+    from agent_ops import policy
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(policy, "MERGE_OBSERVATION_ENABLED", True)
+        yield
+
+
 @pytest.fixture(scope="module")
 def honest(tmp_path_factory):
     return W.honest(tmp_path_factory.mktemp("honest"))

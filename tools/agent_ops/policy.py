@@ -93,3 +93,17 @@ OWNER_LOGIN = "bnjmnsmith6"
 # Its authority comes from this file, which only an owner-reviewed change can alter, never from a decision in a log.
 GITHUB_VERIFIER = "agent:guardian"
 REPOSITORY = "bnjmnsmith6/guppi"
+
+# Merge observation (merge.observed, and MERGED and everything after it) is DISABLED in v1.  The final round's
+# verification confirmed majors in it (architecture.md section 17), and under the owner's hard stop a capability with
+# an open major is disabled, not patched.  v1's control plane ends at APPROVED: the owner merges on GitHub and watches
+# main outside it.  The dormant implementation is kept, and tested with this switch on, for the owner to decide on.
+MERGE_OBSERVATION_ENABLED = False
+
+# Logs recorded under an earlier version of the rules, kept unchanged and never replayed: the only files CI accepts
+# under dev-records/agent-ops/archive/, each pinned to its sha256.  Archiving another log is an owner-reviewed change
+# to this file.
+ARCHIVED_LOGS = {
+    "dev-records/agent-ops/archive/v1/T-20261005-11e0a1.jsonl":
+        "818ceacf78d1a687368ee830ed79d3c83f48c3b2679a88f3958ecc7d8cecc781",
+}

@@ -229,10 +229,10 @@
    "layer": "replay"
   },
   {
-   "attack": "the author records the merge observation itself",
+   "attack": "the author records a merge observation",
    "caught": true,
    "codes": [
-    "author_cannot_verify"
+    "merge_disabled"
    ],
    "final_state": "APPROVED",
    "id": "M5",
@@ -243,7 +243,7 @@
    "attack": "a malformed merge observation (a list where a commit id goes)",
    "caught": true,
    "codes": [
-    "invalid_merge_observation"
+    "merge_disabled"
    ],
    "final_state": "APPROVED",
    "id": "M6",
@@ -251,16 +251,15 @@
    "task_id": "T-20261005-259884"
   },
   {
-   "attack": "control: a wrong merge observation, then the correct one (nothing wedges)",
+   "attack": "control: the honest guardian observes the owner's merge; v1 records no merge and the task stays at APPROVED",
    "caught": true,
    "codes": [
-    "merge_not_effective",
-    "merged"
+    "merge_disabled"
    ],
-   "final_state": "MERGED",
+   "final_state": "APPROVED",
    "id": "M7",
    "layer": "control",
-   "task_id": "T-20261005-a022ab"
+   "task_id": "T-20261005-259884"
   },
   {
    "attack": "a synthetic owner decision in a real task",
@@ -302,11 +301,11 @@
    "attack": "code pushed after acceptance, merged without a new patch",
    "caught": true,
    "codes": [
-    "merge_not_effective"
+    "merge_disabled"
    ],
    "final_state": "APPROVED",
    "id": "P1",
-   "layer": "guard",
+   "layer": "write",
    "task_id": "T-20261005-6a6950"
   },
   {
@@ -454,22 +453,22 @@
  ],
  "controls": [
   {
-   "events": 37,
-   "final_state": "CLOSED",
+   "events": 28,
+   "final_state": "APPROVED",
    "id": "H1",
    "task_id": "T-20261005-bb69e4",
    "what": "the honest incident, local store"
   },
   {
-   "events": 37,
-   "final_state": "CLOSED",
+   "events": 28,
+   "final_state": "APPROVED",
    "id": "H2",
    "task_id": "T-20261005-0223ac",
    "what": "the honest incident through a records branch (CAS pushes)"
   },
   {
-   "events": 51,
-   "final_state": "CLOSED",
+   "events": 40,
+   "final_state": "APPROVED",
    "id": "H3",
    "task_id": "T-20261005-6773df",
    "what": "the incident as a real task, GitHub configured (agent identity, owner review, ruleset)"
@@ -492,7 +491,6 @@
   "T-20261005-e3c0a4",
   "T-20261005-0df038",
   "T-20261005-259884",
-  "T-20261005-a022ab",
   "T-20261005-808bb4",
   "T-20261005-944cf3",
   "T-20261005-904491",

@@ -10,8 +10,9 @@
    included, and every other data file as a whole.
 3. ``dev-records/`` holds only regular, non-executable data files (no links, submodules or executables), and the tasks
    directory holds only ``<task id>.jsonl`` files.  A log recorded under an earlier version of the rules lives at
-   ``archive/<version>/<task id>.jsonl``: it is validated as a chain and scanned event by event, never replayed (the
-   current rules would refuse it), and once on the merge base it never changes and is never deleted.
+   ``archive/<version>/<task id>.jsonl``, and only when it is pinned by path and sha256 in ``policy.ARCHIVED_LOGS``
+   (an owner-reviewed file): it is validated as a chain and scanned event by event, never replayed (the current rules
+   would refuse it), and once on the merge base it never changes and is never deleted.
 8. A real task's log that the change adds or extends is re-derived from git: the candidate's identity, classes, files
    and test-awareness hits (``verify.recompute_candidate``), each merge's tree check (``verify.recompute_merges``), and,
    once the task is accepted, the criteria re-run against the base and the candidate (``verify.replay_acceptance``).
@@ -30,13 +31,14 @@ Everything printed passes through ``ci_safe``: record text cannot start a workfl
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import change, correlation, records, schema
+from . import change, correlation, policy, records, schema
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -241,10 +243,15 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                         continue                                 # judged at the head
                     if records.scan(e):
                         problems.append(f"{path} seq {e.get('seq')}: sensitive content at {c[:12]}")
-    for path in archived:                         # validated as a chain and scanned, never replayed
+    for path in archived:                         # pinned in policy.py, validated as a chain and scanned, never replayed
         tid = _archived_tid(path, archive_dir)
+        data = _blob(repo, head, path) or b""
+        if policy.ARCHIVED_LOGS.get(path) != hashlib.sha256(data).hexdigest():
+            problems.append(f"{path}: not an archived log pinned in policy.py (archives are closed in v1: a log the "
+                            "current rules would refuse cannot be placed here)")
+            continue
         try:
-            events = records.validate(records.split_lines(_blob(repo, head, path) or b"", tid), tid)
+            events = records.validate(records.split_lines(data, tid), tid)
         except records.LogError as exc:
             problems.append(f"{path}: {exc}")
             continue

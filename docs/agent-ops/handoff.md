@@ -65,8 +65,9 @@ After the fifth verification round the owner gave a final decision, quoted:
 >
 > Keep PR #6 draft until this bounded round is complete.
 
-The draft PR stays marked "not ready for review" until that round is complete. **Where it stands** is in "The final
-round" below.
+**Where it stands: the round is complete and the hard stop was applied.** The verification confirmed majors in merge
+observation and in what records kept, so those capabilities are disabled in v1, the residual limits are documented, and
+the work is returned for the owner's review ("The final round" below). The PR stays a draft.
 
 Standing rules for this branch:
 - Never merge; never push to `main`; never force-push.
@@ -77,10 +78,10 @@ Standing rules for this branch:
 
 | Condition | State |
 |---|---|
-| Final mutation catalogue fully accounted for | to run on the final round's head: 148 mutants (AO127 to AO148 new; 14 retargeted) |
-| Independent review leaves no blocker or major unresolved | to run: three boundary verifications and one integration verification (below) |
-| Regenerated experiment records committed | yes, under rules v2; the attack table changed only in P1 and the new M5 to M7 |
-| Full repository suite and CI pass | to confirm on the final round's head |
+| Final mutation catalogue fully accounted for | see "The final round" (151 agent-ops mutants on the final head) |
+| Independent review leaves no blocker or major unresolved | the final round's majors are not fixed: their capabilities are disabled in v1 under the hard stop (architecture.md section 17); the owner decides |
+| Regenerated experiment records committed | yes, with the v1 defaults (H1 to H3 end at APPROVED) |
+| Full repository suite and CI pass | see "The final round" |
 | pyflakes clean | yes (`src`, `tests`, `tools`) |
 | Runtime-kernel diff empty | yes |
 
@@ -108,7 +109,7 @@ tested in `tests/agent_ops/test_fixcheck.py`, which encodes each probe as a regr
 | Verification round 3 | 4 majors (`X-*`) | fixed for the cases named |
 | Verification round 4 | 6 majors (`Y-*`, plus `X-*` remainders) | closed structurally (owner's decision): see section 16 |
 | Verification round 5 | 4 majors (`Z-AUTH-01`, `Z-INT-1`, `Z-SEC-1`, and X-SEC-2's remainder) | superseded: the final round removed the capabilities they live in (section 17) |
-| Final round (rules v2) | to run: three boundary verifications, one integration verification | see below |
+| Final round (rules v2) | 7 majors (V2-MERGE-01 to 03, V2-RECORDS-01 and 02, V2-INTEGRATION-01 and 02); old findings closed; evidence boundary clean | hard stop: capabilities disabled in v1, see below |
 
 Round 4's findings fell in three areas that kept producing variants:
 - a merge citation that verifies on GitHub but can never take effect, wedging a real task in APPROVED;
@@ -145,15 +146,25 @@ the capabilities they lived in were removed instead (architecture.md section 17)
 The live seven-role run (rules v1) is archived unchanged in `dev-records/agent-ops/archive/v1/`, validated and scanned
 by CI, never replayed. The synthetic logs are regenerated.
 
-**Next steps, in order** (the owner's list):
-1. A focused verification of each boundary: merge observation, export-only evidence, structured records.
-2. One integration verification of the combined result.
-3. Full tests, pyflakes, CI and the complete mutation catalogue (`--only AO`, 148 mutants).
-4. Confirm the runtime-kernel diff is empty.
+**What the verification found** (on 5fa9387; architecture.md section 17, last part, has the table):
+- closed: Z-AUTH-01, Z-INT-1, Z-SEC-1 and X-SEC-2's remainder; **no finding at the evidence boundary**;
+- confirmed majors in merge observation: V2-MERGE-01 (a non-object record crashed replay), V2-MERGE-02 and
+  V2-INTEGRATION-01 (an honest incomplete observation made CI reject a log for good), V2-MERGE-03 (a rebase merge never
+  stood);
+- confirmed majors in what records kept: V2-RECORDS-01 (a credential flag's value in the environment fingerprint) and
+  V2-RECORDS-02 (credential names the vocabulary missed in arguments and test ids);
+- a confirmed major in the new archive: V2-INTEGRATION-02 (CI passed any log placed there).
 
-**Hard stop.** If a blocker or major remains in one of these three areas, do not patch again: disable the affected
-capability in v1, document the residual limitation (architecture.md section 12 and this file), and return to the
-owner. Do not merge, connect credentials, grant merge authority or start Grokbot phase 1.
+**The hard stop, applied.** Nothing was patched. Instead, v1:
+- disables merge observation (`policy.MERGE_OBSERVATION_ENABLED = False`): every merge record and MERGED are refused
+  with `merge_disabled`, and the control plane ends at APPROVED; the dormant implementation and its tests are kept;
+- records no command-line argument (the program name and `[OMITTED]` placeholders) and no environment value (only
+  which variables are set, and the task id), and keeps a test id only in a plain shape;
+- closes the archive to the log `policy.ARCHIVED_LOGS` pins.
+
+Residual limits are stated in architecture.md sections 12 and 17. **The owner decides** whether to fix the merge
+findings and turn merge observation on (the fixes are proposed there), and everything below. Do not merge, connect
+credentials, grant merge authority or start Grokbot phase 1.
 
 ### How a verification round is run
 
@@ -176,8 +187,9 @@ criteria, by someone other than the change's author, plus the owner's verified d
 - no secret recorded;
 - CI never passes a forged log;
 - only an export the controller built from the commit's objects counts as evidence;
-- no command output, and no unminimized credential-bearing field, reaches a record;
-- an honest real task always reaches MERGED and CLOSED once the owner acts, and no merge record can crash or wedge it.
+- no command output, argument or environment value reaches a record;
+- an honest real task always reaches APPROVED once the owner approves (v1's end), and no merge record can crash or
+  wedge it.
 
 ## How to run each check
 
@@ -234,8 +246,8 @@ These are not defects to fix in this slice:
 - **S7, full actor impersonation.** Closing it needs authenticated principals.
 - **R2, a local log rewritten before it is pushed.** Closing it needs an external, durable integrity anchor.
 - **Real tasks stop at ACCEPTED** against this repository's GitHub settings today.
-- **Merge observations are the verifier principal's reading of GitHub**; CI recomputes their tree check, not their
-  GitHub facts (no token). That is the intended result until
+- **v1 ends at APPROVED**: merge observation is disabled, and watching `main` after the owner's merge is the owner's.
+- **A hand-written log with a non-object event body** makes replay raise rather than refuse; it never passes CI. That is the intended result until
   the owner applies the settings in `procedures.md`.
 
 The other stated limits are in architecture.md section 12.

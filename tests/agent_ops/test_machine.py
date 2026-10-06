@@ -12,6 +12,16 @@ import pytest
 from agent_ops import machine, records
 from agent_ops.experiment import world as W
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _dormant_merge_path():
+    """These tests also cover the dormant merge path, so merge observation is on for the module (it is off in v1,
+    policy.py; tests/agent_ops/test_v1_limits.py checks the v1 default)."""
+    from agent_ops import policy
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(policy, "MERGE_OBSERVATION_ENABLED", True)
+        yield
+
 # -- the mission's state machine, restated independently -----------------------------------------------------------------
 FORWARD = ["REPORTED", "TRIAGED", "REPRODUCED", "HYPOTHESIS_PROPOSED", "IMPLEMENTING", "IMPLEMENTED", "VERIFYING"]
 ALLOWED = {(a, b) for a, b in zip(FORWARD, FORWARD[1:])} | {

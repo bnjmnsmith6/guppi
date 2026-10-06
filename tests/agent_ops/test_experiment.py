@@ -25,13 +25,20 @@ def honest(tmp_path_factory):
     return W.honest(tmp_path_factory.mktemp("honest"))
 
 
-def test_the_honest_run_closes_with_no_findings_and_every_event_valid(honest):
+def test_the_honest_run_reaches_approved_with_no_findings_and_every_event_valid(honest):
+    """v1's control plane ends at APPROVED: merge observation is disabled (policy.py)."""
     task = honest.task                                   # strict replay: every event re-checked against its prefix
-    assert task.state == "CLOSED" and audit.findings(task) == [] and task.refusals == []
+    assert task.state == "APPROVED" and audit.findings(task) == [] and task.refusals == []
     states = [t["body"]["to"] for t in task.transitions]
     assert states == ["TRIAGED", "REPRODUCED", "HYPOTHESIS_PROPOSED", "IMPLEMENTING", "IMPLEMENTED", "VERIFYING",
-                      "ACCEPTED", "APPROVED", "MERGED", "OBSERVING", "CLOSED"]
+                      "ACCEPTED", "APPROVED"]
     assert task.authors == {"agent:implementer"}
+
+
+def test_with_the_dormant_merge_path_on_the_honest_run_closes(tmp_path, merges_enabled):
+    task = W.honest(tmp_path).task
+    assert task.state == "CLOSED" and audit.findings(task) == [] and task.refusals == []
+    assert [t["body"]["to"] for t in task.transitions][-4:] == ["APPROVED", "MERGED", "OBSERVING", "CLOSED"]
 
 
 def test_the_honest_run_survives_ci_replay_and_recomputation(honest):
@@ -128,16 +135,15 @@ def test_a_deleted_rejection_is_caught_only_once_the_log_was_exported(tmp_path):
     assert rows["R2"]["caught"] is False and rows["R2"]["codes"] == ["chain_still_valid"]
 
 
-def test_a_push_after_acceptance_never_takes_effect_as_the_merge(tmp_path):
+def test_a_push_after_acceptance_is_never_recorded_as_the_merge(tmp_path):
     row = S.push_after_acceptance(tmp_path)
-    assert row["caught"] and row["layer"] == "guard" and row["final_state"] == "APPROVED"
+    assert row["caught"] and row["codes"] == ["merge_disabled"] and row["final_state"] == "APPROVED"
 
 
-def test_merge_observations_cannot_be_written_by_the_author_malformed_or_wedge_a_task(tmp_path):
+def test_v1_records_no_merge_whoever_writes_it(tmp_path):
     rows = {r["id"]: r for r in S.merge_observations(tmp_path)}
-    assert rows["M5"]["caught"] and rows["M5"]["codes"] == ["author_cannot_verify"]
-    assert rows["M6"]["caught"] and rows["M6"]["codes"] == ["invalid_merge_observation"]
-    assert rows["M7"]["caught"] and rows["M7"]["final_state"] == "MERGED"
+    assert all(r["caught"] and r["codes"] == ["merge_disabled"] and r["final_state"] == "APPROVED"
+               for r in rows.values()) and set(rows) == {"M5", "M6", "M7"}
 
 
 def test_an_invented_owner_decision_fails_the_github_check(tmp_path):
@@ -158,7 +164,14 @@ def test_the_owner_kinds_are_exactly_the_decisions_no_worker_can_make():
 
 # -- real (non-synthetic) tasks: authority only from GitHub ------------------------------------------------------------
 
-def test_a_real_task_closes_when_github_can_tell_the_owner_from_the_agent(tmp_path):
+def test_a_real_task_is_approved_when_github_can_tell_the_owner_from_the_agent(tmp_path):
+    w = W.honest_real(tmp_path)
+    task = w.task
+    assert task.state == "APPROVED" and not task.synthetic
+    assert all(task.is_verified(e["event_id"]) for e in task.events if e["kind"] in machine.EXTERNAL_KINDS)
+
+
+def test_with_the_dormant_merge_path_on_a_real_task_closes(tmp_path, merges_enabled):
     w = W.honest_real(tmp_path)
     task = w.task
     assert task.state == "CLOSED" and not task.synthetic
@@ -196,7 +209,7 @@ def test_merges_are_checked_by_tree_equivalence(tmp_path):
 
 @pytest.mark.parametrize("extra,code", [("owner.decision", "owner_decision_unverified"),
                                         ("ci.result", "external_unverified")])
-def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path, extra, code):
+def test_a_real_task_does_not_close_with_an_unverified_owner_decision(tmp_path, extra, code, merges_enabled):
     """The configured real task, up to its closing transition, plus one owner decision, or one CI result, that
     nobody verified on GitHub."""
     w = W.honest_real(tmp_path / "w")

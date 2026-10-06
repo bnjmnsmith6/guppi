@@ -14,6 +14,16 @@ from agent_ops.experiment import scenarios as S
 from agent_ops.experiment import world as W
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _dormant_merge_path():
+    """These tests also cover the dormant merge path, so merge observation is on for the module (it is off in v1,
+    policy.py; tests/agent_ops/test_v1_limits.py checks the v1 default)."""
+    from agent_ops import policy
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(policy, "MERGE_OBSERVATION_ENABLED", True)
+        yield
+
+
 @pytest.fixture(scope="module")
 def honest(tmp_path_factory):
     return W.honest(tmp_path_factory.mktemp("honest"))
@@ -489,7 +499,7 @@ def test_a_secret_containing_the_host_name_is_still_scrubbed(monkeypatch, tmp_pa
     try:
         c = capture.run([sys.executable, "-c", "pass", "value=pre-buildhost-Xy7q9Lm2"], cwd=tmp_path,
                         task_id="T-20261005-0a1b2c")
-        assert "Xy7q9Lm2" not in " ".join(c.argv) and c.redactions >= 1
+        assert "Xy7q9Lm2" not in " ".join(c.argv) and c.argv[-1] == "[OMITTED]"
     finally:
         monkeypatch.delenv("DEPLOY_TOKEN")
         redact.load_known_values()

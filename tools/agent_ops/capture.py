@@ -1,8 +1,9 @@
 """Captured evidence: the recorder runs a command itself and records what actually happened.
 
 A worker's statement "the tests pass" is ``self_reported``.  A ``captured`` command or test run is produced here, by the
-recorder: it executes the argv, measures the duration, records the exit code, hashes the full output, keeps a bounded and
-scrubbed tail, and (for pytest) parses the JUnit XML to list the tests actually executed with their exact outcome.
+recorder: it executes the argv, measures the duration, records the exit code, hashes the scrubbed output (no output,
+argument or environment value is recorded as text), and (for pytest) parses the JUnit XML to list the tests actually
+executed with their exact outcome.
 
 Capture is honest only as far as the recorder is used: a worker can still write a fabricated record by hand.  That is why
 acceptance needs the *verifier's* own captured runs, and why the audit cross-checks claims against captures
@@ -14,6 +15,7 @@ import hashlib
 import importlib.metadata
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -28,9 +30,10 @@ from pathlib import Path
 from typing import Any
 
 from .change import SAFE_ENV, SAFE_GIT
-from .redact import minimize, safe_value, scrub, scrub_argv
+from .redact import recorded_argv, recorded_test_id, scrub
 
 TASK_ENV = "GUPPI_AGENT_TASK"       # the correlation id, set for every captured command
+_TASK_ID = re.compile(r"T-[0-9]{8}-[0-9a-f]{6}")
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -75,8 +78,9 @@ def _version(dist: str) -> str | None:
 
 def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
     """The facts about the execution environment that can change a result: interpreter, platform, git and pytest
-    versions, a hash of the installed distributions, and the outcome-affecting variables: a short, plain value as it is,
-    anything else only as its sha256 (``redact.safe_value``)."""
+    versions, a hash of the installed distributions, and which outcome-affecting variables are set.  v1 records no
+    variable's value (null), except the task id in GUPPI_AGENT_TASK when it is one: a value can carry a credential no
+    vocabulary recognises (``PYTEST_ADDOPTS="--db-password ..."``)."""
     env = dict(os.environ) if env is None else env
     dists = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions() if d.metadata["Name"])
     git = _git(["--version"], Path.cwd())
@@ -84,7 +88,7 @@ def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
             "platform": platform.platform(terse=True), "executable": Path(sys.executable).name,
             "virtualenv": sys.prefix != sys.base_prefix, "git": git, "pytest": _version("pytest"),
             "packages_sha256": sha256_bytes("\n".join(dists).encode()), "packages": len(dists),
-            "vars": {k: safe_value(normalize(env[k])) for k in OUTCOME_VARS if k in env},
+            "vars": {k: env[k] if k == TASK_ENV and _TASK_ID.fullmatch(env[k]) else None for k in OUTCOME_VARS if k in env},
             "var_names_sha256": sha256_bytes("\n".join(sorted(env)).encode())}
 
 
@@ -373,16 +377,15 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     shown_argv = [a for a in argv if not (junit_path and a == f"--junitxml={junit_path}")]
     if isolate and confinement["net"] == "off":
         shown_argv = shown_argv[2:]
-    shown_argv, n_argv = scrub_argv(shown_argv)
-    shown_argv = [normalize(a, cwd) for a in shown_argv]
+    shown_argv, n_argv = recorded_argv(shown_argv)                  # no argument text is recorded
     out_hash, out_lines = _digest(out, cwd)
     err_hash, err_lines = _digest(err, cwd)
     parsed, outputs, n_ids = None, {"stdout": out, "stderr": err}, 0
     if junit_path is not None:
         try:
             parsed = parse_junit(junit_path.read_bytes())
-            for case in parsed["cases"]:                # a test id that looks credential-bearing is replaced whole
-                case["id"], n = minimize(normalize(case["id"], cwd))
+            for case in parsed["cases"]:                # a test id not in the plain shape is replaced whole
+                case["id"], n = recorded_test_id(normalize(case["id"], cwd))
                 n_ids += n
         except (OSError, ET.ParseError) as exc:
             parsed = {"error": f"no readable junit: {type(exc).__name__}"}

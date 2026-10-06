@@ -14,6 +14,7 @@ synthetic owner. It was recorded under **rules v1**, which the final simplificat
 - **Output tails.** Its runs keep the last part of each command's output: pytest output from the sandbox, scanned
   clean. Under v2 a run keeps only the output's size, line count and sha256.
 
-So the log is kept as history, unchanged: it is not regenerated and not edited. CI checks its hash chain and scans
-every event for secrets and personal data. It never replays it under v2 and fails any change that edits or deletes
+So the log is kept as history, unchanged: it is not regenerated and not edited. `tools/agent_ops/policy.py` pins it by
+sha256 (the archive accepts nothing else). CI checks its hash chain and scans every event for secrets and personal
+data. It never replays it under v2 and fails any change that edits or deletes
 it. Its outcome under v1 (CLOSED, every role acting through the CLI) is reported in experiment-01.md.

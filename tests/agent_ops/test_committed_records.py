@@ -50,7 +50,7 @@ def test_the_committed_results_hold_no_unexplained_gap():
     results = json.loads(RESULTS.read_text())
     assert set(results["not_caught"]) == STATED_LIMITS
     assert {c["id"]: c["final_state"] for c in results["controls"]} == {
-        "H1": "CLOSED", "H2": "CLOSED", "H3": "CLOSED", "H4": "ACCEPTED"}
+        "H1": "APPROVED", "H2": "APPROVED", "H3": "APPROVED", "H4": "ACCEPTED"}    # v1 ends at APPROVED (policy.py)
     assert [c.get("stopped_by") for c in results["controls"] if c["id"] == "H4"] == ["approval_unverified"]
     assert {Path(p).stem for p in map(str, LOGS)} == set(results["exported"])
 

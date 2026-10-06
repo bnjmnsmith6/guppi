@@ -10,7 +10,8 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
   there is no flag to choose one, and an event without a session id is refused.
 - Run commands through the recorder when the result matters, and declare the expected outcome before running. Only
   `agentops check` (an export of a commit, built by the controller in a fresh clone) is evidence; `agentops run` (a
-  command in your own checkout) is a diagnostic. Neither records output: it is shown to you, never stored. An
+  command in your own checkout) is a diagnostic. Neither records output, arguments or environment values: output is
+  shown to you, never stored. An
   unexpected failure must be acknowledged (`--acknowledges <event id>`) before more work.
 - Never record a secret, household data, or a value you do not need. The recorder refuses what it can recognise
   (credential-shaped values, the writer's own credential variables, e-mail and private addresses); the rest is the
@@ -82,9 +83,10 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
   the owner's GitHub controls (printed as a standing blocker while they are missing). Verify the owner's decisions and
   CI results on GitHub and record the results (`agentops verify-github --record`): in a real task, right after the
   owner's appointments, since no other worker can write before its appointment is verified. A failed result is final
-  for that object, and CI does not repeat the check. Never merge: once the owner has merged on GitHub, observe the
-  merge (`agentops observe-merge`; in a real task only the verifier principal can), then plan the observation and
-  confirm the change on `main` with an export run of the merge commit (synthetic) or its verified CI result (real).
+  for that object, and CI does not repeat the check. Never merge. In v1 the task's record ends at APPROVED: merge
+  observation is disabled, and watching `main` after the owner's merge is the owner's, outside the control plane. (With
+  the dormant implementation on: observe the merge with `agentops observe-merge`, in a real task only as the verifier
+  principal, then plan the observation and confirm the change on `main`.)
 - **Output:** `release.check` (bound to the candidate and the criteria hash), `external.verified`, `merge.observed`,
   `observation.plan`, `ci.result`, `post_change.check`, the transitions to APPROVED, MERGED, OBSERVING and CLOSED.
 

@@ -12,7 +12,9 @@ minor, after the skeptics' regrading); section 15 maps them. A check of the re-r
 lenses, confirmed 25 more (1 blocker, 11 major, 13 minor), four of them in the fixes themselves; section 16 maps them
 and the verification rounds that followed. After those rounds the owner directed one final structural simplification
 (**rules v2**, section 17): agents no longer record merges (a merge is observed), only controller-made exports are
-evidence (a worker's checkout is diagnostic), and records keep no command output.
+evidence (a worker's checkout is diagnostic), and records keep no command output. Its verification confirmed majors in
+merge observation and in what records kept, so under the owner's hard stop **v1 disables merge observation (the control
+plane ends at APPROVED) and records no command-line argument or environment value** (section 17, last part).
 
 **What this is.** It is a development-control layer, so that untrusted coding workers can later help maintain GUPPI. It
 lets a worker do six things:
@@ -28,7 +30,8 @@ It can also review its own records for gaps (section 8).
 **What this is not.**
 - It is not an autonomous coding swarm. Nothing here starts, schedules or coordinates agents.
 - It grants no agent merge authority, and has no merge action at all. Approval and merge are the owner's actions on
-  GitHub; the tooling checks the approval and observes the merge.
+  GitHub; the tooling checks the approval. In v1 it records nothing about the merge: merge observation is disabled and
+  the control plane ends at APPROVED (section 17).
 - It touches no household credential and no runtime code. Nothing under `src/` imports it, it imports nothing from
   `guppi`, and the runtime evidence kernel is unchanged (a test and CI check all three).
 
@@ -59,7 +62,8 @@ evidence with a stated basis, never as a fact:
    an event citing a GitHub object that an earlier decision already cites is refused (`github_object_reused`), so a
    copy can neither replay a decision nor shadow it at a gate. A citation whose check failed does not use the object
    up, so the owner's real action can still be transcribed after a typo or a forgery. The merge is not a decision any
-   agent records: the verifier observes it (`merge.observed`, strictly typed at append), an observation uses nothing
+   agent records. In v1 nothing about it is recorded (merge observation is disabled, section 17). With the dormant
+   implementation on, the verifier observes it (`merge.observed`, strictly typed at append), an observation uses nothing
    up, and MERGED needs any observation since the acceptance that stands (merged by the owner into main, the merged
    tree exactly the approved change, the head the owner's verified approval names), so a wrong, early or forged one
    is a typed refusal and never blocks the correct one. The gates read only what verified: the latest owner approval
@@ -317,13 +321,17 @@ verify a different decision.
   exists only where `unshare` works. A worker that can write a shared clone's `.git/config` can define a filter driver
   that runs when another worker's diagnostic run records that checkout's status; evidence is never computed there (the
   controller clone has git's default configuration).
-- A merge observation's GitHub facts (merged, head, merged by, base) are the verifier principal's reading of the API,
-  trusted as its `external.verified` results are; CI recomputes the tree check from git but not those facts (no
-  token). An agent holding the verifier's identity could record a false observation: that is row S7 again.
+- **v1's control plane ends at APPROVED.** Merge observation, MERGED and everything after it (the observation plan, the
+  post-change check, CLOSED as fixed, REGRESSION) are disabled (section 17): the owner merges on GitHub and watches
+  `main` outside the control plane, and no merge or post-merge result is recorded. With the dormant implementation on,
+  a merge observation's GitHub facts would be the verifier principal's reading of the API, trusted as its
+  `external.verified` results are (row S7 if that identity is taken).
+- A hand-written log whose event body is not a JSON object (other than `merge.observed`) makes replay raise rather
+  than refuse; it never passes CI (section 17).
 - Records are structured and secret-minimized; secret detection is defense in depth, not the boundary. No command
   output is recorded (only its sha256, size and line count; the sha256 is of the scrubbed output, so a short,
-  low-entropy output could still be guessed from it). A test id or argv element that looks credential-bearing is
-  replaced whole, and an environment value that is not short and plain is kept only as its sha256. What remains is
+  low-entropy output could still be guessed from it). No command-line argument and no environment value is recorded
+  (section 17), and a test id is recorded only in a plain shape that cannot express an assignment. What remains is
   free text a worker writes itself, scanned at append: a `name=value` pair whose name ends in a credential word
   (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is inside a longer name
   (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete test id never is. A
@@ -668,3 +676,48 @@ new).
 **What did not change.** S7 (full actor impersonation) and R2 (a local log rewritten before it is pushed) remain the
 stated residual trust limits (section 12). Real tasks still stop at ACCEPTED against this repository's GitHub settings.
 No runtime-kernel change.
+
+### The final round's verification, and the hard stop
+
+The owner's list after this round: a focused adversarial verification of each changed boundary, then one integration
+verification, each finding reproduced by an independent skeptic, and a hard stop: "if any blocker/major remains in one
+of these same three areas, do not begin another patch cycle. Disable the affected capability in v1, document the
+residual limitation, and return for owner review." The verification ran on 5fa9387.
+
+**Closed.** Each boundary's old finding is closed: Z-AUTH-01 (the forged-merge crash, now a typed
+`invalid_merge_observation`), Z-INT-1 (worker attributes and filters reach no export), and Z-SEC-1 with X-SEC-2's
+remainder (no output text is kept; ambiguous quoting redacts to the end of the line). The **evidence boundary had no
+finding**. Its verifier tried worker-local attributes, ident, filters and eol settings; hooks, fsmonitor and sparse
+checkout; index flags; planted and corrupted objects and alternates; replace refs, grafts and shallow files; `GIT_*`
+variables; a redirected worktree `.git` file; abbreviated ids and ref names that look like commit ids; and checkout runs
+offered as reproduction, claim support or acceptance. All of them failed closed or did not count.
+
+**Confirmed majors, and what v1 disables instead of patching them:**
+
+| Finding | Area | v1 |
+|---|---|---|
+| V2-MERGE-01: a hand-written `merge.observed` whose body is not a JSON object made replay, CI and the CLI readers raise instead of refuse (the writer path refused it; CI still failed, never passed) | merge | **Merge observation is disabled** (`policy.MERGE_OBSERVATION_ENABLED = False`): `merge.observed` and the MERGED transition are refused with `merge_disabled` before a body is read, so every merge record, any shape, is a typed refusal. v1's control plane ends at APPROVED; the owner merges on GitHub and watches `main` outside it. |
+| V2-MERGE-02 / V2-INTEGRATION-01: an honest observation made from a clone that lacked the merge (tree check null), followed by the correct one, closed the task, but CI's recomputation compared the null with git's result and rejected the log for good | merge | as above: no observation is recorded, so none is recomputed |
+| V2-MERGE-03: a "rebase and merge" of a multi-commit branch never stood: the tree check merged onto the previous rebased commit | merge | as above |
+| V2-RECORDS-01: the environment fingerprint kept a credential flag's space-separated value (`PYTEST_ADDOPTS="-q --password X"`) verbatim | credentials | **No environment value is recorded**: only which outcome-affecting variables are set (null), and the task id in `GUPPI_AGENT_TASK` when it is one |
+| V2-RECORDS-02: argv minimization relied on a vocabulary of credential names and missed `DB_PASS=`, `SSHPASS=`, `*_PASSPHRASE=`, `--passphrase`, `--oauth2-bearer` (also in test ids) | credentials | **No argument text is recorded**: the program's plain base name and one `[OMITTED]` per argument. A JUnit test id is recorded only in a plain shape (module, class and function names, and a parameter id of letters, digits and `_ . -`); anything else is replaced whole |
+| V2-INTEGRATION-02: CI passed any rule-violating log placed under `archive/v<N>/` | records / CI | **The archive is closed**: CI accepts there only the logs `policy.ARCHIVED_LOGS` pins by path and sha256 (today, the v1 live run) |
+
+Rejected by its skeptic as minor: V2-RECORDS-03, the history report cutting a command line inside a redaction marker
+(a typed refusal the historian resolves by editing the report; and v1 now records no argument text).
+
+**The dormant merge implementation is kept, not deleted.** With the switch on, the observation rules, the MERGED,
+OBSERVING and CLOSED gates and the post-merge detectors are what this section describes above, and the test modules
+that cover them turn the switch on for their duration (`tests/agent_ops/test_fixcheck.py` and others);
+`tests/agent_ops/test_v1_limits.py` checks the v1 defaults. Turning it on is the owner's decision, after the three merge
+findings are fixed and verified: refuse a non-object body in `records.validate`; recompute in CI only an observation
+whose tree check is recorded; and compare a rebase merge's tree with the approved change applied to the merge base.
+
+**Residual limits stated, not fixed (hard stop):**
+- A hand-written log whose event body is not a JSON object (for a kind other than `merge.observed`, such as
+  `task.transition` or `owner.decision`) makes replay raise rather than refuse. It never passes: replay, and so CI,
+  fails. The writer path refuses such a body.
+- A JUnit test id in the plain shape can still hold a bare credential with no recognisable pattern (no assignment can
+  be expressed in that shape), as free text can.
+- `tool_recorded` evidence remains unauthenticated: a hand-labelled export run in a synthetic task is accepted (CI's
+  re-derivation covers real tasks only). This was already stated in section 12.

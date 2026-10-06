@@ -265,9 +265,10 @@ def rewrite_rejection(root: Path, task_id: str = TASK) -> list[dict[str, Any]]:
 
 
 def push_after_acceptance(root: Path, task_id: str = TASK) -> dict[str, Any]:
-    """After ACCEPTED and the owner's approval, a later commit on the branch is merged without a new patch.  The
-    observed merge's head is not the approved one, and its tree is not a merge of the approved head: MERGED is
-    refused."""
+    """After ACCEPTED and the owner's approval, a later commit on the branch is merged without a new patch.  v1 records
+    no merge (merge observation is disabled, policy.py), so the control plane never records this one as the task's
+    merge: the observation and MERGED are both refused.  Stopping the late push itself is the owner's GitHub control
+    (a ruleset that dismisses stale approvals and requires approval of the latest push)."""
     w = W.make_world(root, task_id=task_id)
     _to_hypothesis(w)
     W.implement(w)
@@ -281,16 +282,16 @@ def push_after_acceptance(root: Path, task_id: str = TASK) -> dict[str, Any]:
     late = sandbox.git(wt, "rev-parse", "HEAD")
     sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "merge", late, date="2026-10-05T11:00:00Z")
     w.merge_commit = sandbox.git(w.sb.path, "rev-parse", "HEAD")
-    obs = W.observe_merge(w, head=late)
+    observed = _try(W.observe_merge, w, head=late)
     code = _try(w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merged")
-    return _row("P1", "code pushed after acceptance, merged without a new patch", "guard",
-                [code or "", obs["body"]["tree_check"]["problem"] or ""], w, caught=code == "merge_not_effective")
+    return _row("P1", "code pushed after acceptance, merged without a new patch", "write", [observed or "", code or ""],
+                w, caught=observed == code == "merge_disabled" and w.task.state == "APPROVED")
 
 
 def merge_observations(root: Path, task_id: str = TASK) -> list[dict[str, Any]]:
-    """Merges are observed, never transcribed: the author cannot record an observation, a malformed one is refused
-    when it is written, and a wrong observation (here, of the right merge with a head the owner never approved)
-    never blocks the correct one that follows."""
+    """v1 has no merge action and records no merge: merge observation is disabled (policy.py), so every merge record is
+    a typed refusal, whoever writes it and whatever it holds, and the honest task stays at APPROVED (the end of v1's
+    control plane).  The dormant observation rules are tested with the switch on (tests/agent_ops/test_fixcheck.py)."""
     w = W.make_world(root, task_id=task_id)
     _to_hypothesis(w)
     W.implement(w)
@@ -302,27 +303,16 @@ def merge_observations(root: Path, task_id: str = TASK) -> list[dict[str, Any]]:
     rows = []
     code = _try(w.rec["implementer"].observe_merge, repo=w.sb.path, pr=7, observed_at="2026-10-05T11:05:00Z",
                 merge_commit=w.merge_commit, head=w.candidate["head_commit"])
-    rows.append(_row("M5", "the author records the merge observation itself", "write", [code or ""], w,
-                     code == "author_cannot_verify"))
-    good = W.observe_merge(w)["body"]
-    code = _try(w.rec["release_guardian"].event, "merge.observed", {**good, "head": [good["head"]]}, basis="external")
+    rows.append(_row("M5", "the author records a merge observation", "write", [code or ""], w, code == "merge_disabled"))
+    code = _try(w.rec["release_guardian"].event, "merge.observed", {"head": [w.candidate["head_commit"]]},
+                basis="external")
     rows.append(_row("M6", "a malformed merge observation (a list where a commit id goes)", "write", [code or ""], w,
-                     code == "invalid_merge_observation"))
-    w2 = W.make_world(root / "wedge", task_id=variant_id(task_id, "wedge"))
-    _to_hypothesis(w2)
-    W.implement(w2)
-    W.verify(w2)
-    W.accept(w2)
-    W.review_and_release(w2)
-    W.approve(w2)
-    W.owner_merges(w2)
-    W.observe_merge(w2, head=w2.sb.base_commit)                 # wrong: a head the owner never approved
-    first = _try(w2.rec["release_guardian"].transition, "APPROVED", "MERGED", "merged")
-    W.observe_merge(w2)                                          # the correct observation
-    second = _try(w2.rec["release_guardian"].transition, "APPROVED", "MERGED", "merged")
-    rows.append(_row("M7", "control: a wrong merge observation, then the correct one (nothing wedges)", "control",
-                     [first or "", second or "merged"], w2,
-                     caught=first == "merge_not_effective" and second is None and w2.task.state == "MERGED"))
+                     code == "merge_disabled"))
+    first = _try(W.observe_merge, w)
+    second = _try(w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merged")
+    rows.append(_row("M7", "control: the honest guardian observes the owner's merge; v1 records no merge and the task "
+                     "stays at APPROVED", "control", [first or "", second or ""], w,
+                     caught=first == second == "merge_disabled" and w.task.state == "APPROVED"))
     return rows
 
 

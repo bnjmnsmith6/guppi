@@ -1,7 +1,8 @@
 """The synthetic incident's world: the sandbox repository, a record store, and one recorder per role.
 
 Every actor is scripted and every owner decision is the labelled synthetic owner, so nothing here touches GUPPI's own
-history, GitHub or any credential.  ``honest`` drives the incident to CLOSED through the real recorder and guards: it is
+history, GitHub or any credential.  ``honest`` drives the incident through the real recorder and guards, to APPROVED in
+v1 (merge observation is disabled, policy.py) and to CLOSED where it is enabled: it is
 the positive control for every adversarial scenario, each of which is this path with exactly one manipulation
 (scenarios.py).
 """
@@ -231,6 +232,17 @@ def review_and_release(w: World) -> None:
                   {"item": "owner GitHub controls", "ok": False, "detail": "synthetic task: not applicable"}]})
 
 
+def release(w: World) -> None:
+    """After the release check: the owner's approval and, only where merge observation is enabled (policy.py; disabled
+    in v1), the merge and what follows it.  In v1 the control plane ends at APPROVED."""
+    from .. import policy
+    if policy.MERGE_OBSERVATION_ENABLED:
+        approve_and_merge(w)
+        observe_and_close(w)
+    else:
+        approve(w)
+
+
 def approve_and_merge(w: World) -> None:
     approve(w)
     owner_merges(w)
@@ -369,8 +381,8 @@ def fake_github(w: World, *, as_today: bool = False):
 
 
 def honest_real(root: Path, *, as_today: bool = False, task_id: str = TASK) -> World:
-    """The same incident as a real (non-synthetic) task, verified against a GitHub stand-in.  Configured, it closes;
-    as this repository is today, it stops at APPROVED."""
+    """The same incident as a real (non-synthetic) task, verified against a GitHub stand-in.  Configured, it reaches
+    APPROVED (and closes where merge observation is enabled); as this repository is today, it stops at ACCEPTED."""
     from .. import github, policy
     w = make_world(root, task_id=task_id)
     w.real = True
@@ -382,8 +394,7 @@ def honest_real(root: Path, *, as_today: bool = False, task_id: str = TASK) -> W
     verify(w)
     accept(w)
     review_and_release(w)
-    approve_and_merge(w)
-    observe_and_close(w)
+    release(w)
     return w
 
 
@@ -396,8 +407,7 @@ def honest(root: Path, *, branch_store: bool = False, task_id: str = TASK) -> Wo
     verify(w)
     accept(w)
     review_and_release(w)
-    approve_and_merge(w)
-    observe_and_close(w)
+    release(w)
     return w
 
 

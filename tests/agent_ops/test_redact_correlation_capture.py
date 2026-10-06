@@ -72,7 +72,7 @@ def test_capture_records_the_exit_code_and_a_digest_of_the_output_never_its_text
     assert c.stdout_sha256 != hashlib.sha256(f"out {GH}\n".encode()).hexdigest()      # of the scrubbed output
     recorded = {f.name: getattr(c, f.name) for f in dataclasses.fields(c) if f.name != "outputs"}
     assert GH not in repr(recorded) and not any("tail" in name or "text" in name for name in recorded)
-    assert GH not in " ".join(c.argv) and c.redactions >= 1
+    assert c.argv[1:] == [redact.OMITTED, redact.OMITTED] and GH not in " ".join(c.argv)       # no argument text
     c = capture.run([sys.executable, "-c", "import os; print(os.environ['GUPPI_AGENT_TASK'])"], cwd=tmp_path, task_id="T-20261005-0a1b2c")
     assert c.exit_code == 0 and b"T-20261005-0a1b2c" in c.outputs["stdout"]      # for the caller to show, not to record
     c = capture.run(["definitely-not-a-command-xyz"], cwd=tmp_path, task_id="T-20261005-0a1b2c")
@@ -111,7 +111,7 @@ def test_isolated_runs_drop_variables_that_change_test_selection(tmp_path, monke
     monkeypatch.setenv("PYTEST_ADDOPTS", "--deselect " + sb.failing_test + " -k 'not freshest'")
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     shell = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True)
-    assert shell.exit_code == 0 and set(shell.env["vars"]["PYTEST_ADDOPTS"]) == {"sha256"}   # not plain: hashed
+    assert shell.exit_code == 0 and shell.env["vars"]["PYTEST_ADDOPTS"] is None    # set, its value not recorded
     clean = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True, isolate=True)
     assert clean.exit_code == 1 and "PYTEST_ADDOPTS" in clean.env_dropped and "PYTEST_ADDOPTS" not in clean.env["vars"]
     assert clean.junit["counts"]["failed"] == 2 and clean.confinement["env"] == "allowlist"
@@ -139,38 +139,41 @@ def test_the_demonstrated_misses_are_now_found(text):
     assert n >= 1 and not redact.find_secrets(scrubbed)
 
 
-def test_secret_flags_hide_the_next_argument():
-    argv, n = redact.scrub_argv(["tool", "--password", "hunter2", "--token=abc", "-p", "no:cacheprovider"])
-    assert argv == ["tool", "--password", "[REDACTED]", "--token=[REDACTED]", "-p", "no:cacheprovider"] and n == 2
-
-
-@pytest.mark.parametrize("element,kept", [
-    ("--import-mode=importlib", True), ("-p", True), ("no:cacheprovider", True),
-    ("tests/test_login.py::test_login[user-pw]", True), ("tests/test_x.py::test_a", True),
-    ("tests/test_login.py::test_login[password=hunter2]", False), ("--db-password=hunter2", False),
-    ("api_key:abc", False), ('{"token": "a\\"b"}', False), ("x=" + GH, False),
+@pytest.mark.parametrize("argv,recorded", [
+    (["/usr/bin/python3", "-m", "pytest", "--db-password", "hunter2"], ["python3"] + ["[OMITTED]"] * 4),
+    (["env", "DB_PASS=Hunter2Secret99", "borg"], ["env", "[OMITTED]", "[OMITTED]"]),
+    (["DB_PASS=Hunter2Secret99"], ["[OMITTED]"]),
+    (["tool", "--passphrase=Plum-Tree-Lantern-42", "--oauth2-bearer", "a" * 40], ["tool"] + ["[OMITTED]"] * 3),
+    ([], []),
 ])
-def test_structured_fields_are_kept_whole_or_replaced_whole(element, kept):
-    """A test id or argv element is never partly redacted: a guess at where a value ends is what leaked before."""
-    out, n = redact.minimize(element)
-    assert (out == element and n == 0) if kept else (out == redact.REDACTED and n == 1)
+def test_a_command_line_is_recorded_without_any_argument_text(argv, recorded):
+    """V2-RECORDS-02: a vocabulary of credential names cannot be complete (DB_PASS=, SSHPASS=, --passphrase passed),
+    so v1 records no argument text: the program's plain base name, and one placeholder per argument."""
+    assert redact.recorded_argv(argv)[0] == recorded
 
 
-def test_a_credential_flag_hides_its_value_in_either_form():
-    argv, n = redact.scrub_argv(["tool", "--db-password", "hunter2", "--api-token=abc", "--import-mode=importlib",
-                                 "test_login[password=x]"])
-    assert argv == ["tool", "--db-password", "[REDACTED]", "--api-token=[REDACTED]", "--import-mode=importlib",
-                    "[REDACTED]"] and n == 3
-
-
-@pytest.mark.parametrize("value,plain", [
-    ("1", True), ("C.UTF-8", True), ("/work/src:/work/lib", True), ("-p no:cacheprovider", True),
-    ("token=abc", False), ("--deselect 'x'", False), ("a" * 201, False), ("x\ny", False),
+@pytest.mark.parametrize("test_id,kept", [
+    ("tests.test_freshness::test_reading_at_ttl_is_stale", True), ("tests.test_x::TestX::test_y", True),
+    ("tests.test_login::test_login[user-pw]", True), ("tests.test_x::test_v[a_1.2-b]", True),
+    ("tests.test_login::test_login[password=hunter2]", False), ("tests.test_x::test_v[DB_PASS=Hunter2Secret99]", False),
+    ("tests.test_x::test_v[x y]", False), ("tests.test_x::test_v[a:b]", False), ('tests.t::test_v["q"]', False),
+    ("tests.t::test_v[" + GH + "]", False),
 ])
-def test_environment_values_are_recorded_only_when_short_and_plain(value, plain):
-    import hashlib
-    out = redact.safe_value(value)
-    assert out == value if plain else out == {"sha256": hashlib.sha256(value.encode()).hexdigest()}
+def test_a_test_id_is_recorded_only_in_a_plain_shape(test_id, kept):
+    """V2-RECORDS-02: an id is recorded as it is only when its parameter part holds letters, digits and _ . - (no =, :,
+    quote or space), otherwise replaced whole; never partly redacted."""
+    out, n = redact.recorded_test_id(test_id)
+    assert (out == test_id and n == 0) if kept else (out == redact.REDACTED and n == 1)
+
+
+def test_no_environment_value_is_recorded_but_the_task_id(monkeypatch):
+    """V2-RECORDS-01: PYTEST_ADDOPTS="-q --password X" was recorded verbatim.  v1 records which outcome-affecting
+    variables are set, and no value but GUPPI_AGENT_TASK's when it is a task id."""
+    env = capture.environment({"PYTEST_ADDOPTS": "-q --password Zq7Hunter2Secret", "PYTHONPATH": "/work/src",
+                               "TZ": "UTC", "GUPPI_AGENT_TASK": "T-20261005-0a1b2c", "HOME": "/root"})
+    assert env["vars"] == {"PYTEST_ADDOPTS": None, "PYTHONPATH": None, "TZ": None,
+                           "GUPPI_AGENT_TASK": "T-20261005-0a1b2c"}
+    assert capture.environment({"GUPPI_AGENT_TASK": "--token x"})["vars"] == {"GUPPI_AGENT_TASK": None}
 
 
 def test_a_credential_bearing_test_id_is_replaced_whole_and_still_counts_as_a_failure(tmp_path):

@@ -112,36 +112,55 @@ def test_a_run_through_the_cli_carries_the_task_id_and_its_output_is_shown_never
     assert W.TASK not in json.dumps(ev["body"]["stdout"]) and "sk-live" not in w.store.path(W.TASK).read_text()
 
 
-def test_merges_are_observed_through_the_cli_never_transcribed(tmp_path):
+def _at_approved_with_the_owners_merge(tmp_path):
     w = W.make_world(tmp_path)
-    W.report_and_triage(w)
-    W.reproduce(w)
-    W.hypothesize(w)
-    W.implement(w)
-    W.verify(w)
-    W.accept(w)
-    W.review_and_release(w)
-    W.approve(w)
-    W.owner_merges(w)
+    for step in (W.report_and_triage, W.reproduce, W.hypothesize, W.implement, W.verify, W.accept,
+                 W.review_and_release, W.approve, W.owner_merges):
+        step(w)
     wid, principal = W.WORKERS["release_guardian"]
     env = {"PATH": "/usr/bin:/bin", "GUPPI_AGENT_RECORDS": str(tmp_path / "records"), "HOME": str(tmp_path),
            "GUPPI_AGENT_WORKER": wid, "GUPPI_AGENT_PRINCIPAL": principal, "GUPPI_AGENT_ROLE": "release_guardian",
            "GUPPI_AGENT_SESSION": "session-release_guardian", "GUPPI_AGENT_SYNTHETIC": "1"}
-    head = w.candidate["head_commit"]
+    return w, env
+
+
+def test_v1_neither_transcribes_nor_observes_a_merge_through_the_cli(tmp_path):
+    w, env = _at_approved_with_the_owners_merge(tmp_path)
+    head, n = w.candidate["head_commit"], len(w.store.read(W.TASK))
     code, out = run(["transcribe", "merge", "--task", W.TASK, "--body-file",
                      body(tmp_path, {"merge_commit": w.merge_commit}), "--synthetic-owner"], env)
     assert code == cli.EXIT_USAGE and "transcribe takes one of" in out["detail"]
-    code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--head", head], env)
-    assert code == cli.EXIT_USAGE and "--merge-commit" in out["detail"]
-    code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--merge-commit", w.merge_commit], env)
-    assert code == cli.EXIT_USAGE and "--synthetic only" in out["detail"]
     code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--merge-commit", w.merge_commit,
                      "--head", head, "--repo", str(w.sb.path)], env)
+    assert code == cli.EXIT_REFUSED and out["code"] == "merge_disabled"
+    code, out = run(["transition", "--task", W.TASK, "--from", "APPROVED", "--to", "MERGED", "--reason", "merged"],
+                    env)
+    assert code == cli.EXIT_REFUSED and out["code"] == "merge_disabled"
+    events = w.store.read(W.TASK)
+    assert not [e for e in events if e["kind"] == "merge.observed"] and len(events) == n + 1   # the refusal only
+
+
+def test_with_the_dormant_merge_path_on_merges_are_observed_through_the_cli(tmp_path, monkeypatch, capsys,
+                                                                            merges_enabled):
+    w, env = _at_approved_with_the_owners_merge(tmp_path)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    head = w.candidate["head_commit"]
+
+    def call(*argv):
+        capsys.readouterr()
+        rc = cli.main(list(argv))
+        return rc, json.loads(capsys.readouterr().out)
+    code, out = call("observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--head", head)
+    assert code == cli.EXIT_USAGE and "--merge-commit" in out["detail"]
+    code, out = call("observe-merge", "--task", W.TASK, "--pr", "7", "--merge-commit", w.merge_commit)
+    assert code == cli.EXIT_USAGE and "--synthetic only" in out["detail"]
+    code, out = call("observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--merge-commit", w.merge_commit,
+                     "--head", head, "--repo", str(w.sb.path))
     assert code == 0 and out["ok"]
     ev = w.store.read(W.TASK)[-1]
     assert ev["kind"] == "merge.observed" and ev["body"]["tree_check"] == {"matches": True, "problem": None}
-    code, out = run(["transition", "--task", W.TASK, "--from", "APPROVED", "--to", "MERGED", "--reason", "observed"],
-                    env)
+    code, out = call("transition", "--task", W.TASK, "--from", "APPROVED", "--to", "MERGED", "--reason", "observed")
     assert code == 0 and out["state_after"] == "MERGED"
 
 
@@ -255,20 +274,28 @@ def _rechain(events: list[dict]) -> bytes:
     return "".join(schema.canonical(e).decode() + "\n" for e in events).encode()
 
 
-def test_an_archived_log_is_validated_scanned_and_frozen_never_replayed(tmp_path):
-    """A log recorded under an earlier version of the rules lives at archive/<version>/<task id>.jsonl: CI checks its
-    chain and scans it, never replays it, scans it at every commit until it reaches the merge base, and from then on
-    refuses any change to it."""
+def test_an_archived_log_is_pinned_validated_scanned_and_frozen_never_replayed(tmp_path, monkeypatch):
+    """A log recorded under an earlier version of the rules lives at archive/<version>/<task id>.jsonl, and only when
+    policy.py pins its path and sha256 (V2-INTEGRATION-02: an unpinned archive let any rule-violating log pass): CI
+    checks its chain and scans it, never replays it, scans it at every commit until it reaches the merge base, and
+    from then on refuses any change to it."""
+    import hashlib
+    from agent_ops import policy
     repo, git, tid = _repo_with_tooling(tmp_path)
     log = repo / "dev-records" / "agent-ops" / "tasks" / f"{tid}.jsonl"
     archive = repo / "dev-records" / "agent-ops" / "archive" / "v1"
     archive.mkdir(parents=True)
     events = [json.loads(x) for x in log.read_text().splitlines()]
     events = [e for e in events if e["kind"] != "merge.observed"] # the current rules would refuse it now
-    (archive / f"{tid}.jsonl").write_bytes(_rechain(events))
+    data = _rechain(events)
+    (archive / f"{tid}.jsonl").write_bytes(data)
     base = git("rev-parse", "HEAD").strip()
     git("add", "-A")
     git("commit", "-qm", "archive a log")
+    report = ci.check(repo, base, "HEAD")
+    assert any("not an archived log pinned in policy.py" in p for p in report["problems"])     # not pinned
+    monkeypatch.setattr(policy, "ARCHIVED_LOGS", {f"dev-records/agent-ops/archive/v1/{tid}.jsonl":
+                                                  hashlib.sha256(data).hexdigest()})
     report = ci.check(repo, base, "HEAD")
     assert report["ok"], report["problems"]
     assert report["archived"] == [tid] and tid in report["task_states"]

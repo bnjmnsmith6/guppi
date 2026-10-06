@@ -14,6 +14,16 @@ import pytest
 from agent_ops import audit, change, ci, github, history, machine, policy, records, schema, verify
 from agent_ops.experiment import world as W
 
+
+@pytest.fixture(scope="module", autouse=True)
+def _dormant_merge_path():
+    """These tests also cover the dormant merge path, so merge observation is on for the module (it is off in v1,
+    policy.py; tests/agent_ops/test_v1_limits.py checks the v1 default)."""
+    from agent_ops import policy
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(policy, "MERGE_OBSERVATION_ENABLED", True)
+        yield
+
 FRESH = {"worker_id": "fresh", "principal": "transcriber:fresh", "session": {"id": "fresh"}}
 OK = {"verified": True, "problems": [], "facts": {}}
 
@@ -1113,3 +1123,40 @@ def test_acceptance_never_runs_code_the_commit_id_does_not_name(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         v.acceptance(repo=w.sb.path, commit=head, oracle_ref=w.sb.base_commit, tests=W.ALL_TESTS, expect="pass")
     assert len(w.task.runs) == n                                   # nothing recorded
+
+
+def test_a_citation_whose_check_failed_does_not_use_its_github_object_up(tmp_path):
+    """The rule behind X-AUTH-01's fix, for comments: a mistyped transcription of the owner's comment fails its check
+    and never takes effect, and the corrected transcription citing the same comment is accepted and verifies.  The
+    full mutation run showed the rule untested once merges no longer exercised it (AO101 survived)."""
+    from agent_ops import github as gh
+    w = _real(tmp_path)
+    good = {"decision": "defer", "keys": ["SCOPE:x"], "reason": "later"}
+    w._comment += 1
+    cid = w._comment
+    w.comments[cid] = gh.decision_line("owner.decision", good)
+    typo = w.owner.owner("owner.decision", dict(good, keys=["SCOPE:y"]), github={"type": "issue_comment", "id": cid})
+    w.verify_github(w.rec["release_guardian"])
+    assert w.task.verification(typo["event_id"]) == "failed"
+    fixed = w.owner.owner("owner.decision", good, github={"type": "issue_comment", "id": cid})
+    w.verify_github(w.rec["release_guardian"])
+    assert w.task.verification(fixed["event_id"]) == "verified"
+
+
+def test_a_run_labelled_checkout_never_reproduces_whatever_else_it_claims(tmp_path):
+    """Rules v2: reproduction reads exports only.  A recorded run that names the task's oracle but says it ran in a
+    checkout (as a hand-labelled or forged record would) does not reproduce.  The full mutation run showed the export
+    check untested on its own (AO133 survived: an honest checkout run names no oracle)."""
+    donor = W.make_world(tmp_path / "donor")
+    W.report_and_triage(donor)
+    W.reproduce(donor)
+    export = [r for r in donor.task.runs if r["body"]["intent"]["purpose"] == "reproduce"][-1]
+    w = W.make_world(tmp_path / "w")
+    W.report_and_triage(w)
+    body = copy.deepcopy(export["body"])
+    body["subject"] = dict(body["subject"], kind="checkout")
+    w.store.append(W.TASK, kind="run", actor=W.actor("investigator"), basis="tool_recorded", body=body, refs={},
+                   guard=machine.guard)
+    with pytest.raises(records.Refused) as exc:
+        w.rec["investigator"].transition("TRIAGED", "REPRODUCED", "a run labelled checkout")
+    assert exc.value.code == "not_reproduced"
