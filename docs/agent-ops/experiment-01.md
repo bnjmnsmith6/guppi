@@ -257,7 +257,7 @@ transcribing a role for itself), also fixed.
 
 The fixes were reviewed again, through three lenses (authority, integrity and CI, secrets and the documents), with a
 skeptic per lens. Every earlier probe was re-run and refused as intended. The re-review found 34 more defects, all
-confirmed (15 major and 19 minor after the skeptics' regrading):
+confirmed (16 major and 18 minor after the skeptics' regrading):
 - variants that dodged a fix:
   - relabelling only the principal to transcribe the owner;
   - citing a no-op run as support for a claim;
@@ -275,6 +275,30 @@ confirmed (15 major and 19 minor after the skeptics' regrading):
 All are fixed, each with a test, and mapped in architecture.md, section 15. Re-running the experiment under the fixed
 rules changed one row: A1 now also raises UNEXECUTED. Its claim cites a run in which the claimed test failed, and a claim
 is now supported only by a clean run at the head in which every claimed test passed, so nothing supports it.
+
+## The check of the re-review's fixes
+
+The re-review's fixes were checked once more, through the same three lenses, a skeptic per lens. It confirmed 25
+findings (1 blocker, 11 major, 13 minor), most of them introduced by the fixes themselves:
+- **The blocker.** Making a failed owner decision stop blocking (RR-SM-06) left its effects in place. A decision GitHub
+  refuted could close a real task or approve an oracle change, and a refuted appointment still let its worker dispose
+  of findings. Now, in a real task, an owner decision has effect only once verified, and a worker writes only on a
+  verified appointment.
+- **Liveness and robustness:**
+  - a decision citing a missing GitHub object stayed unchecked forever;
+  - an outage during a routine re-check made a log with an expunge unreadable;
+  - CI crashed on an expunge decided after acceptance.
+- **Scope gaps in the new CI scans and in capture:**
+  - files in the tasks directory, and events appended alongside an expunge, were not scanned;
+  - fetched pull-request heads failed every synthetic log;
+  - ignored packages, plugin metadata and extension modules changed runs recorded as clean.
+- **Secret-pattern regressions** from narrowing the patterns: passwords next to a parenthesis, digit-only or
+  single-case values, `PGPASSWORD`.
+
+All are fixed, each with a test (`tests/agent_ops/test_fixcheck.py`), and mapped in architecture.md, section 16. In the
+real-task world, the owner's appointments are now verified on GitHub before any worker acts (row H3). Re-running the
+experiment changed one more row's codes: O3 now reports that PR #5's review does not exist, a conclusive failure,
+rather than "could not read".
 
 ## Mutation testing
 

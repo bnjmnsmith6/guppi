@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import copy
+import urllib.error
 
 import pytest
 
-from agent_ops import github
+from agent_ops import github, machine
 
 OWNER, AGENT = "the-owner", "agent-bot"
 HEAD, MAIN_PARENT, MERGE = "a" * 40, "b" * 40, "c" * 40
@@ -64,11 +65,26 @@ def test_a_genuine_owner_approval_and_merge_verify():
     ({"__repos__o__r__pulls__7__reviews__11": {"user": {"login": AGENT}}}, "is not the owner"),
     ({"__repos__o__r__pulls__7__reviews__11": {"commit_id": "d" * 40}}, "different commit"),
     ({"__repos__o__r__pulls__7": {"user": {"login": OWNER}}}, "agent_acts_as_owner"),
-    ({"__repos__o__r__pulls__7__reviews__11": None}, "could not read"),
+    ({"__repos__o__r__pulls__7__reviews__11": None}, "does not exist"),
 ])
 def test_approval_problems_are_reported(patch, needle):
     r = approval(client(**patch))
     assert not r["verified"] and any(needle in p for p in r["problems"]), r
+
+
+@pytest.mark.parametrize("error,inconclusive", [
+    (urllib.error.HTTPError("/x", 404, "Not Found", {}, None), False),
+    (urllib.error.HTTPError("/x", 410, "Gone", {}, None), False),
+    (urllib.error.HTTPError("/x", 503, "Unavailable", {}, None), True),
+    (urllib.error.URLError("temporary failure in name resolution"), True),
+    (TimeoutError("timed out"), True),
+])
+def test_a_missing_object_is_conclusive_and_a_transport_error_is_not(error, inconclusive):
+    """FC-AUTH-03: a decision citing an object that does not exist fails; GitHub being unreachable decides nothing."""
+    def fetch(path):
+        raise error
+    r = approval(github.GitHub("o/r", fetch=fetch))
+    assert not r["verified"] and machine.verification_result(r)["inconclusive"] is inconclusive, r
 
 
 @pytest.mark.parametrize("patch,needle", [

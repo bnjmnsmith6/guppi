@@ -78,9 +78,10 @@ history.report: historian; self_reported
   `refuted`, `withdrawn`, `superseded`), `because` (event ids of recorded runs).
 - **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
   `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
-  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray` (an
-  untracked files and ignored files that could change a test run; at most 100 paths, with `stray_count` when there are
-  more), `ignored` (other ignored entries, a directory as one entry, with `ignored_count`), `modified`, `clean`};
+  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray`
+  (untracked files and every ignored file other than byte-code caches, the files of an ignored directory one by one; at
+  most 100 paths, with `stray_count`), `ignored` (ignored virtualenvs, one entry each, with `ignored_count`),
+  `modified`, `clean`};
   `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
   `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;
   `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]}; `env` (interpreter, platform, git and pytest versions, a hash of

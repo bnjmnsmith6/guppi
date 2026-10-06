@@ -69,8 +69,9 @@ Guardian checks the repository's activity for force pushes and deletions on the 
 check: a manual step in this foundation, not a tool. A request and approval event (`destructive.requested`, `destructive.approved`, `destructive.executed`) is specified
 here and not built in this foundation.
 
-**Records branches.** Merge a records pull request as it is, by merge commit, squash or rebase, and delete the branch
-if you like: recorders follow the log onto main. Never update a records branch from main ("Update branch"): a merge
+**Records branches.** Merge a records pull request as it is. After a merge commit the branch may stay; after a squash
+or a rebase, delete the branch. Recorders follow the log onto main either way, but a kept branch no longer descends from
+main's copy, so the next records pull request would conflict, and resolving that adds a merge commit. Never update a records branch from main ("Update branch"): a merge
 commit on a records branch is refused by every reader and by CI. Do not require records branches to be up to date
 with main in a ruleset. A squash merge of a *code* pull request leaves the approved head reachable only from
 `refs/pull/N/head`, which CI fetches on a best-effort basis to re-derive a real task's log.
@@ -78,10 +79,13 @@ with main in a ruleset. A squash merge of a *code* pull request leaves the appro
 ## What the scans can and cannot see
 
 Secret and personal-data detection is best effort. The known-value check finds the values of the writer's own
-credential variables, raw or encoded. The patterns find token prefixes, private keys, authorization headers, URL
-credentials and `name=value` pairs with a credential-shaped value. Personal data means e-mail addresses, private and
-link-local addresses and MAC addresses. A credential with no recognisable shape held in no variable, a short lower-case
-password written in prose, a name, a street address or a phone number pass. Keep work synthetic, and treat a record as
+credential variables, raw or encoded (a variable is a credential variable when a word of its name is, or ends in, a
+credential word: `DB_PASSWORD`, `PGPASSWORD`, `NGROK_AUTHTOKEN`; never `PWD`, an id, a URL, a path or a socket). The
+patterns find token prefixes, private keys, authorization headers, URL credentials and `name=value` pairs: any value
+when the name ends in a credential word, a credential-shaped value when the word is inside a longer name. Personal data
+means e-mail addresses, private and link-local addresses and MAC addresses. A credential with no recognisable shape
+held in no variable, a password written in prose with no name before it, a name, a street address or a phone number
+pass. Keep work synthetic, and treat a record as
 something that will be read by others.
 
 ## If a secret leaks

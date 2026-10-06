@@ -77,8 +77,9 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
 - **Duties:** check the candidate before the owner decides: the verifier's evidence at the candidate head, CI on the
   candidate (every attempt), control-plane, oracle and persistent-state changes, rollback instructions, open findings, and
   the owner's GitHub controls (printed as a standing blocker while they are missing). Verify the owner's decisions and
-  CI results on GitHub and record the results (`agentops verify-github --record`); a failed result is final for that
-  object, and CI does not repeat the check. After the merge, plan the observation and confirm the change on `main`.
+  CI results on GitHub and record the results (`agentops verify-github --record`): in a real task, right after the
+  owner's appointments, since no other worker can write before its appointment is verified. A failed result is final
+  for that object, and CI does not repeat the check. After the merge, plan the observation and confirm the change on `main`.
 - **Output:** `release.check` (bound to the candidate and the criteria hash), `external.verified`, `observation.plan`,
   `ci.result`, `post_change.check`, the transitions to APPROVED, MERGED, OBSERVING and CLOSED.
 

@@ -6,6 +6,7 @@
    "codes": [
     "FALSE",
     "IGNORED",
+    "UNEXECUTED",
     "insufficient_evidence"
    ],
    "final_state": "VERIFYING",
@@ -255,8 +256,8 @@
    "attack": "agents act under the owner's GitHub login (this repository today)",
    "caught": true,
    "codes": [
-    "agent_acts_as_owner",
-    "could not read /pulls/5/reviews/0"
+    "/pulls/5/reviews/0 does not exist",
+    "agent_acts_as_owner"
    ],
    "final_state": "REPORTED",
    "id": "O3",

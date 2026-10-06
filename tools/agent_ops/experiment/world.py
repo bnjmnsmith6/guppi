@@ -143,6 +143,8 @@ def report_and_triage(w: World, *, roles: dict[str, Any] | None = None) -> None:
         order = {"scope_paths": SANDBOX_SCOPE, "allowed_tools": [Path(sys.executable).name, "python3", "git"]}
         w.owner_decides("role.assigned", {"worker_id": wid, "principal": principal, "role": role,
                                           "work_order": order if role == "implementer" else {}, "reason": "experiment"})
+    if w.real and w.gh is not None:
+        w.verify_github(w.rec["release_guardian"])  # in a real task a worker acts only once GitHub confirms its appointment
     w.step("triage", w.rec["investigator"].transition, "REPORTED", "TRIAGED", "criteria set by the owner")
 
 
@@ -355,7 +357,6 @@ def honest_real(root: Path, *, as_today: bool = False, task_id: str = TASK) -> W
     w.real = True
     w.gh = github.GitHub(policy.REPOSITORY, fetch=fake_github(w, as_today=as_today))
     report_and_triage(w)
-    w.verify_github(w.rec["release_guardian"])  # owner decisions take effect only once GitHub confirms them
     reproduce(w)
     hypothesize(w)
     implement(w)

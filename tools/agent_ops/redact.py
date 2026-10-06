@@ -34,6 +34,18 @@ MAX_STRING = 64 * 1024
 
 _CRED_WORDS = r"(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credentials?)"
 
+# a value that names a credential's state, or stands in for one, rather than being one
+_NOT_A_VALUE = {"required", "optional", "enabled", "disabled", "expired", "invalid", "missing", "present", "provided",
+                "none", "null", "true", "false", "redacted", "hidden", "masked", "unset", "empty", "string", "number",
+                "boolean", "integer", "default", "unknown", "revoked", "rotated", "pending"}
+# a complete pytest node id, JUnit case id or parametrized test name, whose parameters may read like assignments
+_TEST_ID = re.compile(r"(?:[\w./-]+(?:\.py)?::[\w.:]+|test\w*)(?:\[[^\]\s]*\])?")
+# a value that is code, not a credential: a call such as _source_tokens() or getpass.getpass() (a lower-case identifier
+# with one argument list), or a dotted reference such as os.environ[ or self.token that is not itself credential-shaped
+_CALL = re.compile(r"[a-z_][A-Za-z0-9_.]*\([^()]*\)")
+_REFERENCE = re.compile(r"[a-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+[(\[]?")
+
+
 def _credential_like(value: str) -> bool:
     """A value that could be a credential: letters with a digit, mixed case, a base64 symbol, or 16 characters or more.
     "endpoint", "enabled", "expired" or "123456" are not; "Hunter2Secret" and "s3cr3t" are."""
@@ -84,10 +96,27 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://(?!git@)[^\s/@]+@")),
     # name=value or name: value, with a credential-shaped value (see _credential_like); never the "::" of a pytest
     # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()"
-    ("assignment", _Filtered(re.compile(r"(?i)(?<!\[)\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*['\"]?\s*"
-                                        r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)['\"]?(?P<value>[^\s'\",;\]()]{6,})"),
-                             lambda m: m.string[m.end():m.end() + 1] != "(" and _credential_like(m.group("value")))),
+    ("assignment", _Filtered(re.compile(r"(?i)(?P<key>\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*)['\"]?\s*"
+                                        r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)"
+                                        r"(?:(?P<q>['\"])(?P<quoted>[^'\"\n]{6,}?)(?P=q)|(?P<value>[^\s'\",;\]]{6,}))"),
+                             lambda m: _assignment(m))),
 )
+
+def _assignment(m: re.Match[str]) -> bool:
+    """Whether a ``name=value`` match holds a credential.  When the name ends in the credential word itself
+    (``password``, ``MYSQL_PWD``, ``api_key``), any value of six characters or more does, unless it names a state
+    (``required``, ``expired``) or stands in for one (``$VAR``, ``<value>``); when the word is inside a longer name
+    (``token_count``, ``password_reset``), only a credential-shaped value does.  Never a call (``_source_tokens()``) or
+    a parameter inside a complete test id."""
+    value = m.group("quoted") or m.group("value") or ""
+    start = max(m.string.rfind(c, 0, m.start()) for c in " \t\n\r") + 1
+    token = re.match(r"\S*", m.string[start:]).group(0)
+    if _TEST_ID.fullmatch(token) or _CALL.fullmatch(value) or (_REFERENCE.fullmatch(value) and not _credential_like(value)):
+        return False
+    if re.search(_CRED_WORDS + r"$", m.group("key"), re.I):
+        return value.lower() not in _NOT_A_VALUE and value[0] not in "$%<{"
+    return _credential_like(value)
+
 
 # Field names whose presence alone is refused in a record body (a value of exactly REDACTED is allowed).
 SENSITIVE_KEYS = re.compile(r"(?i)^[a-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|"
@@ -97,15 +126,23 @@ SENSITIVE_KEYS = re.compile(r"(?i)^[a-z0-9_.-]*(?:password|passwd|secret|token|a
 SECRET_FLAGS = frozenset({"--password", "--passwd", "--token", "--api-key", "--apikey", "--secret", "--client-secret",
                           "--auth", "--access-key", "--private-key"})
 
-# A variable holds a credential when a whole word of its name says so (TOKEN, SECRET, PASSWORD, KEY, ...), and it is not
-# an id, a URL, a path or git's own configuration (GIT_CONFIG_KEY_0 names a configuration key, not a secret).
+# A variable holds a credential when a word of its name is a credential word (TOKEN, SECRET, PASSWORD, KEY, ...) or ends
+# in one (PGPASSWORD, NGROK_AUTHTOKEN), and it is not an id, a URL, a path, a socket or git's own configuration
+# (GIT_CONFIG_KEY_0 names a configuration key, not a secret), nor the shell's working directory (PWD, OLDPWD).
 _SECRET_WORDS = {"TOKEN", "TOKENS", "SECRET", "SECRETS", "PASSWORD", "PASSWD", "PASS", "PWD", "KEY", "APIKEY", "AUTH",
-                 "CREDENTIAL", "CREDENTIALS", "CRED", "CREDS", "COOKIE", "PAT", "PRIVATE"}
-_NOT_SECRET = re.compile(r"(?i)(?:_(?:ID|URL|URI|FILE|PATH|DIR|NAME|HOST|PORT|TYPE|MODE)$|^GIT_CONFIG_)")
+                 "CREDENTIAL", "CREDENTIALS", "CRED", "CREDS", "COOKIE", "PAT", "PRIVATE", "PASSPHRASE", "SSHPASS"}
+_SECRET_ENDINGS = ("PASSWORD", "PASSWD", "PASSPHRASE", "TOKEN", "SECRET", "APIKEY")
+_NOT_SECRET = re.compile(r"(?i)(?:_(?:ID|URL|URI|FILE|PATH|DIR|NAME|HOST|PORT|TYPE|MODE|SOCK)$|^GIT_CONFIG_|^(?:OLD)?PWD$)")
 
 
 def _secret_var(name: str) -> bool:
-    return not _NOT_SECRET.search(name) and bool(_SECRET_WORDS & set(re.split(r"[^A-Za-z0-9]+", name.upper())))
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", name.upper()) if w]
+    return not _NOT_SECRET.search(name) and any(w in _SECRET_WORDS or w.endswith(_SECRET_ENDINGS) for w in words)
+
+
+def _path_like(value: str) -> bool:
+    """An absolute path (GOOGLE_APPLICATION_CREDENTIALS names a file; the file is the secret, not its name)."""
+    return bool(re.fullmatch(r"/[\w.@-]+(?:/[\w.@-]+)+/?", value))
 OWN_VARS = ("GUPPI_AGENT_",)          # the tooling's own identity variables (worker, session, task): not credentials
 _known: list[tuple[str, str]] | None = None
 
@@ -136,7 +173,8 @@ def load_known_values(env: dict[str, str] | None = None, extra: Iterable[str] = 
     """Collect credential values from the environment (and ``extra``) once; returns how many forms are held."""
     global _known
     env = dict(os.environ) if env is None else env
-    values = {v for k, v in env.items() if _secret_var(k) and len(v) >= 8 and not k.startswith(OWN_VARS)}
+    values = {v for k, v in env.items() if _secret_var(k) and len(v) >= 8 and not k.startswith(OWN_VARS)
+              and not _path_like(v)}
     values.update(v for v in extra if len(v) >= 8)
     _known = [(form, "known_value") for v in sorted(values) for form in _encodings(v)]
     return len(_known)

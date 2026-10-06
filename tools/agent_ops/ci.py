@@ -34,7 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from . import change, correlation, records
+from . import change, correlation, records, schema
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -49,6 +49,14 @@ def ci_safe(text: Any, limit: int = 300) -> str:
 
 def _git(repo: Path, *args: str) -> str:
     return change._git(repo, *args)
+
+
+def _is_log_path(path: str, tasks_dir: str) -> bool:
+    """Whether ``path`` is where a task log lives: ``<tasks dir>/<task id>.jsonl``."""
+    if not path.startswith(tasks_dir + "/"):
+        return False
+    name = path[len(tasks_dir) + 1:]
+    return "/" not in name and name.endswith(".jsonl") and correlation.is_task_id(name[:-6])
 
 
 def _exists(repo: Path, rev_path: str) -> bool:
@@ -158,12 +166,19 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
             for status, path in change.changed_files(repo, parent, c):
                 if records_branch and not path.startswith(tasks_dir + "/"):
                     problems.append(f"{path}: a records branch changes only task logs")
-                if path.startswith("dev-records/") and status != "D" and not path.startswith(tasks_dir + "/"):
+                if not path.startswith("dev-records/"):
+                    continue
+                if not _is_log_path(path, tasks_dir):
+                    # any other file, the tasks directory included: scanned at the commit that adds or changes it
+                    # (a secret added and deleted again inside the range is still in its history)
+                    if status == "D":
+                        continue
+                    if path.startswith(tasks_dir + "/"):
+                        problems.append(f"{path}: the tasks directory holds only <task id>.jsonl files (at {c[:12]})")
                     found = _scan_file(path, _blob(repo, c, path) or b"")
-                    if found:            # a secret added and deleted again inside the range is still in its history
+                    if found:
                         problems.append(f"{path}: sensitive content at {c[:12]} "
                                         f"({', '.join(sorted({d for _, d in found}))})")
-                if not (path.startswith(tasks_dir + "/") and path.endswith(".jsonl")):
                     continue
                 if introduces_tooling and not _exists(repo, f"{merge_base}:{path}"):
                     continue
@@ -173,13 +188,20 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                 old, new = _blob(repo, parent, path) or b"", _blob(repo, c, path) or b""
                 if not records.append_only_with_expunges(old, new, _approved_expunges(new, Path(path).stem)):
                     problems.append(f"{path}: rewritten, not extended, at {c[:12]}")
-                elif new.startswith(old):          # the events this commit adds, scanned where they were added
+                    continue
+                # the lines this commit appends, scanned where they were added (whether or not it also expunged an
+                # earlier line); each commit's own lines only, so the cost stays linear in the log
+                try:
+                    added = records.split_lines(new, path)[len(records.split_lines(old, path)):]
+                except records.LogError:
+                    continue                                     # judged at the head (the log must validate there)
+                for line in added:
                     try:
-                        for e in records.validate(records.split_lines(new, Path(path).stem), Path(path).stem):
-                            if records.scan(e):
-                                problems.append(f"{path} seq {e['seq']}: sensitive content at {c[:12]}")
-                    except records.LogError:
-                        pass
+                        e = schema.parse_line(line)
+                    except schema.SchemaError:
+                        continue                                 # judged at the head
+                    if records.scan(e):
+                        problems.append(f"{path} seq {e.get('seq')}: sensitive content at {c[:12]}")
     for path in _log_paths(repo, merge_base, tasks_dir):
         old, new = _blob(repo, merge_base, path) or b"", _blob(repo, head, path)
         if new is None:
@@ -209,14 +231,18 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                 problems.append(f"{path} seq {e['seq']}: sensitive content ({', '.join(sorted({d for _, d in found}))})")
         rep = events[0]["body"] if events else {}
         root = rep.get("repository_root")
-        if task.synthetic and (root in guppi_root or (task.base_commit and _exists(repo, task.base_commit))):
+        if task.synthetic and (root in guppi_root or (task.base_commit and _exists(repo, task.base_commit)
+                                                       and _is_ancestor(repo, task.base_commit, head))):
             problems.append(f"{path}: a synthetic task cites this repository's own history")
         if not task.synthetic and root and root not in guppi_root:
             problems.append(f"{path}: a real task from another repository")
         if not task.synthetic and path in changed and replay:
             rederived.append(tid)
-            found = verify.recompute_candidate(repo, task) + verify.recompute_merges(repo, task)
-            found += verify.replay_every_acceptance(repo, events, tid)
+            try:
+                found = verify.recompute_candidate(repo, task) + verify.recompute_merges(repo, task)
+                found += verify.replay_every_acceptance(repo, events, tid)
+            except (records.LogError, records.Refused) as exc:
+                found = [f"could not be re-derived: {exc}"]
             problems += [f"{path}: {p}" for p in found]
 
     # 4. classification

@@ -345,8 +345,10 @@ def _same_attempt(prior: dict[str, Any], kind: str, actor: dict[str, Any], body:
     re-executed command never produces the same output twice)."""
     if prior["kind"] != kind or prior["actor"].get("worker_id") != actor.get("worker_id"):
         return False
-    if kind == "run":
-        return all(prior["body"].get(k) == body.get(k) for k in ("argv", "intent"))
+    if kind == "run":                                  # the same command, intent and subject (commit, tree, oracle)
+        subject = lambda b: {k: (b.get("subject") or {}).get(k) for k in ("kind", "commit", "code_tree", "oracle_ref")}  # noqa: E731
+        return all(prior["body"].get(k) == body.get(k) for k in ("argv", "intent")) \
+            and subject(prior["body"]) == subject(body)
     return prior["body_sha256"] == schema.body_sha256(body)
 
 

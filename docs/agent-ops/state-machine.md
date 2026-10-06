@@ -80,13 +80,18 @@ failure blocks its own transition), and, in a real task, while any owner decisio
   the merge, writes the gap or history report, moves the task to APPROVED, MERGED, OBSERVING or CLOSED, supports or
   refutes a cause, or disposes of a finding; neither does a worker holding the implementer role.
 - GitHub verifications are recorded by a release guardian; in a real task, only by the verifier principal named in
-  `policy.py` (an owner-reviewed file), so no decision in the log can grant the authority to verify. A failed check of a
-  GitHub object is final, and the decision has no effect: a role it assigned is not held, a disposal it made does not
-  count, and it no longer blocks the gates (criteria whose check failed keep blocking until the owner sets criteria
-  again). A result that only reports a transport error is inconclusive. Main's controls, which change over time, are
-  judged on their latest conclusive check.
-- A finding stops blocking only while a valid disposal names it: by a non-author that does not hold the implementer
-  role, or the owner's verified `dispose`, recorded after every event the finding cites. Findings of the kinds ORACLE,
+  `policy.py` (an owner-reviewed file), under the worker id of its first appointment, so a later decision cannot hand
+  the authority to verify to another worker.
+- In a real task an owner decision has effect only once verified on GitHub. A worker writes only once its appointment
+  is verified (`appointment_unverified`; the verifier itself may record checks before its own appointment is), and a
+  close, reopen, rollback, unblock, decline, disposal, oracle approval or work order counts only once verified. A
+  failed check of a GitHub object is final and the decision never has effect; it no longer blocks the gates (criteria
+  whose check failed keep blocking until the owner sets criteria again). An appointment not yet checked, or whose check
+  failed, still counts for the independence and author exclusions. A check that only reports a transport error is
+  inconclusive; a cited object that does not exist fails it. Main's controls, which change over time, are judged on
+  their latest conclusive check.
+- A finding stops blocking only while a valid disposal names it: by a non-author that still holds a role and does not
+  hold the implementer role, or the owner's verified `dispose`, recorded after every event the finding cites. Findings of the kinds ORACLE,
   CONTROL, DISAGREE, CAUSE, SESSION and REVIEW are disposed of by the owner only. A blocking review also stops blocking
   when its own author records a later review that names it in `resolves`.
 
@@ -96,6 +101,7 @@ Every refusal is recorded with one of these codes.
 
 ```codes
 actor_incomplete: the actor lacks a worker id, a principal or a session id
+appointment_unverified: in a real task, the worker's appointment is not verified on GitHub (one whose check failed never is); a worker writes only once it is
 already_blocked: the task is already blocked
 already_reported: task.reported is only the first event
 approval_unverified: a real task's owner approval is not verified on GitHub

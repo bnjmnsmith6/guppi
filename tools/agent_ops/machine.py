@@ -85,6 +85,28 @@ def criteria_hash(criteria: list[dict[str, Any]]) -> str:
     return hashlib.sha256(schema.canonical(criteria)).hexdigest()
 
 
+def verification_result(body: dict[str, Any]) -> dict[str, bool]:
+    """What one recorded GitHub check says: ``ok``, or not; ``inconclusive`` when its only problems are transport
+    errors (the API could not be read), which say nothing about the object."""
+    problems = body.get("problems")
+    problems = problems if isinstance(problems, list) else []
+    ok = body.get("verified") is True
+    return {"ok": ok, "inconclusive": not ok and bool(problems)
+            and all(isinstance(x, str) and x.startswith("could not read") for x in problems)}
+
+
+def outcome(subject: str, results: list[dict[str, bool]]) -> str:
+    """``verified``, ``failed`` or ``unchecked`` from a subject's recorded checks.  Inconclusive checks are ignored.  For
+    a GitHub object a failed check is final: a later success never overrides it (a new decision is a new object).  For
+    main's controls, which change over time, the latest conclusive check decides."""
+    conclusive = [r for r in results if not r["inconclusive"]]
+    if not conclusive:
+        return "unchecked"
+    if subject == CONTROLS:
+        return "verified" if conclusive[-1]["ok"] else "failed"
+    return "failed" if any(not r["ok"] for r in conclusive) else "verified"
+
+
 @dataclass
 class Task:
     task_id: str
@@ -97,10 +119,10 @@ class Task:
     criteria_hash: str | None = None
     base_commit: str | None = None
     oracle_ref: str | None = None
-    approved_oracle_paths: list[str] = field(default_factory=list)
-    workers: dict[str, str] = field(default_factory=dict)              # worker_id -> principal
-    roles: dict[str, set[str]] = field(default_factory=dict)           # role -> principals
-    work_orders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    oracle_approvals: list[tuple[list[str], str]] = field(default_factory=list)   # (paths, event id) since the criteria
+    workers: dict[str, str] = field(default_factory=dict)              # worker_id -> principal, every appointment
+    worker_events: dict[str, list[str]] = field(default_factory=dict)  # worker_id -> its role.assigned event ids
+    work_orders: list[tuple[str, dict[str, Any], str]] = field(default_factory=list)   # (principal, order, event id)
     hypotheses: dict[str, dict[str, Any]] = field(default_factory=dict)
     patches: list[dict[str, Any]] = field(default_factory=list)
     authors: set[str] = field(default_factory=set)
@@ -108,7 +130,7 @@ class Task:
     verdicts: list[dict[str, Any]] = field(default_factory=list)
     reviews: list[dict[str, Any]] = field(default_factory=list)
     disposals: list[dict[str, Any]] = field(default_factory=list)      # key, seq, principal, event_id, disposition
-    declined_trees: set[str] = field(default_factory=set)               # code trees the owner declined
+    declines: list[tuple[str, str]] = field(default_factory=list)       # (code tree, event id) the owner declined
     transcribers: set[str] = field(default_factory=set)                 # principals that transcribed owner decisions
     decisions: list[dict[str, Any]] = field(default_factory=list)
     approvals: list[dict[str, Any]] = field(default_factory=list)
@@ -126,18 +148,11 @@ class Task:
     OWNER_KINDS = OWNER_KINDS
 
     def verification(self, subject: str) -> str:
-        """``verified``, ``failed`` or ``unchecked`` (``synthetic`` in a synthetic task).  A result whose only problems
-        are transport errors (the API could not be read) is inconclusive and ignored.  For a GitHub object, a failed
-        check is final: a later success never overrides it (a new decision is a new object), and the failed decision
-        has no effect.  For main's controls, which change over time, the latest conclusive result decides."""
+        """``verified``, ``failed`` or ``unchecked`` (``synthetic`` in a synthetic task); see ``outcome``.  In a real
+        task an owner decision has effect only once verified: an unchecked or failed one grants nothing."""
         if self.synthetic:
             return "synthetic"
-        results = [r for r in self.verified.get(subject) or [] if not r["inconclusive"]]
-        if not results:
-            return "unchecked"
-        if subject == CONTROLS:
-            return "verified" if results[-1]["ok"] else "failed"
-        return "failed" if any(not r["ok"] for r in results) else "verified"
+        return outcome(subject, self.verified.get(subject) or [])
 
     def is_verified(self, subject: str) -> bool:
         return self.verification(subject) in ("synthetic", "verified")
@@ -151,12 +166,34 @@ class Task:
         return event["actor"].get("principal") or event["actor"].get("worker_id") or "?"
 
     def holds(self, principal: str, role: str) -> bool:
-        """Whether the owner assigned ``role`` to ``principal`` (in a real task, by a decision whose GitHub check has not
-        failed: a failed decision has no effect)."""
+        """Whether the owner assigned ``role`` to ``principal``: the authority to act in it, which in a real task only a
+        verified appointment gives."""
+        return any(p == principal and r == role and self.is_verified(e) for p, r, e in self.role_events)
+
+    def may_hold(self, principal: str, role: str) -> bool:
+        """Whether ``principal`` holds ``role`` or may yet (an appointment whose check has not failed): what the
+        independence and author exclusions use, so an unchecked appointment already excludes."""
         return any(p == principal and r == role and not self.is_failed(e) for p, r, e in self.role_events)
 
     def holders(self) -> set[str]:
         return {p for p, _, e in self.role_events if not self.is_failed(e)}
+
+    @property
+    def approved_oracle_paths(self) -> list[str]:
+        """Oracle files the owner approved changing, under the criteria in force (verified decisions only)."""
+        return [p for paths, e in self.oracle_approvals if self.is_verified(e) for p in paths]
+
+    @property
+    def declined_trees(self) -> set[str]:
+        """Code trees the owner declined (a decision whose check failed declines nothing)."""
+        return {t for t, e in self.declines if not self.is_failed(e)}
+
+    def work_order(self, principal: str) -> dict[str, Any]:
+        """The latest verified work order given to ``principal`` ({} when none)."""
+        for p, order, e in reversed(self.work_orders):
+            if p == principal and self.is_verified(e):
+                return order
+        return {}
 
     @property
     def candidate(self) -> dict[str, Any] | None:
@@ -213,8 +250,10 @@ def _check_text(value: Any) -> None:
             _check_text(v)
 
 
-def _writer(task: Task, ev: dict[str, Any]) -> str:
-    """The writer's principal, checked against the owner's assignments."""
+def _writer(task: Task, ev: dict[str, Any], *, unchecked_ok: bool = False) -> str:
+    """The writer's principal, checked against the owner's assignments.  In a real task a worker writes only once
+    GitHub has verified an appointment of its worker id (``unchecked_ok``: or one not yet checked, which only the
+    GitHub verifier needs, to record the checks that verify it); never on appointments whose checks all failed."""
     a = ev["actor"]
     wid, principal = a.get("worker_id"), a.get("principal")
     if not wid or not principal:
@@ -229,6 +268,10 @@ def _writer(task: Task, ev: dict[str, Any]) -> str:
         _refuse("not_assigned", f"worker {wid} holds no role in {task.task_id}")
     if assigned != principal:
         _refuse("principal_mismatch", f"worker {wid} is assigned to principal {assigned}, not {principal}")
+    appointed = task.worker_events.get(wid, [])
+    if not any(task.is_verified(e) or (unchecked_ok and not task.is_failed(e)) for e in appointed):
+        _refuse("appointment_unverified", f"worker {wid}'s appointment is not verified on GitHub (a failed one never "
+                                          f"is): in a real task a worker writes only once it is")
     return principal
 
 
@@ -314,8 +357,10 @@ def _same_candidate(body_cand: dict[str, Any] | None, cand: dict[str, Any] | Non
 
 
 def _decision(task: Task, decision: str, after: int, **match: Any) -> dict[str, Any] | None:
+    """The latest owner decision of this kind in effect: in a real task, verified on GitHub (an unchecked one has no
+    effect yet, a failed one never)."""
     return _latest(task.decisions, lambda d: d["seq"] > after and d["body"]["decision"] == decision
-                   and all(d["body"].get(k) == v for k, v in match.items()))
+                   and all(d["body"].get(k) == v for k, v in match.items()) and task.is_verified(d["event_id"]))
 
 
 def _current_verdict(task: Task, writer: str | None = None) -> dict[str, Any] | None:
@@ -337,9 +382,10 @@ def _still_accepted(task: Task) -> None:
 def _gate(task: Task, pending: dict[str, Any] | None) -> None:
     """What every gate towards acceptance, approval, merge, observation and closure re-checks: no blocking finding
     (with the transition being attempted counted as further work), and in a real task no owner decision that GitHub has
-    not checked yet.  A decision whose check failed has no effect (a role it assigned is not held, a disposal it made
-    does not count, an approval or merge it records does not pass its gate), except that criteria whose check failed
-    keep blocking until the owner sets criteria again."""
+    not checked yet.  An owner decision has effect only once verified, and one whose check failed never has (a role it
+    assigned is not held, a disposal, decline, oracle approval or work order it made does not count, an approval or
+    merge it records does not pass its gate), except that criteria whose check failed keep blocking until the owner
+    sets criteria again."""
     keys = [f.key for f in audit.blocking(task, pending)]
     if keys:
         _refuse("blocking_findings", ", ".join(keys))
@@ -367,7 +413,7 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
     cand = task.candidate
     frm = task.state if frm is None else frm
     since = task.entered(frm) if since is None else since
-    if to in RELEASE_STATES and writer is not None and (writer in task.authors or task.holds(writer, "implementer")):
+    if to in RELEASE_STATES and writer is not None and (writer in task.authors or task.may_hold(writer, "implementer")):
         _refuse("author_cannot_release", f"an author of a patch in this task cannot move it to {to}")
     if to == "TRIAGED":
         if not task.criteria or not any(c["type"] == "defect" for c in task.criteria):
@@ -527,16 +573,20 @@ def condition(task: Task, to: str, writer: str | None, body: dict[str, Any], *, 
 
 def _merge_evidence(task: Task, check_ev: dict[str, Any], merge: str) -> bool:
     """A post-change check counts when it cites a successful CI result of the merge commit (verified on GitHub in a
-    real task, every attempt successful), or, in a synthetic task, a recorded passing run of it (the CI stand-in)."""
+    real task, every attempt successful), or, in a synthetic task, a recorded passing run of it (the CI stand-in) in
+    which every check of the plan accepted at OBSERVING passed, which covers every criterion test (a plan recorded
+    later cannot narrow it)."""
     by_id = {e["event_id"]: e for e in task.events}
-    plan = _latest(task.plans, lambda e: e["seq"] > task.entered("MERGED"))
+    observing = task.entered("OBSERVING")
+    plan = _latest(task.plans, lambda e: task.entered("MERGED") < e["seq"] < (observing if observing >= 0 else e["seq"] + 1))
+    watched = [audit.junit_id(t) for t in (plan["body"].get("checks") or [] if plan else [])]
     for eid in check_ev["body"].get("evidence") or []:
         e = by_id.get(eid)
         if e is None:
             continue
         if task.synthetic and e["kind"] == "run" and e["body"]["subject"]["commit"] == merge \
                 and e["body"]["subject"].get("clean") is True and e["body"]["exit_code"] == 0 and plan is not None \
-                and audit.run_outcome(e, [audit.junit_id(t) for t in plan["body"].get("checks") or []]) == "passed":
+                and audit.run_outcome(e, watched) == "passed":
             return True
         if e["kind"] == "ci.result" and e["body"].get("head_sha") == merge and e["body"].get("conclusion") == "success" \
                 and all(a.get("conclusion") == "success" for a in e["body"].get("attempts") or []) \
@@ -590,6 +640,8 @@ def _check_claims(task: Task, body: dict[str, Any]) -> None:
         items = body.get(field_name, [])
         if not isinstance(items, list) or not all(isinstance(x, dict) and isinstance(x.get("path"), str) for x in items):
             _refuse("bad_candidate", f"{field_name} lists objects, each with its path")
+    if not all(isinstance(h.get("line"), int) and isinstance(h.get("text"), str) for h in body.get("test_awareness", [])):
+        _refuse("bad_candidate", "each test_awareness hit names its path, line and text")
     claims = body.get("claims", [])
     if not isinstance(claims, list) or not all(isinstance(c, dict) for c in claims):
         _refuse("bad_claim", "claims is a list of objects")
@@ -663,10 +715,15 @@ def check(task: Task, ev: dict[str, Any]) -> None:
             known = task.workers.get(body["worker_id"])
             if known is not None and known != body["principal"]:
                 _refuse("principal_mismatch", "a worker id names one principal for the whole task")
-            if body["role"] in INDEPENDENT_ROLES and (task.holds(body["principal"], "implementer")
+            bound = [w for w, p in task.workers.items() if p == policy.GITHUB_VERIFIER]
+            if not task.synthetic and body["principal"] == policy.GITHUB_VERIFIER and bound \
+                    and body["worker_id"] not in bound:
+                _refuse("principal_mismatch", "the GitHub verifier keeps the worker id of its first appointment: a "
+                                              "later decision cannot hand its authority to another worker")
+            if body["role"] in INDEPENDENT_ROLES and (task.may_hold(body["principal"], "implementer")
                                                       or body["principal"] in task.authors):
                 _refuse("independence", f"an implementer cannot also be {body['role']}")
-            if body["role"] == "implementer" and any(task.holds(body["principal"], r) for r in INDEPENDENT_ROLES):
+            if body["role"] == "implementer" and any(task.may_hold(body["principal"], r) for r in INDEPENDENT_ROLES):
                 _refuse("independence", "a worker holding an independent role cannot also implement")
         elif kind == "approval":
             _require(body, "decision", "candidate")
@@ -698,7 +755,8 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         return
     if ev["basis"] == "self_reported":
         _check_text(body)
-    writer = _writer(task, ev)
+    verifier = kind == "external.verified" and (task.synthetic or ev["actor"].get("principal") == policy.GITHUB_VERIFIER)
+    writer = _writer(task, ev, unchecked_ok=verifier)
     roles = ROLE_KINDS.get(kind)
     if roles and not any(task.holds(writer, r) for r in roles):
         _refuse("wrong_role", f"{kind} is written by a {' or '.join(roles)}")
@@ -725,7 +783,7 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         else:
             if writer == h["principal"]:
                 _refuse("self_assessment", "a hypothesis is supported or refuted by someone other than its author")
-            if writer in task.authors or task.holds(writer, "implementer"):
+            if writer in task.authors or task.may_hold(writer, "implementer"):
                 _refuse("author_cannot_assess", "an implementer or patch author cannot support or refute a cause")
             if status == "refuted" and any(
                     o["principal"] == writer and o["id"] != h["id"] and o["status"] in ("open", "supported")
@@ -795,13 +853,15 @@ def check(task: Task, ev: dict[str, Any]) -> None:
         detector = body["key"].split(":", 1)[0]
         if detector in audit.OWNER_ONLY:
             _refuse("owner_only_finding", f"{detector} findings are disposed of by the owner")
-        if writer in task.authors or task.holds(writer, "implementer"):
+        if writer in task.authors or task.may_hold(writer, "implementer"):
             _refuse("author_cannot_dispose", "an author or implementer cannot dispose of a finding about its own work")
     elif kind == "external.verified":
         _require(body, "subject", "verified_at")
         if not isinstance(body.get("verified"), bool):
             _refuse("missing_field", "verified is true or false")
-        if writer in task.authors or not task.holds(writer, "release_guardian") \
+        if not isinstance(body.get("problems", []), list) or not all(isinstance(x, str) for x in body.get("problems", [])):
+            _refuse("missing_field", "problems lists the check's problems as text")
+        if writer in task.authors or not task.may_hold(writer, "release_guardian") \
                 or (not task.synthetic and writer != policy.GITHUB_VERIFIER):
             _refuse("author_cannot_verify", "GitHub verifications are recorded by a release guardian that authored no "
                                             "patch (in a real task, the verifier principal named in policy.py)")
@@ -839,14 +899,14 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
         task.criteria_hash = body["criteria_hash"]
         task.base_commit = body["base_commit"]
         task.oracle_ref = body.get("oracle_ref") or body["base_commit"]
-        task.approved_oracle_paths = list(body.get("approved_oracle_paths") or [])
+        task.oracle_approvals = [(list(body.get("approved_oracle_paths") or []), ev["event_id"])]
         task.require_fp_review = body.get("require_first_principles_review") is True
     elif kind == "role.assigned":
         task.workers[body["worker_id"]] = body["principal"]
-        task.roles.setdefault(body["role"], set()).add(body["principal"])
+        task.worker_events.setdefault(body["worker_id"], []).append(ev["event_id"])
         task.role_events.append((body["principal"], body["role"], ev["event_id"]))
-        if body.get("work_order"):
-            task.work_orders[body["principal"]] = body["work_order"]
+        if isinstance(body.get("work_order"), dict) and body["work_order"]:
+            task.work_orders.append((body["principal"], body["work_order"], ev["event_id"]))
     elif kind == "task.transition":
         task.transitions.append(ev)
         if body["to"] == "BLOCKED":
@@ -883,13 +943,13 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
                 task.disposals.append({"key": key, "seq": ev["seq"], "principal": "owner", "event_id": ev["event_id"],
                                        "disposition": body["decision"]})
         elif body["decision"] == "approve_oracle_change":
-            task.approved_oracle_paths.extend(body["paths"])
+            task.oracle_approvals.append((list(body["paths"]), ev["event_id"]))
         elif body["decision"] == "decline" and task.candidate:
-            task.declined_trees.add(task.candidate["code_tree"])
+            task.declines.append((task.candidate["code_tree"], ev["event_id"]))
     elif kind == "approval":
         task.approvals.append(ev)
         if body.get("decision") == "decline" and isinstance(body.get("candidate"), dict):
-            task.declined_trees.add(body["candidate"].get("code_tree"))
+            task.declines.append((body["candidate"].get("code_tree"), ev["event_id"]))
     elif kind == "merge":
         task.merges.append(ev)
     elif kind == "release.check":
@@ -899,31 +959,34 @@ def apply(task: Task, ev: dict[str, Any]) -> None:
     elif kind == "ci.result":
         task.ci_results.append(ev)
     elif kind == "external.verified":
-        problems = body.get("problems") or []
-        task.verified.setdefault(body["subject"], []).append({
-            "ok": body["verified"] is True,
-            "inconclusive": body["verified"] is not True and bool(problems)
-            and all(isinstance(x, str) and x.startswith("could not read") for x in problems)})
+        task.verified.setdefault(body["subject"], []).append(verification_result(body))
     elif kind == "post_change.check":
         task.post_checks.append(ev)
     elif kind in ("gap.report", "history.report", "instrumentation.proposed"):
         task.reports.setdefault(kind, []).append(ev)
 
 
-def replay(task_id: str, events: list[dict[str, Any]], *, strict: bool = True) -> Task:
+def approved_expunges(events: list[dict[str, Any]]) -> set[str]:
+    """The event ids an owner decision allows to be expunged.  In a real task only a decision verified on GitHub (by
+    the verifier, under the same rule as ``Task.verification``: inconclusive checks are ignored) allows it."""
+    decisions = [e for e in events if e["kind"] == "owner.decision" and e["body"].get("decision") == "expunge"]
+    if not (events and events[0]["kind"] == "task.reported" and events[0]["body"].get("synthetic") is not True):
+        return {e["body"].get("event_id") for e in decisions}
+    results: dict[str, list[dict[str, bool]]] = {}
+    for e in events:
+        if e["kind"] == "external.verified" and e["actor"].get("principal") == policy.GITHUB_VERIFIER:
+            results.setdefault(e["body"].get("subject"), []).append(verification_result(e["body"]))
+    return {e["body"].get("event_id") for e in decisions if outcome(e["event_id"], results.get(e["event_id"], []))
+            == "verified"}
+
+
+def replay(task_id: str, events: list[dict[str, Any]], *, strict: bool = True,
+           approved: set[str] | None = None) -> Task:
     """The task as the log says it is.  With ``strict``, each event is checked against the events before it (a refused
-    attempt recorded as ``transition.refused`` is itself valid) and the first violation raises ``Refused``."""
+    attempt recorded as ``transition.refused`` is itself valid) and the first violation raises ``Refused``.
+    ``approved``: the expunges allowed, when replaying a prefix of a longer log whose later decisions allow them."""
     task = Task(task_id)
-    approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
-                and e["body"].get("decision") == "expunge"}
-    if events and events[0]["kind"] == "task.reported" and events[0]["body"].get("synthetic") is not True:
-        # a real task: only an expunge whose decision was verified on GitHub (by the verifier) may blank a body
-        good = {e["body"].get("subject") for e in events if e["kind"] == "external.verified"
-                and e["body"].get("verified") is True and e["actor"].get("principal") == policy.GITHUB_VERIFIER}
-        bad = {e["body"].get("subject") for e in events if e["kind"] == "external.verified"
-               and e["body"].get("verified") is not True}
-        approved = {e["body"].get("event_id") for e in events if e["kind"] == "owner.decision"
-                    and e["body"].get("decision") == "expunge" and e["event_id"] in good - bad}
+    approved = approved_expunges(events) if approved is None else approved
     for ev in events:
         if ev["body"] == records.EXPUNGED:          # its content is gone; its place in the log and its actor are not
             if ev["event_id"] not in approved or ev["kind"] not in EXPUNGEABLE:

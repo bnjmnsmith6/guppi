@@ -127,18 +127,25 @@ def _git(args: list[str], cwd: Path, strip: bool = True) -> str | None:
     return r.stdout.strip() if strip else r.stdout
 
 
-_CACHE_PARTS = ("__pycache__/", ".pytest_cache", ".pyc")
+_CACHE_PARTS = ("__pycache__/", ".pytest_cache/")   # inert: runs read byte code only from their own prefix (run)
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 MAX_LISTED = 100                     # paths listed per kind; an ignored directory is one entry, never its contents
 
 
+def _virtualenv(path: Path) -> bool:
+    """A virtualenv (``pyvenv.cfg`` at its root): the environment a run may use, recorded with the run's environment,
+    not content of the checkout."""
+    return (path / "pyvenv.cfg").is_file()
+
+
 def git_state(cwd: Path) -> dict[str, Any]:
     """The checkout a command ran against: head commit, branch, tracked changes, untracked files (``stray``) and
-    ignored entries (``ignored``; a virtualenv is one entry).  Byte-code caches are left out.  An ignored file that
-    could change a test run (a conftest, pytest configuration, a ``.py`` or ``.pth`` file) counts as stray; other ignored
-    entries do not make a checkout unclean.  At most ``MAX_LISTED`` paths are listed per kind, with the totals.
-    ``error`` is set when git could not answer, so a missing value is never ambiguous."""
-    from . import policy
+    ignored virtualenvs (``ignored``, one entry each).  ``__pycache__`` and ``.pytest_cache`` are left out: a recorded
+    run reads byte code only from its own empty prefix.  Every other ignored file counts as stray, since any file on
+    the import path can change a test run (a package, a ``.pth``, an extension module, a sourceless ``.pyc``, package
+    metadata naming a pytest plugin); files inside an ignored directory are judged one by one.  At most
+    ``MAX_LISTED`` paths are listed per kind, with the totals.  ``error`` is set when git could not answer, so a
+    missing value is never ambiguous."""
     head = _git(["rev-parse", "HEAD"], cwd)
     if head is None:
         return {"head_commit": None, "branch": None, "modified": [], "stray": [], "stray_count": 0, "ignored": [],
@@ -157,8 +164,13 @@ def git_state(cwd: Path) -> dict[str, Any]:
         if code == "??":
             stray.append(path)
         elif code == "!!":
-            harness = not path.endswith("/") and (policy.is_oracle(path) or path.endswith((".py", ".pth")))
-            (stray if harness else ignored).append(path)
+            if not path.endswith("/"):
+                stray.append(path)
+            elif _virtualenv(cwd / path):
+                ignored.append(path)
+            else:
+                inside = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "--", path], cwd, strip=False)
+                stray.extend(p for p in (inside or path).splitlines() if not any(c in p for c in _CACHE_PARTS))
         else:
             modified.append(path)
     return {"head_commit": head, "branch": branch, "modified": sorted(modified)[:MAX_LISTED],
@@ -249,6 +261,7 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
             confinement["net"] = "unavailable"
     env[TASK_ENV] = task_id
     env.update(extra_env or {})
+    env["PYTHONPYCACHEPREFIX"] = str(scratch / "pycache")   # byte code in the checkout is never read
     argv = list(argv)
     junit_path = None
     if junit:

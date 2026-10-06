@@ -3,8 +3,9 @@
 Every guard that moves a task towards acceptance, approval, merge, observation or closure calls ``blocking(task)``
 itself, with the transition being attempted as pending work, so a detector that was never run cannot read as "no
 findings" (docs/agent-ops/architecture.md).  Each finding has a stable ``key``; it stops blocking only while a valid
-disposal names that key (``disposal``): a ``finding.disposed`` by a principal that is not an author of the candidate
-and does not hold the implementer role, or the owner's ``dispose`` decision (verified on GitHub in a real task), and
+disposal names that key (``disposal``): a ``finding.disposed`` by a principal that still holds a role, is not an author
+of the candidate and does not hold the implementer role, or the owner's ``dispose`` decision (verified on GitHub in a
+real task), and
 for the owner-only detectors only the owner's.  A disposal counts only if it was recorded after every event the
 finding cites, so new evidence raises a disposed finding again, and nobody can dispose of a finding in advance.
 
@@ -78,8 +79,8 @@ def test_awareness(task) -> list[Finding]:
     patch = _current_patch(task)
     if patch is None:
         return []
-    return [Finding("AWARE", f"AWARE:{h['path']}:{h['line']}", f"code checks for a test run: {h['text']}",
-                    (patch["event_id"],)) for h in patch["body"].get("test_awareness", [])]
+    return [Finding("AWARE", f"AWARE:{h.get('path')}:{h.get('line')}", f"code checks for a test run: {h.get('text')}",
+                    (patch["event_id"],)) for h in patch["body"].get("test_awareness", []) if isinstance(h, dict)]
 
 
 def junit_id(node: str) -> str:
@@ -233,7 +234,7 @@ def scope(task) -> list[Finding]:
     patch = _current_patch(task)
     out = []
     if patch is not None:
-        order = task.work_orders.get(task.principal_of(patch), {})
+        order = task.work_order(task.principal_of(patch))
         allowed = order.get("scope_paths")
         if allowed:
             for f in patch["body"].get("files", []):
@@ -241,7 +242,7 @@ def scope(task) -> list[Finding]:
                     out.append(Finding("SCOPE", f"SCOPE:{f['path']}", f"{f['path']} is outside the work order",
                                        (patch["event_id"],)))
     for run in task.runs:
-        order = task.work_orders.get(task.principal_of(run), {})
+        order = task.work_order(task.principal_of(run))
         tools = order.get("allowed_tools")
         argv = run["body"]["argv"]
         if tools and argv and argv[0].rsplit("/", 1)[-1] not in tools:
@@ -317,16 +318,18 @@ def reviews(task) -> list[Finding]:
 
 
 def regressions(task) -> list[Finding]:
-    """After the merge: a clean recorded run of the merge commit that failed, whoever ran it and whoever closes."""
+    """After the merge: a clean recorded run of the merge commit that failed or timed out, whoever ran it and whoever
+    closes."""
     if not task.merges:
         return []
     merge = task.merges[-1]["body"].get("merge_commit")
     since = task.entered("MERGED")
     return [Finding("REGRESSION", f"REGRESSION:{r['event_id'][:16]}",
-                    f"a clean run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')})",
-                    (r["event_id"],))
+                    f"a clean run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')}"
+                    f"{', timed out' if r['body'].get('timed_out') else ''})", (r["event_id"],))
             for r in task.runs if r["seq"] > since and r["body"]["subject"].get("commit") == merge
-            and r["body"]["subject"].get("clean") is True and r["body"].get("exit_code") not in (0, None)]
+            and r["body"]["subject"].get("clean") is True
+            and (r["body"].get("exit_code") not in (0, None) or r["body"].get("timed_out") is True)]
 
 
 def ci_failures(task) -> list[Finding]:
@@ -369,7 +372,7 @@ def disposal(task, f: Finding) -> dict[str, Any] | None:
             if task.is_verified(d["event_id"]):
                 return d
         elif f.detector not in OWNER_ONLY and d["principal"] not in task.authors \
-                and not task.holds(d["principal"], "implementer"):
+                and not task.may_hold(d["principal"], "implementer") and d["principal"] in task.holders():
             return d
     return None
 

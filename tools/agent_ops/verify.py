@@ -95,9 +95,10 @@ def replay_every_acceptance(repo: Path, events: list[dict[str, Any]], task_id: s
     """``replay_acceptance`` for every candidate the log ever accepted, under the criteria in force when it was
     accepted, whatever the task's state now (a forged acceptance later blocked, rejected or rolled back included)."""
     problems, seen = [], set()
+    approved = machine.approved_expunges(events)      # an expunge decided after an acceptance covers its prefix too
     for i, e in enumerate(events):
         if e["kind"] == "task.transition" and e["body"].get("to") == "ACCEPTED":
-            at = machine.replay(task_id, events[:i + 1], strict=False)
+            at = machine.replay(task_id, events[:i + 1], strict=False, approved=approved)
             key = ((at.candidate or {}).get("code_tree"), at.criteria_hash)
             if at.candidate is None or key in seen:
                 continue
@@ -122,10 +123,15 @@ def recompute_merges(repo: Path, task: machine.Task) -> list[str]:
 
 
 def needs_record(task: machine.Task, subject: str, result: dict[str, Any]) -> bool:
-    """Whether a fresh check of ``subject`` says something the log does not: it was never checked conclusively, or
-    the latest conclusive record disagrees (a forged success contradicted by GitHub; main's controls changed)."""
-    recorded = [r for r in task.verified.get(subject) or [] if not r["inconclusive"]]
-    return not recorded or recorded[-1]["ok"] != (result["verified"] is True)
+    """Whether a fresh check of ``subject`` says something the log does not.  A conclusive check is recorded when no
+    conclusive one is, or when the latest disagrees (a forged success contradicted by GitHub; main's controls
+    changed).  An inconclusive one (GitHub could not be read) is recorded only when nothing is, to show the attempt."""
+    every = task.verified.get(subject) or []
+    fresh = machine.verification_result(result)
+    if fresh["inconclusive"]:
+        return not every
+    recorded = [r for r in every if not r["inconclusive"]]
+    return not recorded or recorded[-1]["ok"] != fresh["ok"]
 
 
 def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:

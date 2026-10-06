@@ -498,6 +498,7 @@ def test_an_ignored_directory_is_one_entry(tmp_path):
     for i in range(50):
         (repo / ".venv" / "lib" / f"m{i}.py").write_text("")
     (repo / ".venv" / ".env").write_text("X=1\n")
+    (repo / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
     g = capture.git_state(repo)
     assert g["ignored"] == [".venv/"] and g["stray"] == [] and g["clean"] is True
     (repo / "patch.local.py").write_text("import freshness\n")

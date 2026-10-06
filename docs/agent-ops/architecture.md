@@ -7,8 +7,9 @@ reconstruction, security, practical integration) and a synthesis ranked their ro
 accepted and rejected change to what was built. The implementation was then reviewed through four lenses (security,
 the state machine as an adversary, record integrity, and whether the documents claim more than the code does), each
 finding reproduced by an independent skeptic: 52 findings (12 blockers, 22 major, 18 minor), all confirmed. Section 14
-maps each to its fix and its test. A re-review of those fixes, through three lenses, confirmed 34 more (15 major, 19
-minor, after the skeptics' regrading); section 15 maps them.
+maps each to its fix and its test. A re-review of those fixes, through three lenses, confirmed 34 more (16 major, 18
+minor, after the skeptics' regrading); section 15 maps them. A check of the re-review's fixes, through the same three
+lenses, confirmed 25 more (1 blocker, 11 major, 13 minor), four of them in the fixes themselves; section 16 maps them.
 
 **What this is.** It is a development-control layer, so that untrusted coding workers can later help maintain GUPPI. It
 lets a worker do six things:
@@ -48,9 +49,12 @@ evidence with a stated basis, never as a fact:
    candidate, a merge by the owner, a comment carrying the exact decision it records, and branch rules on `main` that
    make that review mandatory. This holds only if agents act under a GitHub identity that is not the owner's (below).
    The release guardian runs the check (`agentops verify-github`, read-only) and records each result; in a real task
-   only the verifier principal named in `policy.py` may, so no decision in a log can grant that authority. A failed
-   result is final for that object, and the decision it checked has no effect; main's controls follow their latest
-   check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
+   only the verifier principal named in `policy.py` may, under the worker id of its first appointment, so a later
+   decision cannot hand that authority to another worker (a worker that takes the verifier's own identity is row S7).
+   In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
+   a decision not yet checked, or whose check failed, grants nothing. A failed result is final for that object; a cited
+   object that does not exist fails the check, while a transport error decides nothing; main's controls follow their
+   latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
 2. **Re-derivation by CI.** On every pull request and push, CI replays every committed log through the state machine
    with the validator from main's history, checks that committed logs only grow (commit by commit, merges and a pull
@@ -293,12 +297,17 @@ verify a different decision.
   exists only where `unshare` works. A worker that can write a shared clone's `.git/config` can define a filter driver
   that runs when another worker's run records that checkout's status (a committed `.gitattributes` cannot select one).
 - Secret detection is best effort, and only records are scanned: a candidate's diff, a code commit, a commit message
-  and a prompt are not (GitHub's secret scanning and push protection are the owner's settings). The patterns need a
-  credential-shaped value, so a short lower-case password written in prose is not found unless it is held in a
-  credential variable of the writer's environment. The writer's environment also decides which values are redacted
+  and a prompt are not (GitHub's secret scanning and push protection are the owner's settings). A `name=value` pair
+  whose name ends in a credential word (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is
+  inside a longer name (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete
+  test id never is. A password written in prose with no name before it ("the password is hunter2") is not found unless
+  it is held in a credential variable of the writer's environment. The writer's environment also decides which values are redacted
   from captured output, so a worker can have its own output redacted; a failed test whose id was redacted counts as a
   contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from the
   tree only, and only free-text kinds can be expunged; rotate the credential).
+- A recorded run's checkout is clean only with no tracked change and no untracked or ignored file other than
+  byte-code caches (a run reads byte code only from its own empty prefix) and virtualenvs (`pyvenv.cfg`), which count
+  as the run's environment and are not checked file by file. Keep virtualenvs out of the import path of the checkout.
 - Household data is not detected beyond e-mail addresses, private and link-local addresses and MAC addresses. Names,
   street addresses, phone numbers, network names or public addresses written by a worker are not refused; keeping
   work synthetic (`data_class`) is the writer's responsibility. Placeholders for the host, home directory and checkout
@@ -435,3 +444,39 @@ honest flows the stricter rules broke, and for overclaims. Every finding is fixe
 | F10 a secret added and removed within a change passed | every dev-records file and event is scanned at the commit that adds it |
 | F11 the review's counts were wrong | corrected: 52 findings, 12 blockers, 22 major, 18 minor |
 
+
+## 16. What changed after the check of the re-review's fixes
+
+The re-review's fixes were checked through the same three lenses, each finding demonstrated by a probe and reproduced
+by an independent skeptic: 25 confirmed (1 blocker, 11 major, 13 minor). Most came from the re-review's own fixes:
+making a failed decision stop blocking (RR-SM-06) without voiding all its effects (FC-AUTH-01, FC-AUTH-02), narrowing
+the secret patterns (F7, F8) too far (FC-SEC-1 to FC-SEC-4), exempting ignored entries (F9; FC-INT-2), and the new CI
+fetch and scans (R6, F10; FC-INT-1, FC-INT-3, FC-INT-4, FC-INT-7). Every fix has a test
+(`tests/agent_ops/test_fixcheck.py`), and a mutant where one line carries it (AO63 to AO86).
+
+| Finding | Fix |
+|---|---|
+| FC-AUTH-01 (blocker) a decision GitHub refuted still took effect (a forged `close` closed a real task; a forged oracle approval cleared ORACLE), and no longer blocked | in a real task an owner decision has effect only once verified: `_decision`, oracle approvals, declines and work orders are read through their verification |
+| FC-AUTH-02 a refuted appointment still made its worker an assigned writer, whose disposals cleared findings | a worker writes only on a verified appointment (`appointment_unverified`); a disposal counts only while its writer holds a role; exclusions count unchecked appointments |
+| FC-AUTH-03 a decision citing a GitHub object that does not exist stayed unchecked forever, and each check appended a record | 404 and 410 fail the check; only transport errors are inconclusive, and one is recorded only when nothing is |
+| FC-AUTH-04 one re-check during an outage made a log with a verified expunge unreadable | replay judges expunge decisions under the same rule as `Task.verification` (`approved_expunges`) |
+| FC-AUTH-05 an expunge decided after an acceptance crashed CI's replay of that acceptance | each prefix is replayed with the whole log's expunge decisions; a re-derivation that cannot run is a problem, not a crash |
+| FC-AUTH-06 a forged appointment binding a new worker id to the verifier's principal verified itself | the verifier keeps the worker id of its first appointment |
+| FC-AUTH-07 a malformed check result or awareness hit broke replay or every gate | `problems` must be text; awareness hits name their path, line and text; readers tolerate both |
+| FC-AUTH-08 a timed-out run of the merge commit raised no REGRESSION | a timeout counts as a failure |
+| FC-AUTH-09 a plan recorded after OBSERVING narrowed the synthetic post-merge run | the stand-in must pass the plan accepted at OBSERVING |
+| FC-INT-1 CI's fetch of pull-request heads let any pull request fail every synthetic log | a synthetic task's base counts as this repository's history only when the head descends from it |
+| FC-INT-2 an ignored package, plugin metadata or extension module changed a run in a checkout recorded clean | every ignored file but byte-code caches and virtualenvs makes a checkout unclean; runs read byte code only from their own prefix |
+| FC-INT-3 a secret in a non-log file of the tasks directory, added and removed, passed | every dev-records file but a task log is scanned and judged at the commit that adds it |
+| FC-INT-4 an event appended in a commit that also expunged was never scanned | the lines each commit appends are scanned whatever else it does |
+| FC-INT-5 procedures.md let a squash-merged records branch be kept, which wedged the next records PR | delete the branch after a squash or rebase |
+| FC-INT-6 a run retried under a reused key matched another commit's run | a retry must also name the same subject |
+| FC-INT-7 the per-commit scan was quadratic in a log's length | each commit's own lines only |
+| FC-SEC-1 credentials next to a parenthesis were missed | parentheses are part of a value; only a call is exempt |
+| FC-SEC-2 digit-only, single-case and symbol passwords in `name=value` form were missed | a name ending in a credential word flags any value of six characters or more but a state word |
+| FC-SEC-3 PGPASSWORD, SSHPASS, *_PASSPHRASE, NGROK_AUTHTOKEN were no longer credential variables | a word ending in a credential word counts |
+| FC-SEC-4 the shell's PWD became a credential variable, refusing honest paths | PWD, OLDPWD, sockets and path values are not credentials |
+| FC-SEC-5, FC-SEC-6 (as FC-INT-3, FC-INT-4) | as above |
+| FC-SEC-7 (as FC-INT-2), and documents that claimed more | as above; event-schema.md and section 12 corrected |
+| FC-SEC-8 any `[name=value]` pair was exempt, not only test parameters | only a complete test id or parametrized test name is |
+| FC-SEC-9 the re-review's counts and the mutation count were wrong | corrected: 16 major, 18 minor; the mutation paragraph restated |

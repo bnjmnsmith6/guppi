@@ -19,6 +19,7 @@ is given, is sent as a header and never stored or recorded.
 from __future__ import annotations
 
 import json
+import urllib.error
 import urllib.request
 from typing import Any, Callable
 
@@ -57,9 +58,21 @@ def _login(obj: Any) -> str | None:
 
 
 def _safe(gh: GitHub, path: str, problems: list[str]) -> Any:
+    """``path``'s object, or None with the problem noted.  An object that does not exist (404 or 410; LookupError from
+    a stand-in) is a conclusive problem: a decision citing it can never be verified.  Anything else (network, timeout,
+    5xx, permission) is a transport error, "could not read", which leaves the check inconclusive."""
     try:
         return gh.get(path)
-    except Exception as exc:                                         # network, 404, permission: reported, not raised
+    except urllib.error.HTTPError as exc:
+        if exc.code in (404, 410):
+            problems.append(f"{path} does not exist (HTTP {exc.code})")
+        else:
+            problems.append(f"could not read {path}: HTTP {exc.code}")
+        return None
+    except LookupError:
+        problems.append(f"{path} does not exist")
+        return None
+    except Exception as exc:                                         # network, timeout: reported, not raised
         problems.append(f"could not read {path}: {type(exc).__name__}")
         return None
 

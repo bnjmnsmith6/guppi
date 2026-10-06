@@ -77,6 +77,22 @@ def test_a_worker_cannot_transcribe_by_relabelling_its_principal(tmp_path, hones
     assert exc.value.code == "author_cannot_transcribe"
 
 
+@pytest.mark.parametrize("taken", ["principal", "worker_id", "session"])
+def test_each_transcriber_rule_binds_on_its_own(tmp_path, honest, taken):
+    """RR-SM-01, one rule at a time: a transcriber that is fresh in every respect but one (the implementer's principal,
+    worker id or session) is refused, so no rule is covered only by another; a wholly fresh one is accepted."""
+    store = _prefix(tmp_path, honest, kind="approval")
+    cand = _task(store).candidate
+    fresh = {"worker_id": "fresh", "principal": "transcriber:ghost", "session": {"id": "session-ghost"}}
+    taker = W.Recorder(store, W.TASK, {**fresh, taken: W.actor("implementer")[taken]})
+    with pytest.raises(records.Refused) as exc:
+        taker.owner("approval", {"decision": "approve", "candidate": cand}, synthetic_owner=machine.SYNTHETIC_OWNER)
+    assert exc.value.code == "author_cannot_transcribe"
+    W.Recorder(store, W.TASK, fresh).owner("approval", {"decision": "approve", "candidate": cand},
+                                           synthetic_owner=machine.SYNTHETIC_OWNER)
+    assert _task(store).events[-1]["kind"] == "approval"
+
+
 def test_a_transcribers_session_used_by_a_worker_is_a_session_finding(tmp_path, honest):
     """RR-SM-01: SESSION skipped owner decisions, so a shared session between a worker and the owner's transcriber
     was invisible."""
@@ -97,7 +113,7 @@ def test_an_unverified_appointment_gives_no_authority_to_verify(tmp_path):
     g2 = W.Recorder(store, W.TASK, {"worker_id": "g2", "principal": "agent:g2", "session": {"id": "g2"}})
     with pytest.raises(records.Refused) as exc:
         g2.verified(appointment, {"verified": True, "problems": [], "facts": {}}, "2026-10-05T13:00:00Z")
-    assert exc.value.code == "author_cannot_verify"
+    assert exc.value.code == "appointment_unverified"          # an unverified appointment writes nothing at all
 
 
 def test_a_failed_decision_is_void_and_main_controls_follow_their_latest_check(tmp_path):
