@@ -1009,3 +1009,19 @@ def test_an_approval_not_yet_checked_on_github_does_not_approve(tmp_path):
     with pytest.raises(records.Refused) as exc:
         w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
     assert exc.value.code == "approval_unverified"
+
+
+def test_in_a_real_task_only_the_named_verifier_records_github_checks(tmp_path):
+    """FC-AUTH-06 and the policy rule: in a real task GitHub verifications are recorded only by the verifier principal
+    named in policy.py; another release guardian, appointed and verified, is refused.  The full mutation run showed the
+    rule untested on its own (AO52 survived): the existing test used a worker holding no release-guardian role."""
+    w = _real(tmp_path)
+    w.owner_decides("role.assigned", {"worker_id": "rg2", "principal": "release_guardian:second",
+                                      "role": "release_guardian", "reason": "a second guardian"})
+    w.verify_github(w.rec["release_guardian"])
+    second = W.Recorder(w.store, W.TASK, {"worker_id": "rg2", "principal": "release_guardian:second",
+                                          "session": {"id": "rg2"}})
+    assert w.task.holds("release_guardian:second", "release_guardian")
+    with pytest.raises(records.Refused) as exc:
+        second.verified(machine.CONTROLS, OK, "2026-10-05T13:02:00Z")
+    assert exc.value.code == "author_cannot_verify"
