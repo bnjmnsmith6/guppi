@@ -1368,8 +1368,8 @@ MUTANTS += [
      '                    if _exists(repo, f"{merge_base}:{path}") and status != "A":',
      '                    if False:'),
     ('AO148 an archived log is not scanned where it is added', A + 'ci.py',
-     '                    elif status != "D":\n                        found = _scan_file(',
-     '                    elif False:\n                        found = _scan_file('),
+     '                    elif status != "D":\n                        found = _scan_log(',
+     '                    elif False:\n                        found = _scan_log('),
 ]
 
 # Mutants that cannot change behaviour, with the reason.  They are still run, to keep the claim checked.

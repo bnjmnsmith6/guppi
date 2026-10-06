@@ -103,6 +103,17 @@ def _approved_expunges(data: bytes, tid: str) -> set[str]:
         return set()
 
 
+def _scan_log(path: str, data: bytes) -> list[tuple[str, str]]:
+    """Secret and personal-data findings in a log, event by event; a line that is not an event is scanned as text."""
+    found: list[tuple[str, str]] = []
+    for line in data.decode("utf-8", errors="replace").splitlines():
+        try:
+            found += records.scan(schema.parse_line(line))
+        except schema.SchemaError:
+            found += _scan_file(path + ".line", line.encode())
+    return found
+
+
 def _scan_file(path: str, data: bytes) -> list[tuple[str, str]]:
     """Secret and personal-data findings in a committed data file (task logs are scanned event by event)."""
     from . import redact
@@ -191,7 +202,7 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                     if _exists(repo, f"{merge_base}:{path}") and status != "A":
                         problems.append(f"{path}: an archived log changed or was deleted at {c[:12]}")
                     elif status != "D":
-                        found = _scan_file(path, _blob(repo, c, path) or b"")
+                        found = _scan_log(path, _blob(repo, c, path) or b"")
                         if found:
                             problems.append(f"{path}: sensitive content at {c[:12]} "
                                             f"({', '.join(sorted({d for _, d in found}))})")

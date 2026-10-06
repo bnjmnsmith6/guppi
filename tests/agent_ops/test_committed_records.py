@@ -65,6 +65,8 @@ def test_the_live_runs_log_is_archived_unchanged_valid_and_clean():
     assert hashlib.sha256(data).hexdigest() == LIVE_SHA256 and not (TASKS / path.name).exists()
     events = records.validate(records.split_lines(data, live.TASK), live.TASK)
     assert all(records.scan(e) == [] for e in events)
+    from agent_ops import ci
+    assert ci._scan_log(str(path), data) == []              # CI's per-commit scan, event by event (not one string)
     assert [e["body"]["to"] for e in events if e["kind"] == "task.transition"][-1] == "CLOSED"
     assert not [e for e in events if e["kind"] == "transition.refused"]
     with pytest.raises(records.Refused):
