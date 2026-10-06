@@ -24,7 +24,7 @@ ALLOWED = {(a, b) for a, b in zip(FORWARD, FORWARD[1:])} | {
     ("MERGED", "ROLLED_BACK"), ("OBSERVING", "ROLLED_BACK"), ("CLOSED", "ROLLED_BACK"),
     ("CLOSED", "REOPENED"), ("ROLLED_BACK", "REOPENED"), ("REOPENED", "TRIAGED"),
 } | {(s, "CLOSED") for s in ("REPORTED", "TRIAGED", "REPRODUCED", "HYPOTHESIS_PROPOSED", "REJECTED", "ACCEPTED")}
-OWNER_KINDS = {"criteria.set", "role.assigned", "approval", "merge", "owner.decision"}
+OWNER_KINDS = {"criteria.set", "role.assigned", "approval", "owner.decision"}
 
 
 def oracle_violations(events: list[dict]) -> list[str]:
@@ -75,8 +75,13 @@ def oracle_violations(events: list[dict]) -> list[str]:
             if to == "APPROVED" and not any(x["kind"] == "approval" and x["body"].get("decision") == "approve"
                                             for x in seen_kinds):
                 out.append(f"{e['seq']}: APPROVED without an owner approval")
-            if to == "MERGED" and not any(x["kind"] == "merge" for x in seen_kinds):
-                out.append(f"{e['seq']}: MERGED without a merge")
+            if to == "MERGED":
+                approved = {x["body"]["candidate"]["head_commit"] for x in seen_kinds
+                            if x["kind"] == "approval" and x["body"].get("decision") == "approve"}
+                if not any(x["kind"] == "merge.observed" and principal(x) not in authors and x["body"]["merged"] is True
+                           and (x["body"]["tree_check"] or {}).get("matches") is True and not x["body"]["problems"]
+                           and x["body"]["head"] in approved for x in seen_kinds):
+                    out.append(f"{e['seq']}: MERGED without a non-author's observation of the approved head's merge")
             if to == "CLOSED" and e["body"].get("resolution") == "fixed" and not any(
                     x["kind"] == "post_change.check" and x["body"].get("passed") and principal(x) not in authors
                     for x in seen_kinds):
@@ -256,8 +261,9 @@ def _forge_run(store, template, **changes):
 def test_disagreeing_acceptance_runs_block_until_a_non_author_disposes_of_them(tmp_path, honest):
     store = _store_until(tmp_path, honest, "ACCEPTED")
     task = machine.replay(W.TASK, store.read(W.TASK))
-    good = [r for r in task.runs if r["body"]["subject"]["kind"] == "export"
-            and r["body"]["subject"]["commit"] == task.candidate["head_commit"]][0]
+    good = [r for r in task.runs if r["body"]["subject"]["kind"] == "export"          # the verifier's own export
+            and r["body"]["subject"]["commit"] == task.candidate["head_commit"]
+            and r["actor"]["principal"] == W.WORKERS["verifier"][1]][0]
     flaky = copy.deepcopy(good["body"]["junit"])
     flaky["cases"] = [dict(c, outcome="failed") if c["id"].endswith("at_ttl_is_stale") else c for c in flaky["cases"]]
     rerun = _forge_run(store, good, junit=flaky, exit_code=1)
@@ -373,7 +379,8 @@ def test_only_a_materialized_export_counts_as_acceptance_evidence(tmp_path, hone
     lines = store.path(W.TASK).read_text().splitlines(keepends=True)
     task = machine.replay(W.TASK, store.read(W.TASK))
     exports = [r for r in task.runs if r["body"]["subject"]["kind"] == "export"
-               and r["body"]["subject"]["commit"] == task.candidate["head_commit"]]
+               and r["body"]["subject"]["commit"] == task.candidate["head_commit"]
+               and r["actor"]["principal"] == W.WORKERS["verifier"][1]]
     keep = [ln for ln, e in zip(lines, store.read(W.TASK)) if e["event_id"] not in {r["event_id"] for r in exports}
             and e["kind"] not in ("hypothesis.status", "verification.verdict")]
     store.path(W.TASK).write_text("".join(keep))
@@ -396,13 +403,18 @@ def test_a_patch_outside_implementing_is_refused(tmp_path, honest):
     assert exc.value.code == "patch_outside_implementing"
 
 
-def test_merged_needs_the_tree_check_to_match(tmp_path, honest):
-    store = _copy_prefix(tmp_path, honest, upto_kind="merge")
-    merge = [e for e in honest.store.read(W.TASK) if e["kind"] == "merge"][0]
+def test_merged_needs_an_observation_whose_tree_check_matches(tmp_path, honest):
+    store = _copy_prefix(tmp_path, honest, upto_kind="merge.observed")
+    guardian = W.Recorder(store, W.TASK, W.actor("release_guardian"))
+    with pytest.raises(records.Refused) as exc:
+        guardian.transition("APPROVED", "MERGED", "merged")
+    assert exc.value.code == "merge_not_observed"
+    merge = [e for e in honest.store.read(W.TASK) if e["kind"] == "merge.observed"][0]
     body = copy.deepcopy(merge["body"])
     body["tree_check"] = {"matches": False, "problem": "the merged tree differs from a clean merge of the approved head"}
-    store.append(W.TASK, kind="merge", actor=merge["actor"], basis="external", body=body, refs=merge["refs"],
-                 guard=machine.guard)
+    guardian.event("merge.observed", body, basis="external")
     with pytest.raises(records.Refused) as exc:
-        W.Recorder(store, W.TASK, W.actor("release_guardian")).transition("APPROVED", "MERGED", "merged")
-    assert exc.value.code == "merge_tree_mismatch"
+        guardian.transition("APPROVED", "MERGED", "merged")
+    assert exc.value.code == "merge_not_effective" and "not shown to be exactly the approved change" in exc.value.detail
+    guardian.event("merge.observed", merge["body"], basis="external")       # the correct observation still takes effect
+    guardian.transition("APPROVED", "MERGED", "merged")

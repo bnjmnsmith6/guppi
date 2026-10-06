@@ -41,6 +41,8 @@ from .correlation import is_task_id
 
 RECORDS_ENV = "GUPPI_AGENT_RECORDS"
 EXPORT_DIR = Path("dev-records") / "agent-ops" / "tasks"
+# logs recorded under an earlier version of the rules, at archive/<version>/<task id>.jsonl: history, never replayed
+ARCHIVE_DIR = Path("dev-records") / "agent-ops" / "archive"
 ENVELOPE = ("schema", "task_id", "seq", "prev", "event_id", "ts", "kind", "actor", "basis", "origin", "repo", "recorder",
             "refs", "body_sha256", "body")
 EXPUNGED = {"expunged": True}
@@ -227,7 +229,7 @@ class Store:
 # Events that change what a decision rests on.  A writer that read the log up to ``based_on`` and decided on that view
 # is refused (``stale_view``) when one of these was appended after it: it must re-read and decide again.
 GATE_KINDS = ("patch.submitted", "verification.verdict", "criteria.set", "role.assigned", "task.transition",
-              "owner.decision", "approval", "merge", "finding.disposed", "hypothesis.status", "review",
+              "owner.decision", "approval", "merge.observed", "finding.disposed", "hypothesis.status", "review",
               "external.verified")
 
 

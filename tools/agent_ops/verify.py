@@ -6,9 +6,10 @@
   whose verifier runs were hand-written passes the state machine; it does not pass this.
 * ``recompute_candidate``: the candidate's code tree and change classes, recomputed from git and compared with what
   the patch event recorded.
-* ``verify_external``: every owner decision, approval, merge and CI result in a real task, checked through the GitHub
-  API (github.py).  A synthetic task has none to check, and says so.
-* ``recompute_merges``: each merge event's tree check, recomputed with ``change.merge_matches``.
+* ``verify_external``: every owner decision, approval and CI result in a real task, checked through the GitHub API
+  (github.py).  A synthetic task has none to check, and says so.  A merge is not among them: it is observed on GitHub
+  by the controller (``agentops observe-merge``, ``merge.observed``), never transcribed.
+* ``recompute_merges``: each merge observation's tree check, recomputed with ``change.merge_matches``.
 
 ``agentops ci-check`` (ci.py) runs ``replay_acceptance``, ``recompute_candidate`` and ``recompute_merges`` for every
 committed real-task log the change adds or extends, whose commits are in the repository.  A synthetic task's commits
@@ -108,13 +109,15 @@ def replay_every_acceptance(repo: Path, events: list[dict[str, Any]], task_id: s
 
 
 def recompute_merges(repo: Path, task: machine.Task) -> list[str]:
-    """Each merge event's tree check, recomputed."""
+    """Each merge observation's tree check, recomputed (an observation of an unmerged pull request has none)."""
     problems = []
     for m in task.merges:
         b = m["body"]
+        if b.get("merge_commit") is None:
+            continue
         try:
-            r = change.merge_matches(repo, b["merge_commit"], b["approved_head"])
-        except (subprocess.CalledProcessError, KeyError):
+            r = change.merge_matches(repo, b["merge_commit"], b["head"])
+        except (subprocess.CalledProcessError, KeyError, TypeError, OSError):
             problems.append(f"seq {m['seq']}: the merge's commits are not in the repository")
             continue
         if r != b.get("tree_check"):
@@ -148,9 +151,6 @@ def verify_external(task: machine.Task, gh) -> list[dict[str, Any]]:
         if kind == "approval":
             r = github.verify_approval(gh, pr=ref.get("pr", 0), review_id=ref.get("id", 0),
                                        head_sha=(body.get("candidate") or {}).get("head_commit", ""))
-        elif kind == "merge":
-            r = github.verify_merge(gh, pr=ref.get("pr", 0), merge_sha=body.get("merge_commit", ""),
-                                    approved_head=body.get("approved_head", ""))
         elif kind == "ci.result":
             r = github.verify_ci_run(gh, run_id=body.get("run_id", 0), head_sha=body.get("head_sha", ""))
         else:

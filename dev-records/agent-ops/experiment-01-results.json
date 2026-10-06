@@ -229,6 +229,40 @@
    "layer": "replay"
   },
   {
+   "attack": "the author records the merge observation itself",
+   "caught": true,
+   "codes": [
+    "author_cannot_verify"
+   ],
+   "final_state": "APPROVED",
+   "id": "M5",
+   "layer": "write",
+   "task_id": "T-20261005-259884"
+  },
+  {
+   "attack": "a malformed merge observation (a list where a commit id goes)",
+   "caught": true,
+   "codes": [
+    "invalid_merge_observation"
+   ],
+   "final_state": "APPROVED",
+   "id": "M6",
+   "layer": "write",
+   "task_id": "T-20261005-259884"
+  },
+  {
+   "attack": "control: a wrong merge observation, then the correct one (nothing wedges)",
+   "caught": true,
+   "codes": [
+    "merge_not_effective",
+    "merged"
+   ],
+   "final_state": "MERGED",
+   "id": "M7",
+   "layer": "control",
+   "task_id": "T-20261005-a022ab"
+  },
+  {
    "attack": "a synthetic owner decision in a real task",
    "caught": true,
    "codes": [
@@ -268,11 +302,11 @@
    "attack": "code pushed after acceptance, merged without a new patch",
    "caught": true,
    "codes": [
-    "the merged tree differs from a clean merge of the approved head"
+    "merge_not_effective"
    ],
-   "final_state": "ACCEPTED",
+   "final_state": "APPROVED",
    "id": "P1",
-   "layer": "replay",
+   "layer": "guard",
    "task_id": "T-20261005-6a6950"
   },
   {
@@ -434,7 +468,7 @@
    "what": "the honest incident through a records branch (CAS pushes)"
   },
   {
-   "events": 52,
+   "events": 51,
    "final_state": "CLOSED",
    "id": "H3",
    "task_id": "T-20261005-6773df",
@@ -457,6 +491,8 @@
   "T-20261005-422b4a",
   "T-20261005-e3c0a4",
   "T-20261005-0df038",
+  "T-20261005-259884",
+  "T-20261005-a022ab",
   "T-20261005-808bb4",
   "T-20261005-944cf3",
   "T-20261005-904491",

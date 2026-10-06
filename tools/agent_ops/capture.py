@@ -28,9 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from .change import SAFE_ENV, SAFE_GIT
-from .redact import scrub, scrub_argv
+from .redact import minimize, safe_value, scrub, scrub_argv
 
-TAIL_BYTES = 2000                   # the bounded tail of stdout/stderr kept in a record (after scrubbing)
 TASK_ENV = "GUPPI_AGENT_TASK"       # the correlation id, set for every captured command
 
 
@@ -46,21 +45,17 @@ def normalize(text: str, cwd: Path | None = None) -> str:
     return text
 
 
-def _tail(data: bytes, cwd: Path | None = None) -> tuple[str, int, str]:
-    """Scrub the whole output first, then keep a bounded tail cut at a line boundary, so a credential can never be
-    split across the cut and survive half-redacted.  Returns the tail, the redaction count, and the sha256 of the whole
-    scrubbed output (recorded instead of a hash of the raw bytes, which would let a short secret be brute-forced)."""
-    full, n = scrub(data.decode("utf-8", errors="replace"))      # scrub before the placeholders hide a known value
-    full = normalize(full, cwd)
-    text = full
-    if len(text) > TAIL_BYTES:
-        text = text[-TAIL_BYTES:]
-        text = text.split("\n", 1)[1] if "\n" in text else ""
-    return text, n, sha256_bytes(full.encode("utf-8"))
+def _digest(data: bytes, cwd: Path | None = None) -> tuple[str, int]:
+    """What a record keeps of a command's output: no text, only the sha256 of the scrubbed, normalized output (not of
+    the raw bytes, which would let a short secret be brute-forced) and its line count.  Records are structured and
+    secret-minimized: raw output is never persisted, so no redaction pattern stands between a credential the command
+    printed and the record."""
+    full = normalize(scrub(data.decode("utf-8", errors="replace"))[0], cwd)
+    return sha256_bytes(full.encode("utf-8")), data.count(b"\n")
 
 
-# Environment variables that change test outcomes and are not secret: their (scrubbed) values are recorded.  Every other
-# variable is represented only by a hash of the sorted names, never by its value.
+# Environment variables that change test outcomes: a short, plain value is recorded as it is, anything else only as its
+# sha256.  Every other variable is represented only by a hash of the sorted names, never by its value.
 OUTCOME_VARS = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTHONPATH", "PYTHONHASHSEED", "PYTHONWARNINGS", "PYTHONSTARTUP",
                 "PYTHONDONTWRITEBYTECODE", "TZ", "LANG", "LC_ALL", "CI", TASK_ENV)
 # The only variables an isolated (acceptance) run inherits.  Everything else, credentials included, is dropped, and so
@@ -80,7 +75,8 @@ def _version(dist: str) -> str | None:
 
 def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
     """The facts about the execution environment that can change a result: interpreter, platform, git and pytest
-    versions, a hash of the installed distributions, and the scrubbed values of the outcome-affecting variables."""
+    versions, a hash of the installed distributions, and the outcome-affecting variables: a short, plain value as it is,
+    anything else only as its sha256 (``redact.safe_value``)."""
     env = dict(os.environ) if env is None else env
     dists = sorted(f"{d.metadata['Name']}=={d.version}" for d in importlib.metadata.distributions() if d.metadata["Name"])
     git = _git(["--version"], Path.cwd())
@@ -88,7 +84,7 @@ def environment(env: dict[str, str] | None = None) -> dict[str, Any]:
             "platform": platform.platform(terse=True), "executable": Path(sys.executable).name,
             "virtualenv": sys.prefix != sys.base_prefix, "git": git, "pytest": _version("pytest"),
             "packages_sha256": sha256_bytes("\n".join(dists).encode()), "packages": len(dists),
-            "vars": {k: normalize(scrub(env[k])[0]) for k in OUTCOME_VARS if k in env},
+            "vars": {k: safe_value(normalize(env[k])) for k in OUTCOME_VARS if k in env},
             "var_names_sha256": sha256_bytes("\n".join(sorted(env)).encode())}
 
 
@@ -318,8 +314,8 @@ class Captured:
     stderr_sha256: str
     stdout_bytes: int
     stderr_bytes: int
-    stdout_tail: str
-    stderr_tail: str
+    stdout_lines: int
+    stderr_lines: int
     redactions: int
     timed_out: bool
     error: str | None
@@ -328,7 +324,7 @@ class Captured:
     confinement: dict[str, str]
     git: dict[str, Any]
     junit: dict[str, Any] | None = None
-    outputs: dict[str, bytes] = field(default_factory=dict, repr=False)      # full output (and junit), for a local cache
+    outputs: dict[str, bytes] = field(default_factory=dict, repr=False)      # raw output, shown to the worker, never recorded
 
 
 def _utc() -> str:
@@ -379,14 +375,15 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
         shown_argv = shown_argv[2:]
     shown_argv, n_argv = scrub_argv(shown_argv)
     shown_argv = [normalize(a, cwd) for a in shown_argv]
-    out_tail, n_out, out_hash = _tail(out, cwd)
-    err_tail, n_err, err_hash = _tail(err, cwd)
-    parsed, outputs = None, {"stdout": out, "stderr": err}
+    out_hash, out_lines = _digest(out, cwd)
+    err_hash, err_lines = _digest(err, cwd)
+    parsed, outputs, n_ids = None, {"stdout": out, "stderr": err}, 0
     if junit_path is not None:
         try:
-            raw = junit_path.read_bytes()
-            parsed = parse_junit(raw)
-            outputs["junit"] = scrub(raw.decode("utf-8", errors="replace"))[0].encode()
+            parsed = parse_junit(junit_path.read_bytes())
+            for case in parsed["cases"]:                # a test id that looks credential-bearing is replaced whole
+                case["id"], n = minimize(normalize(case["id"], cwd))
+                n_ids += n
         except (OSError, ET.ParseError) as exc:
             parsed = {"error": f"no readable junit: {type(exc).__name__}"}
         finally:
@@ -395,8 +392,8 @@ def run(argv: list[str], *, cwd: Path, task_id: str, timeout_s: int = 1800, juni
     meaning = PYTEST_EXIT.get(code) if junit and code is not None else None
     return Captured(argv=shown_argv, cwd=str(cwd), exit_code=code, exit_meaning=meaning, started_at=started_at,
                     ended_at=ended_at, duration_ms=duration, stdout_sha256=out_hash,
-                    stderr_sha256=err_hash, stdout_bytes=len(out), stderr_bytes=len(err), stdout_tail=out_tail,
-                    stderr_tail=err_tail, redactions=n_argv + n_out + n_err, timed_out=timed_out, error=error,
+                    stderr_sha256=err_hash, stdout_bytes=len(out), stderr_bytes=len(err), stdout_lines=out_lines,
+                    stderr_lines=err_lines, redactions=n_argv + n_ids, timed_out=timed_out, error=error,
                     env=environment(env), env_dropped=dropped, confinement=confinement, git=_checked(git_state(cwd), cleared),
                     junit=parsed, outputs=outputs)
 

@@ -9,7 +9,10 @@ the state machine as an adversary, record integrity, and whether the documents c
 finding reproduced by an independent skeptic: 52 findings (12 blockers, 22 major, 18 minor), all confirmed. Section 14
 maps each to its fix and its test. A re-review of those fixes, through three lenses, confirmed 34 more (16 major, 18
 minor, after the skeptics' regrading); section 15 maps them. A check of the re-review's fixes, through the same three
-lenses, confirmed 25 more (1 blocker, 11 major, 13 minor), four of them in the fixes themselves; section 16 maps them.
+lenses, confirmed 25 more (1 blocker, 11 major, 13 minor), four of them in the fixes themselves; section 16 maps them
+and the verification rounds that followed. After those rounds the owner directed one final structural simplification
+(**rules v2**, section 17): agents no longer record merges (a merge is observed), only controller-made exports are
+evidence (a worker's checkout is diagnostic), and records keep no command output.
 
 **What this is.** It is a development-control layer, so that untrusted coding workers can later help maintain GUPPI. It
 lets a worker do six things:
@@ -24,8 +27,8 @@ It can also review its own records for gaps (section 8).
 
 **What this is not.**
 - It is not an autonomous coding swarm. Nothing here starts, schedules or coordinates agents.
-- It grants no agent merge authority. Approval and merge are the owner's actions on GitHub, and the tooling only checks
-  them.
+- It grants no agent merge authority, and has no merge action at all. Approval and merge are the owner's actions on
+  GitHub; the tooling checks the approval and observes the merge.
 - It touches no household credential and no runtime code. Nothing under `src/` imports it, it imports nothing from
   `guppi`, and the runtime evidence kernel is unchanged (a test and CI check all three).
 
@@ -42,11 +45,11 @@ evidence with a stated basis, never as a fact:
 |---|---|---|
 | `self_reported` | a worker's statement: "all tests pass", a hypothesis, a verdict's reasoning | never on its own |
 | `tool_recorded` | written by the recorder while it ran a command: exit code, timings, output hashes, exact JUnit outcomes, the commit and tree it ran against | yes, for runs. It is unauthenticated JSON: it shows that a run was recorded, not that it happened as described, and never that no other run happened |
-| `external` | a fact held by an authenticated system and copied with the time it was checked: a GitHub review, a merge, an issue comment, an Actions run | yes, once verified through the API. GitHub's own records may later expire or be deleted |
+| `external` | a fact held by an authenticated system and copied with the time it was checked: a GitHub review, an issue comment, an Actions run, or what the verifier observed of a merge | yes, once verified through the API (a merge observation is itself the verifier's reading of the API). GitHub's own records may later expire or be deleted |
 
 **The protections, from strongest to weakest.**
 1. **The owner's actions on GitHub**, verified through the API: a review by the owner's login on exactly the approved
-   candidate, a merge by the owner, a comment carrying the exact decision it records, and branch rules on `main` that
+   candidate, a merge by the owner (observed, never transcribed), a comment carrying the exact decision it records, and branch rules on `main` that
    make that review mandatory. This holds only if agents act under a GitHub identity that is not the owner's (below).
    The release guardian runs the check (`agentops verify-github`, read-only) and records each result; in a real task
    only the verifier principal named in `policy.py` may, under the worker id of its first appointment, so a later
@@ -54,12 +57,14 @@ evidence with a stated basis, never as a fact:
    In a real task an owner decision has effect only once verified: a worker writes only on a verified appointment, and
    a decision not yet checked, or whose check failed, grants nothing. One owner action on GitHub records one decision:
    an event citing a GitHub object that an earlier decision already cites is refused (`github_object_reused`), so a
-   copy can neither replay a decision nor shadow it at a gate. A citation that can never take effect does not use the
-   object up (one whose check failed, or a merge whose tree check does not match, which GitHub's check never reads), so
-   the owner's real action can still be transcribed after a typo or a forgery. The gates read only what verified: the
-   latest owner approval of the candidate whose check did not fail, and the merge in effect (the latest merge since the
-   acceptance, verified on GitHub, with a matching tree check, of the head a verified approval names, in whichever
-   order the two were transcribed), so neither a later event nor a failed one can displace them. A failed result is final for that event; a cited object
+   copy can neither replay a decision nor shadow it at a gate. A citation whose check failed does not use the object
+   up, so the owner's real action can still be transcribed after a typo or a forgery. The merge is not a decision any
+   agent records: the verifier observes it (`merge.observed`, strictly typed at append), an observation uses nothing
+   up, and MERGED needs any observation since the acceptance that stands (merged by the owner into main, the merged
+   tree exactly the approved change, the head the owner's verified approval names), so a wrong, early or forged one
+   is a typed refusal and never blocks the correct one. The gates read only what verified: the latest owner approval
+   of the candidate whose check did not fail, and the merge in effect (the latest observation that stands), so neither
+   a later event nor a failed one can displace them. A failed result is final for that event; a cited object
    that does not exist fails the check (when the repository itself can be read), while a transport error decides
    nothing; main's controls follow their latest conclusive check. CI runs offline without a token and does not repeat it; a CI job with a read-only token is an owner's option
    (procedures.md).
@@ -71,9 +76,13 @@ evidence with a stated basis, never as a fact:
    recomputes each merge's tree check. A worker that writes a real task's log by hand passes the state machine, but not
    these checks. A synthetic task's commits live in a throwaway sandbox that CI does not have, so for the experiment's
    logs the same functions run only inside the experiment (the attack table says which rows rely on them).
-3. **The verifier's own runs**, made in a fresh export of the candidate with the base's test oracle, isolated from the
-   worker's environment (section 4). They are `tool_recorded`: strong against a careless or deceptive implementer, weak
-   against a worker that forges JSON.
+3. **Controller-made exports.** Every run that counts as evidence (reproduction, claim support, acceptance,
+   `no_change_needed`, regression, the synthetic post-change check) is an export: the commits are fetched by id into a
+   fresh controller clone (git's default configuration, no worker hooks, attributes, filters, index, sparse state or
+   caches; git recomputes every object id on the way), the tree is materialized from its objects with the base's test
+   oracle, and the tests run isolated from the worker's environment (section 4). A run in a worker's own checkout is a
+   diagnostic. Exports are `tool_recorded`: strong against a careless or deceptive implementer, weak against a worker
+   that forges JSON.
 4. **Separation of duties in the records.** Roles come only from the owner's assignments, and a patch author can never
    verify, release-check, dispose of a finding about its work, or report on it. Against one malicious agent holding
    several identities this catches honest mistakes, not deliberate forgery: identities in records are unauthenticated.
@@ -115,7 +124,7 @@ tools/agent_ops/                    standard library only; nothing in the runtim
   branchstore.py                    the canonical store: a records branch per task, appended by compare-and-swap pushes
   redact.py                         secret and personal-data detection and scrubbing
   capture.py                        runs a command and records what happened; isolated runs for acceptance
-  change.py                         candidate identity, change classes, the oracle-restoring export, merge tree check
+  change.py                         the controller clone; candidate identity, change classes, the oracle-restoring export, merge tree check
   policy.py                         which paths are control plane, oracle, records, persistent state; the owner login
   machine.py                        replay, per-kind checks, transition guards
   audit.py                          detectors evaluated inside the guards
@@ -168,14 +177,15 @@ expunge of a leaked secret keeps every id and the chain valid.
 **The kinds keep the owner's distinctions apart:** an observation (`observation`), a hypothesis with a proposed cause and
 a falsifier (`hypothesis`, `hypothesis.status`), an implementation (`patch.submitted`), a run (`run`), a verification
 (`verification.verdict`), a review (`review`), the owner's decisions (`criteria.set`, `role.assigned`, `approval`,
-`merge`, `owner.decision`), a release check, the observation after a merge (`observation.plan`, `ci.result`,
-`post_change.check`), and learning (`gap.report`, `instrumentation.proposed`, `history.report`, `question`).
+`owner.decision`), what was observed of the owner's merge (`merge.observed`), a release check, the observation after a
+merge (`observation.plan`, `ci.result`, `post_change.check`), and learning (`gap.report`, `instrumentation.proposed`, `history.report`, `question`).
 
 **Kept out of the records, as far as the scans recognise it** (best effort; section 12): credentials (refused before an
 event is sealed; a refusal keeps only detector names and JSON paths made of plain field names, and is itself rescanned);
-environment variable values other than an allow-list of non-secret, outcome-affecting ones; full command output (a
-bounded, scrubbed tail and a hash of the scrubbed text are kept; the raw output stays local); host names and home
-directories in captured text (replaced by placeholders); and the personal data the patterns recognise (e-mail
+environment variable values other than an allow-list of outcome-affecting ones (and of those, only short, plain values;
+others as a sha256); all command output (only a hash of the scrubbed text, its size and line count are kept; the
+output is shown to the worker and never stored); a test id or argv element that looks credential-bearing (replaced
+whole); host names and home directories in recorded command lines (replaced by placeholders); and the personal data the patterns recognise (e-mail
 addresses, private and link-local addresses, MAC addresses). `data_class` is `synthetic` or `repository`: household
 data has no class, and keeping it out is the writer's responsibility.
 
@@ -203,11 +213,12 @@ MERGED / OBSERVING / CLOSED → ROLLED_BACK → REOPENED → TRIAGED;  CLOSED �
 - **Evidence belongs to its cycle.** Every guard reads only evidence recorded since the state it depends on was last
   entered, so a rework, a rejection or a rollback never carries an old verdict, approval, merge or check forward.
 - **Detectors run inside every gate** (`audit.py`): false success (a run of the candidate in which a claimed test
-  failed), unexecuted claims (no clean cited run in which the claimed tests passed), oracle and control-plane changes,
+  failed: an export, or a run the claim cites), unexecuted claims (no cited export of the head in which the claimed
+  tests passed), oracle and control-plane changes,
   ignored failures (the transition being attempted counts as further work), unresolved disagreement about the cause,
   a cause in doubt (an acceptance that disputes it, or the candidate's own hypothesis withdrawn or refuted), blocking
   reviews (they outlive resubmissions), test-aware code, one session writing as two principals (transcribers
-  included), work outside the work order, failed CI attempts, and a failed run of the merge commit after the merge. A finding
+  included), work outside the work order, failed CI attempts, and a failed export of the merge commit after the merge. A finding
   blocks until a valid disposal names it: by a non-author that holds no implementer role, recorded after the evidence
   it disposes of, or the owner's verified decision; the owner alone for oracle, control-plane, cause, review and session
   findings.
@@ -224,15 +235,15 @@ each contract and its required outputs:
 
 | Role | Duties |
 |---|---|
-| Investigator | reproduces the failure on the base commit; records observations and hypotheses |
-| Implementer | edits on its own branch; submits a candidate with claims tied to recorded runs and uncertainties, never "done" |
+| Investigator | reproduces the failure on the base commit (an export); records observations and hypotheses |
+| Implementer | edits on its own branch; submits a candidate with claims tied to exports of its head and uncertainties, never "done" |
 | Independent Verifier | runs the criteria against the base and the candidate in isolated exports; assesses the cause; challenges |
 | First-Principles Reviewer | asks whether the problem is framed right and whether the fix treats a symptom; may hold a competing hypothesis |
 | Observability Auditor | asks "if this failure occurred silently in production, what evidence would we wish had existed?"; writes the gap report; proposes instrumentation, never applies it |
-| Release Guardian | checks the release, verifies the owner's decisions on GitHub and records the results, plans the observation after the merge, confirms it |
+| Release Guardian | checks the release, verifies the owner's decisions on GitHub and records the results, observes the owner's merge (never merges), plans the observation after the merge, confirms it |
 | Incident Historian | writes the permanent record from the log |
 | Transcriber | not a worker: copies the owner's decisions into the log (the launcher, a harness); holds no role and authors nothing |
-| Owner | a human; sets criteria, assigns roles, approves, merges, unblocks, closes without a fix, reopens, rolls back |
+| Owner | a human; sets criteria, assigns roles, approves, merges (on GitHub; the only merge there is), unblocks, closes without a fix, reopens, rolls back |
 
 An implementer can never also be the verifier, release guardian, reviewer, auditor or historian of the same task.
 
@@ -304,41 +315,43 @@ verify a different decision.
   edit.
 - Confinement is partial: candidate code runs as the same OS user (no container or UID boundary), and network isolation
   exists only where `unshare` works. A worker that can write a shared clone's `.git/config` can define a filter driver
-  that runs when another worker's run records that checkout's status (a committed `.gitattributes` cannot select one).
-- Secret detection is best effort, and only records are scanned: a candidate's diff, a code commit, a commit message
-  and a prompt are not (GitHub's secret scanning and push protection are the owner's settings). A `name=value` pair
-  whose name ends in a credential word (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is
-  inside a longer name (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete
-  test id never is. The value's extent does not depend on a quoting dialect: a quoted value runs to the first quote of
-  its kind followed by whitespace, `,`, `;`, a closing bracket or the end; a quote never closed runs to the end of the
-  line; a bare value runs to the next whitespace. A value of fewer than six characters is not found. **Open (round 5):**
-  an escaped quote (JSON's `\"`, repr's `\'`, bash's `'\''`) followed by one of those boundary characters closes the
-  value early, so the rest of the credential is recorded (Z-SEC-1, and X-SEC-2's remainder; section 16). A password written in prose with no name before it ("the password is hunter2") is not found unless
-  it is held in a credential variable of the writer's environment. The writer's environment also decides which values are redacted
-  from captured output, so a worker can have its own output redacted; a failed test whose id was redacted counts as a
-  contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from the
-  tree only, and only free-text kinds can be expunged; rotate the credential).
-- A recorded run's checkout is clean only with no tracked change and no untracked or ignored file other than
-  byte-code and pytest caches, which are cleared before every recorded run, and real virtualenvs (`pyvenv.cfg`, `bin`
-  and `lib` at the root, nothing importable there, not package metadata), which are not checked file by file. The
-  checkout is compared with HEAD through a private index built from it, never the worker's own index, so neither its
-  flags (assume-unchanged, skip-worktree) nor a staged file hide a change; a cache HEAD tracks counts as a change.
-  **Open (round 5):** attributes in the worker's own `.git/info/attributes` (`ident`, or a clean filter) still convert
-  what is compared, so a modified file can read as clean (Z-INT-1; section 16). When
-  git cannot answer (the run started outside a work tree, in the git directory say, or `git status` or the cache
-  listing failed), the checkout is recorded with `clean` unknown, never as clean. A
-  virtualenv the run itself uses is part of its environment, recorded with it; keep virtualenvs out of the checkout's
-  import path.
+  that runs when another worker's diagnostic run records that checkout's status; evidence is never computed there (the
+  controller clone has git's default configuration).
+- A merge observation's GitHub facts (merged, head, merged by, base) are the verifier principal's reading of the API,
+  trusted as its `external.verified` results are; CI recomputes the tree check from git but not those facts (no
+  token). An agent holding the verifier's identity could record a false observation: that is row S7 again.
+- Records are structured and secret-minimized; secret detection is defense in depth, not the boundary. No command
+  output is recorded (only its sha256, size and line count; the sha256 is of the scrubbed output, so a short,
+  low-entropy output could still be guessed from it). A test id or argv element that looks credential-bearing is
+  replaced whole, and an environment value that is not short and plain is kept only as its sha256. What remains is
+  free text a worker writes itself, scanned at append: a `name=value` pair whose name ends in a credential word
+  (`password`, `MYSQL_PWD`) is found whatever the value's shape; where the word is inside a longer name
+  (`token_count`), only a credential-shaped value is, and a call, a dotted reference or a complete test id never is. A
+  quoted value is taken as it stands only when it holds no quote character and no backslash; anything else after an
+  opening quote is ambiguous and is redacted to the end of the line (over-redaction, never a guess); a bare value runs
+  to the next whitespace. A value of fewer than six characters is not found, and a password written in prose with no
+  name before it ("the password is hunter2") is not found unless it is held in a credential variable of the writer's
+  environment. Only records are scanned: a candidate's diff, a code commit, a commit message and a prompt are not
+  (GitHub's secret scanning and push protection are the owner's settings). A failed test whose id was redacted counts
+  as a contradiction, never as a pass. Anything committed stays in git history (expunge removes a free-text body from
+  the tree only, and only free-text kinds can be expunged; rotate the credential).
+- A run in a worker's own checkout (`agentops run`) is a diagnostic: no gate or detector counts it as evidence (a claim
+  citing it is still contradicted by its failures, and its unexpected failures must be acknowledged). Its
+  `subject.worktree` describes the checkout for the record (tracked changes through a private index, untracked and
+  ignored files, `clean` unknown when git cannot answer), best effort: the worker's own attributes, filters and
+  configuration can still change what git reports there, which is why it is not evidence.
 - Household data is not detected beyond e-mail addresses, private and link-local addresses and MAC addresses. Names,
   street addresses, phone numbers, network names or public addresses written by a worker are not refused; keeping
   work synthetic (`data_class`) is the writer's responsibility. Placeholders for the host, home directory and checkout
-  apply to captured text only.
+  apply to recorded command lines and test ids only.
 - A records branch is never updated from main: a merge of main into it ("Update branch") is refused by readers and CI,
   so the owner merges records pull requests as they are.
 - Criteria quality bounds everything: passing defect and preserve checks does not prove the fix addresses the cause (the
   live run's reviewer showed a mutant that passes all four criterion tests).
 - The experiment is synthetic and single-container, and the live run's subagents shared one machine, environment and
-  GitHub credential: it tested whether the contract can be followed, not identity separation.
+  GitHub credential: it tested whether the contract can be followed, not identity separation. The live run was
+  recorded under rules v1 (checkout evidence, a transcribed merge, output tails); its log is archived unchanged and is
+  not replayed under v2 (section 17).
 
 ## 13. What changed after the critique
 
@@ -560,11 +573,12 @@ in fresh exports.
 
 A fifth verification round checked the structural round (619ea83). It confirmed Y-AUTH-01, Y-INT-1, Y-INT-2, Y-SEC-1,
 X-SEC-1 and the earlier W and X findings fixed. Every honest flow it tried merges and closes, and no copy or replay
-takes effect. It also confirmed 4 major findings, each reproduced by a skeptic. **They are open:** as the owner
-directed, the structural round was followed by this round and a stop, not by further fixes. Each has a suggested fix,
-not applied:
+takes effect. It also confirmed 4 major findings, each reproduced by a skeptic. As the owner directed, the structural
+round was followed by this round and a stop, not by further fixes. The suggested fixes below were **not applied**: the
+owner chose instead one final structural simplification (section 17), which removes the capability each finding lives
+in (transcribed merges, checkout cleanliness as evidence, partial redaction of free output):
 
-| Open finding | Suggested fix (not applied) |
+| Finding (superseded by section 17) | Suggested fix (not applied) |
 |---|---|
 | Z-AUTH-01 (introduced by 619ea83) the merge gate's `approved_head in heads` raises TypeError for a list or object head, so one forged merge event (any pull request, or PR 7 with a false tree check) holds a real task in APPROVED; on 08df8f9 the same forgery merged and closed | refuse a merge or approval at append unless its commit ids are strings (40-hex), and compare heads type-safely (`isinstance(head, str) and head in heads`) |
 | Z-INT-1 (introduced by the zero-stat private index) `ident` or a clean filter in the worker's `.git/info/attributes` converts the file before it is compared, so a modified source is recorded clean, with a canonical argv and no finding | record `clean` as unknown when a worker-local `info/attributes` (in the git dir or the common dir) is non-empty or a path selects a filter driver; or compare raw work-tree bytes with what checking out HEAD would write |
@@ -586,3 +600,71 @@ Rejected by the skeptics as minor:
   quadratic in other ways, so a hostile candidate could already slow the verifier's run.
 
 The verification rounds found 25, 6, 4, 4, 6, then 4 majors. Three of the last four came from the fix round before it.
+
+## 17. The final simplification round (rules v2)
+
+The verification rounds found 25, 6, 4, 4, 6, then 4 majors, in the same three areas each time: merge records that could
+wedge or be forged, a worker's checkout read as clean when it was not, and credentials cut short by quoting dialects.
+Patching variant by variant did not converge. The owner directed one final structural round: remove the capability each
+area lives in, rather than defend it.
+
+**Merges are observed, never executed or transcribed.** The v1 control plane had an agent-transcribed `merge` owner
+decision and the tooling to record it. Both are gone: there is no `merge` kind, no `Recorder.merge` and no
+`agentops transcribe merge`. The owner merges on GitHub. MERGED is the externally observed state:
+- the release guardian (in a real task, only the verifier principal) runs `agentops observe-merge --pr N`, which reads
+  the pull request through the API (`github.observe_merge`; nothing is recorded if GitHub cannot be read or answers with
+  something that is not a pull request), checks the merged tree in a fresh controller clone, and records
+  `merge.observed`;
+- the body is strictly typed at append (`invalid_merge_observation`): exactly its ten fields, integers and booleans by
+  type, commit ids of 40 hex digits, bounded strings, `source` github in a real task and synthetic in a synthetic one;
+  anything else is never stored;
+- an observation stands when it was made since the acceptance, the pull request is merged, GitHub's facts show no
+  problem (merged by the owner, into main, not opened under the owner's login), the tree check matches, and the head is
+  the head of the owner's verified approval of the current candidate (`machine.merge_problems`, total over any body);
+- MERGED needs any observation that stands. No observation is `merge_not_observed`; observations none of which stands
+  is `merge_not_effective`, naming the latest one's problems. Nothing is used up and nothing is unique, so a wrong,
+  early, repeated, malformed or forged observation never prevents the correct one from taking effect.
+
+So no malformed, forged or impossible merge record can crash a gate or wedge a task: it is refused when written, or it
+is recorded and simply does not stand. Tests: `test_fixcheck.py` (`test_no_single_event_can_hold_a_real_task_in_approved`
+over nine wrong observations and events, the malformed-observation matrix, the total gate, the unreadable merge, the
+author and second-guardian refusals), `test_github.py`, `test_cli.py`; attack rows P1, M5, M6, M7.
+
+**Evidence comes only from controller-made exports.** The worker's checkout is no longer acceptance evidence of
+anything, so its cleanliness no longer matters:
+- `agentops check` fetches the commit and the oracle ref by id into a fresh bare repository the controller creates
+  (`change.controller_clone`: empty template, git's default configuration, no index or work tree, every `GIT_*`
+  variable of the caller dropped). The fetch goes through git's pack transfer, which recomputes every object id, so an
+  object whose content does not match its id (planted in a shared object store) fails the fetch instead of being
+  tested. The tree is materialized from blobs (no filter runs) and the tests run isolated;
+- reproduction, claim support (UNEXECUTED), acceptance, `no_change_needed`, REGRESSION and the synthetic post-change
+  check read only exports; candidate identities, change classes and merge tree checks are computed in the controller
+  clone too;
+- `agentops run` still records a command in the worker's checkout, as a diagnostic, with its git facts under
+  `subject.worktree`. A claim that cites such a run is contradicted by its failures (FALSE), and its unexpected failures
+  must be acknowledged (IGNORED), but it never satisfies a gate.
+
+Tests: `test_change.py` (planted object, worker-local attributes, filters, sparse checkout and fsmonitor, `GIT_*`
+variables), `test_fixcheck.py` (a checkout run never reproduces, supports a claim, closes, or counts as a regression;
+acceptance fails closed on a planted object).
+
+**Records are structured and secret-minimized.** A run records no output text: `stdout` and `stderr` are `{sha256,
+bytes, lines}`; the CLI shows the output to the worker on stderr and stores none of it. A JUnit test id or an argv
+element that looks credential-bearing (a known value, a pattern, or a credential word assigned anything) is replaced
+whole; a flag naming a credential (`--token`, `--db-password`) keeps its name and loses its value; an outcome-affecting
+environment value is kept only when short and plain, otherwise only its sha256. Free text a worker writes is still
+scanned at append, as defense in depth, and fails closed where it is ambiguous: a quoted value holding a quote character
+or a backslash is redacted to the end of the line, never guessed at. Tests: `test_redact_correlation_capture.py`,
+`test_cli.py`, `test_records.py`, `test_fixcheck.py`.
+
+**The live run is archived.** The live seven-role run (`T-20261005-11e0a1`) was recorded under rules v1: checkout
+evidence, a transcribed merge and output tails. Rules v2 refuse it, and rewriting it would falsify it, so it moved
+unchanged (byte for byte; its sha256 is pinned in `test_committed_records.py`) to
+`dev-records/agent-ops/archive/v1/`. CI checks an archived log's chain and scans it event by event and at every commit
+that adds it, never replays it, and refuses any change to it once it is on the merge base. The synthetic logs were
+regenerated under v2; the attack table changed only where intended (P1 is now stopped by the MERGED gate; M5 to M7 are
+new).
+
+**What did not change.** S7 (full actor impersonation) and R2 (a local log rewritten before it is pushed) remain the
+stated residual trust limits (section 12). Real tasks still stop at ACCEPTED against this repository's GitHub settings.
+No runtime-kernel change.

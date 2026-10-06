@@ -323,7 +323,7 @@ def test_a_seeded_secret_printed_by_a_recorded_command_never_reaches_the_log(tmp
         raw = s.path(T).read_text()
         for form in (value, base64.b64encode(value.encode()).decode()[4:-4], value.encode().hex()):
             assert form not in raw
-        assert "[REDACTED]" in ev["body"]["stdout"]["tail"]
+        assert set(ev["body"]["stdout"]) == {"sha256", "bytes", "lines"}       # no output text is recorded at all
         assert ev["body"]["stdout"]["sha256"] != hashlib.sha256(f"token is {value}\n".encode()).hexdigest()
     finally:
         redact.load_known_values()

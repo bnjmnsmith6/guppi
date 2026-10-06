@@ -149,9 +149,9 @@ def report_and_triage(w: World, *, roles: dict[str, Any] | None = None) -> None:
 
 
 def reproduce(w: World) -> dict[str, Any]:
-    wt = sandbox.worktree(w.sb, w.root / "investigate", f"investigate/{w.task_id}", w.sb.base_commit)
-    run = w.rec["investigator"].run(PYTEST + ALL_TESTS, cwd=wt, purpose="reproduce", expect="fail",
-                                    criteria=["C1", "C2", "C3"])
+    run = w.rec["investigator"].acceptance(repo=w.sb.path, commit=w.sb.base_commit, oracle_ref=w.sb.base_commit,
+                                           tests=ALL_TESTS, purpose="reproduce", expect="fail",
+                                           criteria=["C1", "C2", "C3"])
     w.step("reproduced", w.rec["investigator"].transition, "TRIAGED", "REPRODUCED", "C1 and C2 fail on the base")
     return run
 
@@ -182,8 +182,9 @@ def implement(w: World, *, files: dict[str, str | None] | None = None, claims: l
     sandbox._git(wt, "commit", "-qm", "fix: restore the strict TTL boundary", date="2026-10-05T10:00:00Z")
     head = sandbox.git(wt, "rev-parse", "HEAD")
     supported = []
-    if run_first:
-        supported = [impl.run(PYTEST, cwd=wt, purpose="verify", expect="pass")["event_id"]]
+    if run_first:                                    # the claims' support: an export run of the head, never the checkout
+        supported = [impl.acceptance(repo=w.sb.path, commit=head, oracle_ref=w.sb.base_commit, tests=ALL_TESTS,
+                                     purpose="verify", expect="pass")["event_id"]]
     patch = impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=head, branch=f"agent/{w.task_id}/fix", hypothesis_id="H1",
                        claims=claims if claims is not None else [
                            {"claim_id": "k1", "criterion_id": "C1", "assertion": "passes", "tests": [T_AT_TTL],
@@ -231,6 +232,13 @@ def review_and_release(w: World) -> None:
 
 
 def approve_and_merge(w: World) -> None:
+    approve(w)
+    owner_merges(w)
+    observe_merge(w)
+    w.step("merged", w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merge observed")
+
+
+def approve(w: World) -> None:
     cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
     if w.real:                                   # CI's run of the candidate's pull request, recorded and verified
         w.rec["release_guardian"].event("ci.result", {
@@ -242,17 +250,26 @@ def approve_and_merge(w: World) -> None:
     if w.real:
         w.verify_github(w.rec["release_guardian"])
     w.step("approved", w.rec["release_guardian"].transition, "ACCEPTED", "APPROVED", "owner approval recorded")
+
+
+def owner_merges(w: World) -> str:
+    """The owner's merge: an act on the repository (GitHub, here the sandbox), never a record an agent writes."""
     sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", f"Merge agent/{w.task_id}/fix", f"agent/{w.task_id}/fix",
                  date="2026-10-05T11:00:00Z")
     w.merge_commit = sandbox.git(w.sb.path, "rev-parse", "HEAD")
+    return w.merge_commit
+
+
+def observe_merge(w: World, **override: Any) -> dict[str, Any]:
+    """The release guardian records what it observes of the merge: GitHub's pull request in a real task (the fake API
+    here), the sandbox in a synthetic one.  The tree check runs in a fresh controller clone."""
+    args = {"repo": w.sb.path, "pr": 7, "observed_at": "2026-10-05T11:05:00Z"}
     if w.real:
-        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
-                      merge_method="merge", reason="the owner merges", github={"type": "pull_request", "pr": 7, "id": 7})
-        w.verify_github(w.rec["release_guardian"])
+        args["gh"] = w.gh
     else:
-        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
-                      merge_method="merge", reason="synthetic owner merges", synthetic_owner=machine.SYNTHETIC_OWNER)
-    w.step("merged", w.rec["release_guardian"].transition, "APPROVED", "MERGED", "merge recorded")
+        args.update(merge_commit=w.merge_commit, head=w.candidate["head_commit"])
+    args.update(override)
+    return w.rec["release_guardian"].observe_merge(**args)
 
 
 def observe_and_close(w: World) -> None:
@@ -260,8 +277,8 @@ def observe_and_close(w: World) -> None:
     g.event("observation.plan", {"checks": ALL_TESTS, "window": "the next CI run on sandbox main",
                                  "reopen_trigger": "any criterion test failing on main"})
     w.step("observing", g.transition, "MERGED", "OBSERVING", "plan recorded")
-    wt = sandbox.worktree(w.sb, w.root / "post", f"post/{w.task_id}", w.merge_commit)
-    run = g.run(PYTEST, cwd=wt, purpose="regression", expect="pass")
+    run = g.acceptance(repo=w.sb.path, commit=w.merge_commit, oracle_ref=w.sb.base_commit, tests=ALL_TESTS,
+                       purpose="regression", expect="pass")
     evidence = [run["event_id"]]
     if w.real:                                                   # a real task closes on verified CI of the merge commit
         ci = g.event("ci.result", {"run_id": 4242, "workflow": ".github/workflows/tests.yml", "event": "push",

@@ -29,24 +29,58 @@ The owner's last instructions, quoted:
 >
 > Then stop for owner review. No autonomous cluster, no merge authority, no credentials, no deployment.
 
-The draft PR was opened before those checks finished. It stays marked "not ready for review" in its status note until
-the gate below holds. After the fourth verification round, the owner chose one bounded **structural** fix round,
-followed by a fifth verification round and the full mutation run, then a stop and a report whatever the result. That
-point has been reached: **the work is stopped for the owner's decision**, with 4 major findings open (below).
+After the fifth verification round the owner gave a final decision, quoted:
+
+> Owner decision: one final structural simplification round. Do not merge PR #6 yet.
+>
+> Do not continue per-variant patching.
+>
+> Merge handling: remove agent-driven merge execution from the v1 control plane. MERGED is an externally observed
+> GitHub state after an owner-controlled merge. A malformed, forged or impossible merge record must produce a typed
+> invalid/refused result; it must never crash or wedge a task.
+>
+> Clean-checkout evidence: stop treating the worker's own checkout as authoritative cleanliness evidence. Perform
+> verification in a controller-created fresh clone/worktree at the candidate commit with known Git configuration and
+> without worker-local attributes, filters, fsmonitor, sparse-checkout state or caches influencing the result. The
+> worker's checkout may be diagnostic evidence, not acceptance evidence.
+>
+> Credential handling: stop making arbitrary-text secret redaction a security boundary. Durable agent-op records should
+> be structured and secret-minimized. Do not persist raw stdout/stderr by default. Record safe structured results,
+> hashes and references. Use format-aware redaction only as defense-in-depth; unknown or suspicious credential-bearing
+> material should be omitted or fail closed rather than guessed.
+>
+> Preserve S7 and R2 as stated residual trust limits.
+>
+> After implementing these changes:
+>
+> 1. Run a focused independent adversarial verification for each of the three changed boundaries.
+> 2. Run one final integration verification of the combined result.
+> 3. Run full tests, pyflakes, CI and the complete mutation catalogue.
+> 4. Confirm runtime-kernel diff remains empty.
+>
+> Hard stop: if any blocker/major remains in one of these same three areas, do not begin another patch cycle. Disable
+> the affected capability in v1, document the residual limitation, and return for owner review.
+>
+> Do not merge, connect credentials, grant agent merge authority or start Grokbot phase 1.
+>
+> Keep PR #6 draft until this bounded round is complete.
+
+The draft PR stays marked "not ready for review" until that round is complete. **Where it stands** is in "The final
+round" below.
 
 Standing rules for this branch:
 - Never merge; never push to `main`; never force-push.
 - Add no credentials, no deployment, no autonomous agents, and no change under `src/`.
 - Grokbot is a proposal only (`grokbot-proposal.md`). Nothing is wired up.
 
-## The gate, at the time of writing
+## The gate (the earlier instructions), at the time of writing
 
 | Condition | State |
 |---|---|
-| Final mutation catalogue fully accounted for | yes: 126 mutants, 124 killed, 2 declared equivalent (AO01, AO02), 0 unexpected (experiment-01.md, "Mutation testing") |
-| Independent review leaves no blocker or major unresolved | **not met**: the fifth verification round confirmed 4 majors (open, below) |
-| Regenerated experiment records committed | yes; the attack table is unchanged |
-| Full repository suite and CI pass | yes: CI is green on every pushed head, the latest [run 37445316894](https://github.com/bnjmnsmith6/guppi/actions/runs/37445316894) on 4e51b73; on 5461588 it passed 1720 tests and `agentops ci-check` (28 commits, kernel diff none) |
+| Final mutation catalogue fully accounted for | to run on the final round's head: 148 mutants (AO127 to AO148 new; 14 retargeted) |
+| Independent review leaves no blocker or major unresolved | to run: three boundary verifications and one integration verification (below) |
+| Regenerated experiment records committed | yes, under rules v2; the attack table changed only in P1 and the new M5 to M7 |
+| Full repository suite and CI pass | to confirm on the final round's head |
 | pyflakes clean | yes (`src`, `tests`, `tools`) |
 | Runtime-kernel diff empty | yes |
 
@@ -73,11 +107,12 @@ tested in `tests/agent_ops/test_fixcheck.py`, which encodes each probe as a regr
 | Verification round 2 | 4 majors (`W-*`) | fixed |
 | Verification round 3 | 4 majors (`X-*`) | fixed for the cases named |
 | Verification round 4 | 6 majors (`Y-*`, plus `X-*` remainders) | closed structurally (owner's decision): see section 16 |
-| Verification round 5 | 4 majors (`Z-AUTH-01`, `Z-INT-1`, `Z-SEC-1`, and X-SEC-2's remainder) | **open**: stopped as the owner directed; suggested fixes in section 16 |
+| Verification round 5 | 4 majors (`Z-AUTH-01`, `Z-INT-1`, `Z-SEC-1`, and X-SEC-2's remainder) | superseded: the final round removed the capabilities they live in (section 17) |
+| Final round (rules v2) | to run: three boundary verifications, one integration verification | see below |
 
 Round 4's findings fell in three areas that kept producing variants:
 - a merge citation that verifies on GitHub but can never take effect, wedging a real task in APPROVED;
-- worker-controlled git index state making a modified checkout read as clean;
+- worker-controlled git state making a modified checkout read as clean;
 - credential values cut short by quoting dialects.
 
 The structural round closes each area as a whole:
@@ -89,29 +124,36 @@ The structural round closes each area as a whole:
 Y-INT-3 was rejected as a finding. A worker's own run can execute any command, so it is never acceptance evidence;
 section 12 states that.
 
-### What is open, and what to do next
+### The final round (rules v2)
 
-The fifth round confirmed the structural round closed what it targeted: every honest flow merges and closes, and no
-copy or replay takes effect. It also confirmed 4 majors, three of them introduced by that round. Each is reproduced by
-a skeptic; the probes are described in section 16, and each has a suggested fix that was **not applied**:
+The fifth round's 4 majors (Z-AUTH-01, Z-INT-1, Z-SEC-1, X-SEC-2's remainder) were not patched. As the owner directed,
+the capabilities they lived in were removed instead (architecture.md section 17):
 
-1. **Z-AUTH-01:** `approved_head in heads` (in `machine.py`, the MERGED gate and `Task.merge_in_effect`) raises
-   TypeError for a list or object head, so one forged merge event holds a real task in APPROVED. Fix:
-   - refuse a merge or approval at append unless its commit ids are 40-hex strings;
-   - compare heads type-safely.
+1. **Merges are observed.** No `merge` kind, no `Recorder.merge`, no `agentops transcribe merge`. The owner merges on
+   GitHub; the release guardian (in a real task, only the verifier principal) runs `agentops observe-merge` and
+   records a strictly typed `merge.observed`. MERGED needs any observation since the acceptance that stands; a wrong,
+   early, malformed or forged one is a typed refusal (`invalid_merge_observation` at append, `merge_not_observed` or
+   `merge_not_effective` at the gate) and never blocks the correct one. The gate is total over any body.
+2. **Only controller-made exports are evidence.** `agentops check` fetches the commits by id into a fresh bare
+   repository the controller creates (`change.controller_clone`), materializes the tree from blobs, and runs isolated.
+   Reproduction, claim support, acceptance, `no_change_needed`, REGRESSION and the synthetic post-change check read
+   only exports. `agentops run` (the worker's checkout) is diagnostic.
+3. **Records keep no command output.** `stdout`/`stderr` are `{sha256, bytes, lines}`; suspicious test ids and argv
+   elements are replaced whole; environment values are kept only when short and plain. Free-text scanning remains as
+   defense in depth and fails closed on ambiguous quoting.
 
-   Add a test with a forged list or dict head that still reaches MERGED and CLOSED.
-2. **Z-INT-1:** `ident` or a clean filter in the worker's `.git/info/attributes` converts files before the private
-   index compares them, so a modified file reads as clean. Fix: in `capture.git_state`, record `clean` as unknown
-   when a worker-local `info/attributes` (git dir or common dir) is non-empty, or a path selects a filter driver.
-   Add tests for `ident` and for a filter.
-3. **Z-SEC-1 and X-SEC-2's remainder:** an escaped quote followed by `,` `;` `)` `]` `}` or whitespace closes a quoted
-   credential early (JSON `\"`, repr `\'`, bash `'\''`). Fix: add the escape-aware entry given in section 16 before the
-   dialect-free one in `redact.PATTERNS`. Add the round's cases to `test_explicit_credential_assignments_are_found`.
+The live seven-role run (rules v1) is archived unchanged in `dev-records/agent-ops/archive/v1/`, validated and scanned
+by CI, never replayed. The synthetic logs are regenerated.
 
-These need the owner's decision. The owner directed a stop after the fifth round, so do not start a sixth fix round
-without it. Whoever continues should follow each fix with its own verification round. That matters most because each
-of the last two fix rounds introduced new majors.
+**Next steps, in order** (the owner's list):
+1. A focused verification of each boundary: merge observation, export-only evidence, structured records.
+2. One integration verification of the combined result.
+3. Full tests, pyflakes, CI and the complete mutation catalogue (`--only AO`, 148 mutants).
+4. Confirm the runtime-kernel diff is empty.
+
+**Hard stop.** If a blocker or major remains in one of these three areas, do not patch again: disable the affected
+capability in v1, document the residual limitation (architecture.md section 12 and this file), and return to the
+owner. Do not merge, connect credentials, grant merge authority or start Grokbot phase 1.
 
 ### How a verification round is run
 
@@ -133,8 +175,9 @@ criteria, by someone other than the change's author, plus the owner's verified d
 - no forged or replayed owner authority;
 - no secret recorded;
 - CI never passes a forged log;
-- a run recorded "clean" really ran the committed code;
-- an honest real task always reaches MERGED and CLOSED once the owner acts.
+- only an export the controller built from the commit's objects counts as evidence;
+- no command output, and no unminimized credential-bearing field, reaches a record;
+- an honest real task always reaches MERGED and CLOSED once the owner acts, and no merge record can crash or wedge it.
 
 ## How to run each check
 
@@ -155,7 +198,7 @@ python3 -I /tmp/validator/tools/agentops.py ci-check --repo . --base "$(git merg
 # runtime-kernel diff: must print nothing
 git diff --stat "$(git merge-base origin/main HEAD)" -- src
 
-# mutation testing: every agent-ops mutant against tests/agent_ops (about 1 to 2 hours with 4 jobs)
+# mutation testing: every agent-ops mutant against tests/agent_ops (about 2 to 3 hours with 4 jobs)
 python3 tools/mutation_check.py --only AO --jobs 4
 # a subset: --only "AO117 " "AO118 "  (the trailing space keeps AO11 from matching AO117)
 # patterns must match the code exactly once; after any code change, check them all:
@@ -167,7 +210,7 @@ mkdir -p /tmp/regen/repo && git -C /tmp/regen/repo init -q
     --table /tmp/regen/results.json)
 cmp /tmp/regen/results.json dev-records/agent-ops/experiment-01-results.json   # the attack table must not change
 cp /tmp/regen/repo/dev-records/agent-ops/tasks/*.jsonl dev-records/agent-ops/tasks/
-# T-20261005-11e0a1.jsonl is the live seven-role run: never regenerated, never edited
+# the live seven-role run is archived in dev-records/agent-ops/archive/v1/: never regenerated, never edited
 ```
 
 The mutation catalogue declares AO01 and AO02 equivalent, with the reasons, in `EQUIVALENT` in
@@ -177,12 +220,12 @@ The mutation catalogue declares AO01 and AO02 equivalent, with the reasons, in `
 
 | Path | What |
 |---|---|
-| `tools/agent_ops/` | the tooling: `machine.py` (state machine and gates), `audit.py` (detectors), `capture.py` (recorded runs, clean checkout), `redact.py` (secrets), `github.py` and `verify.py` (owner-decision verification), `ci.py` (CI's record check), `recorder.py`, `records.py`, `cli.py` |
+| `tools/agent_ops/` | the tooling: `machine.py` (state machine and gates), `audit.py` (detectors), `change.py` (controller clone, exports, tree check), `capture.py` (recorded runs), `redact.py` (minimizing and secret scans), `github.py` and `verify.py` (owner-decision verification, merge observation), `ci.py` (CI's record check), `recorder.py`, `records.py`, `cli.py` |
 | `tools/agent_ops/experiment/` | the synthetic experiment: `world.py`, `scenarios.py`, `run.py` |
-| `tools/mutation_check.py` | the mutation catalogue (AO01 to AO126 for agent-ops) |
+| `tools/mutation_check.py` | the mutation catalogue (AO01 to AO148 for agent-ops) |
 | `tests/agent_ops/` | the tests; `test_fixcheck.py` holds each review finding as a test |
 | `docs/agent-ops/` | architecture (section 12 limits, section 16 findings), state machine, procedures, roles, event schema, experiment 01, gap report, OpenTelemetry, Grokbot proposal, this file |
-| `dev-records/agent-ops/` | the committed synthetic logs and the experiment's attack table |
+| `dev-records/agent-ops/` | the committed synthetic logs (rules v2), the archived live run (`archive/v1/`), and the experiment's attack table |
 | `.github/workflows/tests.yml` | CI: the full suite, then `agentops ci-check` |
 
 ## Known residual limits
@@ -190,7 +233,9 @@ The mutation catalogue declares AO01 and AO02 equivalent, with the reasons, in `
 These are not defects to fix in this slice:
 - **S7, full actor impersonation.** Closing it needs authenticated principals.
 - **R2, a local log rewritten before it is pushed.** Closing it needs an external, durable integrity anchor.
-- **Real tasks stop at ACCEPTED** against this repository's GitHub settings today. That is the intended result until
+- **Real tasks stop at ACCEPTED** against this repository's GitHub settings today.
+- **Merge observations are the verifier principal's reading of GitHub**; CI recomputes their tree check, not their
+  GitHub facts (no token). That is the intended result until
   the owner applies the settings in `procedures.md`.
 
 The other stated limits are in architecture.md section 12.

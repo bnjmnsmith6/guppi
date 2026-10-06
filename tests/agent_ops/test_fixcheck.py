@@ -290,8 +290,8 @@ def test_a_hung_run_of_the_merge_commit_is_a_regression(tmp_path):
     """FC-AUTH-08: REGRESSION skipped runs with no exit code, which is how a timeout is recorded."""
     w = _observing(tmp_path)
     g = w.rec["release_guardian"]
-    wt = W.sandbox.worktree(w.sb, w.root / "post", "post/x", w.merge_commit)
-    good = g.run(W.PYTEST, cwd=wt, purpose="regression", expect="pass")
+    good = g.acceptance(repo=w.sb.path, commit=w.merge_commit, oracle_ref=w.sb.base_commit, tests=W.ALL_TESTS,
+                        purpose="regression", expect="pass")
     body = copy.deepcopy(good["body"])
     body.update(exit_code=None, exit_meaning="timed out", timed_out=True, junit=None)
     w.store.append(W.TASK, kind="run", actor=W.actor("verifier"), basis="tool_recorded", body=body, refs={},
@@ -305,8 +305,8 @@ def test_a_plan_recorded_after_observing_cannot_narrow_the_post_merge_run(tmp_pa
     w = _observing(tmp_path)
     g = w.rec["release_guardian"]
     g.event("observation.plan", {"checks": [W.T_YOUNG], "window": "next CI", "reopen_trigger": "x"})
-    wt = W.sandbox.worktree(w.sb, w.root / "post", "post/x", w.merge_commit)
-    only = g.run(W.PYTEST + [W.T_YOUNG], cwd=wt, purpose="regression", expect="pass")
+    only = g.acceptance(repo=w.sb.path, commit=w.merge_commit, oracle_ref=w.sb.base_commit, tests=[W.T_YOUNG],
+                        purpose="regression", expect="pass")
     g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": [only["event_id"]], "passed": True})
     w.rec["observability_auditor"].event("gap.report", W.auditor_report(w))
     w.rec["historian"].event("history.report", history.generate(w.task))
@@ -354,7 +354,8 @@ def test_a_run_never_reads_byte_code_from_the_checkout(tmp_path):
     from agent_ops import capture
     repo = _sandbox_with_excludes(tmp_path, "")
     c = capture.run(["python3", "-c", "import sys; print(sys.pycache_prefix)"], cwd=repo, task_id=W.TASK)
-    assert c.exit_code == 0 and "pycache" in c.stdout_tail and str(repo) not in c.stdout_tail
+    out = c.outputs["stdout"].decode()
+    assert c.exit_code == 0 and "pycache" in out and str(repo) not in out
 
 
 def _ci_repo(tmp_path) -> tuple[Path, callable]:
@@ -541,19 +542,22 @@ def test_a_copy_of_a_verified_decision_is_refused_whatever_else_its_reference_sa
     assert w.task.verification(first["event_id"]) == "verified"
 
 
-def test_a_second_merge_or_approval_citing_the_same_object_cannot_wedge_the_task(tmp_path):
+def test_a_second_approval_citing_the_same_object_or_a_repeated_observation_cannot_wedge_the_task(tmp_path):
     """W-AUTH-02: a duplicate merge (a forged copy or an honest retry) failed as a duplicate and, being the latest,
-    held a real task in APPROVED for good.  Duplicates never enter the log, and the honest flow still merges."""
+    held a real task in APPROVED for good.  A duplicate approval never enters the log; merges are observed, not
+    transcribed, and an observation recorded twice changes nothing."""
     w = _real(tmp_path)
-    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release, W.approve_and_merge):
+    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release, W.approve):
         step(w)
-    assert w.task.state == "MERGED"
-    merge = w.task.merges[-1]
     approval = w.task.approvals[-1]
-    for ev in (merge, approval):
-        with pytest.raises(records.Refused) as exc:
-            W.Recorder(w.store, W.TASK, FRESH).owner(ev["kind"], dict(ev["body"]), github=dict(ev["refs"]["github"]))
-        assert exc.value.code == "github_object_reused"
+    with pytest.raises(records.Refused) as exc:
+        W.Recorder(w.store, W.TASK, FRESH).owner("approval", dict(approval["body"]),
+                                                 github=dict(approval["refs"]["github"]))
+    assert exc.value.code == "github_object_reused"
+    W.owner_merges(w)
+    W.observe_merge(w)
+    W.observe_merge(w, observed_at="2026-10-05T11:06:00Z")
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
     W.observe_and_close(w)
     assert w.task.state == "CLOSED"
 
@@ -623,7 +627,7 @@ def test_planted_byte_code_is_cleared_before_a_recorded_run(tmp_path):
                        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
     c = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", W.T_AT_TTL], cwd=repo,
                     task_id=W.TASK)
-    assert c.exit_code == 1, c.stdout_tail
+    assert c.exit_code == 1, c.outputs["stdout"]
     assert not (repo / "__pycache__" / f"freshness.{tag}.pyc").exists() or c.git["clean"]
 
 
@@ -649,13 +653,13 @@ def test_planted_byte_code_is_cleared_wherever_the_run_starts(tmp_path, ignored)
     py_compile.compile(str(fixed), cfile=str(planted), invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
     c = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", "..",
                      "../" + W.T_AT_TTL], cwd=repo / "tests", task_id=W.TASK)
-    assert c.exit_code == 1, c.stdout_tail
+    assert c.exit_code == 1, c.outputs["stdout"]
 
 
 # -- the third verification round (X-), each reproduced by an independent skeptic --------------------------------------
 
 def _approved_and_merged_on_github(tmp_path, before_approved=None) -> tuple[W.World, dict]:
-    """A real task at APPROVED whose pull request the owner has merged on GitHub, the merge not yet transcribed."""
+    """A real task at APPROVED whose pull request the owner has merged on GitHub, the merge not yet observed."""
     w = _real(tmp_path)
     for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release):
         step(w)
@@ -670,110 +674,139 @@ def _approved_and_merged_on_github(tmp_path, before_approved=None) -> tuple[W.Wo
     if before_approved:
         before_approved(w, cand)
     w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
-    W.sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "Merge the fix", f"agent/{W.TASK}/fix",
-                   date="2026-10-05T11:00:00Z")
-    w.merge_commit = W.sandbox.git(w.sb.path, "rev-parse", "HEAD")
+    W.owner_merges(w)
     return w, cand
 
 
-def _merge_and_close(w: W.World, cand: dict) -> None:
-    w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"], merge_method="merge",
-                  reason="the owner merges", github={"type": "pull_request", "pr": 7, "id": 7})
-    w.verify_github(w.rec["release_guardian"])
+def _observation(w: W.World, **override: object) -> dict:
+    """The body of a correct observation of the owner's merge, with ``override`` applied."""
+    tree = change.merge_matches(w.sb.path, w.merge_commit, w.candidate["head_commit"])
+    body = {"pr": 7, "merged": True, "merge_commit": w.merge_commit, "head": w.candidate["head_commit"], "base": "main",
+            "merged_by": policy.OWNER_LOGIN, "tree_check": tree, "problems": [],
+            "observed_at": "2026-10-05T11:05:00Z", "source": "github" if w.real else "synthetic"}
+    body.update(override)
+    return body
 
 
-@pytest.mark.parametrize("trouble", ["typo", "preclaim", "shadow_merge", "shadow_approval", "later_approval"])
+WRONG = {                                   # each a well-formed observation that must not take effect
+    "not_yet_merged": {"merged": False, "merge_commit": None, "merged_by": None, "tree_check": None,
+                       "problems": ["the pull request is not merged"]},
+    "typo": {"merge_commit": "f" * 40, "tree_check": None, "problems": ["the merge's commits are not in the repository"]},
+    "wrong_head": {"head": "e" * 40},
+    "merged_false_only": {"merged": False},
+    "false_tree": {"tree_check": {"matches": False, "problem": "the merged tree differs from a clean merge"}},
+    "merged_by_another": {"merged_by": "agent-bot", "problems": ["merged by 'agent-bot', not the owner"]},
+    "agent_as_owner": {"problems": [github.AGENT_AS_OWNER]},
+}
+
+
+@pytest.mark.parametrize("trouble", [*WRONG, "shadow_approval", "later_approval", "unobservable"])
 def test_no_single_event_can_hold_a_real_task_in_approved(tmp_path, trouble):
-    """W-AUTH-02, X-AUTH-01: a merge citation whose check failed used the pull request up, and the MERGED gate read the
-    latest approval and merge whatever their checks said, so an honest typo, a second approval or one forged event
-    held a real task in APPROVED for good.  Now a failed citation never uses an object up, and the gate reads the
-    merge in effect: verified, tree-checked, after a verified approval of that head."""
+    """W-AUTH-02, X-AUTH-01, Y-AUTH-01, Z-AUTH-01: a merge citation used its pull request up and the MERGED gate read
+    the latest merge, so an honest typo, a second approval or one forged event held a real task in APPROVED for
+    good.  Now a merge is observed: an observation uses nothing up, MERGED needs any one that stands, and a wrong one
+    is a typed refusal (merge_not_effective) until the correct one is recorded, whatever came before it."""
     w, cand = _approved_and_merged_on_github(tmp_path)
-    forger = W.Recorder(w.store, W.TASK, FRESH)
-    bogus = {"merge_commit": "f" * 40, "approved_head": cand["head_commit"], "merge_method": "merge", "reason": "x",
-             "tree_check": {"matches": True}}
-    if trouble == "typo":                         # the transcriber pastes the head as the merge commit
-        w.owner.owner("merge", {**bogus, "merge_commit": cand["head_commit"]},
-                      github={"type": "pull_request", "pr": 7, "id": 7})
-        w.verify_github(w.rec["release_guardian"])
-    if trouble == "preclaim":                     # a forger cites the pull request first
-        forger.owner("merge", bogus, github={"type": "pull_request", "pr": 7, "id": 7})
-        w.verify_github(w.rec["release_guardian"])
-    _merge_and_close(w, cand)
-    if trouble == "shadow_merge":                 # a forger's merge citing another pull request, after the real one
-        forger.owner("merge", bogus, github={"type": "pull_request", "pr": 8, "id": 8})
-        w.verify_github(w.rec["release_guardian"])
-    if trouble == "shadow_approval":
-        forger.owner("approval", {"decision": "approve", "candidate": cand, "reason": "x"},
-                     github={"type": "review", "pr": 8, "id": 99})
-        w.verify_github(w.rec["release_guardian"])
+    guardian = w.rec["release_guardian"]
+    if trouble in WRONG:
+        guardian.event("merge.observed", _observation(w, **WRONG[trouble]), basis="external")
+        with pytest.raises(records.Refused) as exc:
+            guardian.transition("APPROVED", "MERGED", "merge observed")
+        assert exc.value.code == "merge_not_effective"
+    if trouble == "shadow_approval":              # a forger's approval citing another pull request, refuted on GitHub
+        W.Recorder(w.store, W.TASK, FRESH).owner("approval", {"decision": "approve", "candidate": cand, "reason": "x"},
+                                                 github={"type": "review", "pr": 8, "id": 99})
+        w.verify_github(guardian)
     if trouble == "later_approval":               # the owner's second approving review, transcribed after the merge
         w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "again"},
                         github={"type": "review", "pr": 7, "id": 12})
-        w.verify_github(w.rec["release_guardian"])
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+        w.verify_github(guardian)
+    if trouble == "unobservable":                 # GitHub cannot be read: nothing is recorded from a guess
+        down = github.GitHub(policy.REPOSITORY, fetch=lambda path: (_ for _ in ()).throw(
+            urllib.error.HTTPError(path, 503, "Unavailable", {}, None)))
+        with pytest.raises(github.Unobservable):
+            guardian.observe_merge(repo=w.sb.path, pr=7, observed_at="2026-10-05T11:04:00Z", gh=down)
+        assert not w.task.merges
+    W.observe_merge(w)
+    guardian.transition("APPROVED", "MERGED", "merge observed")
     assert w.task.merge_in_effect()["body"]["merge_commit"] == w.merge_commit
     W.observe_and_close(w)
     assert w.task.state == "CLOSED"
     assert history.generate(w.task)["outcome"]["merge_commit"] == w.merge_commit
 
 
-def _cli_transcribe_merge(w: W.World, body: dict, monkeypatch, capsys, repo=None) -> dict:
-    from agent_ops import cli
-    f = w.root / "merge.json"
-    f.write_text(json.dumps(body))
-    monkeypatch.setenv("GUPPI_AGENT_WORKER", "launcher")
-    monkeypatch.setenv("GUPPI_AGENT_PRINCIPAL", "transcriber:launcher")
-    monkeypatch.setenv("GUPPI_AGENT_SESSION", "launcher-session")
-    capsys.readouterr()
-    code = cli.main(["--store", f"local:{w.store.root}", "transcribe", "merge", "--task", W.TASK, "--body-file", str(f),
-                     "--github-type", "pull_request", "--github-id", "7", "--pr", "7",
-                     "--repo", str(repo or w.sb.path)])
-    return {"exit": code, **json.loads(capsys.readouterr().out)}
-
-
-@pytest.mark.parametrize("given", ["none", "forged"])
-def test_a_merge_transcribed_through_the_cli_carries_the_tree_check_git_computes(tmp_path, monkeypatch, capsys, given):
-    """X-AUTH-01: the CLI recorded a merge without a tree check; it verified on GitHub, so it used the pull request up,
-    and MERGED refused it for good.  Now the CLI computes the check from git, whatever the body says."""
+def test_a_merge_cannot_be_transcribed_or_observed_by_a_worker_other_than_the_verifier(tmp_path):
+    """Merge execution is not an agent's: the merge kind is gone, and in a real task only the GitHub verifier principal
+    records what GitHub says; the author, a fresh worker and a second release guardian are refused."""
     w, cand = _approved_and_merged_on_github(tmp_path)
-    body = {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"], "merge_method": "merge",
-            "deployment_state": "not_applicable", "reason": "the owner merged PR 7"}
-    if given == "forged":
-        body["tree_check"] = {"matches": False, "problem": "a hand-written check"}
-    out = _cli_transcribe_merge(w, body, monkeypatch, capsys)
-    assert out["exit"] == 0 and out["ok"], out
-    merge = [e for e in w.task.events if e["kind"] == "merge"][-1]
-    assert merge["body"]["tree_check"] == {"matches": True, "problem": None}
-    w.verify_github(w.rec["release_guardian"])
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
-    W.observe_and_close(w)
-    assert w.task.state == "CLOSED"
-
-
-def test_a_merge_the_cli_cannot_check_is_not_recorded(tmp_path, monkeypatch, capsys):
-    w, cand = _approved_and_merged_on_github(tmp_path)
-    body = {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"], "merge_method": "merge",
-            "reason": "the owner merged PR 7"}
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    out = _cli_transcribe_merge(w, body, monkeypatch, capsys, repo=empty)
-    assert out["exit"] != 0 and not [e for e in w.task.events if e["kind"] == "merge"]
-
-
-@pytest.mark.parametrize("check", [None, {}, {"matches": "yes"}, "matches"])
-def test_a_merge_without_a_tree_check_never_enters_the_log(tmp_path, check):
-    """X-AUTH-01: a merge without a tree check could never pass MERGED, yet it used the pull request up."""
-    w, cand = _approved_and_merged_on_github(tmp_path)
-    body = {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"], "merge_method": "merge",
-            "reason": "the owner merges"}
-    if check is not None:
-        body["tree_check"] = check
     with pytest.raises(records.Refused) as exc:
-        w.owner.owner("merge", body, github={"type": "pull_request", "pr": 7, "id": 7})
-    assert exc.value.code == "missing_field"
-    _merge_and_close(w, cand)
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+        w.owner.owner("merge", {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"]},
+                      github={"type": "pull_request", "pr": 7, "id": 7})
+    assert exc.value.code == "unknown_kind"
+    w.owner_decides("role.assigned", {"worker_id": "rg2", "principal": "release_guardian:second",
+                                      "role": "release_guardian", "reason": "a second guardian"})
+    w.verify_github(w.rec["release_guardian"])
+    second = W.Recorder(w.store, W.TASK, {"worker_id": "rg2", "principal": "release_guardian:second",
+                                          "session": {"id": "rg2"}})
+    for writer in (w.rec["implementer"], W.Recorder(w.store, W.TASK, FRESH), second):
+        with pytest.raises(records.Refused) as exc:
+            writer.event("merge.observed", _observation(w), basis="external")
+        assert exc.value.code in ("author_cannot_verify", "not_assigned"), exc.value.code
+    assert not w.task.merges
+
+
+@pytest.mark.parametrize("bad", [
+    {"head": [W.TASK]}, {"head": {"sha": "a" * 40}}, {"head": "A" * 40}, {"pr": "7"}, {"pr": True}, {"pr": 0},
+    {"merged": "yes"}, {"merged": 1}, {"merge_commit": None}, {"tree_check": {}}, {"tree_check": "matches"},
+    {"tree_check": {"matches": "yes", "problem": None}}, {"problems": "none"}, {"problems": [1]},
+    {"problems": ["x"] * 21}, {"source": "synthetic"}, {"base": None}, {"merged_by": 7}, {"extra": 1},
+    {"observed_at": "x" * 65},
+])
+def test_a_malformed_merge_observation_is_refused_and_never_stored(tmp_path, bad):
+    """Z-AUTH-01: a forged merge with a list or object head made the MERGED gate raise, holding a real task in APPROVED.
+    An observation is typed at append; anything else is refused with invalid_merge_observation and never stored, and
+    the gate itself is total over any body."""
+    w, cand = _approved_and_merged_on_github(tmp_path)
+    body = _observation(w, **bad)
+    if bad == {"extra": 1}:
+        body["extra"] = 1
+    with pytest.raises(records.Refused) as exc:
+        w.rec["release_guardian"].event("merge.observed", body, basis="external")
+    assert exc.value.code == "invalid_merge_observation"
+    assert not w.task.merges
+    W.observe_merge(w)
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
+
+
+@pytest.mark.parametrize("body", [{}, {"head": ["x"]}, {"merged": True, "head": {"a": 1}, "tree_check": "x",
+                                                         "problems": None}, None, []])
+def test_the_merge_gate_is_total_over_any_record(tmp_path, body):
+    """A record that predates the strict check (or a forged log replayed by CI) can never make the gate raise."""
+    w, cand = _approved_and_merged_on_github(tmp_path)
+    task = w.task
+    bad = {"seq": len(task.events), "event_id": "x", "kind": "merge.observed", "body": body}
+    task.merges.append(bad)
+    assert machine.merge_problems(task, bad) and task.merge_in_effect() is None
+    with pytest.raises(records.Refused) as exc:
+        machine.check(task, {**task.events[-1], "kind": "task.transition", "seq": len(task.events) + 1,
+                             "body": {"from": "APPROVED", "to": "MERGED", "reason": "x"},
+                             "actor": W.actor("release_guardian")})
+    assert exc.value.code == "merge_not_effective"
+
+
+def test_a_merge_whose_commits_the_controller_cannot_read_is_recorded_as_such_and_never_takes_effect(tmp_path):
+    """The repository given holds no merge commit: the observation says so (no tree check, a problem), the gate refuses
+    it, and the observation from a clone that has it takes effect."""
+    w, cand = _approved_and_merged_on_github(tmp_path)
+    empty = tmp_path / "empty"
+    W.sandbox.git(tmp_path, "init", "-q", str(empty))
+    obs = W.observe_merge(w, repo=empty)
+    assert obs["body"]["tree_check"] is None and "not in the repository" in obs["body"]["problems"][-1]
+    with pytest.raises(records.Refused) as exc:
+        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
+    assert exc.value.code == "merge_not_effective"
+    W.observe_merge(w)
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
 
 
 def test_a_forged_approval_after_the_owners_does_not_hold_back_approved(tmp_path):
@@ -787,49 +820,42 @@ def test_a_forged_approval_after_the_owners_does_not_hold_back_approved(tmp_path
     assert w.task.state == "APPROVED"
 
 
-def test_a_merge_not_yet_verified_is_refused_until_it_is(tmp_path):
-    """X-AUTH-01: MERGED stands on the merge in effect, which a real task's merge is only once verified on GitHub."""
+def test_merged_waits_for_an_observation_and_names_what_it_lacks(tmp_path):
     w, cand = _approved_and_merged_on_github(tmp_path)
-    w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"], merge_method="merge",
-                  reason="the owner merges", github={"type": "pull_request", "pr": 7, "id": 7})
     with pytest.raises(records.Refused) as exc:
-        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
-    assert exc.value.code == "merge_unverified"
-    w.verify_github(w.rec["release_guardian"])
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
+    assert exc.value.code == "merge_not_observed" and "observe-merge" in exc.value.detail
 
 
-def test_a_failed_run_of_the_merge_in_effect_is_a_regression_whatever_merge_was_recorded_last(tmp_path):
-    """X-AUTH-01: REGRESSION read the last merge recorded, so a forged merge recorded after the real one, refuted on
-    GitHub, hid a failing run of the real merge commit."""
+def test_a_failed_run_of_the_merge_in_effect_is_a_regression_whatever_was_observed_last(tmp_path):
+    """X-AUTH-01: REGRESSION read the last merge recorded, so a wrong merge recorded after the real one hid a failing
+    run of the real merge commit.  It reads the merge in effect."""
     w, cand = _approved_and_merged_on_github(tmp_path)
-    _merge_and_close(w, cand)
-    W.Recorder(w.store, W.TASK, FRESH).owner("merge", {
-        "merge_commit": "f" * 40, "approved_head": cand["head_commit"], "merge_method": "merge", "reason": "x",
-        "tree_check": {"matches": True}}, github={"type": "pull_request", "pr": 8, "id": 8})
-    w.verify_github(w.rec["release_guardian"])
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
+    W.observe_merge(w)
     g = w.rec["release_guardian"]
-    wt = W.sandbox.worktree(w.sb, w.root / "post", "post/x", w.merge_commit)
-    body = copy.deepcopy(g.run(W.PYTEST, cwd=wt, purpose="regression", expect="pass")["body"])
+    g.event("merge.observed", _observation(w, **WRONG["typo"]), basis="external")
+    g.transition("APPROVED", "MERGED", "merge observed")
+    assert w.task.merge_in_effect()["body"]["merge_commit"] == w.merge_commit
+    body = copy.deepcopy(g.acceptance(repo=w.sb.path, commit=w.merge_commit, oracle_ref=w.sb.base_commit,
+                                      tests=W.ALL_TESTS, purpose="regression", expect="pass")["body"])
     body.update(exit_code=None, exit_meaning="timed out", timed_out=True, junit=None)
     w.store.append(W.TASK, kind="run", actor=W.actor("verifier"), basis="tool_recorded", body=body, refs={},
                    guard=machine.guard)
     assert any(f.detector == "REGRESSION" for f in audit.blocking(w.task))
 
 
-def test_a_later_merge_whose_tree_differs_is_never_the_merge_in_effect(tmp_path):
-    """X-AUTH-01: the merge in effect needs a matching tree check, whatever else was recorded after it."""
+def test_a_later_observation_whose_tree_differs_is_never_the_merge_in_effect(tmp_path):
+    """X-AUTH-01: the merge in effect needs a matching tree check, whatever else was observed after it."""
     honest = W.honest(tmp_path / "honest")
     events = honest.store.read(W.TASK)
     n = next(i for i, e in enumerate(events) if e["kind"] == "task.transition" and e["body"]["to"] == "OBSERVING")
     store = records.Store(tmp_path / "records")
     store.path(W.TASK).parent.mkdir(parents=True, exist_ok=True)
     store.path(W.TASK).write_text("".join(honest.store.path(W.TASK).read_text().splitlines(keepends=True)[:n]))
-    merge = [e for e in events if e["kind"] == "merge"][0]
+    merge = [e for e in events if e["kind"] == "merge.observed"][0]
     body = copy.deepcopy(merge["body"])
     body.update(merge_commit="e" * 40, tree_check={"matches": False, "problem": "the merged tree differs"})
-    store.append(W.TASK, kind="merge", actor=merge["actor"], basis="external", body=body, refs=merge["refs"],
+    store.append(W.TASK, kind="merge.observed", actor=merge["actor"], basis="external", body=body, refs={},
                  guard=machine.guard)
     task = machine.replay(W.TASK, store.read(W.TASK))
     assert task.merge_in_effect()["event_id"] == merge["event_id"]
@@ -862,70 +888,15 @@ def test_a_checkout_git_cannot_read_is_never_recorded_clean(tmp_path):
 
 # -- the fourth verification round (Y-), each reproduced by an independent skeptic --------------------------------------
 
-def _accepted_and_merged_on_github(tmp_path) -> tuple[W.World, dict]:
-    """A real task at ACCEPTED, its CI verified, whose pull request the owner has approved and merged on GitHub; neither
-    the approval nor the merge is transcribed yet."""
-    w = _real(tmp_path)
-    for step in (W.reproduce, W.hypothesize, W.implement, W.verify, W.accept, W.review_and_release):
-        step(w)
-    cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
-    w.rec["release_guardian"].event("ci.result", {
-        "run_id": 4141, "workflow": ".github/workflows/tests.yml", "event": "pull_request",
-        "head_sha": cand["head_commit"], "tested_sha": cand["head_commit"], "conclusion": "success",
-        "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
-    W.sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "Merge the fix", f"agent/{W.TASK}/fix",
-                   date="2026-10-05T11:00:00Z")
-    w.merge_commit = W.sandbox.git(w.sb.path, "rev-parse", "HEAD")
-    return w, cand
-
-
-def _approve(w: W.World, cand: dict) -> None:
-    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
-                    github={"type": "review", "pr": 7, "id": 11})
-    w.verify_github(w.rec["release_guardian"])
-
-
-@pytest.mark.parametrize("first", ["honest_merge", "forged_true_merge", "forged_false_tree"])
-def test_a_merge_transcribed_before_the_approval_or_with_a_false_tree_check_cannot_hold_a_task(tmp_path, first):
-    """Y-AUTH-01: a merge citation GitHub verifies but that could never take effect used the pull request up: the
-    owner's merge transcribed before the approval (no attacker), or a forger's citation of the real merge with a false
-    tree check.  Now the order of transcription does not matter, and a merge whose tree check does not match never
-    uses its pull request up."""
-    w, cand = _accepted_and_merged_on_github(tmp_path)
-    true_check = change.merge_matches(w.sb.path, w.merge_commit, cand["head_commit"])
-    body = {"merge_commit": w.merge_commit, "approved_head": cand["head_commit"], "merge_method": "merge",
-            "reason": "the owner merged PR 7", "tree_check": true_check}
-    gh = {"type": "pull_request", "pr": 7, "id": 7}
-    if first == "honest_merge":
-        w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=cand["head_commit"],
-                      merge_method="merge", reason="the owner merges", github=gh)
-    else:
-        forged = {**body, "tree_check": {"matches": False, "problem": "x"}} if first == "forged_false_tree" else body
-        W.Recorder(w.store, W.TASK, FRESH).owner("merge", forged, github=gh)
-    w.verify_github(w.rec["release_guardian"])
-    _approve(w, cand)
-    w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
-    if first == "forged_false_tree":                          # the honest transcription is not refused as a reuse
-        _merge_and_close(w, cand)
-    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
-    assert w.task.merge_in_effect()["body"]["merge_commit"] == w.merge_commit
-    W.observe_and_close(w)
-    assert w.task.state == "CLOSED"
-
-
-def test_a_merge_recorded_before_the_acceptance_is_not_the_merge_in_effect(tmp_path):
-    """Y-AUTH-01: with the order of approval and merge free, a merge still counts only within the cycle it belongs to:
-    one recorded before the task was last accepted never stands for this acceptance."""
+def test_an_observation_from_before_the_acceptance_never_stands_for_it(tmp_path):
+    """Y-AUTH-01: a merge counts only within the cycle it belongs to: one observed before the task was last accepted
+    (here, merged early, before the verdict) never stands for this acceptance, and the correct observation after the
+    approval takes effect."""
     w = _real(tmp_path)
     for step in (W.reproduce, W.hypothesize, W.implement, W.verify):
         step(w)
-    head = W.sandbox.git(w.sb.path, "rev-parse", f"agent/{W.TASK}/fix")
-    W.sandbox._git(w.sb.path, "merge", "--no-ff", "-q", "-m", "Merge early", f"agent/{W.TASK}/fix",
-                   date="2026-10-05T11:00:00Z")
-    w.merge_commit = W.sandbox.git(w.sb.path, "rev-parse", "HEAD")
-    w.owner.merge(repo=w.sb.path, merge_commit=w.merge_commit, approved_head=head, merge_method="merge",
-                  reason="merged before the acceptance", github={"type": "pull_request", "pr": 7, "id": 7})
-    w.verify_github(w.rec["release_guardian"])
+    W.owner_merges(w)
+    W.observe_merge(w)
     for step in (W.accept, W.review_and_release):
         step(w)
     cand = {"head_commit": w.candidate["head_commit"], "code_tree": w.candidate["code_tree"]}
@@ -933,12 +904,16 @@ def test_a_merge_recorded_before_the_acceptance_is_not_the_merge_in_effect(tmp_p
         "run_id": 4141, "workflow": ".github/workflows/tests.yml", "event": "pull_request",
         "head_sha": cand["head_commit"], "tested_sha": cand["head_commit"], "conclusion": "success",
         "attempts": [{"n": 1, "conclusion": "success"}]}, basis="external")
-    _approve(w, cand)
+    w.owner_decides("approval", {"decision": "approve", "candidate": cand, "reason": "the owner approves"},
+                    github={"type": "review", "pr": 7, "id": 11})
+    w.verify_github(w.rec["release_guardian"])
     w.rec["release_guardian"].transition("ACCEPTED", "APPROVED", "owner approval recorded")
     assert w.task.merge_in_effect() is None
     with pytest.raises(records.Refused) as exc:
-        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge recorded")
-    assert exc.value.code == "merge_mismatch"
+        w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
+    assert exc.value.code == "merge_not_observed"
+    W.observe_merge(w)
+    w.rec["release_guardian"].transition("APPROVED", "MERGED", "merge observed")
 
 
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
@@ -977,17 +952,23 @@ def test_a_staged_planted_cache_is_cleared_and_a_tracked_one_counts(tmp_path):
 
 
 @pytest.mark.parametrize("text,kept", [
-    ('{"password": "Hunter2\'Secret", "user": "ben"}', '"user": "ben"}'),
-    ("password='O\"Brien2024!' user=ben", " user=ben"),
+    ('{"password": "Hunter2\'Secret", "user": "ben"}', ""),
+    ("password='O\"Brien2024!' user=ben", ""),
+    ('{"password": "a\\"b, c", "user": "ben"}', ""),
+    ("password='it'\\''s, quoted' user=ben", ""),
     ("DB_PASSWORD='Zq8Lm4Np7Rt' # rotated monthly", " # rotated monthly"),
 ])
-def test_a_closed_quoted_value_leaves_the_rest_of_the_line(text, kept):
-    """Y-SEC-1: a quoted value runs to the first quote of its kind followed by a boundary, so what follows a closed
-    value survives the scrub; only a quote never closed runs to the end of the line."""
+def test_a_plain_quoted_value_leaves_the_rest_of_the_line_and_an_ambiguous_one_hides_it(text, kept):
+    """Y-SEC-1, Z-SEC-1, X-SEC-2: a closed quoted value's extent depended on a quoting dialect (an escaped or other
+    quote inside it ended it early, leaking the rest).  Now a quoted value is taken as it stands only when it holds no
+    quote character and no backslash; anything else is ambiguous and is redacted to the end of the line."""
     from agent_ops import redact
     redact.load_known_values({})
     scrubbed, n = redact.scrub(text)
     assert n == 1 and scrubbed.endswith(kept), scrubbed
+    if not kept:                                       # nothing after the opening quote survives
+        assert scrubbed.endswith("[REDACTED]") and not any(w in scrubbed for w in ("Secret", "Brien", "c", "quoted",
+                                                                                   "ben")), scrubbed
 
 
 def test_a_quote_never_closed_hides_nothing_after_it(tmp_path):
@@ -1025,3 +1006,110 @@ def test_in_a_real_task_only_the_named_verifier_records_github_checks(tmp_path):
     with pytest.raises(records.Refused) as exc:
         second.verified(machine.CONTROLS, OK, "2026-10-05T13:02:00Z")
     assert exc.value.code == "author_cannot_verify"
+
+
+# -- the final simplification round (rules v2): evidence only from controller exports -----------------------------------
+
+def _diagnostic_run(w: W.World, role: str, commit: str, files: dict | None = None, **kw) -> dict:
+    """A run in a worktree of ``commit`` (a worker's own checkout), with ``files`` written over it."""
+    wt = W.sandbox.worktree(w.sb, w.root / f"diag-{role}", f"diag/{role}", commit)
+    for path, text in (files or {}).items():
+        (wt / path).write_text(text)
+    return w.rec[role].run(W.PYTEST + W.ALL_TESTS, cwd=wt, **kw)
+
+
+def test_a_checkout_run_of_the_base_never_reproduces(tmp_path):
+    """Rules v2: the worker's checkout is diagnostic.  A clean checkout run of the base that fails the defect criteria
+    does not reproduce; an export of the base does."""
+    w = W.make_world(tmp_path)
+    W.report_and_triage(w)
+    run = _diagnostic_run(w, "investigator", w.sb.base_commit, purpose="reproduce", expect="fail",
+                          criteria=["C1", "C2", "C3"])
+    assert run["body"]["subject"]["kind"] == "checkout" and run["body"]["exit_code"] == 1
+    assert run["body"]["subject"]["worktree"]["clean"] is True
+    with pytest.raises(records.Refused) as exc:
+        w.rec["investigator"].transition("TRIAGED", "REPRODUCED", "a checkout run")
+    assert exc.value.code == "not_reproduced"
+    W.reproduce(w)
+    assert w.task.state == "REPRODUCED"
+
+
+def test_a_claim_supported_only_by_a_checkout_run_is_unexecuted(tmp_path):
+    """Rules v2: a passing run in the implementer's own (clean) checkout of the head never supports a claim."""
+    w = W.make_world(tmp_path)
+    for step in (W.report_and_triage, W.reproduce, W.hypothesize):
+        step(w)
+    impl = w.rec["implementer"]
+    impl.transition("HYPOTHESIS_PROPOSED", "IMPLEMENTING", "acting on H1")
+    wt = W.sandbox.worktree(w.sb, w.root / "implement", f"agent/{W.TASK}/fix", w.sb.base_commit)
+    (wt / "freshness.py").write_text(W.FIX)
+    W.sandbox.git(wt, "add", "--", "freshness.py")
+    W.sandbox._git(wt, "commit", "-qm", "fix", date="2026-10-05T10:00:00Z")
+    run = impl.run(W.PYTEST, cwd=wt, purpose="verify", expect="pass")
+    assert run["body"]["exit_code"] == 0 and run["body"]["subject"]["worktree"]["clean"] is True
+    impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=W.sandbox.git(wt, "rev-parse", "HEAD"),
+               branch=f"agent/{W.TASK}/fix", hypothesis_id="H1", uncertainties=["x"],
+               claims=[{"claim_id": "k1", "criterion_id": "C1", "assertion": "passes", "tests": [W.T_AT_TTL],
+                        "supported_by": [run["event_id"]]}])
+    assert "UNEXECUTED:k1" in [f.key for f in audit.findings(w.task)]
+
+
+def test_a_checkout_run_of_the_merge_commit_is_neither_post_change_evidence_nor_a_regression(tmp_path):
+    """Rules v2: after the merge, a checkout run (passing or failing) neither closes the task nor blocks it."""
+    w = _observing(tmp_path)
+    g = w.rec["release_guardian"]
+    failing = _diagnostic_run(w, "release_guardian", w.merge_commit, {"freshness.py": W.sandbox.REGRESSION},
+                              purpose="explore", expect="unknown")
+    assert failing["body"]["exit_code"] == 1
+    assert not [f for f in audit.findings(w.task) if f.detector == "REGRESSION"]
+    wt = W.sandbox.worktree(w.sb, w.root / "post", "post/x", w.merge_commit)
+    passing = g.run(W.PYTEST + W.ALL_TESTS, cwd=wt, purpose="regression", expect="pass")
+    assert passing["body"]["exit_code"] == 0
+    g.event("post_change.check", {"merge_commit": w.merge_commit, "evidence": [passing["event_id"]], "passed": True})
+    w.rec["observability_auditor"].event("gap.report", W.auditor_report(w))
+    w.rec["historian"].event("history.report", history.generate(w.task))
+    with pytest.raises(records.Refused) as exc:
+        g.transition("OBSERVING", "CLOSED", "post-change check passed", resolution="fixed")
+    assert exc.value.code == "no_post_change_check"
+
+
+def test_no_change_needed_needs_an_export_where_every_criterion_passes(tmp_path):
+    """Rules v2: closing without a change rests on an export of a commit where every criterion passes, never on a run
+    in a checkout."""
+    w = W.make_world(tmp_path)
+    W.report_and_triage(w)
+    _diagnostic_run(w, "investigator", w.sb.good_commit, purpose="explore", expect="pass")
+    w.owner_decides("owner.decision", {"decision": "close", "resolution": "no_change_needed", "reason": "it works"})
+    w.rec["observability_auditor"].event("gap.report", W.auditor_report(w))
+    w.rec["historian"].event("history.report", history.generate(w.task))
+    with pytest.raises(records.Refused) as exc:
+        w.rec["verifier"].transition("TRIAGED", "CLOSED", "no change needed", resolution="no_change_needed")
+    assert exc.value.code == "criteria_not_shown_passing"
+    w.rec["investigator"].acceptance(repo=w.sb.path, commit=w.sb.good_commit, oracle_ref=w.sb.base_commit,
+                                     tests=W.ALL_TESTS, purpose="verify", expect="pass")
+    w.rec["verifier"].transition("TRIAGED", "CLOSED", "no change needed", resolution="no_change_needed")
+
+
+def test_acceptance_never_runs_code_the_commit_id_does_not_name(tmp_path):
+    """Rules v2 (controller clone): a worker that can write the shared clone's object store plants a loose object whose
+    content is not what its id names, so the worker's clone shows other code at the candidate commit.  The verifier's
+    export fetches the commit into a fresh controller clone, where git recomputes every id, and fails closed instead
+    of testing the planted code."""
+    import os
+    import subprocess
+    import zlib
+    w = W.make_world(tmp_path)
+    for step in (W.report_and_triage, W.reproduce, W.hypothesize, W.implement):
+        step(w)
+    head = w.candidate["head_commit"]
+    blob = W.sandbox.git(w.sb.path, "rev-parse", f"{head}:freshness.py")
+    planted = W.sandbox.REGRESSION.encode()
+    obj = w.sb.path / ".git" / "objects" / blob[:2] / blob[2:]
+    os.chmod(obj, 0o644)
+    obj.write_bytes(zlib.compress(b"blob %d\0" % len(planted) + planted))
+    v = w.rec["verifier"]
+    v.transition("IMPLEMENTED", "VERIFYING", "verify")
+    n = len(w.task.runs)
+    with pytest.raises(subprocess.CalledProcessError):
+        v.acceptance(repo=w.sb.path, commit=head, oracle_ref=w.sb.base_commit, tests=W.ALL_TESTS, expect="pass")
+    assert len(w.task.runs) == n                                   # nothing recorded

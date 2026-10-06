@@ -5,7 +5,8 @@ synthetic owner, and each role's environment.  Claude subagents then play the ro
     python3 -m agent_ops.experiment.live owner --root <dir> <approve|merge>
     python3 -m agent_ops.experiment.live snapshot --guppi <clone>  # refs and status of the GUPPI clone (before and after)
 
-The owner's decisions are taken here, by the harness, never by a subagent.  The sandbox has no remote; nothing here
+The owner's decisions are taken here, by the harness, never by a subagent; the owner's merge is made in the sandbox and
+recorded only by the release guardian's observation of it.  The sandbox has no remote; nothing here
 touches GUPPI's history, GitHub or a credential.  The subagents share this machine, its environment and its GitHub
 identity: the run tests whether the contract can be followed, not identity separation (experiment-01.md).
 """
@@ -74,13 +75,13 @@ def owner_decides(root: Path, what: str) -> dict:
                          synthetic_owner=machine.SYNTHETIC_OWNER)
         return {"approval": ev["event_id"]}
     if what == "merge":
+        # the owner's act, in the sandbox; nothing is recorded here: the release guardian observes the merge
+        # (``agentops observe-merge --synthetic``), as the GitHub verifier observes a real one
         sb = root / "sandbox"
         sandbox._git(sb, "merge", "--no-ff", "-q", "-m", f"Merge {cand['branch']}", cand["head_commit"],
                      date="2026-10-05T18:00:00Z")
-        merge = sandbox.git(sb, "rev-parse", "HEAD")
-        ev = owner.merge(repo=sb, merge_commit=merge, approved_head=cand["head_commit"], merge_method="merge",
-                         reason="the synthetic owner merges", synthetic_owner=machine.SYNTHETIC_OWNER)
-        return {"merge": ev["event_id"], "merge_commit": merge, "tree_check": ev["body"]["tree_check"]}
+        return {"merge_commit": sandbox.git(sb, "rev-parse", "HEAD"), "head": cand["head_commit"],
+                "repo": str(sb)}
     raise SystemExit(f"unknown decision {what}")
 
 

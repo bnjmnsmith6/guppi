@@ -39,7 +39,6 @@ task.reported: first event of a task; anyone; self_reported
 criteria.set: owner decision, transcribed by a principal holding no role; external
 role.assigned: owner decision, transcribed by a principal holding no role; external
 approval: owner decision, transcribed by a principal holding no role; external
-merge: owner decision, transcribed by a principal holding no role; external
 owner.decision: owner decision, transcribed by a principal holding no role; external
 ci.result: any assigned non-author; external
 transition.refused: written by the store itself; tool_recorded
@@ -51,7 +50,8 @@ review: any assigned worker; self_reported
 finding.disposed: a non-author not holding the implementer role (not for owner-only findings); self_reported
 run: any assigned worker, through the recorder; tool_recorded
 task.transition: any assigned worker, subject to the guards; self_reported
-external.verified: a release guardian that authored nothing; external
+external.verified: a release guardian that authored nothing (in a real task, only the verifier principal); external
+merge.observed: a release guardian that authored nothing (in a real task, only the verifier principal), through agentops observe-merge; external
 patch.submitted: implementer; self_reported
 verification.verdict: verifier; self_reported
 release.check: release_guardian; self_reported
@@ -77,17 +77,26 @@ history.report: historian; self_reported
   `expected_if_false`}, `competes_with`, `assumptions`. **`hypothesis.status`**: `hypothesis_id`, `status` (`supported`,
   `refuted`, `withdrawn`, `superseded`), `because` (event ids of recorded runs).
 - **`run`** (written by the recorder): `intent` {`purpose`: `reproduce` | `verify` | `regression` | `explore` | `mutation` |
-  `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`: `export` (an
-  acceptance run) or `checkout`, `commit`, `code_tree`, `oracle_ref`, `overlay` {`restored`, `removed`}, `stray`
-  (untracked files and every ignored file other than byte-code and pytest caches, which are cleared before the run, the
-  files of an ignored directory one by one; at most 100 paths, with `stray_count`), `ignored` (ignored real
-  virtualenvs, one entry each, with `ignored_count`),
-  `modified`, `clean`};
-  `argv` (scrubbed); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`,
-  `duration_ms`; `stdout` and `stderr` {`sha256` of the scrubbed text, `bytes`, `tail` (bounded, scrubbed)}; `redactions`;
-  `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]}; `env` (interpreter, platform, git and pytest versions, a hash of
-  the installed distributions, allow-listed variable values); `confinement` {`env`: `allowlist` | `inherited`, `net`: `off` |
-  `unavailable` | `inherited`}; `env_dropped_count`.
+  `command`, `expect`: `fail` | `pass` | `unknown`, `criteria`} declared before running; `subject` {`kind`, `commit`,
+  `code_tree`, `oracle_ref`, `overlay`}:
+  - `export` (`agentops check`): the commit and the oracle ref fetched by id into a fresh controller clone, the tree
+    materialized from its objects with the oracle of `oracle_ref` (`overlay` {`restored`, `removed`}), run isolated.
+    **Only an export is evidence**: reproduction, claim support, acceptance, `no_change_needed`, REGRESSION and the
+    synthetic post-change check all read exports.
+  - `checkout` (`agentops run`): a command in the worker's own checkout, a diagnostic only; `oracle_ref` and `overlay`
+    are null, and `worktree` {`clean`, `modified`, `stray` (at most 100 paths, with `stray_count`), `ignored` (ignored
+    real virtualenvs, with `ignored_count`), `error`} describes the checkout for the record. No gate or detector counts
+    it, except that a claim citing it is contradicted by its failures (FALSE) and an unexpected failure must be
+    acknowledged (IGNORED).
+
+  `argv` (an element naming or following a credential flag loses its value; any other suspicious element is replaced
+  whole); `exit_code`, `exit_meaning`, `timed_out`, `error`; `started_at`, `ended_at`, `duration_ms`; `stdout` and
+  `stderr` {`sha256` of the scrubbed, normalized output, `bytes`, `lines`}: **no output text is recorded** (the CLI shows
+  it to the worker on stderr); `redactions`; `junit` {`counts`, `total`, `cases` [{`id`, `outcome`}]} (an id that looks
+  credential-bearing is replaced whole by `[REDACTED]`; a failed redacted case still contradicts a claim); `env`
+  (interpreter, platform, git and pytest versions, a hash of the installed distributions, and the outcome-affecting
+  variables: a short, plain value as it is, anything else only as its sha256); `confinement` {`env`: `allowlist` |
+  `inherited`, `net`: `off` | `unavailable` | `inherited`}; `env_dropped_count`.
 - **`patch.submitted`**: `hypothesis_id`; `candidate` {`base_commit`, `head_commit`, `code_tree`, `change_id`, `on_main`
   (computed from git), `branch` (the worker's label)}; `classification` (control plane, oracle, records, code, oracle
   changes, test additions, persistent state, violations; computed); `files`; `test_awareness` hits; `claims`
@@ -99,11 +108,15 @@ history.report: historian; self_reported
   `corroborated` | `untested` | `refuted` | `disagree`, `alternative_cause`}, `challenges`, `uncertainties`, `reason`.
 - **`review`**: `lens` (for example `first_principles`), `candidate` {`head_commit`, `code_tree`} (optional), `blocking`,
   `findings`, `resolves` (event ids of the same reviewer's earlier blocking reviews that this one resolves).
-- **`approval`** (owner): `decision` (`approve` | `decline`), `candidate`. **`merge`** (owner): `merge_commit`,
-  `approved_head`, `merge_method`, `tree_check` {`matches`, `problem`} (computed from git by the recorder, and by
-  `agentops transcribe merge --repo <checkout>`, whatever the body says; a merge without one is refused; recomputed by
-  CI for a real task's log),
-  `deployment_state` (`not_applicable` until a deployment exists).
+- **`approval`** (owner): `decision` (`approve` | `decline`), `candidate` {`head_commit` (40 hex digits), `code_tree`
+  (64 hex digits)}; anything else is refused (`invalid_approval`).
+- **`merge.observed`** (release guardian; there is no `merge` kind: no agent records the owner's merge as a decision):
+  exactly `pr` (an integer > 0), `merged` (a boolean), `merge_commit` (40 hex digits, or null when not merged), `head`
+  (40 hex digits: the pull request's head), `base` (the branch it went into), `merged_by` (a login or null),
+  `tree_check` ({`matches` (a boolean), `problem`} computed by the recorder in a controller clone, or null when the
+  merge's commits could not be read), `problems` (at most 20 strings: what GitHub's facts show against the owner's
+  merge), `observed_at`, `source` (`github` in a real task, `synthetic` in a synthetic one). Anything else is refused
+  (`invalid_merge_observation`) and never stored. CI recomputes the tree check for a real task's log.
 - **`owner.decision`**: `decision` (`unblock`, `close` with `resolution`, `reopen`, `rollback` with `revert_commit`,
   `dispose` with `keys`, `defer`, `decline`, `approve_oracle_change` with `paths`, `expunge` with `event_id`), `reason`.
 - **`ci.result`**: `run_id`, `workflow`, `event`, `head_sha`, `tested_sha`, `conclusion`, `attempts` [{`n`, `conclusion`}].
@@ -128,7 +141,7 @@ history.report: historian; self_reported
 | mutation results | `run` with `intent.purpose` `mutation` (and the mutation report in experiment-01.md) |
 | reviewer findings | `review`, `finding.disposed`; detector findings are recomputed, never stored |
 | unresolved questions; known blind spots | `question`; `blind_spots` and `unresolved_questions` on any body; the historian's report |
-| approval state; merge commit; deployment state | `approval` and its `external.verified`; `merge.merge_commit`; `merge.deployment_state` |
+| approval state; merge commit; deployment state | `approval` and its `external.verified`; `merge.observed.merge_commit`; no deployment exists yet |
 | rollback information | `patch.submitted.rollback`; `owner.decision` `rollback` |
 | post-change verification result | `observation.plan`, `post_change.check`, `ci.result` |
 
@@ -137,8 +150,9 @@ history.report: historian; self_reported
 What the scans recognise (best effort; procedures.md, "What the scans can and cannot see"): credentials (an event
 holding a recognisable one is refused, and the refusal keeps only detector names and plain-field JSON paths); environment
 variable values outside the allow-list (PYTEST_ADDOPTS, PYTHONPATH, PYTHONHASHSEED, PYTHONWARNINGS, PYTHONSTARTUP,
-PYTHONDONTWRITEBYTECODE, TZ, LANG, LC_ALL, CI, GUPPI_AGENT_TASK; values scrubbed); full output (raw output stays on the
-worker's machine); in captured text, host names, home directories and checkout paths (replaced by `<HOST>`, `<HOME>`,
+PYTHONDONTWRITEBYTECODE, TZ, LANG, LC_ALL, CI, GUPPI_AGENT_TASK; a value that is not short and plain only as its sha256);
+**any command output** (only its sha256, size and line count; the text is shown to the worker and never stored); in
+recorded command lines and test ids, host names, home directories and checkout paths (replaced by `<HOST>`, `<HOME>`,
 `<WT>`; text a worker writes itself is not rewritten); personal data
 (e-mail addresses other than no-reply and example domains, private and link-local addresses, MAC addresses); free text
 over 4096 characters.

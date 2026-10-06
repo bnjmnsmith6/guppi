@@ -14,19 +14,23 @@ Contract (docs/agent-ops/architecture.md, "The worker interface"):
   ``GUPPI_AGENT_RECORDS`` (a local directory), or ``--store``.
 
 Owner decisions cannot be recorded here as decisions: ``transcribe`` copies one that the owner made on GitHub and names
-the GitHub object; the release guardian verifies it (``verify-github``).
+the GitHub object; the release guardian verifies it (``verify-github``).  A merge is not transcribed at all: the owner
+merges on GitHub, and the release guardian (in a real task, the verifier principal) records what GitHub says about the
+pull request (``observe-merge``).
+
+Evidence comes from ``check`` (an export the recorder materializes from git objects); ``run`` records a command in the
+worker's own checkout, as a diagnostic.  Neither records the command's output: it is printed to stderr, never stored.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from . import change, correlation, gaps, history, machine, records, schema
+from . import correlation, gaps, history, machine, records, schema
 from .recorder import Recorder
 
 EXIT_OK, EXIT_USAGE, EXIT_REFUSED, EXIT_INVALID, EXIT_STALE, EXIT_VERIFY = 0, 2, 3, 4, 5, 6
@@ -183,19 +187,23 @@ def cmd_run(args) -> int:
         raise Usage("give the command after --")
     rec = _recorder(args, store, tid)
     criteria = [c for c in (args.criteria or "").split(",") if c]
-    return _append(args, store, tid, "run",
+    code = _append(args, store, tid, "run",
                    lambda: rec.run(args.argv, cwd=Path(args.cwd or "."), purpose=args.purpose, expect=args.expect,
                                    criteria=criteria, junit=args.junit, acknowledges=args.acknowledges))
+    _show_output(rec)
+    return code
 
 
 def cmd_check(args) -> int:
     store, tid = _store(args), _task_id(args)
     rec = _recorder(args, store, tid)
     criteria = [c for c in (args.criteria or "").split(",") if c]
-    return _append(args, store, tid, "run",
+    code = _append(args, store, tid, "run",
                    lambda: rec.acceptance(repo=Path(args.repo), commit=args.commit, oracle_ref=args.oracle_ref,
                                           tests=args.tests, purpose=args.purpose, expect=args.expect,
                                           criteria=criteria, acknowledges=args.acknowledges))
+    _show_output(rec)
+    return code
 
 
 def cmd_patch(args) -> int:
@@ -220,17 +228,43 @@ def cmd_transcribe(args) -> int:
     if github is None and not args.synthetic_owner:
         raise Usage("name the GitHub object (--github-type and --github-id), or --synthetic-owner in a synthetic task")
     body = _body(args)
-    if args.kind == "merge" and body.get("merge_commit") and body.get("approved_head"):
-        # the tree-equivalence check is computed from git, as Recorder.merge computes it, never taken from the body
-        # (a merge without one would use the pull request up and never pass MERGED); CI recomputes it
-        try:
-            body["tree_check"] = change.merge_matches(Path(args.repo), str(body["merge_commit"]),
-                                                      str(body["approved_head"]))
-        except (subprocess.CalledProcessError, KeyError, OSError):
-            raise Usage(f"the merge's commits are not in the repository at --repo ({args.repo})") from None
     return _append(args, store, tid, args.kind,
                    lambda: rec.owner(args.kind, body, github=github,
                                      synthetic_owner=machine.SYNTHETIC_OWNER if args.synthetic_owner else None))
+
+
+def cmd_observe_merge(args) -> int:
+    """Record what GitHub says about the pull request (a real task, read-only token from GITHUB_TOKEN if set), or, with
+    ``--synthetic``, the synthetic owner's merge in the sandbox.  The merged tree is checked in a fresh clone of
+    ``--repo``."""
+    from . import github, policy
+    store, tid = _store(args), _task_id(args)
+    rec = _recorder(args, store, tid)
+    if args.synthetic:
+        if not (args.merge_commit and args.head):
+            raise Usage("a synthetic observation names --merge-commit and --head")
+        gh = None
+    else:
+        if args.merge_commit or args.head:
+            raise Usage("a real task's merge is read from GitHub: --merge-commit and --head are for --synthetic only")
+        gh = github.GitHub(policy.REPOSITORY, token=os.environ.get("GITHUB_TOKEN"))
+
+    def observe():
+        try:
+            return rec.observe_merge(repo=Path(args.repo), pr=args.pr, observed_at=records.now_ts(), gh=gh,
+                                     merge_commit=args.merge_commit, head=args.head)
+        except github.Unobservable as exc:
+            raise Usage(f"the merge could not be observed: {exc}") from None
+    return _append(args, store, tid, "merge.observed", observe)
+
+
+def _show_output(rec: Recorder) -> None:
+    """The last command's output, for the worker to read: printed to stderr, never recorded."""
+    for name in ("stdout", "stderr"):
+        data = rec.last_outputs.get(name) or b""
+        if data:
+            print(f"--- {name} (not recorded) ---", file=sys.stderr)
+            sys.stderr.write(data.decode("utf-8", errors="replace"))
 
 
 def _missing(task: machine.Task, principal: str) -> list[dict[str, Any]]:
@@ -386,11 +420,10 @@ def parser() -> argparse.ArgumentParser:
     sp = common(sub.add_parser("transcribe"))
     sp.add_argument("kind")
     sp.add_argument("--body-file", dest="body_file", required=True)
-    sp.add_argument("--github-type", dest="github_type", choices=("issue_comment", "review", "pull_request"))
+    sp.add_argument("--github-type", dest="github_type", choices=("issue_comment", "review"))
     sp.add_argument("--github-id", dest="github_id", type=int)
     sp.add_argument("--pr", type=int)
     sp.add_argument("--synthetic-owner", dest="synthetic_owner", action="store_true")
-    sp.add_argument("--repo", default=".", help="for a merge: the checkout holding its commits (the tree check)")
     sp.set_defaults(fn=cmd_transcribe)
     sp = common(sub.add_parser("status"), writes=False)
     sp.set_defaults(fn=cmd_status)
@@ -401,6 +434,14 @@ def parser() -> argparse.ArgumentParser:
     sp = common(sub.add_parser("export"), writes=False)
     sp.add_argument("--repo", required=True)
     sp.set_defaults(fn=cmd_export)
+    sp = common(sub.add_parser("observe-merge", help="record what GitHub says about the pull request's merge"))
+    sp.add_argument("--pr", type=int, required=True)
+    sp.add_argument("--repo", default=".", help="a clone holding the merge's commits (the tree check runs in a fresh "
+                                                 "clone of it)")
+    sp.add_argument("--synthetic", action="store_true", help="a synthetic task: the synthetic owner's sandbox merge")
+    sp.add_argument("--merge-commit", dest="merge_commit")
+    sp.add_argument("--head")
+    sp.set_defaults(fn=cmd_observe_merge, body_file=None)
     sp = common(sub.add_parser("verify-github"), writes=False)
     sp.add_argument("--record", action="store_true")
     sp.set_defaults(fn=cmd_verify_github)

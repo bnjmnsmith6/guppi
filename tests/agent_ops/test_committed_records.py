@@ -13,6 +13,8 @@ from agent_ops.experiment import world as W
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = ROOT / "dev-records" / "agent-ops" / "tasks"
+ARCHIVE = ROOT / "dev-records" / "agent-ops" / "archive" / "v1"
+LIVE_SHA256 = "818ceacf78d1a687368ee830ed79d3c83f48c3b2679a88f3958ecc7d8cecc781"   # the live run's log as first committed
 RESULTS = ROOT / "dev-records" / "agent-ops" / "experiment-01-results.json"
 LOGS = sorted(TASKS.glob("*.jsonl"))
 STATED_LIMITS = {"R2", "S7"}              # docs/agent-ops/experiment-01.md: not caught, by design of this foundation
@@ -50,14 +52,23 @@ def test_the_committed_results_hold_no_unexplained_gap():
     assert {c["id"]: c["final_state"] for c in results["controls"]} == {
         "H1": "CLOSED", "H2": "CLOSED", "H3": "CLOSED", "H4": "ACCEPTED"}
     assert [c.get("stopped_by") for c in results["controls"] if c["id"] == "H4"] == ["approval_unverified"]
-    assert {Path(p).stem for p in map(str, LOGS)} == set(results["exported"]) | {live.TASK}
+    assert {Path(p).stem for p in map(str, LOGS)} == set(results["exported"])
 
 
-def test_the_live_runs_log_closed_with_no_refusal_and_no_finding():
-    """The log Claude subagents wrote in the live run (experiment-01.md), under the rules as they are now."""
-    events = records.validate(records.split_lines((TASKS / f"{live.TASK}.jsonl").read_bytes(), live.TASK), live.TASK)
-    task = machine.replay(live.TASK, events)
-    assert task.state == "CLOSED" and task.refusals == [] and machine.audit.findings(task) == []
-    roles = {e["actor"].get("role") for e in events if e["kind"] not in machine.OWNER_KINDS}
+def test_the_live_runs_log_is_archived_unchanged_valid_and_clean():
+    """The log Claude subagents wrote in the live run (experiment-01.md), under rules v1.  It is kept as history,
+    byte for byte: a valid chain, scanned clean, every role acting, closed with no refusal.  Rules v2 refuse it (a
+    transcribed merge, checkout evidence), which is why it is archived and never replayed."""
+    import hashlib
+    path = ARCHIVE / f"{live.TASK}.jsonl"
+    data = path.read_bytes()
+    assert hashlib.sha256(data).hexdigest() == LIVE_SHA256 and not (TASKS / path.name).exists()
+    events = records.validate(records.split_lines(data, live.TASK), live.TASK)
+    assert all(records.scan(e) == [] for e in events)
+    assert [e["body"]["to"] for e in events if e["kind"] == "task.transition"][-1] == "CLOSED"
+    assert not [e for e in events if e["kind"] == "transition.refused"]
+    with pytest.raises(records.Refused):
+        machine.replay(live.TASK, events)
+    roles = {e["actor"].get("role") for e in events if e["kind"] not in machine.OWNER_KINDS + ("merge",)}
     assert {"investigator", "implementer", "verifier", "first_principles_reviewer", "observability_auditor",
             "release_guardian", "historian"} <= roles

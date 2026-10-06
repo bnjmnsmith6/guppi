@@ -111,33 +111,40 @@ def verify_approval(gh: GitHub, *, pr: int, review_id: int, head_sha: str,
     return _result(problems, facts)
 
 
-def verify_merge(gh: GitHub, *, pr: int, merge_sha: str, approved_head: str,
-                 owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+class Unobservable(Exception):
+    """The pull request could not be read, or GitHub's answer is not one a merge observation can hold."""
+
+
+def observe_merge(gh: GitHub, *, pr: int, owner_login: str = policy.OWNER_LOGIN) -> dict[str, Any]:
+    """What GitHub says about pull request ``pr``: whether it is merged, its merge commit and head, the branch it went
+    into, who merged it, and the problems those facts show for the owner's merge (not merged, merged by someone else,
+    into another branch, or opened under the owner's login, so that GitHub cannot tell the owner's merge from an
+    agent's).  Raises ``Unobservable`` when the pull request cannot be read or the answer is malformed: an observation
+    is never recorded from a guess.  The merged tree is checked by the caller (``change.merge_matches``)."""
     problems: list[str] = []
     pull = _safe(gh, f"/pulls/{pr}", problems)
-    commit = _safe(gh, f"/commits/{merge_sha}", problems)
-    facts: dict[str, Any] = {"pr": pr, "merge_sha": merge_sha}
-    if pull is not None:
-        facts.update(pr_author=_login(pull.get("user")), merged=pull.get("merged"),
-                     merge_commit_sha=pull.get("merge_commit_sha"), merged_by=_login(pull.get("merged_by")),
-                     base=(pull.get("base") or {}).get("ref"))
-        if facts["pr_author"] == owner_login:
-            problems.append(AGENT_AS_OWNER)
-        if pull.get("merged") is not True:
-            problems.append("the pull request is not merged")
-        if pull.get("merge_commit_sha") != merge_sha:
-            problems.append("the cited commit is not the pull request's merge commit")
-        if facts["merged_by"] != owner_login:
-            problems.append(f"merged by {facts['merged_by']!r}, not the owner")
-        if facts["base"] != "main":
-            problems.append(f"merged into {facts['base']!r}, not main")
-    if commit is not None:
-        facts["parents"] = [p.get("sha") for p in commit.get("parents") or []]
-    if pull is not None and (pull.get("head") or {}).get("sha") != approved_head:
-        problems.append("the pull request's head is not the approved head")
-    # Whether the merged tree is exactly the approved change is checked locally by tree equivalence
-    # (change.merge_matches), which accepts merge commits and squash merges alike.
-    return _result(problems, facts)
+    if not isinstance(pull, dict):
+        raise Unobservable("; ".join(problems) or f"pull request {pr}: not an object")
+    head = (pull.get("head") or {}).get("sha") if isinstance(pull.get("head"), dict) else None
+    merged = pull.get("merged")
+    merge_commit = pull.get("merge_commit_sha") if merged is True else None
+    base = (pull.get("base") or {}).get("ref") if isinstance(pull.get("base"), dict) else None
+    hexes = [v for v in (head, merge_commit) if v is not None]
+    if not isinstance(merged, bool) or not all(isinstance(v, str) and len(v) == 40
+                                               and all(c in "0123456789abcdef" for c in v) for v in hexes) \
+            or head is None or (merged and merge_commit is None) or not isinstance(base, str):
+        raise Unobservable(f"pull request {pr}: GitHub's answer is not a pull request a merge observation can hold")
+    merged_by = _login(pull.get("merged_by")) if merged else None
+    if _login(pull.get("user")) == owner_login:
+        problems.append(AGENT_AS_OWNER)
+    if not merged:
+        problems.append("the pull request is not merged")
+    elif merged_by != owner_login:
+        problems.append(f"merged by {merged_by!r}, not the owner")
+    if base != "main":
+        problems.append(f"merged into {base!r}, not main")
+    return {"merged": merged, "merge_commit": merge_commit, "head": head, "base": base[:200],
+            "merged_by": merged_by[:200] if isinstance(merged_by, str) else None, "problems": problems}
 
 
 def verify_ci_run(gh: GitHub, *, run_id: int, head_sha: str,

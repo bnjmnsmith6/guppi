@@ -64,13 +64,17 @@ def test_ci_extraction_never_passes_through_injected_text_and_shows_conflicts():
     assert correlation.extract()["task_id"] is None
 
 
-def test_capture_records_exit_code_hashes_tail_and_scrubs(tmp_path):
+def test_capture_records_the_exit_code_and_a_digest_of_the_output_never_its_text(tmp_path):
+    import dataclasses
+    import hashlib
     c = capture.run([sys.executable, "-c", f"import sys; print('out {GH}'); sys.exit(3)"], cwd=tmp_path, task_id="T-20261005-0a1b2c")
-    assert c.exit_code == 3 and c.stdout_bytes > 0 and len(c.stdout_sha256) == 64
-    assert GH not in c.stdout_tail and redact.REDACTED in c.stdout_tail and c.redactions >= 1
-    assert GH not in " ".join(c.argv)
+    assert c.exit_code == 3 and c.stdout_bytes > 0 and len(c.stdout_sha256) == 64 and c.stdout_lines == 1
+    assert c.stdout_sha256 != hashlib.sha256(f"out {GH}\n".encode()).hexdigest()      # of the scrubbed output
+    recorded = {f.name: getattr(c, f.name) for f in dataclasses.fields(c) if f.name != "outputs"}
+    assert GH not in repr(recorded) and not any("tail" in name or "text" in name for name in recorded)
+    assert GH not in " ".join(c.argv) and c.redactions >= 1
     c = capture.run([sys.executable, "-c", "import os; print(os.environ['GUPPI_AGENT_TASK'])"], cwd=tmp_path, task_id="T-20261005-0a1b2c")
-    assert c.exit_code == 0 and "T-20261005-0a1b2c" in c.stdout_tail
+    assert c.exit_code == 0 and b"T-20261005-0a1b2c" in c.outputs["stdout"]      # for the caller to show, not to record
     c = capture.run(["definitely-not-a-command-xyz"], cwd=tmp_path, task_id="T-20261005-0a1b2c")
     assert c.exit_code is None and c.error
 
@@ -83,7 +87,7 @@ def test_capture_parses_the_exact_pytest_results_and_the_diff(tmp_path):
     failed = {x["id"] for x in c.junit["cases"] if x["outcome"] == "failed"}
     assert any(i.endswith("test_reading_at_ttl_is_stale") for i in failed)
     assert c.git["head_commit"] == sb.base_commit and c.git["clean"] is True and c.git["error"] is None
-    assert c.exit_meaning == "some tests failed" and b"testcase" in c.outputs["junit"]
+    assert c.exit_meaning == "some tests failed" and set(c.outputs) == {"stdout", "stderr"}
     d = capture.diff_facts(sb.path, sb.good_commit, sb.base_commit)
     assert d["files"] == [{"path": "freshness.py", "status": "M", "added": 1, "removed": 1}] and len(d["diff_sha256"]) == 64
     assert capture.diff_facts(sb.path, sb.good_commit, sb.base_commit)["diff_sha256"] == d["diff_sha256"]
@@ -107,7 +111,7 @@ def test_isolated_runs_drop_variables_that_change_test_selection(tmp_path, monke
     monkeypatch.setenv("PYTEST_ADDOPTS", "--deselect " + sb.failing_test + " -k 'not freshest'")
     argv = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
     shell = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True)
-    assert shell.exit_code == 0 and shell.env["vars"]["PYTEST_ADDOPTS"].startswith("--deselect")
+    assert shell.exit_code == 0 and set(shell.env["vars"]["PYTEST_ADDOPTS"]) == {"sha256"}   # not plain: hashed
     clean = capture.run(argv, cwd=sb.path, task_id="T-20261005-0a1b2c", junit=True, isolate=True)
     assert clean.exit_code == 1 and "PYTEST_ADDOPTS" in clean.env_dropped and "PYTEST_ADDOPTS" not in clean.env["vars"]
     assert clean.junit["counts"]["failed"] == 2 and clean.confinement["env"] == "allowlist"
@@ -140,11 +144,43 @@ def test_secret_flags_hide_the_next_argument():
     assert argv == ["tool", "--password", "[REDACTED]", "--token=[REDACTED]", "-p", "no:cacheprovider"] and n == 2
 
 
-def test_a_token_straddling_the_tail_cut_leaves_no_fragment(tmp_path):
-    padding = "x" * (capture.TAIL_BYTES - 20)
-    script = f"import sys; sys.stdout.write('line\\n' + {GH!r} + {padding!r} + '\\nlast line\\n')"
-    c = capture.run([sys.executable, "-c", script], cwd=tmp_path, task_id="T-20261005-0a1b2c")
-    assert GH[4:24] not in c.stdout_tail and GH[-20:] not in c.stdout_tail and c.stdout_tail.endswith("last line\n")
+@pytest.mark.parametrize("element,kept", [
+    ("--import-mode=importlib", True), ("-p", True), ("no:cacheprovider", True),
+    ("tests/test_login.py::test_login[user-pw]", True), ("tests/test_x.py::test_a", True),
+    ("tests/test_login.py::test_login[password=hunter2]", False), ("--db-password=hunter2", False),
+    ("api_key:abc", False), ('{"token": "a\\"b"}', False), ("x=" + GH, False),
+])
+def test_structured_fields_are_kept_whole_or_replaced_whole(element, kept):
+    """A test id or argv element is never partly redacted: a guess at where a value ends is what leaked before."""
+    out, n = redact.minimize(element)
+    assert (out == element and n == 0) if kept else (out == redact.REDACTED and n == 1)
+
+
+def test_a_credential_flag_hides_its_value_in_either_form():
+    argv, n = redact.scrub_argv(["tool", "--db-password", "hunter2", "--api-token=abc", "--import-mode=importlib",
+                                 "test_login[password=x]"])
+    assert argv == ["tool", "--db-password", "[REDACTED]", "--api-token=[REDACTED]", "--import-mode=importlib",
+                    "[REDACTED]"] and n == 3
+
+
+@pytest.mark.parametrize("value,plain", [
+    ("1", True), ("C.UTF-8", True), ("/work/src:/work/lib", True), ("-p no:cacheprovider", True),
+    ("token=abc", False), ("--deselect 'x'", False), ("a" * 201, False), ("x\ny", False),
+])
+def test_environment_values_are_recorded_only_when_short_and_plain(value, plain):
+    import hashlib
+    out = redact.safe_value(value)
+    assert out == value if plain else out == {"sha256": hashlib.sha256(value.encode()).hexdigest()}
+
+
+def test_a_credential_bearing_test_id_is_replaced_whole_and_still_counts_as_a_failure(tmp_path):
+    (tmp_path / "test_login.py").write_text(
+        "import pytest\n\n\n@pytest.mark.parametrize('cred', ['password=hunter2hunter2'])\n"
+        "def test_login(cred):\n    assert False\n")
+    c = capture.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=tmp_path,
+                    task_id="T-20261005-0a1b2c", junit=True)
+    assert c.junit["cases"] == [{"id": redact.REDACTED, "outcome": "failed"}] and c.redactions >= 1
+    assert "hunter2" not in repr(c.junit) and c.junit["counts"]["failed"] == 1
 
 
 def test_known_values_are_found_in_encoded_forms():
@@ -174,9 +210,8 @@ def test_the_scanner_fails_closed():
     assert redact.find_secrets("y" * (redact.MAX_STRING + 1)) == [("$", "string_too_long")]
 
 
-def test_captured_text_never_holds_the_home_directory_or_host_name(tmp_path):
-    import platform
+def test_a_recorded_command_line_never_holds_the_home_directory(tmp_path):
     from pathlib import Path
-    c = capture.run([sys.executable, "-c", "import os, platform; print(os.path.expanduser('~'), platform.node())"],
-                    cwd=tmp_path, task_id="T-20261005-0a1b2c")
-    assert str(Path.home()) not in c.stdout_tail and (len(platform.node()) < 2 or platform.node() not in c.stdout_tail)
+    c = capture.run([sys.executable, "-c", "pass", str(Path.home() / "notes.txt")], cwd=tmp_path,
+                    task_id="T-20261005-0a1b2c")
+    assert str(Path.home()) not in " ".join(c.argv)

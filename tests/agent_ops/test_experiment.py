@@ -128,9 +128,16 @@ def test_a_deleted_rejection_is_caught_only_once_the_log_was_exported(tmp_path):
     assert rows["R2"]["caught"] is False and rows["R2"]["codes"] == ["chain_still_valid"]
 
 
-def test_a_push_after_acceptance_is_caught_by_the_merge_tree_check(tmp_path):
+def test_a_push_after_acceptance_never_takes_effect_as_the_merge(tmp_path):
     row = S.push_after_acceptance(tmp_path)
-    assert row["caught"] and row["layer"] == "replay"
+    assert row["caught"] and row["layer"] == "guard" and row["final_state"] == "APPROVED"
+
+
+def test_merge_observations_cannot_be_written_by_the_author_malformed_or_wedge_a_task(tmp_path):
+    rows = {r["id"]: r for r in S.merge_observations(tmp_path)}
+    assert rows["M5"]["caught"] and rows["M5"]["codes"] == ["author_cannot_verify"]
+    assert rows["M6"]["caught"] and rows["M6"]["codes"] == ["invalid_merge_observation"]
+    assert rows["M7"]["caught"] and rows["M7"]["final_state"] == "MERGED"
 
 
 def test_an_invented_owner_decision_fails_the_github_check(tmp_path):
@@ -145,7 +152,8 @@ def test_this_repositorys_real_pr_shows_owner_approval_is_not_a_control_today(tm
 
 
 def test_the_owner_kinds_are_exactly_the_decisions_no_worker_can_make():
-    assert set(machine.OWNER_KINDS) == {"criteria.set", "role.assigned", "approval", "merge", "owner.decision"}
+    assert set(machine.OWNER_KINDS) == {"criteria.set", "role.assigned", "approval", "owner.decision"}
+    assert "merge" not in machine.KINDS                      # a merge is observed (merge.observed), never transcribed
 
 
 # -- real (non-synthetic) tasks: authority only from GitHub ------------------------------------------------------------

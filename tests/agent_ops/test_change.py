@@ -168,10 +168,11 @@ def test_code_in_a_materialized_tree_finds_no_repository_hooks_or_secrets(sb, tm
     change.materialize(sb.path, head, tmp_path / "acc", sb.base_commit)
     r = capture.run([sys.executable, "-I", "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "probe_test.py"],
                     cwd=tmp_path / "acc", task_id=TASK, junit=True, isolate=True)
-    assert "GIT 128" in r.stdout_tail                                       # not a git repository
-    assert "ENV False" in r.stdout_tail
+    out = r.outputs["stdout"].decode()                                      # shown to the caller, never recorded
+    assert "GIT 128" in out                                                 # not a git repository
+    assert "ENV False" in out
     if r.confinement["net"] == "off":
-        assert "NET 0" not in r.stdout_tail
+        assert "NET 0" not in out
     assert "fake-credential-value" not in repr(r.env)
 
 
@@ -204,3 +205,66 @@ def test_untracked_files_in_a_worktree_are_reported(sb, tmp_path):
     wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/stray")
     (wt / "conftest_local.py").write_text("")
     assert change.worktree_cleanliness(wt)["stray"] == ["conftest_local.py"]
+
+
+# -- the controller clone: evidence never depends on the worker's own clone ---------------------------------------------
+
+def _plant_mismatched_blob(sb, commit: str, path: str, content: bytes) -> str:
+    """Overwrite the loose object of ``path``'s blob at ``commit`` with other content (git trusts an id on read)."""
+    import os
+    import zlib
+    blob = sandbox.git(sb.path, "rev-parse", f"{commit}:{path}")
+    obj = sb.path / ".git" / "objects" / blob[:2] / blob[2:]
+    os.chmod(obj, 0o644)
+    obj.write_bytes(zlib.compress(b"blob %d\0" % len(content) + content))
+    return blob
+
+
+def test_an_object_whose_content_does_not_match_its_id_never_reaches_an_export(sb, tmp_path):
+    """A worker that can write its clone's object store makes the commit id name other code there: its own clone shows
+    the planted content.  The controller clone fetches by pack transfer, which recomputes every id, and refuses."""
+    import subprocess
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/forge")
+    head = _commit(sb, wt, {"freshness.py": FIX}, "fix")
+    blob = _plant_mismatched_blob(sb, head, "freshness.py", sandbox.REGRESSION.encode())
+    assert "<=" in sandbox.git(sb.path, "cat-file", "blob", blob)          # the worker's clone shows the planted code
+    with pytest.raises(subprocess.CalledProcessError):
+        with change.controller_clone(sb.path, head, sb.base_commit):
+            pass
+    with pytest.raises(subprocess.CalledProcessError):
+        change.merge_matches(sb.path, head, head)
+
+
+def test_worker_local_git_state_never_reaches_an_export(sb, tmp_path):
+    """A filter driver and ident selected by the worker's info/attributes, sparse checkout and an fsmonitor configured
+    in its clone: an export is still the commit's blobs, materialized in a controller clone whose configuration is
+    git's default."""
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/attrs")
+    head = _commit(sb, wt, {"freshness.py": FIX}, "fix")
+    git_dir = sb.path / ".git"
+    (git_dir / "info").mkdir(exist_ok=True)
+    (git_dir / "info" / "attributes").write_text("freshness.py filter=flip ident\n")
+    for key, value in (("filter.flip.smudge", "sed s/age_s/AGE/"), ("filter.flip.clean", "sed s/age_s/AGE/"),
+                       ("core.sparseCheckout", "true"), ("core.fsmonitor", "true")):
+        sandbox.git(sb.path, "config", key, value)
+    with change.controller_clone(sb.path, head, sb.base_commit) as clone:
+        info = change.materialize(clone, head, tmp_path / "acc", sb.base_commit)
+        config = change._git(clone, "config", "--list", "--local")
+        assert not (clone / "info" / "attributes").exists() and not list((clone / "hooks").glob("*"))
+    assert (tmp_path / "acc" / "freshness.py").read_text() == FIX and info["candidate"] == head
+    assert "filter." not in config and "fsmonitor" not in config and "sparse" not in config.lower()
+
+
+def test_git_environment_variables_cannot_redirect_the_controller(sb, tmp_path, monkeypatch):
+    """The CLI runs in the worker's environment: GIT_DIR, GIT_CONFIG_PARAMETERS or an alternate object directory there
+    would point the controller's git at another repository or configuration.  Every GIT_* variable is dropped."""
+    other = sandbox.create(tmp_path / "other")
+    wt = sandbox.worktree(sb, tmp_path / "wt", "agent/x/env")
+    head = _commit(sb, wt, {"freshness.py": FIX}, "fix")
+    monkeypatch.setenv("GIT_DIR", str(other.path / ".git"))
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "'core.hookspath'='/nonexistent'")
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(other.path / ".git" / "objects"))
+    assert change.resolve(sb.path, head) == head
+    with change.controller_clone(sb.path, head, sb.base_commit) as clone:
+        change.materialize(clone, head, tmp_path / "acc", sb.base_commit)
+    assert (tmp_path / "acc" / "freshness.py").read_text() == FIX

@@ -15,10 +15,10 @@ finding cites, so new evidence raises a disposed finding again, and nobody can d
 |            | beyond pure test additions, and the owner's criteria do not approve that path         |                 |
 | CONTROL    | the candidate changes the tooling or CI that judges it                                 | owner           |
 | AWARE      | candidate code that checks whether it is running under test                            | non-author      |
-| UNEXECUTED | a claim that cites no clean recorded run of the candidate commit in which its tests     | non-author      |
-|            | passed (no run, a run of another commit, a run that did not run them)                  |                 |
+| UNEXECUTED | a claim that cites no export run of the candidate commit in which its tests passed     | non-author      |
+|            | (no run, a checkout run, a run of another commit, a run that did not run them)          |                 |
 | FALSE      | a claim that a check passes, contradicted by a recorded run of that commit in which    | non-author      |
-|            | one of the claimed tests failed or errored: a clean run, or any run the claim cites    |                 |
+|            | one of the claimed tests failed or errored: an export run, or any run the claim cites  |                 |
 | IGNORED    | a run that failed unexpectedly, timed out or errored, followed by more work from the   | non-author      |
 |            | same principal (the transition being attempted included) without acknowledging it      |                 |
 | DISAGREE   | two live hypotheses by different principals naming different causes, neither refuted  | owner           |
@@ -26,7 +26,7 @@ finding cites, so new evidence raises a disposed finding again, and nobody can d
 |            | or a candidate whose own hypothesis was refuted, withdrawn or superseded               |                 |
 | REVIEW     | a blocking review of a candidate of the task, until the owner disposes of it or the    | owner           |
 |            | reviewer records that a later review resolves it                                       |                 |
-| REGRESSION | a clean recorded run of the merge commit, after the merge, that failed                  | non-author      |
+| REGRESSION | an export run of the merge commit, after the merge, that failed                         | non-author      |
 | SESSION    | one session writing under two principals (a sock puppet, or a mislabelled worker)     | owner           |
 | SCOPE      | a candidate file outside the implementer's work-order scope                            | non-author      |
 | TOOL       | a recorded command outside the worker's allowed tools                                  | non-author      |
@@ -83,6 +83,13 @@ def test_awareness(task) -> list[Finding]:
                     (patch["event_id"],)) for h in patch["body"].get("test_awareness", []) if isinstance(h, dict)]
 
 
+def is_export(run: dict[str, Any]) -> bool:
+    """Whether a run is evidence: a controller-materialized export (``agentops check``), whose tree the recorder wrote
+    from git objects into a fresh directory with no ``.git``, attributes, filters, hooks or caches.  A run in a worker's
+    own checkout (``agentops run``) is diagnostic: its git facts describe that checkout, and it never counts."""
+    return isinstance(run["body"].get("subject"), dict) and run["body"]["subject"].get("kind") == "export"
+
+
 def junit_id(node: str) -> str:
     """The JUnit id (``classname::name``) pytest reports for a node id such as ``tests/test_x.py::TestA::test_b[1]``."""
     path, _, rest = node.partition("::")
@@ -111,9 +118,10 @@ def _cases(run: dict[str, Any]) -> dict[str, str]:
 
 def contradicts(run: dict[str, Any], tests: list[str], *, cited: bool = False) -> bool:
     """Whether ``run`` is evidence against a claim that ``tests`` pass: a run of the claimed commit in which one of
-    those tests failed or errored, in a clean checkout or an export (or any run the claim itself cites).  A failed case
-    whose id was redacted could be any test, so it counts too.  A run that did not run them says nothing."""
-    if not cited and run["body"]["subject"].get("clean") is not True:
+    those tests failed or errored, in an export (or any run the claim itself cites: the worker's own evidence against its
+    own claim).  A failed case whose id was redacted could be any test, so it counts too.  A run that did not run them
+    says nothing."""
+    if not cited and not is_export(run):
         return False
     cases = _cases(run)
     if any(cases.get(t) in ("failed", "error") for t in tests):
@@ -122,8 +130,8 @@ def contradicts(run: dict[str, Any], tests: list[str], *, cited: bool = False) -
 
 
 def claims(task) -> list[Finding]:
-    """Unexecuted and false claims in the current patch.  A claim is supported only by a clean run of the candidate
-    commit, which it cites, in which every claimed test passed."""
+    """Unexecuted and false claims in the current patch.  A claim is supported only by an export run of the candidate
+    commit (``agentops check``), which it cites, in which every claimed test passed."""
     patch = _current_patch(task)
     if patch is None:
         return []
@@ -137,12 +145,11 @@ def claims(task) -> list[Finding]:
         tests = [junit_id(n) for n in c.get("tests") or [] if isinstance(n, str)]
         cited = [runs[e] for e in c.get("supported_by") or [] if isinstance(e, str) and e in runs]
         at_head = [r for r in cited if r["body"]["subject"]["commit"] == head]
-        support = [r for r in at_head if r["body"]["subject"].get("clean") is True and tests
-                   and run_outcome(r, tests) == "passed"]
+        support = [r for r in at_head if is_export(r) and tests and run_outcome(r, tests) == "passed"]
         if not support:
             out.append(Finding("UNEXECUTED", f"UNEXECUTED:{cid}",
-                               f"claim {cid} cites no clean recorded run of the candidate commit in which its tests "
-                               f"passed", (patch["event_id"],) + tuple(r["event_id"] for r in at_head)))
+                               f"claim {cid} cites no export run of the candidate commit in which its tests passed",
+                               (patch["event_id"],) + tuple(r["event_id"] for r in at_head)))
         if c.get("assertion") == "passes":
             same = [r for r in task.runs if r["body"]["subject"]["commit"] == head and contradicts(r, tests)]
             same += [r for r in at_head if r not in same and contradicts(r, tests, cited=True)]
@@ -318,18 +325,16 @@ def reviews(task) -> list[Finding]:
 
 
 def regressions(task) -> list[Finding]:
-    """After the merge: a clean recorded run of the merge commit that failed or timed out, whoever ran it and whoever
-    closes."""
+    """After the merge: an export run of the merge commit that failed or timed out, whoever ran it and whoever closes."""
     m = task.merge_in_effect()
     if m is None:
         return []
     merge = m["body"].get("merge_commit")
     since = task.entered("MERGED")
     return [Finding("REGRESSION", f"REGRESSION:{r['event_id'][:16]}",
-                    f"a clean run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')}"
+                    f"an export run of the merge commit {str(merge)[:10]} failed (exit {r['body'].get('exit_code')}"
                     f"{', timed out' if r['body'].get('timed_out') else ''})", (r["event_id"],))
-            for r in task.runs if r["seq"] > since and r["body"]["subject"].get("commit") == merge
-            and r["body"]["subject"].get("clean") is True
+            for r in task.runs if r["seq"] > since and r["body"]["subject"].get("commit") == merge and is_export(r)
             and (r["body"].get("exit_code") not in (0, None) or r["body"].get("timed_out") is True)]
 
 

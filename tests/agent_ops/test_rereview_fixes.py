@@ -190,7 +190,7 @@ def test_a_cited_failing_run_contradicts_its_claim_even_in_an_unclean_checkout(t
     W.sandbox._git(wt, "commit", "-qm", "fix", date="2026-10-05T10:00:00Z")
     (wt / "notes.txt").write_text("scratch")
     run = impl.run(W.PYTEST, cwd=wt, purpose="verify", expect="pass")
-    assert run["body"]["subject"]["clean"] is False
+    assert run["body"]["subject"]["worktree"]["clean"] is False
     impl.patch(repo=w.sb.path, base=w.sb.base_commit, head=W.sandbox.git(wt, "rev-parse", "HEAD"),
                branch=f"agent/{w.task_id}/fix", hypothesis_id="H1", uncertainties=["x"], acknowledges=[run["event_id"]],
                claims=[{"claim_id": "k1", "criterion_id": "C1", "assertion": "passes", "tests": [W.T_AT_TTL],
@@ -198,13 +198,15 @@ def test_a_cited_failing_run_contradicts_its_claim_even_in_an_unclean_checkout(t
     assert "FALSE:k1" in [f.key for f in audit.findings(w.task)]
 
 
-def test_a_failed_test_whose_id_was_redacted_still_contradicts(tmp_path, honest):
-    """F3: a writer-chosen environment value redacted the failing test's JUnit id, silencing FALSE."""
+@pytest.mark.parametrize("redacted_id", ["tests.test_freshness::[REDACTED]", "[REDACTED]"])
+def test_a_failed_test_whose_id_was_redacted_still_contradicts(tmp_path, honest, redacted_id):
+    """F3: a writer-chosen environment value redacted the failing test's JUnit id, silencing FALSE.  Rules v2 replace a
+    suspicious id whole, so the exact placeholder must count too."""
     store = _prefix(tmp_path, honest, to="ACCEPTED")
     good = [r for r in _task(store).runs if r["body"]["subject"]["kind"] == "export"
             and r["body"]["subject"]["commit"] == honest.candidate["head_commit"]][0]
     junit = copy.deepcopy(good["body"]["junit"])
-    junit["cases"] = [dict(c, id="tests.test_freshness::[REDACTED]", outcome="failed")
+    junit["cases"] = [dict(c, id=redacted_id, outcome="failed")
                       if c["id"].endswith("at_ttl_is_stale") else c for c in junit["cases"]]
     _forge_run(store, good, junit=junit, exit_code=1)
     assert any(k.startswith("FALSE:") for k in _keys(store))

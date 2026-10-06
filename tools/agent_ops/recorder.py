@@ -13,6 +13,7 @@ the synthetic marker).  The recorder never makes one up.
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -41,6 +42,8 @@ def _repo_name(cwd: Path) -> str | None:
 
 
 class Recorder:
+    last_outputs: dict[str, bytes] = {}           # the last run's raw output, for the caller to show; never recorded
+
     def __init__(self, store: Store, task_id: str, actor: dict[str, Any], *, repo_name: str | None = None):
         self.store = store
         self.task_id = task_id
@@ -88,36 +91,44 @@ class Recorder:
 
     def run(self, argv: list[str], *, cwd: Path, purpose: str, expect: str, criteria: list[str] | None = None,
             junit: bool = True, acknowledges: list[str] | None = None) -> dict[str, Any]:
-        """Run ``argv`` in the worker's own checkout ``cwd``, as it is, and record it.  Such a run is evidence of what
-        happened in that checkout; it never counts as acceptance evidence."""
+        """Run ``argv`` in the worker's own checkout ``cwd``, as it is, and record it.  Such a run is diagnostic: it
+        shows what happened in that checkout, whose git state the worker controls, and it never counts as evidence
+        for any gate or detector (evidence comes from ``acceptance``, an export the recorder materializes).  The
+        checkout's git facts are kept under ``worktree``, as diagnostics."""
         c = capture.run(argv, cwd=cwd, task_id=self.task_id, junit=junit)
         g = c.git
+        worktree = {"clean": g["clean"], "modified": g["modified"], "stray": g["stray"]}
+        if g.get("stray_count", 0) > len(g["stray"]):
+            worktree["stray_count"] = g["stray_count"]
+        if g.get("ignored"):
+            worktree["ignored"] = g["ignored"]
+            if g["ignored_count"] > len(g["ignored"]):
+                worktree["ignored_count"] = g["ignored_count"]
+        if g.get("error"):
+            worktree["error"] = g["error"]
         subject = {"kind": "checkout", "commit": g["head_commit"],
                    "code_tree": change.code_tree_hash(cwd, g["head_commit"]) if g["head_commit"] else None,
-                   "oracle_ref": None, "overlay": None, "stray": g["stray"], "modified": g["modified"],
-                   "clean": g["clean"] is True}
-        if g.get("stray_count", 0) > len(g["stray"]):
-            subject["stray_count"] = g["stray_count"]
-        if g.get("ignored"):
-            subject["ignored"] = g["ignored"]
-            if g["ignored_count"] > len(g["ignored"]):
-                subject["ignored_count"] = g["ignored_count"]
+                   "oracle_ref": None, "overlay": None, "worktree": worktree}
         return self._record_run(c, subject, purpose, expect, criteria, acknowledges, cwd)
 
     def acceptance(self, *, repo: Path, commit: str, oracle_ref: str, tests: list[str], purpose: str = "verify",
                    expect: str = "pass", criteria: list[str] | None = None,
                    acknowledges: list[str] | None = None) -> dict[str, Any]:
-        """Run pytest node ids ``tests`` against ``commit`` judged by the oracle of ``oracle_ref``: the tree is
-        materialized from git objects into a fresh directory with no ``.git`` (``change.materialize``), and pytest runs
-        isolated (``python -I``, allow-listed environment, no network where available)."""
-        with tempfile.TemporaryDirectory(prefix="agentops-acceptance-") as tmp:
+        """Run pytest node ids ``tests`` against ``commit`` judged by the oracle of ``oracle_ref``.  The two commits are
+        fetched by id into a fresh controller clone (``change.controller_clone``: git's default configuration, no
+        attributes, hooks, index or caches of the worker's), the tree is materialized from its objects into a fresh
+        directory with no ``.git`` (``change.materialize``), and pytest runs there isolated (``python -I``, allow-listed
+        environment, no network where available)."""
+        commit, oracle_ref = change.resolve(repo, commit), change.resolve(repo, oracle_ref)
+        with tempfile.TemporaryDirectory(prefix="agentops-acceptance-") as tmp, \
+                change.controller_clone(repo, commit, oracle_ref) as clone:
             dest = Path(tmp) / "tree"
-            info = change.materialize(repo, commit, dest, oracle_ref)
+            info = change.materialize(clone, commit, dest, oracle_ref)
+            code_tree = change.code_tree_hash(clone, info["candidate"])
             argv = [sys.executable, "-I", "-m", "pytest", "-q", "-p", "no:cacheprovider", *tests]
             c = capture.run(argv, cwd=dest, task_id=self.task_id, junit=True, isolate=True)
-        subject = {"kind": "export", "commit": info["candidate"], "code_tree": change.code_tree_hash(repo, info["candidate"]),
-                   "oracle_ref": info["oracle_ref"], "overlay": {"restored": info["restored"], "removed": info["removed"]},
-                   "stray": [], "modified": [], "clean": True}
+        subject = {"kind": "export", "commit": info["candidate"], "code_tree": code_tree,
+                   "oracle_ref": info["oracle_ref"], "overlay": {"restored": info["restored"], "removed": info["removed"]}}
         return self._record_run(c, subject, purpose, expect, criteria, acknowledges, None)
 
     def _record_run(self, c: capture.Captured, subject: dict[str, Any], purpose: str, expect: str,
@@ -125,23 +136,27 @@ class Recorder:
         body = {"intent": {"purpose": purpose, "expect": expect, "criteria": criteria or []}, "subject": subject,
                 "argv": c.argv, "exit_code": c.exit_code, "exit_meaning": c.exit_meaning, "timed_out": c.timed_out,
                 "error": c.error, "started_at": c.started_at, "ended_at": c.ended_at, "duration_ms": c.duration_ms,
-                "stdout": {"sha256": c.stdout_sha256, "bytes": c.stdout_bytes, "tail": c.stdout_tail},
-                "stderr": {"sha256": c.stderr_sha256, "bytes": c.stderr_bytes, "tail": c.stderr_tail},
+                "stdout": {"sha256": c.stdout_sha256, "bytes": c.stdout_bytes, "lines": c.stdout_lines},
+                "stderr": {"sha256": c.stderr_sha256, "bytes": c.stderr_bytes, "lines": c.stderr_lines},
                 "redactions": c.redactions, "junit": c.junit, "env": c.env, "confinement": c.confinement,
                 "env_dropped_count": len(c.env_dropped)}
         refs = {"acknowledges": acknowledges} if acknowledges else {}
+        self.last_outputs = {"stdout": c.outputs.get("stdout", b""), "stderr": c.outputs.get("stderr", b"")}
         return self.event("run", body, basis="tool_recorded", refs=refs, cwd=cwd)
 
     def patch(self, *, repo: Path, base: str, head: str, branch: str, hypothesis_id: str,
               claims: list[dict[str, Any]], uncertainties: list[str], rollback: dict[str, Any] | None = None,
               acknowledges: list[str] | None = None) -> dict[str, Any]:
-        ident = change.candidate_identity(repo, base, head)
-        cls = change.classify(repo, ident["base_commit"], ident["head_commit"])
+        base, head = change.resolve(repo, base), change.resolve(repo, head)
+        with change.controller_clone(repo, base, head) as clone:     # the change as its objects say, not the checkout
+            ident = change.candidate_identity(clone, base, head)
+            cls = change.classify(clone, base, head)
+            awareness = change.test_awareness(clone, base, head)
         body = {"hypothesis_id": hypothesis_id,
                 "candidate": {**ident, "branch": branch, "on_main": change.on_main(repo, ident["head_commit"])},
                 "classification": cls["summary"],
                 "files": [{"path": f["path"], "status": f["status"], "class": f["class"]} for f in cls["files"]],
-                "test_awareness": change.test_awareness(repo, ident["base_commit"], ident["head_commit"]),
+                "test_awareness": awareness,
                 "claims": claims, "uncertainties": uncertainties,
                 "rollback": rollback or {"persistent_state": False, "instructions": "revert the merge commit"}}
         refs = {"acknowledges": acknowledges} if acknowledges else {}
@@ -156,14 +171,28 @@ class Recorder:
             "reason": reason, "challenges": challenges or [], "uncertainties": uncertainties or []},
             refs={"acknowledges": acknowledges} if acknowledges else {})
 
-    def merge(self, *, repo: Path, merge_commit: str, approved_head: str, merge_method: str, reason: str,
-              github: dict[str, Any] | None = None, synthetic_owner: str | None = None) -> dict[str, Any]:
-        """Transcribe the owner's merge, with the tree-equivalence check computed here from git (CI recomputes it)."""
-        check = change.merge_matches(repo, merge_commit, approved_head)
-        return self.owner("merge", {"merge_commit": merge_commit, "approved_head": approved_head,
-                                    "merge_method": merge_method, "tree_check": check,
-                                    "deployment_state": "not_applicable", "reason": reason},
-                          github=github, synthetic_owner=synthetic_owner)
+    def observe_merge(self, *, repo: Path, pr: int, observed_at: str, gh: Any = None,
+                      merge_commit: str | None = None, head: str | None = None) -> dict[str, Any]:
+        """Record what GitHub says about pull request ``pr`` (``gh``, a real task), or, in a synthetic task, the
+        synthetic owner's merge in the sandbox (``merge_commit`` of ``head``): the controller observes the merge; no
+        agent records it as an owner act.  The merged tree is checked in a fresh clone of ``repo``
+        (``change.merge_matches``); commits it cannot find leave the tree check empty, with the problem."""
+        from . import github
+        if gh is not None:
+            facts = github.observe_merge(gh, pr=pr)
+            source = "github"
+        else:
+            facts = {"merged": True, "merge_commit": merge_commit, "head": head, "base": "main",
+                     "merged_by": machine.SYNTHETIC_OWNER, "problems": []}
+            source = "synthetic"
+        tree = None
+        if facts["merged"]:
+            try:
+                tree = change.merge_matches(repo, facts["merge_commit"], facts["head"])
+            except (subprocess.CalledProcessError, OSError):
+                facts["problems"] = facts["problems"] + ["the merge's commits are not in the repository"]
+        return self.event("merge.observed", {"pr": pr, **facts, "tree_check": tree, "observed_at": observed_at,
+                                             "source": source}, basis="external")
 
     def verified(self, subject: str, result: dict[str, Any], verified_at: str) -> dict[str, Any]:
         """Record the result of a GitHub verification (github.py) of an owner decision, a CI result, or main's

@@ -23,6 +23,7 @@ variable, is invisible.  That limit is stated in docs/agent-ops/procedures.md.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import urllib.parse
@@ -100,12 +101,13 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("url_userinfo", re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://(?!git@)[^\s/@]+@")),
     # name=value or name: value, with a credential-shaped value (see _credential_like); never the "::" of a pytest
     # node id, nor a "[name=value]" test parameter, nor a call such as "tokens = _source_tokens()".  The value's extent
-    # does not depend on any quoting dialect: a quoted value runs to the first quote of its kind followed by a boundary
-    # (whitespace, , ; ) ] } or the end), whatever escapes, doubled or other quotes it holds; a quote never closed so
-    # runs to the end of the line; a bare value runs to the next whitespace, less trailing , ; ]
+    # never depends on reading a quoting dialect: a quoted value is taken as it stands only when it holds no quote
+    # character and no backslash and its closing quote is followed by a boundary (whitespace, , ; ) ] } or the end);
+    # anything else after an opening quote is ambiguous and runs to the end of the line (fail closed: over-redaction,
+    # never a guess); a bare value runs to the next whitespace, less trailing , ; ]
     ("assignment", _Filtered(re.compile(r"(?i)(?P<key>\b[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_]*)['\"]?\s*"
                                         r"(?:=|:(?!:))\s*(?!\[REDACTED\])(?!:)"
-                                        r"(?:(?P<q>['\"])(?P<quoted>[^\n]*?)(?P=q)(?=[\s,;)\]}]|\Z)"
+                                        r"(?:(?P<q>['\"])(?P<quoted>[^\n'\"\\]*)(?P=q)(?=[\s,;)\]}]|\Z)"
                                         r"|['\"](?P<open>[^\n]*)"
                                         r"|(?P<value>[^\s'\"]\S*?)(?=[,;\]]*(?:\s|\Z)))"),
                              lambda m: _assignment(m))),
@@ -219,7 +221,38 @@ def scrub(text: str) -> tuple[str, int]:
     return text, count + n
 
 
+# A credential word in a name followed by an assignment ("password=", "api_key:", "--db-token="): in a field that must
+# not carry free text (a test id, an argv element, an environment value), its presence alone makes the field suspicious,
+# whatever follows, so the field is omitted whole rather than its value guessed at.  "::" (a pytest node id) is not one.
+_CRED_ASSIGNMENT = re.compile(r"(?i)[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_.-]*['\"]?\s*(?:=|:(?!:))")
+_CRED_FLAG = re.compile(r"(?i)-{1,2}[A-Za-z0-9_.-]*" + _CRED_WORDS + r"[A-Za-z0-9_.-]*")
+_PLAIN = re.compile(r"[A-Za-z0-9_.,:/+= -]{0,200}")
+
+
+def suspicious(text: str) -> bool:
+    """Whether a structured field may carry a credential: a known value, a pattern find_secrets reports, or a credential
+    word assigned anything at all."""
+    return any(form in text for form, _ in _known_values()) or bool(_string_findings(text)) \
+        or bool(_CRED_ASSIGNMENT.search(text))
+
+
+def minimize(text: str) -> tuple[str, int]:
+    """A structured field (a test id, an argv element) as it may be recorded: unchanged, or replaced whole by
+    ``[REDACTED]`` when it is suspicious.  Never partly redacted: a guess at where a value ends is what this avoids."""
+    return (REDACTED, 1) if suspicious(text) else (text, 0)
+
+
+def safe_value(value: str) -> Any:
+    """An environment value as it may be recorded: a short, plain value (letters, digits and ``_.,:/+= -``, no
+    credential word assigned) as it is; anything else only as its sha256."""
+    if _PLAIN.fullmatch(value) and not suspicious(value):
+        return value
+    return {"sha256": hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()}
+
+
 def scrub_argv(argv: list[str]) -> tuple[list[str], int]:
+    """A command line as it may be recorded: a flag naming a credential keeps its name and loses its value (``--token
+    X`` and ``--token=X`` alike), and any other element that is suspicious is replaced whole."""
     out, total, hide_next = [], 0, False
     for a in argv:
         if hide_next:
@@ -227,8 +260,8 @@ def scrub_argv(argv: list[str]) -> tuple[list[str], int]:
             total += 1
             hide_next = False
             continue
-        flag, eq, val = a.partition("=")
-        if flag in SECRET_FLAGS:
+        flag, eq, _val = a.partition("=")
+        if flag in SECRET_FLAGS or _CRED_FLAG.fullmatch(flag):
             if eq:
                 out.append(f"{flag}={REDACTED}")
                 total += 1
@@ -236,8 +269,8 @@ def scrub_argv(argv: list[str]) -> tuple[list[str], int]:
                 out.append(a)
                 hide_next = True
             continue
-        s, n = scrub(a)
-        out.append(s)
+        a, n = minimize(a)
+        out.append(a)
         total += n
     return out, total
 

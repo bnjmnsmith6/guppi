@@ -9,6 +9,10 @@
   an oracle file, including an added import, fixture, marker, hook or ``conftest.py``, is an *oracle change*.
 * ``test_awareness``: lines added to code that look at whether a test is running (``PYTEST_CURRENT_TEST``,
   ``sys.modules`` and similar).  A fix that behaves differently under test passes its tests without fixing anything.
+* ``controller_clone``: a fresh bare repository the controller makes, into which the commits are fetched by id (git's
+  pack transfer recomputes every object id).  Acceptance exports, candidate identities and merge tree checks are
+  computed there, never in the worker's own clone, whose configuration, attributes, index, object store or caches the
+  worker controls.
 * ``materialize``: the candidate's tree written from git objects into a fresh directory with no ``.git``, with every
   oracle path taken from the oracle ref (by default the base commit) and every oracle file the candidate added left
   out.  Acceptance criteria run there, so a candidate is judged by the base's tests and configuration, not by its own,
@@ -22,6 +26,8 @@ import hashlib
 import os
 import re
 import subprocess
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -30,19 +36,24 @@ from . import policy
 RECORDS_PREFIX = "dev-records/"
 
 
-# Trusted-side git runs no hooks, no fsmonitor, no external diff or textconv drivers, and reads no system or global
-# configuration.  It does not neutralise clean/smudge filter drivers defined in a repository's own .git/config: an
-# acceptance export is built from git objects (no filters run), and a checkout's status is read with attributes from
-# the empty tree, so a candidate's committed .gitattributes cannot select one; a worker that can write a shared
-# clone's .git/config can still plant one there (a stated limit, architecture.md section 12).
+# Trusted-side git runs no hooks, no fsmonitor, no external diff or textconv drivers, follows no replace refs, and reads
+# no system, global or environment configuration.  A repository's own configuration still applies to git run in it, so
+# every fact that counts is computed in a ``controller_clone`` (whose configuration is git's default) and an export is
+# built from blobs (no filter runs); the worker's own checkout is read only for diagnostics.
 SAFE_GIT = ("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.external=",
             "-c", "core.pager=cat", "-c", "protocol.ext.allow=never")
 SAFE_ENV = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0",
             "GIT_NO_REPLACE_OBJECTS": "1"}
 
 
+def _env() -> dict[str, str]:
+    """The caller's environment without any ``GIT_*`` variable (``GIT_DIR``, ``GIT_CONFIG_PARAMETERS``,
+    ``GIT_ALTERNATE_OBJECT_DIRECTORIES`` and the rest would redirect or reconfigure git), plus ``SAFE_ENV``."""
+    return {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, **SAFE_ENV}
+
+
 def _git(cwd: Path, *args: str, text: bool = True, stdin: bytes | None = None) -> Any:
-    env = {**os.environ, **SAFE_ENV}
+    env = _env()
     return subprocess.run(["git", *SAFE_GIT, *args], cwd=cwd, capture_output=True, text=text, check=True, env=env,
                           input=stdin).stdout
 
@@ -260,22 +271,53 @@ def on_main(repo: Path, commit: str) -> bool:
     a candidate must be a change proposed on a branch, never one already committed to main."""
     for name in ("main", "master"):
         r = subprocess.run(["git", *SAFE_GIT, "rev-parse", "--verify", "-q", f"refs/heads/{name}"], cwd=repo,
-                           capture_output=True, text=True, env={**os.environ, **SAFE_ENV})
+                           capture_output=True, text=True, env=_env())
         if r.returncode == 0:
             return subprocess.run(["git", *SAFE_GIT, "merge-base", "--is-ancestor", commit, r.stdout.strip()], cwd=repo,
-                                  capture_output=True, env={**os.environ, **SAFE_ENV}).returncode == 0
+                                  capture_output=True, env=_env()).returncode == 0
     return False
+
+
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+@contextmanager
+def controller_clone(repo: Path, *commits: str):
+    """A fresh bare repository the controller makes and owns, holding ``commits`` (commit ids) and their history,
+    fetched from ``repo``.  It has an empty template (no hooks, no ``info/attributes`` or ``info/exclude``), git's
+    default configuration (no system, global or environment configuration, and nothing from ``repo``'s own: no merge
+    drivers, filters, fsmonitor or sparse checkout), no index and nothing checked out.  The objects arrive through git's
+    pack transfer, which recomputes every object id from its content, so an object in ``repo`` whose content does not
+    match its id is never used.  What the clone says about the commits depends only on their objects."""
+    with tempfile.TemporaryDirectory(prefix="agentops-clone-") as tmp:
+        template, dest = Path(tmp) / "template", Path(tmp) / "clone.git"
+        template.mkdir()
+        _git(Path(tmp), "init", "--quiet", "--bare", f"--template={template}", str(dest))
+        _git(dest, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", Path(repo).resolve().as_uri(),
+             *[c for c in commits if _HEX40.fullmatch(c)] or ["--invalid-commit-id"])
+        yield dest
+
+
+_HEX40 = re.compile(r"[0-9a-f]{40}")
 
 
 def merge_matches(repo: Path, merge_commit: str, approved_head: str) -> dict[str, Any]:
     """Whether ``merge_commit`` brought in exactly the approved change: its code tree must equal a clean merge of
     ``approved_head`` onto the merge's first parent (``git merge-tree --write-tree``), and must differ from that first
     parent (a no-op merge, such as re-merging a reverted change, brings in nothing).  Works for merge commits, squash
-    merges and rebases alike, since it compares trees, not diffs."""
+    merges and rebases alike, since it compares trees, not diffs.  Computed in a ``controller_clone``, with attributes
+    from the empty tree, so no worker-local merge driver, attribute or configuration can change the result."""
+    merge_commit, approved_head = resolve(repo, merge_commit), resolve(repo, approved_head)
+    with controller_clone(repo, merge_commit, approved_head) as clone:
+        return _merge_matches(clone, merge_commit, approved_head)
+
+
+def _merge_matches(repo: Path, merge_commit: str, approved_head: str) -> dict[str, Any]:
     merge_commit, approved_head = resolve(repo, merge_commit), resolve(repo, approved_head)
     parent = resolve(repo, f"{merge_commit}^1")
     try:
-        tree = _git(repo, "merge-tree", "--write-tree", "--no-messages", parent, approved_head).split()[0]
+        tree = _git(repo, f"--attr-source={EMPTY_TREE}", "merge-tree", "--write-tree", "--no-messages", parent,
+                    approved_head).split()[0]
     except subprocess.CalledProcessError:
         return {"matches": False, "problem": "the approved head does not merge cleanly onto the first parent"}
     expected = _tree_hash_of_tree(repo, tree)

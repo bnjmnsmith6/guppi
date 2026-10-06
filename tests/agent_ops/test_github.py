@@ -50,13 +50,15 @@ def approval(gh, head=HEAD):
     return github.verify_approval(gh, pr=7, review_id=11, head_sha=head, owner_login=OWNER)
 
 
-def merge(gh, head=HEAD):
-    return github.verify_merge(gh, pr=7, merge_sha=MERGE, approved_head=head, owner_login=OWNER)
+def merge(gh):
+    return github.observe_merge(gh, pr=7, owner_login=OWNER)
 
 
-def test_a_genuine_owner_approval_and_merge_verify():
+def test_a_genuine_owner_approval_verifies_and_the_merge_is_observed_without_a_problem():
     gh = client()
-    assert approval(gh)["verified"] and merge(gh)["verified"]
+    assert approval(gh)["verified"]
+    assert merge(gh) == {"merged": True, "merge_commit": MERGE, "head": HEAD, "base": "main", "merged_by": OWNER,
+                         "problems": []}
     assert github.verify_ci_run(gh, run_id=99, head_sha=HEAD)["verified"]
     assert github.main_branch_controls(gh)["verified"]
 
@@ -100,26 +102,31 @@ def test_a_404_from_a_repository_the_client_cannot_see_decides_nothing():
 
 
 @pytest.mark.parametrize("patch,needle", [
-    ({"__repos__o__r__pulls__7": {"merged": False}}, "not merged"),
+    ({"__repos__o__r__pulls__7": {"merged": False, "merge_commit_sha": None}}, "not merged"),
     ({"__repos__o__r__pulls__7": {"merged_by": {"login": AGENT}}}, "not the owner"),
-    ({"__repos__o__r__pulls__7": {"merge_commit_sha": "e" * 40}}, "not the pull request's merge commit"),
     ({"__repos__o__r__pulls__7": {"base": {"ref": "dev"}}}, "not main"),
     ({"__repos__o__r__pulls__7": {"user": {"login": OWNER}}}, "agent_acts_as_owner"),
-    ({"__repos__o__r__pulls__7": {"head": {"sha": "f" * 40}}}, "head is not the approved head"),
 ])
-def test_merge_problems_are_reported(patch, needle):
+def test_what_github_shows_against_the_owners_merge_is_listed(patch, needle):
     r = merge(client(**patch))
-    assert not r["verified"] and any(needle in p for p in r["problems"]), r
+    assert any(needle in p for p in r["problems"]), r
 
 
-def test_a_merge_of_a_different_head_than_approved_is_refused():
-    assert not merge(client(), head="f" * 40)["verified"]
+@pytest.mark.parametrize("pull", [
+    {"merged": "yes"}, {"merged": True, "merge_commit_sha": None}, {"merged": True, "merge_commit_sha": "zz"},
+    {"head": {"sha": ["a" * 40]}}, {"head": None}, {"base": None}, {"base": {"ref": 7}},
+])
+def test_an_answer_that_is_not_a_pull_request_is_unobservable(pull):
+    """Nothing is recorded from a guess: a malformed answer raises, and the observation is not written."""
+    with pytest.raises(github.Unobservable):
+        merge(client(__repos__o__r__pulls__7=pull))
 
 
-def test_a_squash_merge_is_left_to_the_local_tree_check():
-    """One parent (a squash) is not a problem here: change.merge_matches compares trees."""
-    gh = client(**{f"__repos__o__r__commits__{MERGE}": {"parents": [{"sha": MAIN_PARENT}]}})
-    assert merge(gh)["verified"]
+def test_an_unreadable_pull_request_is_unobservable():
+    def fetch(path):
+        raise urllib.error.HTTPError(path, 503, "Unavailable", {}, None)
+    with pytest.raises(github.Unobservable):
+        github.observe_merge(github.GitHub("o/r", fetch=fetch), pr=7)
 
 
 def test_every_attempt_of_a_rerun_is_reported():

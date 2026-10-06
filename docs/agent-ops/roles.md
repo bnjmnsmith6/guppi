@@ -8,8 +8,10 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
 **Rules that bind every role.**
 - Write only under the identity the launcher set (`GUPPI_AGENT_WORKER`, `GUPPI_AGENT_PRINCIPAL`, `GUPPI_AGENT_SESSION`);
   there is no flag to choose one, and an event without a session id is refused.
-- Run commands through the recorder (`agentops run`, `agentops check`) when the result matters, and declare the expected
-  outcome before running. An unexpected failure must be acknowledged (`--acknowledges <event id>`) before more work.
+- Run commands through the recorder when the result matters, and declare the expected outcome before running. Only
+  `agentops check` (an export of a commit, built by the controller in a fresh clone) is evidence; `agentops run` (a
+  command in your own checkout) is a diagnostic. Neither records output: it is shown to you, never stored. An
+  unexpected failure must be acknowledged (`--acknowledges <event id>`) before more work.
 - Never record a secret, household data, or a value you do not need. The recorder refuses what it can recognise
   (credential-shaped values, the writer's own credential variables, e-mail and private addresses); the rest is the
   writer's responsibility (procedures.md, "What the scans can and cannot see").
@@ -19,7 +21,8 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
 ## Investigator
 
 - **Input:** the report and the owner's criteria.
-- **Duties:** reproduce the failure on the base commit with a recorded run (`--purpose reproduce --expect fail`); record
+- **Duties:** reproduce the failure on the base commit with an export run (`agentops check --commit <base> --oracle-ref
+  <oracle> --purpose reproduce --expect fail`); record
   observations, with references to what was inspected; propose hypotheses, each with a cause (where and how) and a
   falsifier (the check that would show it false).
 - **Output:** `run` (reproduction), `observation`, `hypothesis`, the transitions to REPRODUCED and HYPOTHESIS_PROPOSED.
@@ -29,8 +32,8 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
 - **Input:** a work order (scope paths, allowed tools), the criteria, the hypothesis to act on.
 - **Duties:** change only files within scope, on its own branch, never on `main`; leave test expectations alone (any change
   to an existing test, a conftest, pytest configuration or another oracle file is an oracle change only the owner can
-  accept); give rollback instructions when persistent state is touched; tie every claim to a recorded run of the
-  candidate commit; state its uncertainties.
+  accept); give rollback instructions when persistent state is touched; tie every claim to an export run of the
+  candidate commit (`agentops check`) in which its tests passed; state its uncertainties.
 - **Output:** `patch.submitted` (candidate identity, change classes, test-awareness and whether the head is already on
   main are computed by the recorder, not declared; each claim names a criterion of the task, asserts `passes`, lists
   that criterion's tests and cites the supporting runs by id); `run`; the transitions to IMPLEMENTING and IMPLEMENTED.
@@ -79,9 +82,11 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
   the owner's GitHub controls (printed as a standing blocker while they are missing). Verify the owner's decisions and
   CI results on GitHub and record the results (`agentops verify-github --record`): in a real task, right after the
   owner's appointments, since no other worker can write before its appointment is verified. A failed result is final
-  for that object, and CI does not repeat the check. After the merge, plan the observation and confirm the change on `main`.
-- **Output:** `release.check` (bound to the candidate and the criteria hash), `external.verified`, `observation.plan`,
-  `ci.result`, `post_change.check`, the transitions to APPROVED, MERGED, OBSERVING and CLOSED.
+  for that object, and CI does not repeat the check. Never merge: once the owner has merged on GitHub, observe the
+  merge (`agentops observe-merge`; in a real task only the verifier principal can), then plan the observation and
+  confirm the change on `main` with an export run of the merge commit (synthetic) or its verified CI result (real).
+- **Output:** `release.check` (bound to the candidate and the criteria hash), `external.verified`, `merge.observed`,
+  `observation.plan`, `ci.result`, `post_change.check`, the transitions to APPROVED, MERGED, OBSERVING and CLOSED.
 
 ## Incident Historian
 
@@ -95,7 +100,8 @@ through the recorder (`python3 tools/agentops.py`, or `agent_ops.recorder`).
 A human, and the only role no worker can hold. The owner decides on GitHub, where the decision is authenticated: an
 issue or pull-request comment naming the task and carrying the decision's `Agent-Decision` line (criteria, roles,
 unblock, close without a fix, reopen, rollback, disposing of owner-only findings, approving an oracle change, an
-expunge), a pull-request review (approval), and the merge.
+expunge), a pull-request review (approval), and the merge itself, which no worker records as a decision: the release
+guardian observes it.
 
 ## Transcriber
 

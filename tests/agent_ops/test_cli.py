@@ -99,13 +99,50 @@ def test_owner_decisions_are_never_recorded_with_record(setup, tmp_path):
     assert code == cli.EXIT_USAGE and "transcribe" in out["detail"]
 
 
-def test_a_run_through_the_cli_carries_the_task_id(setup, tmp_path):
+def test_a_run_through_the_cli_carries_the_task_id_and_its_output_is_shown_never_recorded(setup, tmp_path):
     w, env, _ = setup
-    code, out = run(["run", "--task", W.TASK, "--purpose", "explore", "--expect", "pass", "--cwd", str(tmp_path), "--",
-                     sys.executable, "-c", "import os; print(os.environ['GUPPI_AGENT_TASK'])"], env)
-    assert code == 0
+    r = subprocess.run(AGENTOPS + ["run", "--task", W.TASK, "--purpose", "explore", "--expect", "pass", "--cwd",
+                                   str(tmp_path), "--", sys.executable, "-c",
+                                   "import os; print(os.environ['GUPPI_AGENT_TASK'], 'sk-live-0123456789abcdefghij')"],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and json.loads(r.stdout)["ok"]
+    assert W.TASK in r.stderr and "not recorded" in r.stderr                 # the worker sees its output
     ev = w.store.read(W.TASK)[-1]
-    assert ev["kind"] == "run" and W.TASK in ev["body"]["stdout"]["tail"]
+    assert ev["kind"] == "run" and set(ev["body"]["stdout"]) == {"sha256", "bytes", "lines"}
+    assert W.TASK not in json.dumps(ev["body"]["stdout"]) and "sk-live" not in w.store.path(W.TASK).read_text()
+
+
+def test_merges_are_observed_through_the_cli_never_transcribed(tmp_path):
+    w = W.make_world(tmp_path)
+    W.report_and_triage(w)
+    W.reproduce(w)
+    W.hypothesize(w)
+    W.implement(w)
+    W.verify(w)
+    W.accept(w)
+    W.review_and_release(w)
+    W.approve(w)
+    W.owner_merges(w)
+    wid, principal = W.WORKERS["release_guardian"]
+    env = {"PATH": "/usr/bin:/bin", "GUPPI_AGENT_RECORDS": str(tmp_path / "records"), "HOME": str(tmp_path),
+           "GUPPI_AGENT_WORKER": wid, "GUPPI_AGENT_PRINCIPAL": principal, "GUPPI_AGENT_ROLE": "release_guardian",
+           "GUPPI_AGENT_SESSION": "session-release_guardian", "GUPPI_AGENT_SYNTHETIC": "1"}
+    head = w.candidate["head_commit"]
+    code, out = run(["transcribe", "merge", "--task", W.TASK, "--body-file",
+                     body(tmp_path, {"merge_commit": w.merge_commit}), "--synthetic-owner"], env)
+    assert code == cli.EXIT_USAGE and "transcribe takes one of" in out["detail"]
+    code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--head", head], env)
+    assert code == cli.EXIT_USAGE and "--merge-commit" in out["detail"]
+    code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--merge-commit", w.merge_commit], env)
+    assert code == cli.EXIT_USAGE and "--synthetic only" in out["detail"]
+    code, out = run(["observe-merge", "--task", W.TASK, "--pr", "7", "--synthetic", "--merge-commit", w.merge_commit,
+                     "--head", head, "--repo", str(w.sb.path)], env)
+    assert code == 0 and out["ok"]
+    ev = w.store.read(W.TASK)[-1]
+    assert ev["kind"] == "merge.observed" and ev["body"]["tree_check"] == {"matches": True, "problem": None}
+    code, out = run(["transition", "--task", W.TASK, "--from", "APPROVED", "--to", "MERGED", "--reason", "observed"],
+                    env)
+    assert code == 0 and out["state_after"] == "MERGED"
 
 
 def test_strict_json_bodies(setup, tmp_path):
@@ -163,7 +200,7 @@ def test_ci_check_passes_this_branch_and_reports_no_kernel_change():
 def test_the_cli_parser_lists_every_documented_command():
     names = set(cli.parser()._subparsers._group_actions[0].choices)
     assert {"new-task", "report", "record", "transition", "run", "check", "patch", "transcribe", "status", "validate",
-            "reports", "export", "verify-github", "ci-check"} == names
+            "reports", "export", "observe-merge", "verify-github", "ci-check"} == names
     assert set(cli.WORKER_KINDS).isdisjoint(machine.OWNER_KINDS)
 
 
@@ -205,3 +242,49 @@ def test_a_committed_log_that_is_deleted_fails_ci_check(tmp_path):
     git("commit", "-qm", "drop it")
     report = ci.check(repo, base, "HEAD")
     assert not report["ok"] and any("deleted" in p for p in report["problems"])
+
+
+def _rechain(events: list[dict]) -> bytes:
+    from agent_ops import schema
+    prev = None
+    for i, e in enumerate(events):
+        e["seq"], e["prev"] = i, prev
+        e["body_sha256"] = schema.body_sha256(e["body"])
+        e["event_id"] = schema.event_id(e)
+        prev = e["event_id"]
+    return "".join(schema.canonical(e).decode() + "\n" for e in events).encode()
+
+
+def test_an_archived_log_is_validated_scanned_and_frozen_never_replayed(tmp_path):
+    """A log recorded under an earlier version of the rules lives at archive/<version>/<task id>.jsonl: CI checks its
+    chain and scans it, never replays it, scans it at every commit until it reaches the merge base, and from then on
+    refuses any change to it."""
+    repo, git, tid = _repo_with_tooling(tmp_path)
+    log = repo / "dev-records" / "agent-ops" / "tasks" / f"{tid}.jsonl"
+    archive = repo / "dev-records" / "agent-ops" / "archive" / "v1"
+    archive.mkdir(parents=True)
+    events = [json.loads(x) for x in log.read_text().splitlines()]
+    events = [e for e in events if e["kind"] != "merge.observed"] # the current rules would refuse it now
+    (archive / f"{tid}.jsonl").write_bytes(_rechain(events))
+    base = git("rev-parse", "HEAD").strip()
+    git("add", "-A")
+    git("commit", "-qm", "archive a log")
+    report = ci.check(repo, base, "HEAD")
+    assert report["ok"], report["problems"]
+    assert report["archived"] == [tid] and tid in report["task_states"]
+    base = git("rev-parse", "HEAD").strip()
+    (archive / f"{tid}.jsonl").write_bytes(_rechain(events[:-2]))
+    git("commit", "-qam", "tidy the archive")
+    report = ci.check(repo, base, "HEAD")
+    assert any("an archived log changed or was deleted" in p for p in report["problems"])
+    git("reset", "-q", "--hard", base)
+    leak = [dict(e) for e in events]
+    leak[1] = dict(leak[1], body={**leak[1]["body"], "note": "ghp_" + "a1B2" * 9})
+    (archive / f"{tid[:-6]}abcdef.jsonl").write_bytes(_rechain([dict(e, task_id=tid[:-6] + "abcdef") for e in leak]))
+    git("add", "-A")
+    git("commit", "-qm", "a leaking archive")
+    (archive / f"{tid[:-6]}abcdef.jsonl").unlink()
+    git("add", "-A")
+    git("commit", "-qm", "and gone again")
+    report = ci.check(repo, base, "HEAD")
+    assert any("sensitive content at" in p for p in report["problems"]), report["problems"]

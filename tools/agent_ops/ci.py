@@ -9,7 +9,9 @@
 2. Everything under ``dev-records/`` is rescanned for secrets and personal data: task logs event by event, envelope
    included, and every other data file as a whole.
 3. ``dev-records/`` holds only regular, non-executable data files (no links, submodules or executables), and the tasks
-   directory holds only ``<task id>.jsonl`` files.
+   directory holds only ``<task id>.jsonl`` files.  A log recorded under an earlier version of the rules lives at
+   ``archive/<version>/<task id>.jsonl``: it is validated as a chain and scanned event by event, never replayed (the
+   current rules would refuse it), and once on the merge base it never changes and is never deleted.
 8. A real task's log that the change adds or extends is re-derived from git: the candidate's identity, classes, files
    and test-awareness hits (``verify.recompute_candidate``), each merge's tree check (``verify.recompute_merges``), and,
    once the task is accepted, the criteria re-run against the base and the candidate (``verify.replay_acceptance``).
@@ -57,6 +59,17 @@ def _is_log_path(path: str, tasks_dir: str) -> bool:
         return False
     name = path[len(tasks_dir) + 1:]
     return "/" not in name and name.endswith(".jsonl") and correlation.is_task_id(name[:-6])
+
+
+_ARCHIVED = re.compile(r"v[0-9]{1,3}/(T-[0-9]{8}-[0-9a-f]{6})\.jsonl")
+
+
+def _archived_tid(path: str, archive_dir: str) -> str | None:
+    """The task id of an archived log at ``<archive dir>/<version>/<task id>.jsonl``, else None."""
+    if not path.startswith(archive_dir + "/"):
+        return None
+    m = _ARCHIVED.fullmatch(path[len(archive_dir) + 1:])
+    return m.group(1) if m and correlation.is_task_id(m.group(1)) else None
 
 
 def _exists(repo: Path, rev_path: str) -> bool:
@@ -119,13 +132,15 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
     except subprocess.CalledProcessError:
         problems.append("the change shares no history with its base")
         return {"ok": False, "problems": problems, "warnings": warnings, "merge_base": None, "head": head,
-                "commits": 0, "task_ids": [], "task_states": {}, "introduces_tooling": False, "kernel_diff": None,
+                "commits": 0, "task_ids": [], "task_states": {}, "archived": [], "introduces_tooling": False,
+                "kernel_diff": None,
                 "rederived": [], "classes": {}}
     tasks_dir = records.EXPORT_DIR.as_posix()
+    archive_dir = records.ARCHIVE_DIR.as_posix()
 
     # 3. the shape of dev-records/: regular data files, task logs exactly at tasks/<task id>.jsonl, nothing sensitive
     listing = _git(repo, "ls-tree", "-r", head, "--", "dev-records")
-    task_logs = []
+    task_logs, archived = [], []
     for line in listing.splitlines():
         meta, path = line.split("\t", 1)
         mode = meta.split(" ")[0]
@@ -139,6 +154,8 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                 problems.append(f"{path}: the tasks directory holds only <task id>.jsonl files")
             else:
                 task_logs.append(path)
+        elif _archived_tid(path, archive_dir):
+            archived.append(path)
         else:
             stem = Path(path).name.split(".")[0]
             if path.endswith(".jsonl") or correlation.is_task_id(stem):
@@ -167,6 +184,17 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                 if records_branch and not path.startswith(tasks_dir + "/"):
                     problems.append(f"{path}: a records branch changes only task logs")
                 if not path.startswith("dev-records/"):
+                    continue
+                if _archived_tid(path, archive_dir):
+                    # frozen once on the merge base; until then scanned at every commit that adds or changes it (a
+                    # secret added and removed again inside the range is still in its history), and judged at the head
+                    if _exists(repo, f"{merge_base}:{path}") and status != "A":
+                        problems.append(f"{path}: an archived log changed or was deleted at {c[:12]}")
+                    elif status != "D":
+                        found = _scan_file(path, _blob(repo, c, path) or b"")
+                        if found:
+                            problems.append(f"{path}: sensitive content at {c[:12]} "
+                                            f"({', '.join(sorted({d for _, d in found}))})")
                     continue
                 if not _is_log_path(path, tasks_dir):
                     # any other file, the tasks directory included: scanned at the commit that adds or changes it
@@ -202,6 +230,17 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
                         continue                                 # judged at the head
                     if records.scan(e):
                         problems.append(f"{path} seq {e.get('seq')}: sensitive content at {c[:12]}")
+    for path in archived:                         # validated as a chain and scanned, never replayed
+        tid = _archived_tid(path, archive_dir)
+        try:
+            events = records.validate(records.split_lines(_blob(repo, head, path) or b"", tid), tid)
+        except records.LogError as exc:
+            problems.append(f"{path}: {exc}")
+            continue
+        for e in events:
+            found = records.scan(e)
+            if found:
+                problems.append(f"{path} seq {e['seq']}: sensitive content ({', '.join(sorted({d for _, d in found}))})")
     for path in _log_paths(repo, merge_base, tasks_dir):
         old, new = _blob(repo, merge_base, path) or b"", _blob(repo, head, path)
         if new is None:
@@ -268,6 +307,7 @@ def check(repo: Path, base: str, head: str, *, pr_body: str = "", push: bool = F
     kernel = _git(repo, "diff", "--stat", merge_base, head, "--", "src/guppi/kernel").strip()
     return {"ok": not problems, "problems": problems, "warnings": warnings, "merge_base": merge_base, "head": head,
             "commits": len(commits), "task_ids": sorted(named), "task_states": states,
+            "archived": sorted(_archived_tid(p, archive_dir) for p in archived),
             "introduces_tooling": introduces_tooling, "kernel_diff": kernel or None, "rederived": rederived,
             "classes": {k: len(v) for k, v in cls.items()}}
 

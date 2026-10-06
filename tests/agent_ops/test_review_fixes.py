@@ -55,9 +55,12 @@ def _candidate_export(task):
 
 # -- detectors -------------------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("case", ["no_test_outcomes", "dirty_checkout", "claimed_tests_absent", "control"])
-def test_only_a_clean_run_that_ran_the_claimed_tests_can_contradict_a_claim(tmp_path, honest, case):
-    """Live run, SM-14, H09: a challenge script with no test outcomes raised three blocking FALSE findings."""
+@pytest.mark.parametrize("case", ["no_test_outcomes", "dirty_checkout", "claimed_tests_absent", "clean_checkout",
+                                  "control"])
+def test_only_an_export_that_ran_the_claimed_tests_can_contradict_a_claim(tmp_path, honest, case):
+    """Live run, SM-14, H09: a challenge script with no test outcomes raised three blocking FALSE findings.  Rules v2:
+    a run in a worker's checkout, clean or not, is a diagnostic and never contradicts a claim it does not cite; an
+    export of the candidate in which the claimed tests failed does."""
     store = _prefix(tmp_path, honest, to="ACCEPTED")
     good = _candidate_export(_task(store))
     failed = copy.deepcopy(good["body"]["junit"])
@@ -70,7 +73,9 @@ def test_only_a_clean_run_that_ran_the_claimed_tests_can_contradict_a_claim(tmp_
                                intent={"purpose": "mutation", "expect": "fail", "criteria": ["C1", "C2", "C3"]}),
         "claimed_tests_absent": dict(junit=dict(failed, cases=[]), exit_code=0, subject=checkout,
                                      intent={"purpose": "explore", "expect": "pass", "criteria": []}),
-        "control": dict(junit=failed, exit_code=1, subject=checkout,
+        "clean_checkout": dict(junit=failed, exit_code=1, subject=dict(checkout, clean=True),
+                               intent={"purpose": "explore", "expect": "fail", "criteria": ["C1", "C2", "C3"]}),
+        "control": dict(junit=failed, exit_code=1,
                         intent={"purpose": "explore", "expect": "fail", "criteria": ["C1", "C2", "C3"]}),
     }[case]
     _forge_run(store, good, **changes)
@@ -286,12 +291,15 @@ def test_findings_raised_after_approval_hold_the_merge(tmp_path, honest):
 
 
 def test_base_evidence_is_the_verifiers_own(tmp_path, honest):
-    """H08: the investigator's checkout run on the base counted as the verifier's reproduction."""
+    """H08: the investigator's run on the base counted as the verifier's reproduction (an export now, still not the
+    verifier's own)."""
     events = honest.store.read(W.TASK)
+    verifier = W.WORKERS["verifier"][1]
     cand_export = [e for e in events if e["kind"] == "run" and e["body"]["subject"]["kind"] == "export"
-                   and e["body"]["subject"]["commit"] == honest.candidate["head_commit"]][0]
+                   and e["body"]["subject"]["commit"] == honest.candidate["head_commit"]
+                   and e["actor"]["principal"] == verifier][0]
     first_export = next(i for i, e in enumerate(events) if e["kind"] == "run"
-                        and e["body"]["subject"]["kind"] == "export")
+                        and e["body"]["subject"]["kind"] == "export" and e["actor"]["principal"] == verifier)
     store = _prefix(tmp_path, honest, n=first_export)                  # VERIFYING, before the verifier's own runs
     _forge_run(store, cand_export)                                      # only the candidate's export
     task = _task(store)
@@ -471,15 +479,17 @@ def test_more_encodings_of_a_known_value_are_found(monkeypatch, form):
         redact.load_known_values()
 
 
-def test_a_secret_containing_the_host_name_is_still_scrubbed(monkeypatch):
-    """SEC-5: the host placeholder was applied before scrubbing."""
+def test_a_secret_containing_the_host_name_is_still_scrubbed(monkeypatch, tmp_path):
+    """SEC-5: the host placeholder was applied before scrubbing (output is no longer recorded; a command line is)."""
+    import sys
     from agent_ops import capture
     monkeypatch.setattr(capture.platform, "node", lambda: "buildhost")
     monkeypatch.setenv("DEPLOY_TOKEN", "pre-buildhost-Xy7q9Lm2")
     redact.load_known_values()
     try:
-        tail, n, _ = capture._tail(b"value pre-buildhost-Xy7q9Lm2 end")
-        assert "Xy7q9Lm2" not in tail and n >= 1
+        c = capture.run([sys.executable, "-c", "pass", "value=pre-buildhost-Xy7q9Lm2"], cwd=tmp_path,
+                        task_id="T-20261005-0a1b2c")
+        assert "Xy7q9Lm2" not in " ".join(c.argv) and c.redactions >= 1
     finally:
         monkeypatch.delenv("DEPLOY_TOKEN")
         redact.load_known_values()

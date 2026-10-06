@@ -39,7 +39,7 @@ REOPENED: CLOSED, ROLLED_BACK
 
 **Evidence belongs to the current cycle.** Every guard reads only evidence recorded since the state it depends on was
 last entered (returning from BLOCKED is not entering a state again): a verdict since the task last entered VERIFYING, an approval and a release check since it last entered
-ACCEPTED, a merge after that approval, an observation plan since MERGED, a post-change check since OBSERVING, and reports
+ACCEPTED, a merge observation since ACCEPTED, an observation plan since MERGED, a post-change check since OBSERVING, and reports
 since the task was last reopened. A rework, a rejection or a rollback therefore never carries old evidence forward.
 
 **Every gate re-checks.** ACCEPTED, APPROVED, MERGED, OBSERVING and CLOSED (fixed) each refuse while a finding is
@@ -49,7 +49,7 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 | Destination | Who writes the transition | Evidence required |
 |---|---|---|
 | TRIAGED | any assigned worker | the owner's criteria (`criteria.set`) with at least one defect criterion; after a rejection, new criteria or the owner's reopening |
-| REPRODUCED | any assigned worker | a `reproduce` run on the base commit, clean, that exited 1 with a defect criterion's test failed (not errored, skipped or missing) |
+| REPRODUCED | any assigned worker | a `reproduce` export run (`agentops check`) of the base commit with the task's oracle that exited 1 with a defect criterion's test failed (not errored, skipped or missing) |
 | HYPOTHESIS_PROPOSED | any assigned worker | a hypothesis recorded since the current state was entered (from IMPLEMENTING: one of the implementer's own) |
 | IMPLEMENTING | an assigned implementer | from ACCEPTED, this voids the acceptance: the next candidate is judged afresh |
 | IMPLEMENTED | that implementer | its `patch.submitted` since IMPLEMENTING was entered |
@@ -57,10 +57,10 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 | ACCEPTED | that verifier | its accept verdict, since VERIFYING, on the current candidate (head commit and code tree) and the current criteria hash; no reject verdict and no owner decline of this code (matched on the code tree, so a new commit with the same tree does not get past a rejection); its own acceptance runs since VERIFYING (exports with the task's oracle, allow-listed environment): on the candidate one that exited 0 with every criterion test passed, and on the base, for each defect criterion one that exited 1 with its tests failed and for each preserve criterion one with its tests passed (the verifier reproduces the failure itself); the gate checks |
 | REJECTED | the verifier, or anyone after the owner declines | from VERIFYING: a reject verdict on the current candidate since VERIFYING; from ACCEPTED: the owner's `decline` |
 | APPROVED | any non-author (normally the release guardian) | the owner's approval of exactly this candidate and a passing release check of it by a non-author bound to the criteria hash, both since ACCEPTED; a first-principles review of this candidate by an assigned first-principles reviewer if the owner's criteria ask for one; the acceptance still standing on the current criteria; in a real task, the approval verified on GitHub, branch rules on main that require the owner's review, and a CI run of the candidate head, every attempt successful, verified on GitHub; the gate checks |
-| MERGED | any non-author | the owner's merge, recorded since ACCEPTED (before or after the approval's transcription), of the approved head, whose tree check matches (the merged tree equals a clean merge of the approved head onto main, and is not a no-op); the acceptance still standing; in a real task, the merge and that approval verified on GitHub (the merge in effect); the gate checks |
+| MERGED | any non-author | a merge observation (`merge.observed`) since ACCEPTED that stands: the pull request merged with no problem in what GitHub showed (merged by the owner, into main, not opened under the owner's login), a tree check that matches (the merged tree equals a clean merge of the approved head onto the merge's first parent, and is not a no-op; computed in a controller clone), and a merged head that is the head of the owner's verified approval of the current candidate since ACCEPTED. Any one observation that stands is enough: a wrong or early one never blocks a later correct one. No observation since ACCEPTED is `merge_not_observed`; observations none of which stands is `merge_not_effective`, naming the latest one's problems. The acceptance still standing; the gate checks |
 | OBSERVING | any non-author | an observation plan since MERGED watching every criterion test, with a window and a reopen trigger; the gate checks |
-| CLOSED (fixed) | any non-author | from OBSERVING; a passing post-change check since OBSERVING of the merge commit by a non-author, citing a successful CI result of that commit (verified, every attempt successful; in a synthetic task, a clean recorded run in which every check of the observation plan passed stands in); no failed clean run of the merge commit since the merge (REGRESSION); the gate checks |
-| CLOSED (other) | any non-author | the owner's `close` decision with that resolution; `not_reproduced` needs the recorded reproduction attempts; `no_change_needed` needs a clean run where every criterion passes |
+| CLOSED (fixed) | any non-author | from OBSERVING; a passing post-change check since OBSERVING of the merge commit by a non-author, citing a successful CI result of that commit (verified, every attempt successful; in a synthetic task, an export run of the merge commit in which every check of the observation plan passed stands in); no failed export run of the merge commit since the merge (REGRESSION); the gate checks |
+| CLOSED (other) | any non-author | the owner's `close` decision with that resolution; `not_reproduced` needs the recorded reproduction attempts; `no_change_needed` needs an export run where every criterion passes |
 | CLOSED (any) | — | a gap report and a history report by non-authors since the task was last reopened; in a real task, every owner decision and CI result verified |
 | ROLLED_BACK | any assigned worker | the owner's `rollback` decision with the revert commit |
 | REOPENED | any assigned worker | the owner's `reopen` decision |
@@ -79,21 +79,25 @@ failure blocks its own transition), and, in a real task, while any owner decisio
 - An author never verifies, release-checks, records a GitHub verification or a CI result, confirms the change after
   the merge, writes the gap or history report, moves the task to APPROVED, MERGED, OBSERVING or CLOSED, supports or
   refutes a cause, or disposes of a finding; neither does a worker holding the implementer role.
-- GitHub verifications are recorded by a release guardian; in a real task, only by the verifier principal named in
-  `policy.py` (an owner-reviewed file), under the worker id of its first appointment, so a later decision cannot hand
-  the authority to verify to another worker.
+- GitHub verifications and merge observations are recorded by a release guardian that authored no patch; in a real
+  task, only by the verifier principal named in `policy.py` (an owner-reviewed file), under the worker id of its first
+  appointment, so a later decision cannot hand the authority to verify to another worker.
+- No agent merges or records a merge as an owner act. The owner merges on GitHub; MERGED rests on what the release
+  guardian observes of the pull request (`agentops observe-merge`). An observation is strictly typed when it is written
+  (`invalid_merge_observation`: exactly its fields, commit ids of 40 hex digits, `source` github in a real task and
+  synthetic in a synthetic one), uses nothing up, and the gate that reads it is total over any body, so no malformed,
+  forged or impossible observation can crash the gate or hold a task.
 - In a real task an owner decision has effect only once verified on GitHub. A worker writes only once its appointment
   is verified (`appointment_unverified`; the verifier itself may record checks before its own appointment is), and a
   close, reopen, rollback, unblock, decline, disposal, oracle approval or work order counts only once verified. A
   failed check of a GitHub object is final and the decision never has effect; it no longer blocks the gates (criteria
   whose check failed keep blocking until the owner sets criteria again). An appointment not yet checked, or whose check
-  failed, still counts for the independence and author exclusions. One owner action on GitHub (a comment, a review,
-  a merge) records one decision: an event citing a GitHub object an earlier owner decision already cites is refused
-  (`github_object_reused`), whatever else its reference says, unless that earlier citation can never take effect: its
-  check failed, or it is a merge whose tree check does not match. The gates read only what verified: APPROVED the
-  latest approval of the candidate not refuted on GitHub; MERGED, CLOSED, the REGRESSION detector and the history the
-  merge in effect (the latest merge recorded since the acceptance, verified on GitHub, with a matching tree check, of
-  the head a verified approval of the candidate names; the two may be transcribed in either order). A check that only reports a
+  failed, still counts for the independence and author exclusions. One owner action on GitHub (a comment or a review)
+  records one decision: an event citing a GitHub object an earlier owner decision already cites is refused
+  (`github_object_reused`), whatever else its reference says, unless that earlier citation can never take effect (its
+  check failed). The gates read only what verified: APPROVED the latest approval of the candidate not refuted on
+  GitHub; MERGED, CLOSED, the REGRESSION detector and the history the merge in effect (the latest merge observation
+  since the acceptance that stands, as in the MERGED row). A check that only reports a
   transport error is inconclusive; a cited object that does not exist fails it, when the repository itself can be read
   (GitHub answers 404 to a client that may not see a private repository). Main's controls, which change over time, are
   judged on their latest conclusive check.
@@ -108,9 +112,9 @@ Every refusal is recorded with one of these codes.
 
 ```codes
 actor_incomplete: the actor lacks a worker id, a principal or a session id
-appointment_unverified: in a real task, the worker's appointment is not verified on GitHub (one whose check failed never is); a worker writes only once it is
 already_blocked: the task is already blocked
 already_reported: task.reported is only the first event
+appointment_unverified: in a real task, the worker's appointment is not verified on GitHub (one whose check failed never is); a worker writes only once it is
 approval_unverified: a real task's owner approval is not verified on GitHub
 assessment_without_run: supporting or refuting a hypothesis must cite a recorded run
 author_cannot_assess: an implementer or patch author cannot support or refute a cause
@@ -139,16 +143,17 @@ duplicate_hypothesis: a hypothesis id is used twice
 expunged_without_decision: an expunged body with no owner decision allowing it, or of a kind that cannot be expunged
 external_unverified: a real task's owner decisions and CI results are not all verified
 fixed_needs_observation: a fixed task closes from OBSERVING
-github_object_reused: in a real task, an earlier owner decision that can still take effect (its check has not failed; for a merge, its tree check matches) already cites this GitHub object; one owner action records one decision
+github_object_reused: in a real task, an earlier owner decision that can still take effect (its check has not failed) already cites this GitHub object; one owner action records one decision
 guard_error: the guard could not evaluate the event; it is refused
 idempotency_conflict: an idempotency key already names a different event
 independence: an implementer cannot hold an independent role in either order, nor a transcriber hold a role
 insufficient_evidence: the acceptance evidence is missing (the detail lists what)
+invalid_approval: an approval does not decide approve or decline on a candidate with a 40-hex head commit and a 64-hex code tree
+invalid_merge_observation: a merge observation is not exactly the typed fields the controller records (pr, merged, merge_commit, head, base, merged_by, tree_check, problems, observed_at, source); it is refused and never stored
 invalid_transition: not an edge of the machine
 main_branch: a candidate on main (by name, or a head already on main)
-merge_mismatch: no merge since the acceptance is of the head the owner's verified approval names
-merge_tree_mismatch: the merged tree is not exactly the approved change
-merge_unverified: a real task's merge is not verified on GitHub
+merge_not_effective: there are merge observations since the acceptance, none of which stands (the detail names the latest one's problems); a correct observation recorded later takes effect
+merge_not_observed: no merge observation since the acceptance (the owner merges on GitHub; the release guardian runs agentops observe-merge)
 missing_field: a required field is missing
 no_accept_verdict: no accept verdict on the current candidate since VERIFYING
 no_ci_result: a real task needs a verified, successful CI run of the candidate head
