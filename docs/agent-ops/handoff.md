@@ -43,10 +43,10 @@ Standing rules for this branch:
 
 | Condition | State |
 |---|---|
-| Final mutation catalogue fully accounted for | **pending**: the full run of all 126 agent-ops mutants on 5461588 is in progress |
+| Final mutation catalogue fully accounted for | yes: 126 mutants, 124 killed, 2 declared equivalent (AO01, AO02), 0 unexpected (experiment-01.md, "Mutation testing") |
 | Independent review leaves no blocker or major unresolved | **not met**: the fifth verification round confirmed 4 majors (open, below) |
 | Regenerated experiment records committed | yes; the attack table is unchanged |
-| Full repository suite and CI pass | yes on 5461588: [CI run 37431238940](https://github.com/bnjmnsmith6/guppi/actions/runs/37431238940) passed 1720 tests and `agentops ci-check` (28 commits, kernel diff none); the local agent-ops suite passed 519 |
+| Full repository suite and CI pass | yes: CI is green on every pushed head, the latest [run 37445316894](https://github.com/bnjmnsmith6/guppi/actions/runs/37445316894) on 4e51b73; on 5461588 it passed 1720 tests and `agentops ci-check` (28 commits, kernel diff none) |
 | pyflakes clean | yes (`src`, `tests`, `tools`) |
 | Runtime-kernel diff empty | yes |
 

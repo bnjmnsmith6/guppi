@@ -342,8 +342,24 @@ with suggested fixes, in architecture.md section 16.
 
 ## Mutation testing
 
-44 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run
-against `tests/agent_ops`: **42 killed, 2 declared equivalent, 0 unexpected** (on the final code; about 16 minutes).
+126 mutants of the agent-ops code (`python3 tools/mutation_check.py --only AO`), each breaking one guard or check, run
+against `tests/agent_ops`: **124 killed, 2 declared equivalent, 0 unexpected** on the final code.
+
+- The run was made in two parts because the container restarted mid-run. AO01 to AO61 ran on 5461588; the remaining 65,
+  with AO09 and AO52 again, ran on 4e51b73. The agent-ops code is identical in both; the commits between them change
+  only tests and documents.
+- The first part had two survivors besides the equivalent pair, both gaps in the tests rather than in the code:
+  - AO09: an approval not yet checked on GitHub. Since the third round's fix, a failed approval is set aside earlier in
+    the gate, so only an unchecked one reaches that check, and no test had one.
+  - AO52: the rule that only the verifier principal named in `policy.py` records GitHub checks in a real task. Its
+    only test used a worker holding no release-guardian role, which another clause refuses first.
+
+  Each now has its own test, and both were killed on 4e51b73.
+- AO45 to AO126 were added with the later review and verification rounds, one or more per finding; architecture.md
+  sections 15 and 16 name the findings. AO22, AO49, AO80, AO92, AO95, AO98, AO100, AO101, AO103, AO104 and AO112 to
+  AO114 were retargeted as the code changed; AO95, AO112 and AO113 now test a different rule, named in their titles.
+
+The rest of this section is the history of the first 44 mutants:
 
 - AO01 and AO02 (an author moving its task to VERIFYING, or recording a verdict) cannot be reached through the
   assignment rules, which never let an author hold the verifier role. They are declared equivalent, with the reason, and
