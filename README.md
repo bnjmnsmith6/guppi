@@ -13,6 +13,14 @@ anything actionable, and nothing consumes it. Report: `docs/experiments/02-eligi
 proposal (`docs/experiments/02-proposal-b-f2-3.md`) is a proposal only. Reproduce every number with
 `python3 tools/exp02_report.py`.
 
+## Agent-ops foundation v1 (complete, merged in PR #6)
+
+A development-control layer under `tools/agent_ops/` for untrusted coding workers: a task is complete only with
+independent acceptance evidence against explicit criteria plus the owner's verified decision. It runs nothing on its
+own, grants no agent merge authority, imports nothing from `guppi`, and v1 ends at APPROVED (the owner merges in
+GitHub). It is complete; no further hardening round is planned. Start with `docs/agent-ops/handoff.md`, which also
+lists the repository controls the owner requires before any Grokbot phase 1.
+
 ## Experiment 01 - the evidence contract (Milestone A, merged)
 
 The architecture in `docs/research/` is treated as a hypothesis. The first experiment tests only the
