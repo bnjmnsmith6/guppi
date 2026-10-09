@@ -1,9 +1,8 @@
 # GUPPI vision
 
-> **Status: proposed, draft 5, 2026-10-09. Not adopted.** This document remains proposed until the owner explicitly
-> approves and merges the pull request that adds it (PR #8). Merging that pull request, if the owner approves adoption
-> through it, is the act of adoption. Afterward, this status line must be changed to say so (see "Adoption and
-> change").
+> **Status: proposed, draft 5, 2026-10-09.** This document becomes **Adopted** automatically upon the owner's explicit
+> approval and merge of PR #8. Before those conditions are met, it remains proposed. No follow-up status edit is
+> required to establish adoption.
 > This file authorizes no work. Work starts only from an owner-approved design or task.
 
 ## Executive summary
@@ -74,10 +73,9 @@ A point the owner has yet to decide is marked **Open** where it arises. The list
 - Adoption does not adopt any engineering proposal. Each proposal stays non-binding until the owner approves it
   individually. When approved, it is relabeled as a requirement and keeps a note of where it came from.
 - Proposals the owner strikes are removed. Proposals not yet approved stay marked as proposals and bind no one.
-- **How adoption happens.** Until the owner explicitly approves and merges PR #8, this file is proposed only and
-  adopts nothing. If the owner approves adoption through that merge, the file must say so unambiguously afterward: the
-  status line then reads "Adopted" with the date and PR number, and the change log records it. Merging a pull request
-  with this file still marked "proposed" is not adoption.
+- **How adoption happens.** This file becomes Adopted automatically upon the owner's explicit approval and merge of
+  PR #8. Before those conditions are met, it remains proposed and adopts nothing. No follow-up status edit is required
+  to establish adoption. A merge without the owner's explicit approval is not adoption.
 - After adoption, the file changes only through a pull request the owner approves and merges, with a dated line in the
   change log.
 
