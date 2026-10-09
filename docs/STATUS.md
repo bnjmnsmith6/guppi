@@ -6,6 +6,11 @@ and a document disagree about what is merged, git is right.
 
 **Status: proposed, 2026-10-09. Not adopted.** Facts below are as of `main` at `ee32537` (merge of PR #7).
 
+**Adoption.** This record and `docs/VISION.md` remain proposed until the owner explicitly approves and merges PR #8. If
+the owner approves adoption through that merge, both documents must say so unambiguously afterward: the status lines
+change to "Adopted" with the date and PR number, and the "Canonical vision" row in section 1 changes to adopted.
+Merging with these lines still reading "proposed" is not adoption.
+
 ## 1. Work
 
 | Work | Status | Merge | Record |
@@ -21,7 +26,7 @@ and a document disagree about what is merged, git is right.
 | Investigation contract (DR Milestone C) | research only, not started | — | `docs/research/` |
 | Agent-ops foundation v1 | complete (owner close-out, 2026-10-06); ends at APPROVED; merge observation disabled | PR #6 (`d0937bf`), PR #7 (`ee32537`) | `docs/agent-ops/handoff.md` |
 | Grokbot phase 1 | gated: the five repository controls the owner listed were not in place at the v1 close-out (none confirmed since); then a minimal plan needs the owner's approval | — | `docs/agent-ops/handoff.md` |
-| Canonical vision | proposed (draft 5), not adopted | — | `docs/VISION.md` (when adopted) |
+| Canonical vision | proposed (draft 5), not adopted. PR #8 is open as a draft; adoption happens only if the owner explicitly approves and merges it, after which this row must read "adopted" with the date. | — | `docs/VISION.md` (PR #8) |
 | GUPPI Everyday 0.1 | scope given by the owner (2026-10-08); next in the proposed order after the vision (D1, provisional); no design or code yet; its design is to be proposed for the owner's review | — | (design document, not yet written) |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |

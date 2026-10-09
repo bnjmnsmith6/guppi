@@ -1,6 +1,9 @@
 # GUPPI vision
 
-> **Status: proposed, draft 5, 2026-10-09. Not adopted.** The owner reviews the wording before anything is committed.
+> **Status: proposed, draft 5, 2026-10-09. Not adopted.** This document remains proposed until the owner explicitly
+> approves and merges the pull request that adds it (PR #8). Merging that pull request, if the owner approves adoption
+> through it, is the act of adoption. Afterward, this status line must be changed to say so (see "Adoption and
+> change").
 > This file authorizes no work. Work starts only from an owner-approved design or task.
 
 ## Executive summary
@@ -71,6 +74,10 @@ A point the owner has yet to decide is marked **Open** where it arises. The list
 - Adoption does not adopt any engineering proposal. Each proposal stays non-binding until the owner approves it
   individually. When approved, it is relabeled as a requirement and keeps a note of where it came from.
 - Proposals the owner strikes are removed. Proposals not yet approved stay marked as proposals and bind no one.
+- **How adoption happens.** Until the owner explicitly approves and merges PR #8, this file is proposed only and
+  adopts nothing. If the owner approves adoption through that merge, the file must say so unambiguously afterward: the
+  status line then reads "Adopted" with the date and PR number, and the change log records it. Merging a pull request
+  with this file still marked "proposed" is not adoption.
 - After adoption, the file changes only through a pull request the owner approves and merges, with a dated line in the
   change log.
 
@@ -252,6 +259,21 @@ D4 (section 2) and the recorded evidence decisions (section 8).
   and its timing reveal as little about the home as they can.
 
 **Requirements.** GUPPI is local-first and survives degraded connectivity (V2). Also bound by D5 (section 2).
+
+**Resilience requirement** (added at the owner's direction after the independent review of PR #8; it becomes
+owner-approved on adoption, like V and D). GUPPI's resilience covers two cases that are different:
+- **Ordinary Wi-Fi or network failure.** A router outage, a weak signal or an unplugged access point must not leave
+  the home's security capability blind or silent. GUPPI keeps its local security functions (sections 5 and 8) working
+  without the network where it can, and it says visibly what it can no longer see or reach.
+- **Deliberate disruption.** Jamming, cutting power or network, unplugging or disabling devices, and tampering are
+  treated as events to detect and report, not only as faults. Loss of a sensor or of connectivity is itself evidence.
+  GUPPI must not silently treat a sudden loss of sensing as "nothing is happening".
+- **Independent security capability.** The household's security capability must not depend on a single network, a
+  single device, the cloud, or GUPPI's own reasoning layer being available. A security alert path, and the household's
+  ability to receive it, survive the failure of the ordinary home network. This preserves the owner's intended
+  independent security capability.
+- **No hardware is prescribed here.** How this is achieved (for example, which radios, backup power or devices) is
+  Open and decided later (section 10). This vision states the requirement, not the means.
 
 **Engineering proposals.**
 - **Core work stays local.** GUPPI's core household work runs locally and keeps working without the internet:
@@ -809,6 +831,9 @@ durable requirements are in sections 1–13.
 
 ## Change log
 
+- 2026-10-09, draft 5, amended after independent review of PR #8: adds the Wi-Fi-failure and deliberate-disruption
+  resilience requirement (section 4) and clarifies that adoption happens only through the owner's explicit approval and
+  merge of PR #8. Not adopted.
 - 2026-10-09, draft 5 (E labeled as drafted with ChatGPT and relayed as the authorized Everyday 0.1 scope): corrects the attribution of V1–V8 and D1–D7 (drafted with ChatGPT, owner-approved only on
   adoption); keeps engineering proposals non-binding until individually approved; leaves the ownership model open;
   states the surveillance limit; adds an executive summary. Not adopted.
