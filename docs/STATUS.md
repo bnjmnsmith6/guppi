@@ -1,0 +1,138 @@
+# GUPPI current status
+
+The single record of what exists today. It is updated in the pull request that changes status, and each row cites its
+own pull request. Historical reports keep their original status text and conclusions and are never rewritten. Where git
+and a document disagree about what is merged, git is right.
+
+**Status: proposed, 2026-10-09. Not adopted.** Facts below are as of `main` at `ee32537` (merge of PR #7).
+
+## 1. Work
+
+| Work | Status | Merge | Record |
+|---|---|---|---|
+| Experiment 01, the evidence contract (Milestone A) | closed as a synthetic research prototype; the requirements for live consequential use are all unmet | PR #1 (`14955bf`) | `docs/experiments/01-evidence-contract.md` |
+| Milestone A follow-up FW-1 to FW-9 | decided or approved, not implemented (section 3) | — | `01-evidence-contract.md`, "Scoped future work" |
+| CI | in place: pytest and pyflakes (PR #3); agent-ops record check (PR #6) | PR #3 (`8ed4b46`), PR #6 (`d0937bf`) | `.github/workflows/tests.yml` |
+| Experiment 02, B-F2-1 and B-F2-2 (Milestone B, first slice) | merged | PR #2 (`49342f0`) | `docs/experiments/02-expectation-contract.md` |
+| Experiment 02, B-F2-5, the eligibility gate | complete as a synthetic research slice (owner close-out, 2026-10-04); nothing consumes the gate | PR #4 (`21d815b`); close-out record in PR #6 (`d0937bf`) | `docs/experiments/02-eligibility-gate.md` |
+| Experiment 02, B-F2-3 v1, independent corroboration (Part A) | merged. **Headline 2 falsified as registered.** Two flagged queries await the owner. No owner close-out is recorded. See section 2. | PR #5 (`0296ad9`) | `docs/experiments/02-independent-corroboration.md` |
+| B-F2-3 Part B, the authorization boundary | proposal only, deferred to authority work | — | `docs/experiments/02-proposal-b-f2-3.md` |
+| B-F2-4 and the broader Milestone B contract | proposed, not started | — | `02-expectation-contract.md` |
+| Investigation contract (DR Milestone C) | research only, not started | — | `docs/research/` |
+| Agent-ops foundation v1 | complete (owner close-out, 2026-10-06); ends at APPROVED; merge observation disabled | PR #6 (`d0937bf`), PR #7 (`ee32537`) | `docs/agent-ops/handoff.md` |
+| Grokbot phase 1 | gated: the five repository controls the owner listed were not in place at the v1 close-out (none confirmed since); then a minimal plan needs the owner's approval | — | `docs/agent-ops/handoff.md` |
+| Canonical vision | proposed (draft 5), not adopted | — | `docs/VISION.md` (when adopted) |
+| GUPPI Everyday 0.1 | scope given by the owner (2026-10-08); next in the proposed order after the vision (D1, provisional); no design or code yet; its design is to be proposed for the owner's review | — | (design document, not yet written) |
+| Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
+| Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
+| Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
+
+## 2. B-F2-3 v1: results that matter
+
+B-F2-3 v1 (independent corroboration) is merged but not closed by the owner. Its report records:
+
+- **Headline 2 is falsified as registered.** WC-12, an exact echo of the CW-3 lagged by 10 samples, was
+  **corroborated** in 2 queries (WC-12/0 and WC-12/1). R-5's registered hypotheses cover lags 1 to 9 only. This limit
+  was recorded as PR-2 before the run, and the blind author predicted exactly this outcome. Version 1 is not changed.
+- **Headline 1 holds:** no wrong meaning was corroborated outside a declared mode.
+- **Integrity holds:** evaluation wrote nothing, every assessment id reproduced on a fresh replay, and no inadmissible
+  reference changed a Standing.
+- **Withheld run:** all 150 queries produced exactly the outcome the blind author pre-registered (150 of 150).
+- **The two flagged queries (await the owner's judgement):**
+  - **WC-30/0:** a 2 s dip to 80 % exactly at the sample instant, with correct meanings. It is CONTRADICTED, a false
+    contradiction.
+  - **WC-29/1:** the same dip with the plan's NP wrong by 25 %. The dip cancels the error, so the cross assessment
+    corroborates, while B-F2-1 makes the sample's Standing CONTRADICTED.
+  - The runner flagged both as "known violations". Both were mapped before the run to the declared mode
+    `undetected_level_change`, so the results follow the registered text. If the owner reads "known violation" as any
+    violation in the truth, these two also falsify as registered.
+- **Nothing the authorization protects changed:** B-F2-5, B-F2-1/B-F2-2 and Milestone A are unchanged, the central
+  kernel diff is empty, and an independent meter never makes a denied projection eligible.
+
+## 3. Unfinished follow-up work
+
+**B-F2-3**
+- **Owner close-out:** not recorded. It includes the judgement on WC-29/1 and WC-30/0.
+- **PR-2 (lag-10 echo):** open. The owner chooses between extending R-5's sample and rank lags beyond 9, which needs a
+  new simulation of the genuine false-refusal rate, or declaring long-lag exact echoes an accepted mode. Not done.
+- **PR-3:** the LIMIT probe expects `target_shared`, while E-1's order gives `input_missing`. Fix the probe's expected
+  code, or check I-4 before step 1. Not done.
+- **Cost:** restrict `standing_at`'s B-F2-1 evaluation to the subject's own sample. This needs an expectations-API
+  change. Not done.
+- **Version 2:** all of the above is proposed, not authorized.
+- **Part B, the authorization boundary:** proposal only (decision 11 in `02-proposal-b-f2-3.md`).
+
+**Milestone B**
+- **B-F2-4** (change-point bracket and an unapplied proposed split) and the broader contract (threshold, deadline,
+  conflict, contextual-baseline and change-point engines): proposed, not started, not authorized.
+
+**Milestone A (FW-1 to FW-9)**, all in `01-evidence-contract.md`, "Scoped future work":
+- FW-1 numeric invalid-report rule: decided, not implemented.
+- FW-2 two calibration points: approved, not implemented.
+- FW-3 atomic mapping supersession: approved, not implemented.
+- FW-4 resource revisions and FW-5 verified validity bounds: approved, not implemented.
+- FW-6 authenticated ingestion, FW-7 immutable adapter deployment, FW-8 scaling: scoped, not implemented.
+- FW-9 validate the CW-3 delivery bound: not done.
+- The requirements for live consequential use remain all unmet.
+
+**Agent-ops**
+- No further hardening round (owner, 2026-10-06). S7 (actor impersonation) and R2 (pre-push log rewriting) remain
+  residual trust limits.
+- The dormant merge-observation findings (V2-MERGE-01 to 03, V2-INTEGRATION-01) and their proposed fixes are kept for
+  future work, neither fixed nor re-enabled.
+
+## 4. Safety boundaries
+
+Updated in the pull request that changes any row.
+
+| Boundary | Today |
+|---|---|
+| Action consumer of kernel actionability or the eligibility gate | none (`02-expectation-contract.md`, owner decision 2) |
+| Authentication of people | none |
+| Authenticated ingestion of evidence | none (FW-6) |
+| Live integration or hardware | none |
+| Runtime credentials | none |
+| Household data sent outside the home | none |
+| Agent merge authority | none granted (the owner merges). Not enforced at the v1 close-out (2026-10-06): agent sessions act under the owner's login with admin rights, and `main` has no ruleset (`procedures.md`, "The owner's GitHub settings"; `handoff.md`, Grokbot gate) |
+
+## 5. Superseded status lines
+
+These lines in other documents are stale or contradict git or a later owner decision. The documents themselves stay as
+merged (editing `docs/experiments/` is a destructive operation under `docs/agent-ops/procedures.md`). This record
+supersedes them.
+
+| Location | What it says | What git or a recorded owner decision shows |
+|---|---|---|
+| `README.md:4` | "Status: Experiment 02 … (Milestone B; B-F2-5 complete)" | omits B-F2-3, merged in PR #5 (`0296ad9`). Agent-ops v1 is recorded at `README.md:16`. |
+| `README.md:12-13` | the B-F2-3 proposal "is a proposal only" | true of the proposal document; silent that B-F2-3 Part A was implemented and merged (PR #5) |
+| `docs/experiments/02-expectation-contract.md:4` | "is **not merged**" | merged in PR #2 (`49342f0`) |
+| `docs/experiments/02-expectation-contract.md:641` | B-F2-3: "Not implemented." | implemented in PR #5 |
+| `docs/experiments/02-eligibility-gate.md:6` and `:431` | "Nothing in B-F2-3 is implemented"; "B-F2-3 is not started" | implemented in PR #5. Both were true when written: line 6's sentence reached `main` in PR #4 (`21d815b`); line 431 was added in `d4a3a3b` and reached `main` in PR #6, after PR #5. |
+| `docs/experiments/02-proposal-b-f2-3.md:1`, `:6`, `:10` | "(not implemented)"; "Nothing is implemented" | Part A implemented in PR #5. Part B remains a proposal. |
+| `docs/experiments/02-independent-corroboration.md:3` and `:412` | "draft, for owner review. Not merged." | merged in PR #5. No owner close-out is recorded. |
+| `docs/agent-ops/architecture.md:31` | lists "watch for regressions afterwards" | not part of v1, which ends at APPROVED (owner, 2026-10-06) |
+| `docs/agent-ops/architecture.md:252`; `docs/agent-ops/roles.md:105-106` | the release guardian observes the merge | dormant in v1: merge observation is disabled (owner, 2026-10-06) |
+| `pyproject.toml:8` | "… Experiment 01: the evidence contract." | the project is no longer only Experiment 01. Defer; a change is an oracle change needing the owner's explicit approval. |
+
+Historical statements inside closed reports that stay as written, and are superseded here:
+- `docs/experiments/01-evidence-contract.md:116` ("Milestone B has not been started") and its kin at `:130`, `:147`
+  and `:170`;
+- the agent-ops architecture's status line (`docs/agent-ops/architecture.md:8-9`);
+- "Not implemented yet" in `docs/experiments/02-expectation-contract.md:16`, true when the owner decided.
+
+## 6. Open owner decisions
+
+| # | Decision | Needed before | Where it arises in the vision |
+|---|---|---|---|
+| 1 | **Principals and authentication.** Who the household's principals are, how they are authenticated, who may approve in the owner's place, and whether an unauthenticated request may ever trigger an action inside a standing limit. | Everyday 0.1 design | §6, §8 |
+| 2 | **Sensitive and consequential.** The initial classification of household information (sensitive or not, including what combinations reveal) and of household actions (consequential or not). The owner has classified door-lock state and camera data as sensitive (D2); the rest is unclassified. The vision proposes treating unclassified information as sensitive (Terms) and every action above observing and recommending as consequential (§8) until the owner classifies them. | Everyday 0.1 design | §2, §5, §8 |
+| 3 | **External-data policy.** Which external services may be called; what a request may carry; whether and when remote access, cloud models, off-site backup and telemetry are allowed; and whether Everyday 0.1 makes any live external call. | Everyday 0.1 design | §4 |
+| 4 | **First action consumer.** Whether an action path may consume kernel actionability and the eligibility gate. Proposed in the vision (§8): it must consult both; a denial from either stands (decision 2: the gate can only remove eligibility); authorization never overrides an evidence denial. This includes B-F2-3 Part B, the authorization boundary. | Everyday 0.1 design | §8 |
+| 5 | **The entry gate for live read-only integration.** When a runtime credential (such as a Home Assistant token) is first allowed and how it is held; whether the research preconditions apply (DR: synthetic contracts passed; FP-M5: M0-M4 and stakeholder acceptance first, then consent, fault tests and source revocation); and the threat model the running system must withstand. | Read-only live integration | §8, §14 |
+| 6 | **Retention, erasure and law.** How forgetting works alongside the evidence memory, and who performs the recording-law review for which jurisdiction. | Read-only live integration, and any data about people or from cameras | §9 |
+| 7 | **Hosting and hardware.** The always-on host, the Jetson-based perception devices, and the power and running-cost envelope. | Read-only live integration | §10 |
+| 8 | **Authority levels.** What counts as low-risk; what lies between low-risk and security-critical; and whether GUPPI may ever perform a security-critical action, and with what approval. | Live actions | §8 |
+| 9 | **Ownership model.** Whether GUPPI is the household's shared intelligence, the owner's personal one, or both, and who holds authority in each case. The vision deliberately leaves this open. | Before principals are defined | §1, §6 |
+| 10 | **Sequencing the rest of the vision.** Where conversation and voice, perception, awareness of people, learning, investigation in the running product and other domains enter the order. Also: personality, voice and avatar direction; the maintenance system's autonomy ceiling, hosting and data access; next domains; first success measures. | Later | §7, §11, §12, §14 |
+| 11 | **Records housekeeping.** Adopt this status record; leave stale lines in historical reports untouched (preferred) or approve dated notes; and record the B-F2-3 close-out (see the B-F2-3 section above), including the two flagged queries and the PR-2 choice. | Adoption of the vision | — |
+| 12 | **Adoption of the vision itself,** and which engineering proposals in it to approve individually. | Everyday 0.1 design | all |
