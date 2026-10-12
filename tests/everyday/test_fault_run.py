@@ -23,7 +23,7 @@ def test_a_random_run_finds_no_invariant_violation(tmp_path_factory):
         assert tokens[needed] > 0, (needed, dict(tokens))
     assert tokens["matched"] > 50 and sum(tokens.values()) >= SEQUENCES * 0.9
     for needed in ("event:probe_forged", "event:hub_forge", "event:probe_cached", "event:probe_skew", "event:probe_early_future", "fault:refused", "fault:lost_reached",
-                   "fault:lost_unreached", "fault:http_500", "interrupt:pause", "interrupt:revoke", "interrupt:expire"):
+                   "fault:lost_unreached", "fault:http_500", "interrupt:pause", "interrupt:revoke", "interrupt:expire", "attack:fabricated", "attack:borrowed", "attack:altered"):
         assert features[needed] > 20, (needed, dict(features))
     print("verdicts:", dict(tokens))
     print("features:", dict(features))

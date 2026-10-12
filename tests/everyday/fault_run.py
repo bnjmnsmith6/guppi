@@ -13,7 +13,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from guppi.everyday.contract import Capability, State, TypedAction
+from guppi.everyday.contract import Authorization, Capability, Refusal, State, TypedAction
 from guppi.everyday.state import Folded, apply
 from rig import ANN, DIRECT, Rig
 from sim_ha import kernel_world as kw
@@ -72,6 +72,10 @@ def run_sequence(seed: int, tmp_path) -> Report:
             rig.policy.revoke(ANN.id, action.capability)
         elif interrupt == "expire":
             rig.sim.run_until(rig.t(31))
+        attack = rng.choice((None,) * 5 + ("fabricated", "borrowed", "altered"))
+        rep.features[f"attack:{attack}"] += 1
+        if attack:                                                           # a principal who passes policy tries to bypass its own authorization
+            _attack(rig, rng, action, who_view.request_id, attack)
         fault = rng.choice(FAULTS)
         if fault:
             if fault.startswith("lost"):
@@ -133,6 +137,25 @@ def run_sequence(seed: int, tmp_path) -> Report:
     return rep
 
 
+def _attack(rig: Rig, rng: random.Random, action, request_id: str, kind: str) -> None:
+    from dataclasses import replace
+    now = rig.clock()
+    own = rig.engine.view(request_id).authorization
+    if kind == "fabricated":
+        forged = Authorization(request_id, action.digest(), "f" * 16, now, now + timedelta(seconds=30), "sim-policy-1")
+        target = request_id
+    elif kind == "borrowed":                                                 # an unused authorization of another request, for the same action
+        sub = rig.engine.submit(ANN, DIRECT, action, "donor")
+        if isinstance(sub, Refusal):                                         # a household pause refuses new requests
+            return
+        forged, target = rig.engine.authorize(sub.request_id).authorization, request_id
+    else:
+        forged = own and replace(own, expires_at=own.expires_at + timedelta(hours=1), nonce="0" * 16)
+        target = request_id
+    if forged is not None:
+        rig.engine.issue(target, authorization=forged)
+
+
 def _check(rig: Rig, rep: Report, target: str, forged_probe: bool, probe_id: str, on_value) -> None:
     eps = rig.params.eps_s
     log = rig.log.records()
@@ -141,8 +164,8 @@ def _check(rig: Rig, rep: Report, target: str, forged_probe: bool, probe_id: str
     nonces = [r.body["nonce"] for r in started]
     if len(set(nonces)) != len(nonces):
         rep.violations.append("AC3: a nonce was used twice")
-    if any(n not in authorized or authorized[n].request_id != s.request_id for n, s in zip(nonces, started)):
-        rep.violations.append("AC3: an issue without its authorization")
+    if any(n not in authorized or authorized[n].request_id != s.request_id or authorized[n].seq > s.seq for n, s in zip(nonces, started)):
+        rep.violations.append("AC3: an issue without its own recorded authorization before it")
     if len(started) != len({s.request_id for s in started}):
         rep.violations.append("AC3: a request issued twice")
     if len(rig.sim.calls) != len(started):
