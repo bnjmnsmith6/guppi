@@ -159,6 +159,8 @@ class SimWorld:
             self.emit_hub(entity_id)
         self.at(when, go)
 
+    hub_says = forge_hub          # an eager integration reporting a state the device has not reached is, to the state machine, the same thing
+
     def device_changes(self, name: str, when: datetime, **truth: Any) -> None:
         self.at(when, lambda: self._truth_changes(self.devices[name], truth))
 

@@ -56,3 +56,8 @@ def doc_case_ids() -> list[str]:
 
 def expected(case_id: str) -> dict:
     return load()[case_id]
+
+
+def result(case_id: str):
+    """The registered result of a case: one token, or a token per named resource."""
+    return load()[case_id]["result"]

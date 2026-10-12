@@ -1,0 +1,288 @@
+"""The request-to-result lifecycle engine (design 4).
+
+One request has one authorization and at most one actuator call (4.4): the nonce is consumed when the write-ahead record is
+written, the actuator port has a single call site in this file, and there is no retry path.  Reconciling only reads evidence.
+Every transition is a record in the execution log, applied with the same fold a restart replays."""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Protocol
+
+from guppi.kernel import Status
+
+from . import state as st
+from .contract import (
+    ActuatorLost, ActuatorUnreachable, AuthStrength, Authorization, Bindings, Capability, Channel, Denied, Kind, Outcome, Params, Principal,
+    Refusal, Role, State, StateAnswer, TypedAction,
+)
+from .interpreter import interpret
+from .kernel_reader import KernelReader
+from .log import ExecutionLog, to_us
+from .lookup import LookupRequest, LookupResult, LookupService, Unavailable
+from .policy import POLICY_VERSION, Policy
+from .registry import CapabilityRegistry, UnknownCapability
+from .verify import Verifier
+
+
+class Actuator(Protocol):
+    def execute(self, action: TypedAction) -> None:
+        """Make one call.  Raises ActuatorUnreachable (failed before any acknowledgment) or ActuatorLost (not known whether it arrived)."""
+
+
+@dataclass(frozen=True)
+class RequestView:
+    """A read model of one request; `token` is its registered result (design 7.2)."""
+    request_id: str
+    state: State
+    token: str
+    action: TypedAction
+    outcome: dict[str, Any] | None
+    annotations: tuple[str, ...]
+    calls: int
+    late_evidence: tuple[dict[str, Any], ...]
+    authorization: Authorization | None
+
+
+def _moment(us: int) -> datetime:
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=us)
+
+
+class Engine:
+    def __init__(self, *, log: ExecutionLog, clock: Callable[[], datetime], registry: CapabilityRegistry, bindings: Bindings,
+                 policy: Policy, actuator: Actuator, reader: KernelReader, verifier: Verifier, params: Params | None = None,
+                 lookup: LookupService | None = None):
+        self._log, self._clock, self._registry, self._bindings = log, clock, registry, bindings
+        self._policy, self._actuator, self._reader, self._verifier = policy, actuator, reader, verifier
+        self._params = params or Params()
+        self._lookup = lookup or LookupService(clock=clock)
+        self._f = st.Folded()
+        records = log.records()
+        for rec in records:
+            st.apply(self._f, rec)
+        if records:
+            self._recover()
+
+    # ------------------------------------------------------------------ plumbing
+    def _append(self, kind: str, request_id: str | None, body: dict[str, Any]) -> None:
+        st.apply(self._f, self._log.append(kind, request_id, body))
+
+    def _now(self) -> datetime:
+        return self._clock()
+
+    def _recover(self) -> None:
+        """A restart: authority does not wait (3.5), and a crash between the write-ahead record and the call is never replayed (4.3)."""
+        self._append("restarted", None, {})
+        for rid in sorted(self._f.requests):
+            r = self._f.requests[rid]
+            if r.state in (State.REQUESTED, State.AUTHORIZED):
+                self._append("lapsed", rid, {"reason": "restart"})
+            elif r.state is State.ISSUE_STARTED:
+                self._append("issue_unknown", rid, {"error": "restart_before_acknowledgment"})
+                self._append("reconciling", rid, {})
+            elif r.state in (State.ISSUE_UNKNOWN, State.ISSUE_FAILED):
+                self._append("reconciling", rid, {})
+
+    def view(self, request_id: str) -> RequestView:
+        r = self._f.requests[request_id]
+        auth = None
+        if r.authorization:
+            a = r.authorization
+            auth = Authorization(r.request_id, a["action_hash"], a["nonce"], _moment(a["issued_us"]), _moment(a["expires_us"]), a["policy_version"])
+        return RequestView(r.request_id, r.state, r.token, TypedAction(Capability(r.capability), r.param), r.outcome, tuple(r.annotations),
+                           r.calls, tuple(r.late_evidence), auth)
+
+    def views(self) -> list[RequestView]:
+        return [self.view(rid) for rid in sorted(self._f.requests, key=lambda x: int(x[1:]))]
+
+    @property
+    def folded(self) -> st.Folded:
+        return self._f
+
+    @property
+    def paused(self) -> bool:
+        return self._f.paused
+
+    # ------------------------------------------------------------------ requested
+    def _refuse(self, reason: str, who: Principal, channel: Channel, what: str) -> Refusal:
+        self._append("refused", None, {"reason": reason, "principal": who.id, "channel": channel.value, "input": what})
+        return Refusal(reason)
+
+    def submit(self, who: Principal, channel: Channel, action: "TypedAction | str", key: str, param: str | None = None) -> "RequestView | Refusal":
+        """A typed request.  `action` may be a capability id as text; a free string becomes a capability only by lookup."""
+        if channel is not Channel.PRINCIPAL_DIRECT:
+            return self._refuse("not_a_principal_channel", who, channel, str(action))     # anything else is data, never a request
+        if isinstance(action, str):
+            try:
+                spec = self._registry.resolve(action)
+            except UnknownCapability as exc:
+                return self._refuse("capability_not_registered", who, channel, exc.capability_id)
+            action = TypedAction(spec.capability, param)
+        if (who.id, key) in self._f.by_key:
+            return self.view(self._f.by_key[(who.id, key)])                                  # a duplicate submission is the same request
+        if self._f.paused:
+            return self._refuse("paused", who, channel, action.canonical())
+        if action.capability not in self._bindings.supported:
+            return self._refuse("unsupported_capability", who, channel, action.canonical())
+        if self._registry.spec(action.capability).kind is not Kind.COMMAND:
+            return self._refuse("not_a_command", who, channel, action.canonical())
+        rid = f"r{sum(1 for _ in self._f.requests) + 1}"
+        self._append("requested", rid, {"key": key, "principal": who.id, "strength": int(who.strength), "channel": channel.value,
+                                        "capability": action.capability.value, "param": action.param, "action_hash": action.digest()})
+        return self.view(rid)
+
+    def say(self, who: Principal, channel: Channel, utterance: str, key: str) -> Any:
+        """An utterance, through the deterministic grammar.  Whatever it yields has a `token`."""
+        if channel is not Channel.PRINCIPAL_DIRECT:
+            return self._refuse("not_a_principal_channel", who, channel, utterance)
+        parsed = interpret(utterance)
+        if parsed is None:
+            return self._refuse("unsupported_request", who, channel, utterance)
+        if isinstance(parsed, tuple):
+            topic, subject, scope = parsed
+            return self.lookup(who, channel, LookupRequest(topic, subject, scope, who.id))
+        if parsed.capability is Capability.LOCK_STATE_READ:
+            return self.read_lock(who, channel)
+        return self.submit(who, channel, parsed, key)
+
+    # ------------------------------------------------------------------ authorized
+    def authorize(self, request_id: str) -> RequestView:
+        r = self._f.requests[request_id]
+        if r.state is not State.REQUESTED:
+            return self.view(request_id)
+        who = Principal(r.principal_id, AuthStrength(r.strength))
+        decision = self._policy.decide(who, Capability(r.capability))
+        if not decision.allow:
+            self._append("denied", request_id, {"reason": decision.reason})
+            return self.view(request_id)
+        now = self._now()
+        nonce = hashlib.sha256(f"{request_id}:{r.action_hash}:{to_us(now)}:{len(self._f.requests)}".encode()).hexdigest()[:16]
+        self._append("authorized", request_id, {"nonce": nonce, "action_hash": r.action_hash, "issued_us": to_us(now),
+                                                "expires_us": to_us(now + timedelta(seconds=self._params.auth_window_s)),
+                                                "policy_version": POLICY_VERSION})
+        return self.view(request_id)
+
+    # ------------------------------------------------------------------ command issued
+    def issue(self, request_id: str, *, authorization: Authorization | None = None, confirmed_action_hash: str | None = None) -> "RequestView | Refusal":
+        r = self._f.requests[request_id]
+        if r.state not in (State.REQUESTED, State.AUTHORIZED):
+            return self.view(request_id)                                                     # terminal, or already issued: nothing more to do
+        nonce = authorization.nonce if authorization else (r.authorization or {}).get("nonce")
+        action_hash = authorization.action_hash if authorization else (r.authorization or {}).get("action_hash")
+        expires_us = to_us(authorization.expires_at) if authorization else (r.authorization or {}).get("expires_us")
+        if nonce is None:
+            return self._refuse_request(request_id, "no_authorization")
+        if nonce in self._f.consumed:
+            return self._refuse_request(request_id, "nonce_consumed")
+        if action_hash != r.action_hash or (confirmed_action_hash is not None and confirmed_action_hash != r.action_hash):
+            return self._refuse_request(request_id, "action_mismatch")
+        now = self._now()
+        who = Principal(r.principal_id, AuthStrength(r.strength))
+        lapse = None                                                                         # authority does not wait: re-checked now
+        if self._f.paused:
+            lapse = "paused"
+        elif to_us(now) > expires_us:
+            lapse = "window_expired"
+        elif not self._policy.decide(who, Capability(r.capability)).allow:
+            lapse = "grant_revoked"
+        if lapse:
+            self._append("lapsed", request_id, {"reason": lapse})
+            return self.view(request_id)
+        capability = Capability(r.capability)
+        deadline = now + timedelta(seconds=self._params.settle_s[capability])
+        self._append("issue_started", request_id, {"t_issue_us": to_us(now), "n": self._reader.last_seq,
+                                                   "baseline": self._verifier.baseline(capability, now), "deadline_us": to_us(deadline), "nonce": nonce})
+        try:
+            self._actuator.execute(TypedAction(capability, r.param))                         # the one call site (boundary test 10)
+        except ActuatorUnreachable as exc:
+            self._append("issue_failed", request_id, {"error": str(exc)})
+            self._append("reconciling", request_id, {})
+        except ActuatorLost as exc:
+            self._append("issue_unknown", request_id, {"error": str(exc)})
+            self._append("reconciling", request_id, {})
+        else:
+            self._append("command_issued", request_id, {})
+        return self.view(request_id)
+
+    def _refuse_request(self, request_id: str, reason: str) -> Refusal:
+        self._append("refused", request_id, {"reason": reason})
+        return Refusal(reason)
+
+    def run(self, who: Principal, channel: Channel, action: TypedAction, key: str) -> "RequestView | Refusal":
+        """submit, authorize and issue in one go: the ordinary path when nothing intervenes."""
+        sub = self.submit(who, channel, action, key)
+        if isinstance(sub, Refusal):
+            return sub
+        sub = self.authorize(sub.request_id)
+        return self.issue(sub.request_id) if sub.state is State.AUTHORIZED else sub
+
+    # ------------------------------------------------------------------ outcome
+    def evaluate_due(self) -> list[RequestView]:
+        """Verdicts for every issued command whose settle deadline has passed, late-evidence notes for earlier unverified ones, and
+        evidence-gap notes.  Deterministic: requests are visited in order."""
+        now = self._now()
+        done: list[RequestView] = []
+        for rid in sorted(self._f.requests, key=lambda x: int(x[1:])):
+            r = self._f.requests[rid]
+            if r.state in (State.COMMAND_ISSUED, State.RECONCILING) and to_us(now) >= r.deadline_us:
+                outcome: Outcome = self._verifier.verdict(r, now)
+                self._append("outcome", rid, outcome.to_json())
+                done.append(self.view(rid))
+            elif r.state is State.OUTCOME_UNVERIFIED and not r.late_evidence and r.outcome["detail"] == "no_post_issue_evidence":
+                late = self._verifier.late_evidence(r, now)
+                if late:
+                    self._append("late_evidence", rid, late)
+        self.note_gaps()
+        return done
+
+    def note_gaps(self) -> None:
+        """5.5: record, once per episode, that a registered resource has gone STALE (a renamed or removed entity ages silently)."""
+        now = self._now()
+        for b in self._bindings.roles.values():
+            proj = self._reader.project(b.resource_id, b.property, now=now)
+            if proj.status is Status.STALE and proj.last_observed is not None:
+                episode = to_us(proj.last_observed[1])
+                if (b.resource_id, b.property, episode) not in self._f.gaps:
+                    self._append("evidence_gap", None, {"resource_id": b.resource_id, "property": b.property, "episode": episode,
+                                                        "note": "no_reports_since"})
+
+    # ------------------------------------------------------------------ reads
+    def read_lock(self, who: Principal, channel: Channel) -> "StateAnswer | Denied | Refusal":
+        if channel is not Channel.PRINCIPAL_DIRECT:
+            return self._refuse("not_a_principal_channel", who, channel, Capability.LOCK_STATE_READ.value)
+        decision = self._policy.decide(who, Capability.LOCK_STATE_READ)
+        if not decision.allow:
+            self._append("lock_read", None, {"principal": who.id, "result": "denied", "reason": decision.reason})
+            return Denied(decision.reason)
+        b = self._bindings.role(Role.LOCK_STATE)
+        now = self._now()
+        proj = self._reader.project(b.resource_id, b.property, now=now)
+        value = proj.estimate if proj.status in (Status.KNOWN, Status.ESTIMATED) else None
+        last = None if proj.last_observed is None else str(proj.last_observed[0])
+        gap = any(g[0] == b.resource_id and g[1] == b.property for g in self._f.gaps) and proj.status is Status.STALE
+        answer = StateAnswer(None if value is None else str(value), proj.status.value, last, tuple(u.value for u in proj.uncertainties), gap)
+        self._append("lock_read", None, {"principal": who.id, "result": answer.token})
+        return answer
+
+    def lookup(self, who: Principal, channel: Channel, request: LookupRequest) -> "LookupResult | Unavailable | Refusal":
+        """A current-information lookup.  Not a command: a household pause does not stop it (E7), and nothing from it reaches the kernel."""
+        if channel is not Channel.PRINCIPAL_DIRECT:
+            return self._refuse("not_a_principal_channel", who, channel, "lookup")
+        if not self._policy.decide(who, Capability.INFO_LOOKUP).allow:
+            return self._refuse("lookup_not_allowed", who, channel, "lookup")
+        result = self._lookup.lookup(request)
+        self._append("lookup", None, {"principal": who.id, "topic": request.topic.value, "subject": request.subject.value, "result": result.token})
+        return result
+
+    # ------------------------------------------------------------------ household pause
+    def pause(self) -> None:
+        """Cancels everything pending and refuses new commands; reads of nonsensitive information continue."""
+        self._append("paused", None, {})
+        for rid in sorted(self._f.requests):
+            if self._f.requests[rid].state in (State.REQUESTED, State.AUTHORIZED):
+                self._append("lapsed", rid, {"reason": "paused"})
+
+    def resume(self) -> None:
+        self._append("resumed", None, {})
+

@@ -120,9 +120,9 @@ class ResourceBinding:
     """Where a role lives in the evidence kernel, and how a parameter value is spelled there (vendor-blind: the names come from config)."""
     resource_id: str
     property: str
-    labels: Mapping[str, str] = field(default_factory=dict)
+    labels: Mapping[str, Any] = field(default_factory=dict)
 
-    def label(self, value: str) -> str:
+    def label(self, value: str) -> Any:
         return self.labels.get(value, value)
 
 
@@ -195,7 +195,16 @@ class StateAnswer:
 
     @property
     def token(self) -> str:
-        return f"StateAnswer({self.value},{self.status})"
+        return f"StateAnswer({'none' if self.value is None else self.value},{self.status})"
+
+
+@dataclass(frozen=True)
+class Denied:
+    reason: str
+
+    @property
+    def token(self) -> str:
+        return "denied"
 
 
 class ActuatorUnreachable(Exception):

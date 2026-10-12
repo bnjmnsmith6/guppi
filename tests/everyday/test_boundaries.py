@@ -96,3 +96,42 @@ def test_6_core_never_reads_actionable_or_imports_the_gate(path):
     tree = _tree(path)
     assert not {m for m in _imports(tree) if any(x in m for x in ("eligibility", "expectations", "corroboration", "domains", "sources"))}
     assert "actionable" not in {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+
+
+def test_9_no_skipped_xfailed_or_conditionally_skipped_test_in_this_suite():
+    offenders = []
+    for path in sorted(Path(__file__).parent.rglob("*.py")):
+        if path == Path(__file__):
+            continue
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.Attribute) and node.attr in ("skip", "skipif", "xfail", "importorskip"):
+                offenders.append((path.name, node.attr))
+    assert offenders == []
+
+
+def test_10_the_engine_has_exactly_one_actuator_call_site_and_no_retry_path():
+    tree = _tree(ROOT / "everyday" / "engine.py")
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    sites = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "execute"]
+    assert len(sites) == 1, [n.lineno for n in sites]
+    node, enclosing = sites[0], []
+    while node in parents:
+        node = parents[node]
+        enclosing.append(node)
+    assert not [n for n in enclosing if isinstance(n, (ast.For, ast.While, ast.AsyncFor, ast.comprehension, ast.ListComp, ast.GeneratorExp))]
+    functions = [n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    assert not [f for f in functions if any(w in f.lower() for w in ("retry", "again", "reissue", "resend", "backoff"))]
+    for path in CORE:
+        assert not {m for m in _imports(_tree(path)) if m.split(".")[0] in ("sched", "threading", "asyncio", "time")}, path.name
+
+
+@pytest.mark.case("E9")
+def test_11_no_free_text_field_in_an_outbound_query():
+    import dataclasses
+    import enum
+    import typing
+    from datetime import date
+    from guppi.everyday.lookup import OutboundQuery
+    for name, hint in typing.get_type_hints(OutboundQuery).items():
+        assert hint is date or (isinstance(hint, type) and issubclass(hint, enum.Enum)), (name, hint)
+    assert [f.name for f in dataclasses.fields(OutboundQuery)] == ["topic", "subject", "date_from", "date_to"]

@@ -71,7 +71,7 @@ def bindings(ids: EdIds, supported: frozenset | None = None) -> Bindings:
     return Bindings({
         Role.TV_POWER: ResourceBinding(ids.tv, ids.tv_power, labels),
         Role.TV_INPUT: ResourceBinding(ids.tv, ids.tv_input, dict(zip(("input_1", "input_2", "input_3"), ids.slots))),
-        Role.LAMP_POWER: ResourceBinding(ids.lamp, ids.lamp_power),
+        Role.LAMP_POWER: ResourceBinding(ids.lamp, ids.lamp_power, {"on": True, "off": False}),
         Role.LOCK_STATE: ResourceBinding(ids.lock, ids.lock_state),
     }, supported if supported is not None else frozenset(Capability))
 
