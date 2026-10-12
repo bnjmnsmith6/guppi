@@ -73,7 +73,7 @@ class State(str, enum.Enum):
 TERMINAL = frozenset({State.REFUSED, State.DENIED, State.LAPSED, State.OUTCOME_OBSERVED, State.OUTCOME_UNVERIFIED})
 
 REFUSAL_REASONS = ("capability_not_registered", "unsupported_request", "unsupported_capability", "not_a_principal_channel", "paused",
-                   "not_a_command", "no_authorization", "nonce_consumed", "action_mismatch", "lookup_not_allowed", "invalid_parameter")
+                   "not_a_command", "no_authorization", "nonce_consumed", "action_mismatch", "lookup_not_allowed", "invalid_parameter", "authorization_mismatch")
 LAPSE_REASONS = ("window_expired", "paused", "restart", "grant_revoked")
 UNVERIFIED_REASONS = ("evidence_invalid", "evidence_stale", "source_blocked", "assumed_state_only", "hub_report_only",
                       "no_post_issue_evidence")

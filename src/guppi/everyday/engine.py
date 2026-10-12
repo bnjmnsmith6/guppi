@@ -67,6 +67,7 @@ class Engine:
 
     # ------------------------------------------------------------------ plumbing
     def _append(self, kind: str, request_id: str | None, body: dict[str, Any]) -> None:
+        st.check(self._f, kind, request_id, body)                       # an impossible record is refused before it is written
         st.apply(self._f, self._log.append(kind, request_id, body))
 
     def _now(self) -> datetime:
@@ -169,18 +170,22 @@ class Engine:
 
     # ------------------------------------------------------------------ command issued
     def issue(self, request_id: str, *, authorization: Authorization | None = None, confirmed_action_hash: str | None = None) -> "RequestView | Refusal":
+        """Issue the command.  The only authorization that counts is the one recorded for this request by `authorize()`: a presented
+        `Authorization` is a claim that must repeat that record exactly, and is never a source of any field used below."""
         r = self._f.requests[request_id]
         if r.state not in (State.REQUESTED, State.AUTHORIZED):
             return self.view(request_id)                                                     # terminal, or already issued: nothing more to do
-        nonce = authorization.nonce if authorization else (r.authorization or {}).get("nonce")
-        action_hash = authorization.action_hash if authorization else (r.authorization or {}).get("action_hash")
-        expires_us = to_us(authorization.expires_at) if authorization else (r.authorization or {}).get("expires_us")
-        if nonce is None:
-            return self._refuse_request(request_id, "no_authorization")
-        if nonce in self._f.consumed:
+        if authorization is not None and authorization.nonce in self._f.consumed:
             return self._refuse_request(request_id, "nonce_consumed")
-        if action_hash != r.action_hash or (confirmed_action_hash is not None and confirmed_action_hash != r.action_hash):
+        if (authorization is not None and authorization.action_hash != r.action_hash) or \
+                (confirmed_action_hash is not None and confirmed_action_hash != r.action_hash):
             return self._refuse_request(request_id, "action_mismatch")
+        recorded = r.authorization
+        if r.state is not State.AUTHORIZED or recorded is None:
+            return self._refuse_request(request_id, "no_authorization")                      # nothing the caller presents can stand in for it
+        if authorization is not None and not self._repeats(authorization, r.request_id, recorded):
+            return self._refuse_request(request_id, "authorization_mismatch")
+        nonce, expires_us = recorded["nonce"], recorded["expires_us"]
         now = self._now()
         who = Principal(r.principal_id, AuthStrength(r.strength))
         lapse = None                                                                         # authority does not wait: re-checked now
@@ -208,6 +213,12 @@ class Engine:
         else:
             self._append("command_issued", request_id, {})
         return self.view(request_id)
+
+    @staticmethod
+    def _repeats(presented: Authorization, request_id: str, recorded: dict[str, Any]) -> bool:
+        return (presented.request_id == request_id and presented.nonce == recorded["nonce"] and presented.action_hash == recorded["action_hash"]
+                and to_us(presented.issued_at) == recorded["issued_us"] and to_us(presented.expires_at) == recorded["expires_us"]
+                and presented.policy_version == recorded["policy_version"])
 
     def _refuse_request(self, request_id: str, reason: str) -> Refusal:
         self._append("refused", request_id, {"reason": reason})

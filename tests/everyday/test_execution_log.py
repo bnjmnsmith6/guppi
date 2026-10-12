@@ -15,7 +15,7 @@ def _log(tmp_path, clock=None):
 def _fill(log):
     log.append("requested", "r1", {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
                                    "capability": "lamp.power.set", "param": "on", "action_hash": "h"})
-    log.append("authorized", "r1", {"nonce": "n1", "expires_us": 1, "action_hash": "h"})
+    log.append("authorized", "r1", {"nonce": "n1", "expires_us": 100, "action_hash": "h"})
     log.append("issue_started", "r1", {"t_issue_us": 5, "n": 3, "baseline": None, "deadline_us": 9, "nonce": "n1"})
     log.append("command_issued", "r1", {})
     log.append("outcome", "r1", {"kind": "observed", "detail": "matched", "annotations": []})

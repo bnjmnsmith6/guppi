@@ -97,10 +97,31 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "        if False:"),
     # -- the log
     ("E34 log: a broken hash chain is accepted on open", E + "log.py", "        if bad is not None:\n            self._conn.close()", "        if False:\n            self._conn.close()"),
+    # -- the AC3 bypass found in review: the recorded authorization is the only source of truth, and the fold refuses illegal transitions
+    ("E35 engine: a request need not hold its own recorded authorization to issue", E + "engine.py",
+     "if r.state is not State.AUTHORIZED or recorded is None:", "if False:"),
+    ("E36 engine: a presented authorization is not compared with the recorded one", E + "engine.py",
+     "if authorization is not None and not self._repeats(authorization, r.request_id, recorded):", "if False:"),
+    ("E37 engine: a presented authorization may belong to another request", E + "engine.py",
+     "return (presented.request_id == request_id and presented.nonce == recorded[\"nonce\"]", "return (presented.nonce == recorded[\"nonce\"]"),
+    ("E38 engine: a presented authorization may carry a different expiry", E + "engine.py",
+     "and to_us(presented.expires_at) == recorded[\"expires_us\"]", ""),
+    ("E39 state: issue_started may follow requested", E + "state.py",
+     '"issue_started": {State.AUTHORIZED},', '"issue_started": {State.AUTHORIZED, State.REQUESTED},'),
+    ("E40 state: issue_started need not carry the nonce that was granted", E + "state.py",
+     'if auth is None or body["nonce"] != auth["nonce"] or auth["action_hash"] != r.action_hash:', "if auth is None:"),
+    ("E41 state: issue_started after the recorded window is accepted", E + "state.py",
+     'if body["t_issue_us"] > auth["expires_us"]:', "if False:"),
+    ("E42 engine: a record is written before it is checked", E + "engine.py",
+     "st.check(self._f, kind, request_id, body)                       # an impossible record is refused before it is written", "pass"),
 ]
 
 # a mutant claimed to be equivalent that a test kills means the claim is wrong
-EQUIVALENT: dict[str, str] = {}
+EQUIVALENT: dict[str, str] = {
+    "E39": "two independent guards stand in front of the write-ahead record: the predecessor table (a request must be AUTHORIZED) and the "
+           "check that the request holds its own recorded authorization; a REQUESTED request has none, so removing REQUESTED from the "
+           "first leaves the second refusing the same record (kept as belt and braces; E35 and E40 kill the second guard)",
+}
 
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
 

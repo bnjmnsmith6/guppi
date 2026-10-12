@@ -71,9 +71,62 @@ class Folded:
                 "paused": self.paused, "gaps": sorted(self.gaps), "refusals": self.refusals}
 
 
+class IllegalTransition(Exception):
+    """A record the lifecycle cannot follow from where the request is.  The fold refuses it, so neither the engine nor a replay of a
+    tampered log can reach an actuator call without the request's own recorded authorization (AC3)."""
+
+
+# the states a request may be in when each kind of record is applied to it
+_FROM = {
+    "authorized": {State.REQUESTED},
+    "denied": {State.REQUESTED},
+    "refused": {State.REQUESTED, State.AUTHORIZED},
+    "lapsed": {State.REQUESTED, State.AUTHORIZED},
+    "issue_started": {State.AUTHORIZED},
+    "command_issued": {State.ISSUE_STARTED},
+    "issue_failed": {State.ISSUE_STARTED},
+    "issue_unknown": {State.ISSUE_STARTED},
+    "reconciling": {State.ISSUE_FAILED, State.ISSUE_UNKNOWN},
+    "outcome": {State.COMMAND_ISSUED, State.RECONCILING},
+    "late_evidence": {State.OUTCOME_UNVERIFIED},
+}
+
+
+def check(f: Folded, kind: str, rid: str | None, body: dict[str, Any]) -> None:
+    """Raise IllegalTransition unless this record may follow the request's current state.  `issue_started`, the write-ahead record that
+    precedes the one actuator call, additionally needs the request to hold its own recorded authorization, unused and unexpired."""
+    if kind == "requested":
+        if rid in f.requests or (body["principal"], body["key"]) in f.by_key:
+            raise IllegalTransition(f"{rid}: a request that already exists")
+        return
+    if kind not in _FROM:
+        return
+    if rid is None or rid not in f.requests:
+        if kind == "refused" and rid is None:
+            return
+        raise IllegalTransition(f"{kind} for unknown request {rid!r}")
+    r = f.requests[rid]
+    if r.state not in _FROM[kind]:
+        raise IllegalTransition(f"{rid}: {kind} cannot follow {r.state.value}")
+    if kind == "authorized":
+        if body["action_hash"] != r.action_hash:
+            raise IllegalTransition(f"{rid}: an authorization for a different action")
+        if any(o.authorization and o.authorization["nonce"] == body["nonce"] for o in f.requests.values()) or body["nonce"] in f.consumed:
+            raise IllegalTransition(f"{rid}: a nonce that was already granted")
+    if kind == "issue_started":
+        auth = r.authorization
+        if auth is None or body["nonce"] != auth["nonce"] or auth["action_hash"] != r.action_hash:
+            raise IllegalTransition(f"{rid}: issue_started without the request's own recorded authorization")
+        if body["nonce"] in f.consumed:
+            raise IllegalTransition(f"{rid}: a nonce that was already consumed")
+        if body["t_issue_us"] > auth["expires_us"]:
+            raise IllegalTransition(f"{rid}: issue_started after the recorded window")
+
+
 def apply(f: Folded, rec: Record) -> None:
     body, rid = rec.body, rec.request_id
     kind = rec.kind
+    check(f, kind, rid, body)
     if kind == "requested":
         f.requests[rid] = Req(rid, body["key"], body["principal"], body["strength"], body["channel"], body["capability"], body["param"],
                               body["action_hash"])
