@@ -1,17 +1,16 @@
 # GUPPI Everyday 0.1: bounded design (P2)
 
-**Status: P2. The owner's approval of 2026-10-12 is recorded below as relayed to the implementing session; it is awaiting confirmation on the record (see "Source of the approval"). Implementation of T0–T13 was done under it, within the simulated scope only. Not merged.**
+**Status: P2, adopted. The owner merged this design (PR #9, merge commit `0d012c2`) and the simulation-only decisions O-1 to O-13 are adopted (see "Source of the approval"). Implementation of T0–T13 was done under it, within the simulated scope only.**
 Base: `main` at `a50e657` (PR #8 merged; `docs/VISION.md` and `docs/STATUS.md` adopted). P1 was commit `03e5339`; P2 was commit `e203d05`.
 
 ## Owner decision (2026-10-12)
 
-**Source of the approval, and what is still unconfirmed.** The only source is the owner's message to the implementing session on
+**Source of the approval.** The approval was first given in the owner's message to the implementing session on
 2026-10-12, headed "GUPPI Everyday 0.1 — Owner Decision": "I approve the simulation-only defaults O-1 through O-13 as recorded in P2,
 commit e203d05. I separately approve the P2 bounded design and authorize implementation of T0–T13 within that approved simulated
-scope." That message was not committed by the owner to the repository or posted on a pull request, so the description of PR #9 still
-says the decisions are proposed, and an independent reader of the repository cannot see the approval. **It awaits the owner's
-confirmation on the record** (a comment on PR #9 or PR #10, or the owner's merge of PR #9). Until then the implementation stands on the
-session message alone.
+scope." That message was not itself committed to the repository, so for a time the record showed the decisions as proposed (the description
+of PR #9). **The owner then merged PR #9 (`0d012c2`) and instructed the implementing session to treat O-1 to O-13 as adopted, which puts the
+approval on the record.** The record is the merge of PR #9; the wording of the 2026-10-12 message is kept here for reference.
 
 The owner approved the simulation-only defaults O-1 to O-13 as recorded in P2 (`e203d05`), approved the P2 bounded design,
 and authorized implementation of T0–T13 within that simulated scope, with one clarification, folded into section 6 and
