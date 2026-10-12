@@ -51,7 +51,7 @@ GUPPI answers `matched` there, and the verdict says which source it rested on.
 
 ## 3. Acceptance criteria AC1 to AC13: measured results
 
-Every threshold is the one registered in P2 (design 7.3). **None was falsified.**
+Every threshold is the one registered in P2 (design 7.3). **AC1 is met for the 84 registered cases but is not fully met if the O-10 withheld set is included; this is an owner-accepted release exception, not a passing AC1 result (section 3b). Apart from that, no criterion was falsified on the final head** (AC3 was not met on the earlier head `c43fef3`: section 3a).
 
 | AC | Threshold (registered) | Measured | Evidence |
 |---|---|---|---|
@@ -138,11 +138,17 @@ report did not say that this had not been done, and it had not.** It was found a
     derivation assumes the device "obeys anyway" after the rename, but the fidelity notes it was given say a call to a renamed or missing entity is a silent
     no-op (200, nothing dispatched). The lamp never turned on (verified in the simulator: the call to the old id was `unknown_entity`, the lamp's truth stayed
     off), the probe read `off`, and `unchanged` is the correct verdict. I judge this an error in the case, not a defect in the implementation, but **it is
-    recorded as a miss and the owner may judge otherwise.**
+    recorded as a miss.** *Owner disposition, below.*
 * **Second run: 14 of 15 met** (`results.json`). `test_withheld.py` pins the frozen hash, the first run, and that re-running reproduces the second.
 * **What this means for AC1.** AC1 over the 84 registered cases holds (100%). If the withheld cases count as pre-registered cases, as O-10 intends, then
   **AC1 as registered is not met: 13 of 15 on the first run and 14 of 15 after the simulator fix**, with W12 a recorded miss that I attribute to the
   case. I have not revised the criterion or the expectation; that is for the owner to decide.
+* **Owner disposition (final release direction).** The owner accepts W12 as a **test-author oracle error, not an implementation defect**, based on the documented
+  behavior of renamed Home Assistant entities, and accepts these deviations for the simulated 0.1 release: the withheld cases were authored after the implementation
+  although frozen before execution; the first run matched 13 of 15; after the documented W08 simulator repair 14 of 15 matched; W12 remains a recorded miss and its
+  frozen expectation is not changed. **AC1 is met for the original 84 registered cases but is not fully met if the withheld set is included. That is recorded
+  as an accepted release exception, not as a passing AC1 result.** The test evidence and history above are unchanged. No live integration, credential, real-device
+  control or additional authority is approved by this disposition.
 
 ## 3c. Final mutation results: the 42-mutant catalogue
 
@@ -200,8 +206,9 @@ The three mutants the *existing* catalogue lists as equivalent (`M46`, `M165`, `
 
 ## 4. Deviations, clarifications and findings (nothing was revised silently)
 
-No registered result, threshold or acceptance criterion was changed after the first run, and **no acceptance criterion was falsified**
-(section 3). The following are things the owner should know, in order of weight.
+No registered result, threshold or acceptance criterion was changed after the first run. **One criterion is not fully met: AC1, if the withheld set
+is included, is an accepted release exception (section 3b), and AC3 was falsified on the earlier head `c43fef3` and corrected (section 3a).** The first
+version of this report said that no criterion was falsified; that was wrong, and this sentence replaces it. The rest is in section 3. The following are things the owner should know, in order of weight.
 
 1. **P2 contradicted itself on one token.** Boundary test 2 forbids the vendor token `assumed_state` in the core, and the registered
    verdict reason is `assumed_state_only`. The test exempts that exact string and nothing else that contains a vendor token. No
