@@ -196,3 +196,11 @@ class StateAnswer:
     @property
     def token(self) -> str:
         return f"StateAnswer({self.value},{self.status})"
+
+
+class ActuatorUnreachable(Exception):
+    """The call failed before any acknowledgment (connection refused, an error status): ISSUE_FAILED."""
+
+
+class ActuatorLost(Exception):
+    """The connection was lost during the call, so it is not known whether the device was told: ISSUE_UNKNOWN."""
