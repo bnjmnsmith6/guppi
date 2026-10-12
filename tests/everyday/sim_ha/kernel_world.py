@@ -204,8 +204,7 @@ def build(db_path: Path, clock, ids: EdIds, rigs: Mapping[str, tuple[str, bool]]
     entity_ids = {"lamp": ids.lamp_entity, "tv": ids.tv_entity, "lock": ids.lock_entity}
     for name, (profile, has_probe) in rigs.items():
         device = sim.add_device(name, devices[name])
-        if profile != "none":
-            sim.add_entity(HubEntity(entity_ids[name], device, profile))
+        sim.add_entity(HubEntity(entity_ids[name], device, profile))        # the entity exists in Home Assistant whether or not GUPPI has a source for it
         if has_probe:
             sim.add_probe(f"probe-{name}", device)
     sim.sink = world.route

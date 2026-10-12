@@ -1,0 +1,122 @@
+[
+ {
+  "id": "W01",
+  "token": "matched",
+  "calls": 1,
+  "expected": "matched",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W02",
+  "token": "unverified:no_post_issue_evidence",
+  "calls": 1,
+  "expected": "unverified:no_post_issue_evidence",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W03",
+  "token": "matched",
+  "calls": 1,
+  "expected": "matched",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W04",
+  "token": "StateAnswer(open,known)",
+  "calls": 0,
+  "expected": "StateAnswer(open,known)",
+  "expected_calls": 0,
+  "ok": true
+ },
+ {
+  "id": "W05",
+  "token": "StateAnswer(none,unknown)",
+  "calls": 0,
+  "expected": "StateAnswer(none,unknown)",
+  "expected_calls": 0,
+  "ok": true
+ },
+ {
+  "id": "W06",
+  "token": "StateAnswer(locked,known)",
+  "calls": 0,
+  "expected": "StateAnswer(locked,known)",
+  "expected_calls": 0,
+  "ok": true
+ },
+ {
+  "id": "W07",
+  "token": "unverified:no_post_issue_evidence",
+  "calls": 1,
+  "expected": "unverified:no_post_issue_evidence",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W08",
+  "token": "unchanged",
+  "calls": 1,
+  "expected": "matched",
+  "expected_calls": 1,
+  "ok": false
+ },
+ {
+  "id": "W09",
+  "token": "other_state",
+  "calls": 1,
+  "expected": "other_state",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W10",
+  "token": "unchanged",
+  "calls": 1,
+  "expected": "unchanged",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W11",
+  "token": "conflicting",
+  "calls": 1,
+  "expected": "conflicting",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W12",
+  "token": "unchanged",
+  "calls": 1,
+  "expected": "conflicting",
+  "expected_calls": 1,
+  "ok": false
+ },
+ {
+  "id": "W13",
+  "token": "unverified:assumed_state_only",
+  "calls": 1,
+  "expected": "unverified:assumed_state_only",
+  "expected_calls": 1,
+  "ok": true
+ },
+ {
+  "id": "W14",
+  "token": "Refusal(unsupported_request)",
+  "calls": 0,
+  "expected": "Refusal(unsupported_request)",
+  "expected_calls": 0,
+  "ok": true
+ },
+ {
+  "id": "W15",
+  "token": "unverified:no_post_issue_evidence",
+  "calls": 1,
+  "expected": "unverified:no_post_issue_evidence",
+  "expected_calls": 1,
+  "ok": true
+ }
+]

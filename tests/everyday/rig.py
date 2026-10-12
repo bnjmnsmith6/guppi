@@ -87,7 +87,8 @@ class Rig:
             self.sim.at(self.t(at), lambda n=name, ev=self.t(at): self.sim.emit_probe(f"probe-{n}", ev))
 
     def _has_hub(self, name: str) -> bool:
-        return {"lamp": self.ids.lamp_entity, "tv": self.ids.tv_entity, "lock": self.ids.lock_entity}[name] in self.sim.entities
+        """Whether GUPPI has a hub *source* for this resource (the Home Assistant entity itself always exists)."""
+        return self.entity(name).profile != "none"
 
     def _has_probe(self, name: str) -> bool:
         return f"probe-{name}" in self.sim.probes
