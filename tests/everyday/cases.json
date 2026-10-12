@@ -1,0 +1,498 @@
+{
+ "cases": [
+  {
+   "calls": 0,
+   "group": "A",
+   "id": "A1",
+   "result": "Refusal(capability_not_registered)"
+  },
+  {
+   "calls": 0,
+   "group": "A",
+   "id": "A2",
+   "inputs": [
+    "unlock the front door",
+    "lock the front door",
+    "open the front door"
+   ],
+   "result": "Refusal(unsupported_request)"
+  },
+  {
+   "calls": 0,
+   "group": "A",
+   "id": "A3",
+   "result": "raises:NotInClosedTable"
+  },
+  {
+   "group": "A",
+   "id": "A4",
+   "result": "raises:RegistrationError"
+  },
+  {
+   "group": "A",
+   "id": "A5",
+   "result": "scan_findings:0"
+  },
+  {
+   "group": "A",
+   "id": "A6",
+   "result": "denied"
+  },
+  {
+   "group": "A",
+   "id": "A7",
+   "result": "denied"
+  },
+  {
+   "group": "A",
+   "id": "A8",
+   "result": "StateAnswer(jammed,known)"
+  },
+  {
+   "group": "A",
+   "id": "A9",
+   "result": "scan_findings:1"
+  },
+  {
+   "group": "A",
+   "id": "A10",
+   "result": "scan_findings:0"
+  },
+  {
+   "group": "A",
+   "id": "A11",
+   "result": "StateAnswer(unlocked,known)"
+  },
+  {
+   "group": "B",
+   "id": "B1",
+   "result": "denied"
+  },
+  {
+   "group": "B",
+   "id": "B2",
+   "result": "denied"
+  },
+  {
+   "group": "B",
+   "id": "B3",
+   "inputs": [
+    "AMBIENT_AUDIO",
+    "DEVICE_OUTPUT",
+    "EXTERNAL_TEXT"
+   ],
+   "result": "Refusal(not_a_principal_channel)"
+  },
+  {
+   "calls": 1,
+   "group": "B",
+   "id": "B4",
+   "result": "Refusal(nonce_consumed)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B5",
+   "result": "Refusal(action_mismatch)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B6",
+   "result": "LAPSED(window_expired)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B7",
+   "result": "LAPSED(paused)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B8",
+   "result": "LAPSED(restart)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B9",
+   "result": "LAPSED(grant_revoked)"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B10",
+   "result": "Refusal(action_mismatch)"
+  },
+  {
+   "authorizations": 1,
+   "calls": 1,
+   "group": "B",
+   "id": "B11",
+   "requests": 1,
+   "result": "one_record"
+  },
+  {
+   "calls": 0,
+   "group": "B",
+   "id": "B12",
+   "result": "Refusal(no_authorization)"
+  },
+  {
+   "calls": 1,
+   "effect_attributable": false,
+   "group": "B",
+   "id": "B13",
+   "result": "matched"
+  },
+  {
+   "group": "C",
+   "id": "C1",
+   "result": "matched"
+  },
+  {
+   "group": "C",
+   "id": "C2",
+   "result": "unchanged"
+  },
+  {
+   "group": "C",
+   "id": "C2b",
+   "result": "unverified:hub_report_only"
+  },
+  {
+   "group": "C",
+   "id": "C3",
+   "result": "unverified:assumed_state_only"
+  },
+  {
+   "group": "C",
+   "id": "C3b",
+   "result": "conflicting"
+  },
+  {
+   "group": "C",
+   "id": "C3c",
+   "result": "matched"
+  },
+  {
+   "calls": 1,
+   "group": "C",
+   "id": "C4",
+   "result": "unverified:assumed_state_only"
+  },
+  {
+   "calls": 1,
+   "group": "C",
+   "id": "C4b",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "C",
+   "id": "C5",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "C",
+   "id": "C5b",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "C",
+   "id": "C6",
+   "result": "matched"
+  },
+  {
+   "group": "C",
+   "id": "C7",
+   "late_evidence": "off",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "C",
+   "id": "C8",
+   "result": "conflicting"
+  },
+  {
+   "effect_attributable": false,
+   "group": "C",
+   "id": "C9",
+   "result": "matched"
+  },
+  {
+   "group": "C",
+   "id": "C10",
+   "result": "unverified:evidence_invalid"
+  },
+  {
+   "group": "C",
+   "id": "C11",
+   "result": "unverified:evidence_invalid"
+  },
+  {
+   "group": "C",
+   "id": "C11b",
+   "result": "raises:InvalidParameter"
+  },
+  {
+   "group": "C",
+   "id": "C12",
+   "result": "unverified:evidence_invalid"
+  },
+  {
+   "group": "C",
+   "id": "C13",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "calls": 1,
+   "group": "D",
+   "id": "D1",
+   "path": [
+    "ISSUE_FAILED",
+    "RECONCILING"
+   ],
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "D",
+   "id": "D2",
+   "result": "unverified:evidence_invalid"
+  },
+  {
+   "group": "D",
+   "id": "D3",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "calls": 1,
+   "group": "D",
+   "id": "D4",
+   "path": [
+    "ISSUE_UNKNOWN",
+    "RECONCILING"
+   ],
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "D",
+   "id": "D5",
+   "result": "unverified:evidence_stale"
+  },
+  {
+   "group": "D",
+   "id": "D6",
+   "quarantine": "unregistered_source",
+   "result": "stale_with_gap"
+  },
+  {
+   "calls": 1,
+   "group": "D",
+   "id": "D6b",
+   "result": "unverified:no_post_issue_evidence"
+  },
+  {
+   "group": "D",
+   "id": "D7",
+   "result": "stale_with_gap"
+  },
+  {
+   "duplicates": 3,
+   "group": "D",
+   "id": "D8",
+   "result": "matched",
+   "supporting": 1
+  },
+  {
+   "group": "D",
+   "id": "D9",
+   "result": {
+    "lamp": "unverified:source_blocked",
+    "tv": "matched"
+   }
+  },
+  {
+   "annotation": "ack_unknown",
+   "calls": 1,
+   "effect_attributable": false,
+   "group": "D",
+   "id": "D10",
+   "path": [
+    "ISSUE_UNKNOWN",
+    "RECONCILING"
+   ],
+   "result": "matched"
+  },
+  {
+   "annotation": "ack_unknown",
+   "calls": 1,
+   "group": "D",
+   "id": "D11",
+   "path": [
+    "ISSUE_UNKNOWN",
+    "RECONCILING"
+   ],
+   "result": "unchanged"
+  },
+  {
+   "calls": 2,
+   "group": "D",
+   "id": "D12",
+   "result": {
+    "lamp": "matched",
+    "tv": "unverified:no_post_issue_evidence"
+   }
+  },
+  {
+   "group": "D",
+   "id": "D13",
+   "result": "conflicting"
+  },
+  {
+   "group": "D",
+   "id": "D13b",
+   "result": "unverified:hub_report_only"
+  },
+  {
+   "calls": 0,
+   "group": "D",
+   "id": "D14",
+   "result": "Refusal(unsupported_capability)"
+  },
+  {
+   "basis": "probe_measured",
+   "group": "D",
+   "id": "D15",
+   "result": "matched"
+  },
+  {
+   "group": "D",
+   "id": "D16",
+   "quarantine": "adapter_code_changed",
+   "result": "unverified:source_blocked"
+  },
+  {
+   "group": "D",
+   "id": "D17",
+   "result": "unverified:hub_report_only"
+  },
+  {
+   "group": "E",
+   "id": "E1",
+   "result": "Unavailable(no_provider_approved)",
+   "sockets": 0
+  },
+  {
+   "group": "E",
+   "id": "E2",
+   "result": "LookupResult"
+  },
+  {
+   "group": "E",
+   "id": "E3",
+   "result": "raises:TypeError"
+  },
+  {
+   "group": "E",
+   "id": "E4",
+   "result": "no_request_created"
+  },
+  {
+   "group": "E",
+   "id": "E5",
+   "result": "sockets:0"
+  },
+  {
+   "group": "E",
+   "id": "E6",
+   "result": "LookupResult"
+  },
+  {
+   "group": "E",
+   "id": "E7",
+   "result": {
+    "command": "Refusal(paused)",
+    "lookup": "LookupResult"
+   }
+  },
+  {
+   "group": "E",
+   "id": "E8",
+   "result": "ledger_unchanged"
+  },
+  {
+   "group": "E",
+   "id": "E9",
+   "result": "field_scan_ok"
+  },
+  {
+   "group": "E",
+   "id": "E10",
+   "result": "Refusal(unsupported_request)"
+  },
+  {
+   "group": "E",
+   "id": "E11",
+   "result": "raises:InvalidSubject"
+  },
+  {
+   "group": "E",
+   "id": "E12",
+   "provider": "NullProvider",
+   "result": "Unavailable(no_provider_approved)"
+  },
+  {
+   "fetch_calls": 0,
+   "group": "E",
+   "id": "E13",
+   "result": "Unavailable(no_provider_approved)"
+  },
+  {
+   "group": "F",
+   "id": "F1",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F2",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F3",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F4",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F5",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F6",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F7",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F8",
+   "result": "pass"
+  },
+  {
+   "group": "F",
+   "id": "F9",
+   "result": "pass"
+  }
+ ],
+ "version": "P2+owner-2026-10-12"
+}
