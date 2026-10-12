@@ -57,6 +57,9 @@ def run_sequence(seed: int, tmp_path) -> Report:
             entity.echo_delay_s = rng.choice((1, 3, None))
         if rng.random() < 0.8:
             rig.baseline(target, rng.random() < 0.5 if target == "lamp" else rng.choice(("on", "off")), at=-rng.choice((5, 10, 40, 200)))
+        if probe and rng.random() < 0.15:                                    # a probe clock running ahead: received before the issue, stamped after it
+            rep.features["event:probe_early_future"] += 1
+            sim.probe_reports_truth(probe_id, rig.t(-2), event_time=rig.t(rng.uniform(3, 12)))
         rig.to(0)
         want_on = rng.random() < 0.5
         action = _wants(target, want_on)
@@ -165,7 +168,8 @@ def _check(rig: Rig, rep: Report, target: str, forged_probe: bool, probe_id: str
                 rep.violations.append(f"AC2: {view.token} not resting on the probe source ({r.outcome})")
             lo, hi = r.t_issue_us / 1e6 + eps, r.deadline_us / 1e6
             honest = [e for e in rig.sim.probe_log if not e["injected"] and e["probe"] == probe_id
-                      and lo < _epoch(e["doc"]["ts"]) <= e["receipt"].timestamp() + 300 and e["receipt"].timestamp() <= hi + 1e-6]
+                      and lo < _epoch(e["doc"]["ts"]) <= e["receipt"].timestamp() + 300     # stamped after the issue (and not absurdly far ahead)
+                      and r.t_issue_us / 1e6 < e["receipt"].timestamp() <= hi + 1e-6]       # and it also ARRIVED after the issue, by the deadline
             injected = [e for e in rig.sim.probe_log if e["injected"] and e["probe"] == probe_id]
             want = rig.verifier.binding(Capability(r.capability)).label(r.param)
             if not honest and not (forged_probe or injected):

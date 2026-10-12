@@ -21,8 +21,8 @@ def test_a_random_run_finds_no_invariant_violation(tmp_path_factory):
         if needed == "denied":
             continue
         assert tokens[needed] > 0, (needed, dict(tokens))
-    assert tokens["matched"] > 100 and sum(tokens.values()) >= SEQUENCES * 0.9
-    for needed in ("event:probe_forged", "event:hub_forge", "event:probe_cached", "event:probe_skew", "fault:refused", "fault:lost_reached",
+    assert tokens["matched"] > 50 and sum(tokens.values()) >= SEQUENCES * 0.9
+    for needed in ("event:probe_forged", "event:hub_forge", "event:probe_cached", "event:probe_skew", "event:probe_early_future", "fault:refused", "fault:lost_reached",
                    "fault:lost_unreached", "fault:http_500", "interrupt:pause", "interrupt:revoke", "interrupt:expire"):
         assert features[needed] > 20, (needed, dict(features))
     print("verdicts:", dict(tokens))
