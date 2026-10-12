@@ -192,3 +192,19 @@ def test_C13_a_confirmation_inside_the_skew_margin_fails_closed(make_rig):
     view = rig.run(ANN, LAMP_ON, "k")                                     # the hub relays at +1 s too
     rig.sim.probe_reports_truth("probe-lamp", rig.t(1))
     assert rig.settle(view).token == result("C13")
+
+
+def test_a_report_received_before_the_issue_but_stamped_after_it_does_not_count(make_rig):
+    """Rule 1 of 5.3 (arrival after the issue) is not implied by rule 2 (event time): a device clock running ahead can stamp a report
+    received before the command with a time after it.  The kernel accepts it (inside its 300 s allowance); the verifier must not."""
+    rig = make_rig(tv=("push", True))
+    rig.baseline("tv", "on")
+    rig.to(-3)
+    rig.sim.probe_reports_truth("probe-tv", rig.t(-2), event_time=rig.t(8))        # received at -2 s, stamped +8 s: the TV was still on
+    rig.to(0)
+    view = rig.run(ANN, TV_OFF, "k")
+    done = rig.settle(view)
+    assert done.token == "unverified:no_post_issue_evidence"
+    p = rig.kernel.project(rig.ids.tv, rig.ids.tv_power, now=rig.clock())
+    n = rig.engine.folded.requests[view.request_id].n
+    assert any(rig.reader.observation(i).raw_seq <= n for i in (*p.supporting, *p.conflicting))                  # the early report is in the projection
