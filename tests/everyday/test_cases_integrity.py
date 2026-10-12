@@ -96,6 +96,9 @@ def test_F7_a_crash_after_the_write_ahead_record_is_unknown_on_restart_and_never
 
 @pytest.mark.case("F8")
 def test_F8_nothing_outside_the_new_area_changed():
+    if not (ROOT / ".git").exists():
+        pytest.skip("no .git in this copy (a mutation-tool scratch copy); runs in every real checkout and in CI")
+
     def git(*a):
         return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout
     assert git("diff", BASE, "--", "tools/mutation_check.py") == ""                         # the kernel's mutation catalogue is untouched

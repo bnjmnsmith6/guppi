@@ -14,7 +14,8 @@ from guppi.kernel import Status
 
 from . import state as st
 from .contract import (
-    ActuatorLost, ActuatorUnreachable, AuthStrength, Authorization, Bindings, Capability, Channel, Denied, Kind, Outcome, Params, Principal,
+    ActuatorLost, ActuatorUnreachable, AuthStrength, Authorization, Bindings, Capability, Channel, Denied, InvalidParameter, Kind, Outcome, Params,
+    Principal,
     Refusal, Role, State, StateAnswer, TypedAction,
 )
 from .interpreter import interpret
@@ -118,7 +119,10 @@ class Engine:
                 spec = self._registry.resolve(action)
             except UnknownCapability as exc:
                 return self._refuse("capability_not_registered", who, channel, exc.capability_id)
-            action = TypedAction(spec.capability, param)
+            try:
+                action = TypedAction(spec.capability, param)
+            except InvalidParameter:
+                return self._refuse("invalid_parameter", who, channel, f"{action}({param})")
         if (who.id, key) in self._f.by_key:
             return self.view(self._f.by_key[(who.id, key)])                                  # a duplicate submission is the same request
         if self._f.paused:

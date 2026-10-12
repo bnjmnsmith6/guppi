@@ -80,6 +80,7 @@ class SimWorld:
         self.entities: dict[str, HubEntity] = {}
         self.probes: dict[str, Device] = {}          # probe id -> the device it measures
         self.calls: list[Call] = []
+        self.probe_log: list[dict] = []              # every probe emission, with the device's real state at that moment (the test oracle)
         self.sink: Sink = lambda kind, stream, payload: None
         self._queue: list[tuple[int, int, Callable[[], None]]] = []
         self._n = 0
@@ -125,9 +126,11 @@ class SimWorld:
         self.sink("hub", entity_id, self._hub_payload(entity, event_time or self.clock()))
 
     def emit_probe(self, probe_id: str, event_time: datetime | None = None, *, override: dict | None = None) -> None:
-        doc = self.probes[probe_id].probe_payload(event_time or self.clock())
+        device = self.probes[probe_id]
+        doc = device.probe_payload(event_time or self.clock())
         if override:
             doc.update(override)
+        self.probe_log.append({"probe": probe_id, "receipt": self.clock(), "doc": dict(doc), "truth": dict(device.truth), "injected": bool(override)})
         self.sink("probe", probe_id, json.dumps(doc).encode())
 
     # ----- the scripted world (all times absolute)

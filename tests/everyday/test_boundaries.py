@@ -99,12 +99,16 @@ def test_6_core_never_reads_actionable_or_imports_the_gate(path):
 
 
 def test_9_no_skipped_xfailed_or_conditionally_skipped_test_in_this_suite():
+    """CI fails any skipped test.  The only skips are the two git-history tests, which skip solely in a scratch copy with no .git (the
+    mutation tool's convention); everything else must run everywhere."""
+    allowed = {"test_kernel_untouched.py", "test_cases_integrity.py"}
     offenders = []
     for path in sorted(Path(__file__).parent.rglob("*.py")):
         if path == Path(__file__):
             continue
         for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Attribute) and node.attr in ("skip", "skipif", "xfail", "importorskip"):
+            if isinstance(node, ast.Attribute) and node.attr in ("skip", "skipif", "xfail", "importorskip") and \
+                    not (node.attr == "skip" and path.name in allowed):
                 offenders.append((path.name, node.attr))
     assert offenders == []
 

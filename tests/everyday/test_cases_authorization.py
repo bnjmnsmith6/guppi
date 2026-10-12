@@ -224,3 +224,19 @@ def test_B13_a_new_command_for_a_state_already_held_needs_and_gets_a_fresh_autho
 def test_the_core_has_no_way_to_name_the_lock_domain():
     assert kw.CANONICAL.lock_entity.startswith("lock.")                          # the entity exists in the simulator, for reading
     assert isinstance(Refusal("x").token, str)
+
+
+def test_a_typed_request_with_a_parameter_outside_the_closed_set_is_a_recorded_refusal(make_rig):
+    rig = make_rig()
+    out = rig.engine.submit(ANN, DIRECT, "tv.input.select", "k", param="input_4")
+    assert out.token == "Refusal(invalid_parameter)" and rig.engine.views() == [] and len(rig.sim.calls) == 0
+    assert [r.body["reason"] for r in _refused_records(rig)] == ["invalid_parameter"]
+
+
+def test_the_issue_time_pause_check_holds_even_if_the_pending_sweep_were_skipped(make_rig):
+    """Defence in depth: pause() lapses everything pending, so the check at issue cannot be reached through the public API.  Setting
+    the flag directly (as a future lazy pause would) shows the check itself holds."""
+    rig = make_rig()
+    sub = rig.engine.authorize(rig.engine.submit(ANN, DIRECT, LAMP_ON, "k").request_id)
+    rig.engine.folded.paused = True
+    assert rig.engine.issue(sub.request_id).token == "LAPSED(paused)" and len(rig.sim.calls) == 0

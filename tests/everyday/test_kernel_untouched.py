@@ -15,18 +15,27 @@ def _git(*args):
     return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
 
 
-def test_the_baseline_commit_is_available():
-    # not a skip: if the history is shallow the guard below would silently prove nothing
+def _history_or_skip():
+    """A checkout has the history (CI fetches all of it).  A scratch copy made by the mutation tool has no .git at all and, like the
+    existing freeze-diff test, skips there; a repository whose history is *shallow* fails loudly instead of proving nothing."""
+    if not (ROOT / ".git").exists():
+        pytest.skip("no .git in this copy (a mutation-tool scratch copy); the kernel-diff tests run in every real checkout and in CI")
     assert _git("cat-file", "-e", f"{BASE}^{{commit}}").returncode == 0, "fetch full history (CI uses fetch-depth: 0)"
+
+
+def test_the_baseline_commit_is_available():
+    _history_or_skip()
 
 
 @pytest.mark.case("F1")
 def test_the_kernel_and_its_neighbours_are_byte_identical_to_the_design_base():
+    _history_or_skip()
     diff = _git("diff", BASE, "--", *UNCHANGED)
     assert diff.returncode == 0 and diff.stdout == "", diff.stdout[:400]
     assert PATCH.read_bytes() == b"", "the committed patch must be empty"
 
 
 def test_no_historical_report_changed():
+    _history_or_skip()
     diff = _git("diff", "--name-only", BASE, "--", "docs/experiments", "docs/research", "pyproject.toml")
     assert diff.stdout.strip() == ""

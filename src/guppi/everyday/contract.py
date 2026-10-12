@@ -72,6 +72,9 @@ class State(str, enum.Enum):
 
 TERMINAL = frozenset({State.REFUSED, State.DENIED, State.LAPSED, State.OUTCOME_OBSERVED, State.OUTCOME_UNVERIFIED})
 
+REFUSAL_REASONS = ("capability_not_registered", "unsupported_request", "unsupported_capability", "not_a_principal_channel", "paused",
+                   "not_a_command", "no_authorization", "nonce_consumed", "action_mismatch", "lookup_not_allowed", "invalid_parameter")
+LAPSE_REASONS = ("window_expired", "paused", "restart", "grant_revoked")
 UNVERIFIED_REASONS = ("evidence_invalid", "evidence_stale", "source_blocked", "assumed_state_only", "hub_report_only",
                       "no_post_issue_evidence")
 VERDICTS = ("matched", "unchanged", "other_state", "conflicting")
@@ -142,7 +145,7 @@ class Params:
     settle_s: Mapping[Capability, int] = field(default_factory=lambda: {
         Capability.TV_POWER_SET: 15, Capability.TV_INPUT_SELECT: 15, Capability.LAMP_POWER_SET: 5})
     eps_s: int = 2
-    eval_tick_s: int = 60
+    eval_tick_s: int = 60            # advisory (O-12): the composition calls Engine.evaluate_due() this often; the core has no timer of its own
 
 
 @dataclass(frozen=True)
