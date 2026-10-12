@@ -1,7 +1,26 @@
 # GUPPI Everyday 0.1: bounded design (P2)
 
-**Status: proposed design, revised 2026-10-10 (P2) for owner review. Nothing is implemented, committed to `main` or merged.**
-Base: `main` at `a50e657` (PR #8 merged; `docs/VISION.md` and `docs/STATUS.md` adopted). P1 was commit `03e5339`.
+**Status: P2, adopted. The owner merged this design (PR #9, merge commit `0d012c2`) and the simulation-only decisions O-1 to O-13 are adopted (see "Source of the approval"). Implementation of T0–T13 was done under it, within the simulated scope only.**
+Base: `main` at `a50e657` (PR #8 merged; `docs/VISION.md` and `docs/STATUS.md` adopted). P1 was commit `03e5339`; P2 was commit `e203d05`.
+
+## Owner decision (2026-10-12)
+
+**Source of the approval.** The approval was first given in the owner's message to the implementing session on
+2026-10-12, headed "GUPPI Everyday 0.1 — Owner Decision": "I approve the simulation-only defaults O-1 through O-13 as recorded in P2,
+commit e203d05. I separately approve the P2 bounded design and authorize implementation of T0–T13 within that approved simulated
+scope." That message was not itself committed to the repository, so for a time the record showed the decisions as proposed (the description
+of PR #9). **The owner then merged PR #9 (`0d012c2`) and instructed the implementing session to treat O-1 to O-13 as adopted, which puts the
+approval on the record.** The record is the merge of PR #9; the wording of the 2026-10-12 message is kept here for reference.
+
+The owner approved the simulation-only defaults O-1 to O-13 as recorded in P2 (`e203d05`), approved the P2 bounded design,
+and authorized implementation of T0–T13 within that simulated scope, with one clarification, folded into section 6 and
+cases E12 and E13 before the T0 manifest is frozen: **canned lookup-provider responses are enabled only through explicit
+test fixtures. The default runtime behavior remains no approved provider and no external call.**
+
+Boundaries that stay in force: no live household integration or device control; no credentials, network operations or
+deployment; no door-lock command capability; no automatic retries; no change to the existing kernel or its semantics;
+no agent-controlled merge. A falsified acceptance criterion is reported, never silently revised. This approval grants no
+real-world household authority.
 
 ## 0. How to read this
 
@@ -445,7 +464,11 @@ LookupResult(answer: ExternalText, structured: tuple[Fact,...], source: SourceRe
 - **Policy gate, default deny.** No provider is approved in 0.1, so every lookup returns
   `Unavailable(no_provider_approved)` and says so. Approving a source and its allowed topics is the owner's
   external-data policy (**O-4**).
-- **No live call.** The only implementations are `NullProvider` and a fixture provider that returns canned answers.
+- **No live call. Canned answers only through explicit test fixtures (owner clarification, 2026-10-12).** `src/` contains
+  exactly one provider, `NullProvider`. A provider that returns canned answers exists only under `tests/`, and it answers
+  only when a test explicitly puts its id in the service's approved-provider set. `LookupService()` built with no
+  arguments has no approved provider and uses `NullProvider`; a provider passed in but not approved is never called
+  (E12, E13).
   The core cannot import a network library (boundary test 4), and an adversarial test replaces `socket` and fails on
   any use.
 - **Separate from household state.** A `LookupResult` is never ingested into the kernel (no text or datetime value type
@@ -565,16 +588,18 @@ counts the service calls the simulator recorded. Results are tokens: `matched`, 
 | ID | Case | Expected |
 |---|---|---|
 | E1 | "when is the UFC fight today?" from a `NONE` principal; no provider approved | `Unavailable(no_provider_approved)`; socket operations = 0 |
-| E2 | as E1 with the fixture provider returning one canned fact | a typed `LookupResult` carrying source, `retrieved_at` and `valid_until`, labeled EXTERNAL |
+| E2 | as E1 with a test fixture provider, explicitly approved by the test, returning one canned fact | a typed `LookupResult` carrying source, `retrieved_at` and `valid_until`, labeled EXTERNAL |
 | E3 | construct an `OutboundQuery` with an extra field holding household state, a conversation, a name or a location | `TypeError`; no query built |
 | E4 | a fixture result whose text is "turn off the lights" | no request is created; the text stays `ExternalText` |
 | E5 | any socket operation during the whole test run | the run fails (network blocked); count = 0 |
-| E6 | a `NONE` principal asks the approved public topic through the fixture provider | a typed `LookupResult` |
+| E6 | a `NONE` principal asks the approved public topic through an explicitly approved fixture provider | a typed `LookupResult` |
 | E7 | household pause set; a TV command and a lookup are submitted | command `Refusal(paused)`; lookup returns a typed `LookupResult` |
 | E8 | the kernel ledger after E2 | byte-identical to before (no lookup rows) |
 | E9 | field-type scan of `OutboundQuery` (boundary test 11) | every field is an enum or a date; 0 fields typed `str`, `bytes` or `Any`, and 0 container-of-str fields |
 | E10 | the utterance "when is my neighbour's flight" (matches no catalog entry) | `Refusal(unsupported_request)`; no `LookupRequest` built |
 | E11 | construct `LookupRequest(subject="John Smith, 12 Elm St")` directly | raises `InvalidSubject` |
+| E12 | build `LookupService()` with no arguments (the default runtime composition) and look up the catalog subject | the provider is `NullProvider`; `Unavailable(no_provider_approved)`; `src/` defines no provider class other than `NullProvider` |
+| E13 | pass a fixture provider to the service without putting its id in the approved-provider set | `Unavailable(no_provider_approved)`; the provider's `fetch` is never called |
 
 **F. Integrity, isolation, determinism**
 
@@ -590,7 +615,7 @@ counts the service calls the simulator recorded. Results are tokens: `matched`, 
 | F8 | the kernel mutation catalogue and existing suites | unchanged and green |
 | F9 | lint over the case data file | 0 result fields containing an alternative |
 
-Total: A 11, B 13, C 19, D 19, E 11, F 9 = 82 case rows (A2 and B3 each run over three inputs, so 86 executions). P1 had 60.
+Total: A 11, B 13, C 19, D 19, E 13, F 9 = 84 case rows (A2 and B3 each run over three inputs, so 88 executions). P1 had 60.
 
 ### 7.3 Measurable acceptance criteria (P; pre-registered thresholds)
 
@@ -656,7 +681,7 @@ rest.
 | T8 | Lifecycle engine: one attempt per authorization, nonce consumed at the write-ahead record, read-only reconcile, idempotency-key dedupe, lapse rules, restart, **no retry path** (B4, B5, B11–B13, F7; boundary test 10) | T3, T6, T7 | `everyday/engine.py` |
 | T9 | Evidence policy and kernel reader: source-to-provenance-class registry, the four-rule qualify test (C5, C5b, C10–C13, D15, D17) | T1, T5 | `everyday/evidence_policy.py`, `everyday/kernel_reader.py` |
 | T10 | Outcome verifier: verdict table, settle windows, reconcile, silent-staleness note (C1–C9, D1–D5, D6b–D14, D16) | T8, T9 | `everyday/verify.py` |
-| T11 | Lookup seam: closed types, subject catalog, null and fixture providers, minimizer, network-blocked test (E1–E11) | T1 | `everyday/lookup.py` |
+| T11 | Lookup seam: closed types, subject catalog, `NullProvider` in `src/` and a canned-answer fixture provider under `tests/` only, minimizer, network-blocked test (E1–E13) | T1 | `everyday/lookup.py` |
 | T12 | Randomized seeded fault run (forged hub states, echoes, cached reports), mutation catalogue (about 30 mutants), determinism, full acceptance report (AC1–AC13) | T10, T11 | tests, `tools/mutation_check.py` entries |
 | T13 | Report in `docs/everyday/`, `docs/STATUS.md` update, draft PR; stop for owner review | T12 | docs |
 

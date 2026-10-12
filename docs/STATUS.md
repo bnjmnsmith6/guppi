@@ -26,7 +26,7 @@ establish adoption.
 | Agent-ops foundation v1 | complete (owner close-out, 2026-10-06); ends at APPROVED; merge observation disabled | PR #6 (`d0937bf`), PR #7 (`ee32537`) | `docs/agent-ops/handoff.md` |
 | Grokbot phase 1 | gated: the five repository controls the owner listed were not in place at the v1 close-out (none confirmed since); then a minimal plan needs the owner's approval | — | `docs/agent-ops/handoff.md` |
 | Canonical vision | proposed (draft 5). Becomes adopted automatically upon the owner's explicit approval and merge of PR #8; before then it remains proposed. No follow-up status edit is required. | — | `docs/VISION.md` (PR #8) |
-| GUPPI Everyday 0.1 | scope given by the owner (2026-10-08); next in the proposed order after the vision (D1, provisional); no design or code yet; its design is to be proposed for the owner's review | — | (design document, not yet written) |
+| GUPPI Everyday 0.1 | scope given by the owner (2026-10-08). Design P2 and the simulation-only defaults O-1 to O-13 are **adopted** (the owner approved them on 2026-10-12 and merged PR #9, merge commit `0d012c2`). AC1 is met for the 84 registered cases but not fully if the independent withheld set is included (13/15, then 14/15 after a simulator repair; the one remaining miss, W12, is accepted by the owner as a test-author error): an **accepted release exception**, not a passing result (`docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md`, section 3b). Implemented as a simulation only (no live device, credential, network or door-lock command; kernel unchanged) in a draft pull request awaiting the owner's review. **Not complete:** it stays in review until the owner closes it out. | design: PR #9; implementation: draft PR (see the pull request list) | `docs/everyday/EVERYDAY-0.1-DESIGN.md`, `docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md` |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
 | Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
@@ -125,6 +125,8 @@ Historical statements inside closed reports that stay as written, and are supers
 - "Not implemented yet" in `docs/experiments/02-expectation-contract.md:16`, true when the owner decided.
 
 ## 6. Open owner decisions
+
+On 2026-10-12 the owner approved, and by merging PR #9 adopted, the simulation-only defaults O-1 to O-13 for Everyday 0.1 (`docs/everyday/EVERYDAY-0.1-DESIGN.md`, section 8). They decide nothing about the real world: decisions 1 to 4 below stay open for any live use, and so does everything that needs a credential, a device or a network call.
 
 | # | Decision | Needed before | Where it arises in the vision |
 |---|---|---|---|
