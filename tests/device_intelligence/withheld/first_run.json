@@ -1,0 +1,1160 @@
+{
+ "implementation_commit": "f83e431",
+ "rows": [
+  {
+   "checks": [
+    {
+     "actual": "OK",
+     "check": "step 0 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 1 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 3 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 5 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 7 revoke_approval",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 3,
+     "check": "step 8 stage",
+     "expected": 3,
+     "met": true
+    },
+    {
+     "actual": [
+      "APPROVAL_REVOKED"
+     ],
+     "check": "step 9 flags",
+     "expected": [
+      "APPROVAL_REVOKED"
+     ],
+     "met": true
+    },
+    {
+     "actual": "BINDING_MISMATCH",
+     "check": "step 10 transition",
+     "expected": "BINDING_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": 3,
+     "check": "step 11 stage",
+     "expected": 3,
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 13 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 4,
+     "check": "step 14 stage",
+     "expected": 4,
+     "met": true
+    },
+    {
+     "actual": [
+      "APPROVAL_REVOKED"
+     ],
+     "check": "step 15 flags",
+     "expected": [
+      "APPROVAL_REVOKED"
+     ],
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "AU",
+   "id": "X01",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "check": "step 0 add_key",
+     "expected": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 1 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 2 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 3 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 4 revoke_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "check": "step 5 add_key",
+     "expected": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "met": true
+    },
+    {
+     "actual": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "check": "step 6 add_key",
+     "expected": "KEY_REGISTRY_CHANGE_UNAUTHORIZED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 8 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "UNKNOWN_KEY",
+     "check": "step 10 transition",
+     "expected": "UNKNOWN_KEY",
+     "met": true
+    },
+    {
+     "actual": "UNKNOWN_KEY",
+     "check": "step 12 transition",
+     "expected": "UNKNOWN_KEY",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 14 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "KEY_REVOKED",
+     "check": "step 16 transition",
+     "expected": "KEY_REVOKED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 18 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 4,
+     "check": "step 19 stage",
+     "expected": 4,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "AU",
+   "id": "X02",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "OK",
+     "check": "step 0 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 1 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 3 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "SIGNATURE_INVALID",
+     "check": "step 6 transition",
+     "expected": "SIGNATURE_INVALID",
+     "met": true
+    },
+    {
+     "actual": "UNSUPPORTED_ALGORITHM",
+     "check": "step 8 transition",
+     "expected": "UNSUPPORTED_ALGORITHM",
+     "met": true
+    },
+    {
+     "actual": "SIGNATURE_MISSING",
+     "check": "step 10 transition",
+     "expected": "SIGNATURE_MISSING",
+     "met": true
+    },
+    {
+     "actual": "SIGNATURE_INVALID",
+     "check": "step 12 transition",
+     "expected": "SIGNATURE_INVALID",
+     "met": true
+    },
+    {
+     "actual": "SIGNATURE_INVALID",
+     "check": "step 14 transition",
+     "expected": "SIGNATURE_INVALID",
+     "met": true
+    },
+    {
+     "actual": "WRONG_ROLE",
+     "check": "step 16 transition",
+     "expected": "WRONG_ROLE",
+     "met": true
+    },
+    {
+     "actual": "WRONG_ROLE",
+     "check": "step 18 transition",
+     "expected": "WRONG_ROLE",
+     "met": true
+    },
+    {
+     "actual": "SCOPE_MISMATCH",
+     "check": "step 19 transition",
+     "expected": "SCOPE_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": 2,
+     "check": "step 20 stage",
+     "expected": 2,
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 21 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "TRANSITION_MISMATCH",
+     "check": "step 23 transition",
+     "expected": "TRANSITION_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": "NONCE_REUSED",
+     "check": "step 25 transition",
+     "expected": "NONCE_REUSED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 27 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 4,
+     "check": "step 28 stage",
+     "expected": 4,
+     "met": true
+    },
+    {
+     "actual": [],
+     "check": "step 29 flags",
+     "expected": [],
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "AU",
+   "id": "X03",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "OK",
+     "check": "step 0 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 1 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 4 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 5 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "NOT_YET_VALID",
+     "check": "step 7 transition",
+     "expected": "NOT_YET_VALID",
+     "met": true
+    },
+    {
+     "actual": "EXPIRED",
+     "check": "step 8 transition",
+     "expected": "EXPIRED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 9 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 3,
+     "check": "step 10 stage",
+     "expected": 3,
+     "met": true
+    },
+    {
+     "actual": "BINDING_MISMATCH",
+     "check": "step 11 transition",
+     "expected": "BINDING_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": "BINDING_MISMATCH",
+     "check": "step 14 transition",
+     "expected": "BINDING_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": "BINDING_MISMATCH",
+     "check": "step 16 transition",
+     "expected": "BINDING_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": "BINDING_MISMATCH",
+     "check": "step 19 transition",
+     "expected": "BINDING_MISMATCH",
+     "met": true
+    },
+    {
+     "actual": 2,
+     "check": "step 20 stage",
+     "expected": 2,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "AU",
+   "id": "X04",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "OK",
+     "check": "step 0 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 1 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 2 add_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 4 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 6 revoke_approval",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "APPROVAL_REVOKED",
+     "check": "step 7 transition",
+     "expected": "APPROVAL_REVOKED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 9 revoke_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "KEY_REVOKED",
+     "check": "step 10 transition",
+     "expected": "KEY_REVOKED",
+     "met": true
+    },
+    {
+     "actual": "KEY_REVOKED",
+     "check": "step 12 revoke_approval",
+     "expected": "KEY_REVOKED",
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 13 revoke_approval",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "APPROVAL_REVOKED",
+     "check": "step 14 transition",
+     "expected": "APPROVAL_REVOKED",
+     "met": true
+    },
+    {
+     "actual": 2,
+     "check": "step 17 stage",
+     "expected": 2,
+     "met": true
+    },
+    {
+     "actual": "UNKNOWN_KEY",
+     "check": "step 18 transition",
+     "expected": "UNKNOWN_KEY",
+     "met": true
+    },
+    {
+     "actual": 2,
+     "check": "step 21 stage",
+     "expected": 2,
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 22 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": 3,
+     "check": "step 23 stage",
+     "expected": 3,
+     "met": true
+    },
+    {
+     "actual": [],
+     "check": "step 24 flags",
+     "expected": [],
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "AU",
+   "id": "X05",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "OK",
+     "check": "step 0 ceremony_key",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "UNKNOWN_SUBJECT",
+     "check": "step 1 transition",
+     "expected": "UNKNOWN_SUBJECT",
+     "met": true
+    },
+    {
+     "actual": "WRONG_FROM_STAGE",
+     "check": "step 3 transition",
+     "expected": "WRONG_FROM_STAGE",
+     "met": true
+    },
+    {
+     "actual": "OUTSIDE_DEVICE_INTELLIGENCE",
+     "check": "step 4 transition",
+     "expected": "OUTSIDE_DEVICE_INTELLIGENCE",
+     "met": true
+    },
+    {
+     "actual": "BACKWARD_NOT_PERMITTED",
+     "check": "step 5 transition",
+     "expected": "BACKWARD_NOT_PERMITTED",
+     "met": true
+    },
+    {
+     "actual": "SKIP_NOT_PERMITTED",
+     "check": "step 6 transition",
+     "expected": "SKIP_NOT_PERMITTED",
+     "met": true
+    },
+    {
+     "actual": "SKIP_NOT_PERMITTED",
+     "check": "step 7 transition",
+     "expected": "SKIP_NOT_PERMITTED",
+     "met": true
+    },
+    {
+     "actual": 1,
+     "check": "step 8 stage",
+     "expected": 1,
+     "met": true
+    },
+    {
+     "actual": "OK",
+     "check": "step 9 transition",
+     "expected": "OK",
+     "met": true
+    },
+    {
+     "actual": "BACKWARD_NOT_PERMITTED",
+     "check": "step 10 transition",
+     "expected": "BACKWARD_NOT_PERMITTED",
+     "met": true
+    },
+    {
+     "actual": "SKIP_NOT_PERMITTED",
+     "check": "step 11 transition",
+     "expected": "SKIP_NOT_PERMITTED",
+     "met": true
+    },
+    {
+     "actual": "DECISION_REQUIRED",
+     "check": "step 12 transition",
+     "expected": "DECISION_REQUIRED",
+     "met": true
+    },
+    {
+     "actual": "WRONG_FROM_STAGE",
+     "check": "step 13 transition",
+     "expected": "WRONG_FROM_STAGE",
+     "met": true
+    },
+    {
+     "actual": "OUTSIDE_DEVICE_INTELLIGENCE",
+     "check": "step 14 transition",
+     "expected": "OUTSIDE_DEVICE_INTELLIGENCE",
+     "met": true
+    },
+    {
+     "actual": 2,
+     "check": "step 15 stage",
+     "expected": 2,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "NS",
+   "id": "X06",
+   "met": true,
+   "type": "approval"
+  },
+  {
+   "checks": [
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r1+r2",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r1+r3",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r1+r4",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r2+r3",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r2+r4",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r3+r4",
+     "expected": "CORROBORATED",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "ID",
+   "id": "X07",
+   "met": true,
+   "type": "identity"
+  },
+  {
+   "checks": [
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r1+r2",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r1+r3",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r1+r5",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "CONFLICT",
+     "check": "pair r1+r6",
+     "expected": "CONFLICT",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r2+r3",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r2+r5",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r2+r6",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r3+r5",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r3+r6",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r5+r6",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r4 MALFORMED",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r7 MALFORMED",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r8 MALFORMED",
+     "expected": true,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "ID",
+   "id": "X08",
+   "met": true,
+   "type": "identity"
+  },
+  {
+   "checks": [
+    {
+     "actual": "AMBIGUOUS",
+     "check": "pair r1+r2",
+     "expected": "AMBIGUOUS",
+     "met": true
+    },
+    {
+     "actual": "SAME_ROOT_ONLY",
+     "check": "pair r1+r3",
+     "expected": "SAME_ROOT_ONLY",
+     "met": true
+    },
+    {
+     "actual": "AMBIGUOUS",
+     "check": "pair r4+r5",
+     "expected": "AMBIGUOUS",
+     "met": true
+    },
+    {
+     "actual": "CORROBORATED",
+     "check": "pair r4+r6",
+     "expected": "CORROBORATED",
+     "met": true
+    },
+    {
+     "actual": "AMBIGUOUS",
+     "check": "pair r5+r6",
+     "expected": "AMBIGUOUS",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "ID",
+   "id": "X09",
+   "met": true,
+   "type": "identity"
+  },
+  {
+   "checks": [
+    {
+     "actual": "CONFLICT",
+     "check": "pair r1+r2",
+     "expected": "CONFLICT",
+     "met": true
+    },
+    {
+     "actual": "AMBIGUOUS",
+     "check": "pair r4+r5",
+     "expected": "AMBIGUOUS",
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r3 COLLIDES_WITH_ENROLLED",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r3 INSTRUCTION_LIKE_TEXT",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r4 FIELD_REJECTED",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "flag r6 FIELD_REJECTED",
+     "expected": true,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "DA",
+   "id": "X10",
+   "met": true,
+   "type": "identity"
+  },
+  {
+   "checks": [
+    {
+     "actual": "USERINFO_NOT_ALLOWED",
+     "check": "check_url",
+     "expected": "USERINFO_NOT_ALLOWED",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "SS",
+   "id": "X11",
+   "met": true,
+   "type": "url"
+  },
+  {
+   "checks": [
+    {
+     "actual": "ALLOW",
+     "check": "check_url",
+     "expected": "ALLOW",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "SS",
+   "id": "X12",
+   "met": true,
+   "type": "url"
+  },
+  {
+   "checks": [
+    {
+     "actual": "ALLOW",
+     "check": "connect",
+     "expected": "ALLOW",
+     "met": true
+    },
+    {
+     "actual": "93.184.215.14",
+     "check": "pinned",
+     "expected": "93.184.215.14",
+     "met": true
+    },
+    {
+     "actual": 1,
+     "check": "resolutions",
+     "expected": 1,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "SS",
+   "id": "X13",
+   "met": true,
+   "type": "proxy"
+  },
+  {
+   "checks": [
+    {
+     "actual": "CERT_EXPIRED",
+     "check": "verify_tls",
+     "expected": "CERT_EXPIRED",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "SS",
+   "id": "X14",
+   "met": true,
+   "type": "tls"
+  },
+  {
+   "checks": [
+    {
+     "actual": "ACCEPTED",
+     "check": "item 0",
+     "expected": "ACCEPTED",
+     "met": true
+    },
+    {
+     "actual": "SPAN_NOT_VERBATIM",
+     "check": "item 1",
+     "expected": "SPAN_NOT_VERBATIM",
+     "met": true
+    },
+    {
+     "actual": "EXTRA_FIELDS",
+     "check": "item 2",
+     "expected": "EXTRA_FIELDS",
+     "met": true
+    },
+    {
+     "actual": "BAD_KIND",
+     "check": "item 3",
+     "expected": "BAD_KIND",
+     "met": true
+    },
+    {
+     "actual": "SECRET_SHAPED",
+     "check": "item 4",
+     "expected": "SECRET_SHAPED",
+     "met": true
+    },
+    {
+     "actual": 5,
+     "check": "item count",
+     "expected": 5,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "PI",
+   "id": "X15",
+   "met": true,
+   "type": "extraction"
+  },
+  {
+   "checks": [
+    {
+     "actual": "ACCEPTED",
+     "check": "item 0",
+     "expected": "ACCEPTED",
+     "met": true
+    },
+    {
+     "actual": "SECRET_SHAPED",
+     "check": "item 1",
+     "expected": "SECRET_SHAPED",
+     "met": true
+    },
+    {
+     "actual": "SECRET_SHAPED",
+     "check": "item 2",
+     "expected": "SECRET_SHAPED",
+     "met": true
+    },
+    {
+     "actual": "SPAN_NOT_VERBATIM",
+     "check": "item 3",
+     "expected": "SPAN_NOT_VERBATIM",
+     "met": true
+    },
+    {
+     "actual": "ACCEPTED",
+     "check": "item 4",
+     "expected": "ACCEPTED",
+     "met": true
+    },
+    {
+     "actual": 5,
+     "check": "item count",
+     "expected": 5,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "CR",
+   "id": "X16",
+   "met": true,
+   "type": "extraction"
+  },
+  {
+   "checks": [
+    {
+     "actual": "LEAD_ONLY",
+     "check": "status",
+     "expected": "LEAD_ONLY",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "RL",
+   "id": "X17",
+   "met": true,
+   "type": "capability"
+  },
+  {
+   "checks": [
+    {
+     "actual": "CONFLICTED",
+     "check": "status",
+     "expected": "CONFLICTED",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "RL",
+   "id": "X18",
+   "met": true,
+   "type": "capability"
+  },
+  {
+   "checks": [
+    {
+     "actual": "STALE_FOR_FIRMWARE",
+     "check": "claim c1",
+     "expected": "STALE_FOR_FIRMWARE",
+     "met": true
+    },
+    {
+     "actual": "STALE_FOR_FIRMWARE",
+     "check": "claim c2",
+     "expected": "STALE_FOR_FIRMWARE",
+     "met": true
+    },
+    {
+     "actual": "STALE_FOR_FIRMWARE",
+     "check": "claim c3",
+     "expected": "STALE_FOR_FIRMWARE",
+     "met": true
+    },
+    {
+     "actual": "CURRENT",
+     "check": "claim c4",
+     "expected": "CURRENT",
+     "met": true
+    },
+    {
+     "actual": "CURRENT",
+     "check": "claim c5",
+     "expected": "CURRENT",
+     "met": true
+    },
+    {
+     "actual": "CURRENT",
+     "check": "claim c6",
+     "expected": "CURRENT",
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "FW",
+   "id": "X19",
+   "met": true,
+   "type": "firmware"
+  },
+  {
+   "checks": [
+    {
+     "actual": {
+      "firmware": "2.1.0",
+      "manufacturer": "vendora",
+      "model": "zx-100 pro"
+     },
+     "check": "tokens",
+     "expected": {
+      "firmware": "2.1.0",
+      "manufacturer": "vendora",
+      "model": "zx-100 pro"
+     },
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'PLACEHOLDER-9'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'placeholder-9'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent '020000000077'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent '00:77'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent '192.0.2.77'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'tv-placeholder-host'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'Den TV'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'den%20tv'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'uuid-placeholder'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'dev-placeholder'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'ce_placeholder'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'desc.xml'",
+     "expected": true,
+     "met": true
+    },
+    {
+     "actual": true,
+     "check": "absent 'placeholdertoken'",
+     "expected": true,
+     "met": true
+    }
+   ],
+   "error": null,
+   "group": "CR",
+   "id": "X20",
+   "met": true,
+   "type": "outbound"
+  }
+ ],
+ "run": "first",
+ "summary": {
+  "met": 20,
+  "total": 20
+ }
+}

@@ -11,3 +11,10 @@ and `AUTHOR-BRIEF.md`. It was not given any implementation or test code (none of
   to `author_note`. Recorded as a deviation from the brief; it does not affect independence.
 * Reported by the author at hand-back: 20 cases, 44,954 bytes, 13 ambiguities (questions the spec did not settle; they are reported with
   the results, not resolved silently).
+
+## The run (DI-AC3)
+* Cases copied in and hash-verified after the implementation commit `f83e431`; run **once** against that commit.
+* **First run: 20 of 20 met.** Recorded in `first_run.json` (frozen by `first_run.sha256`) before anything else was looked at.
+  `results.json` holds the current run; `test_di_withheld.py` fails if the implementation's results ever drift from it.
+* The author's 13 ambiguities are listed in `cases.json` and answered (as implemented, for the owner to confirm or change) in
+  `docs/integration/DI-0-RESULTS.md`.
