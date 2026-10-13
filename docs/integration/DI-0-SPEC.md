@@ -452,3 +452,30 @@ after two independent reviews (of `fce5336`: C1 to C9; of `2d432f1`: R1 to R7); 
 * **No live external-data permission is granted** by this decision, by these defaults or by passing DI-0: no real Home Assistant
   access, no live crawling, no device discovery, no credentials, no deployment and no control. Which config entries, if any, a real
   household approves is an owner decision for a later milestone, made against real provenance evidence.
+
+### 16a. Final narrow review of PR #15 (2026-10-13)
+
+* **4.1, inventory rejections (R6).** Input the loader cannot map is never dropped silently. It is counted under fixed reason codes:
+  * `export:NOT_AN_OBJECT` and `export:SECTION_IGNORED`;
+  * `<section>:NOT_A_LIST` and `<section>:ENTRY_NOT_AN_OBJECT`;
+  * `announcements:UNSUPPORTED_CHANNEL`;
+  * `owner_records:UNKNOWN_KIND` and `owner_records:DERIVATION_UNRESOLVED`;
+  * `router_leases:FIELD_IGNORED`.
+
+  No input text is echoed. The counts travel as `Reconciliation.input_rejected` into the passport's `admission` section, together with
+  `complete`, which is false when anything was rejected or skipped.
+* **4.2, unresolved owner derivations.** An owner record that declares a derivation resolving to no owner record is kept and flagged
+  `DERIVATION_UNRESOLVED`. Its root is its own and is not independent. (Before, the declaration was dropped and the record became an
+  independent root.)
+* **Deferred limitations (owner instruction), each blocking real-world ingestion until resolved.** Both are described in
+  `DI-0-RESULTS.md` section 8.
+  * **R4:** each registry config entry is its own admission group. Blocker: establish whether a device can make Home Assistant create
+    config entries; if it can, bound the registry groups.
+  * **R7:** aliased values make sanitizing exponential. Blocker: every real input path must decode from JSON, or `_clean_value` must
+    get a node budget per record.
+* **R3** stays the flagged, conservative behavior.
+* **Owner approvals.** A recommendation, whether made by a reviewer or worded as a recommendation in a message, is not owner
+  authorization. `DI-0-RESULTS.md` section 9 cites the owner message behind each recorded decision and marks the rest pending. This
+  includes the SPEC 14 deviations, which remain "for the owner to approve or reverse".
+* **Unchanged:** no network or Home Assistant access is authorized, the withheld cases are unchanged, and DI-AC5 stays formally unmet
+  as originally written.

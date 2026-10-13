@@ -264,9 +264,9 @@ policy. The resulting rules are in SPEC section 16. The P1 to P4 fixes are kept.
 | R2 | Medium | The passport `admission` section carried a raw config entry with credentials. | Group keys and skipped ids are redacted (M2). |
 | R3 | Medium | 63 spoofs on a device's MAC removed the owner label's pair with the (untrusted) registry entry; only `KEY_VALUE_OVERSHARED` showed it. | **Kept, made explicit.** A value copied by more than 64 records cannot corroborate an untrusted record, so pairing the owner label with the copies would corroborate spoofs. The owner record is flagged `OVERSHARED_UNTRUSTED_NOT_PAIRED`; approving the entry restores the pair (M3). Recorded in SPEC 16. |
 | R5 | Low (direct API) | An id that sanitizes to an owner id, a placeholder id, or a hijacked derivation source made an owner record MALFORMED. | Ids are compared as sanitized, placeholders are unique, and an unresolved untrusted source leaves the record usable (`DERIVATION_UNRESOLVED`) (M4, M5). |
-| R4 | Low to medium | **Remaining.** Many distinct registry config entries shrink every other group's admission share (direct API: 10,001 groups admitted 0 of 50 real devices). | Not fixed. Reachable through Home Assistant only if a device can make it create config entries, which is unverified. Skipping is reported in full. |
-| R6 | Medium for owner records | **Remaining.** The loader silently drops input it cannot map: an owner record with an unknown kind, non-dict entries, other announcement channels, an owner derivation outside the owner list. | Not fixed. It predates this round and is outside the owner's ask. A loader skip report is the proposed fix. |
-| R7 | Low (direct API) | **Remaining.** Aliased nested lists in one record cost width^depth to sanitize (depth 3: 12 s). JSON input cannot alias. | Not fixed. A node budget per record is the proposed fix. |
+| R4 | Low to medium | **Deferred limitation** (section 8, with blockers). Many distinct registry config entries shrink every other group's admission share (direct API: 10,001 groups admitted 0 of 50 real devices). | Not fixed. Reachable through Home Assistant only if a device can make it create config entries, which is unverified. Skipping is reported in full. |
+| R6 | Medium for owner records | The loader silently dropped input it could not map: an owner record with an unknown kind, non-dict entries, other announcement channels, an owner derivation outside the owner list. | **Fixed in the final narrow review** (below): counted by reason, carried to the passport as incompleteness, unresolved derivations kept and never independent. |
+| R7 | Low (direct API) | **Deferred limitation** (section 8, with blockers). Aliased nested lists in one record cost width^depth to sanitize (depth 3: 12 s). JSON input cannot alias. | Not fixed. A node budget per record is the proposed fix. |
 
 **Recorded expectation changes in visible tests:**
 * DA-5: untrusted excess no longer refuses; more than 10,000 trusted records still does.
@@ -278,6 +278,35 @@ policy. The resulting rules are in SPEC section 16. The P1 to P4 fixes are kept.
 
 The withheld cases, `first_run.json` and its hash are untouched, and the recorded results still match. The kernel and Everyday are
 unchanged.
+
+### Final narrow review of PR #15 (2026-10-13): R6 fixed, approval sources clarified
+
+**R6 (inventory input disappeared silently).** Tests N1 to N7 (`test_di_inventory_rejections.py`) were written first and committed at
+`a2dcb81`; all seven failed on `e3c26e7`. Before the fix, an owner observation whose declared derivation pointed at an unknown record
+was **silently given an independent root** and corroborated the device. The fix is in `aa2059f`:
+* `inventory.load_ha_export_with_report` counts, under fixed reason codes, all input it cannot map:
+  * a non-object export (`export:NOT_AN_OBJECT`);
+  * ignored top-level sections (`export:SECTION_IGNORED`);
+  * a non-list section (`<section>:NOT_A_LIST`);
+  * a non-object entry (`<section>:ENTRY_NOT_AN_OBJECT`);
+  * an unsupported announcement channel (`announcements:UNSUPPORTED_CHANNEL`);
+  * an unknown owner record kind (`owner_records:UNKNOWN_KIND`);
+  * an unresolved owner derivation (`owner_records:DERIVATION_UNRESOLVED`);
+  * ignored lease fields (`router_leases:FIELD_IGNORED`).
+
+  No input text is echoed. `load_ha_export` is unchanged for its callers.
+* An owner record with an unresolved derivation is **kept**, flagged `DERIVATION_UNRESOLVED`, and given a root of its own that is not
+  independent. It can no longer corroborate anything.
+* `Reconciliation.input_rejected` carries the counts. `pipeline.discover` and `subject_reconciliation` pass them on. The passport's
+  `admission` section adds `input_rejected` and `complete`, which is false when anything was rejected or skipped.
+* Default deny and the no-authority rules are unchanged. A near-miss owner kind (`"owner_label "`) is rejected and trusts nothing (N7).
+* Mutants M158 to M166 cover the fix; M91 was retargeted at the rewritten line.
+
+**Approvals.** Section 9 now cites, for each decision, the owner message it comes from, quoted verbatim. Items that were only
+recommended are marked pending. **DI-AC5 stays formally unmet as originally written.**
+
+**Kept and deferred, as instructed:** R3 stays the flagged, conservative behavior. R4 and R7 are deferred limitations; their blockers
+before real-world ingestion are in section 8.
 
 ## 7. Evidence that nothing connected
 
@@ -306,26 +335,51 @@ unchanged.
   and has no authority (PI-2, recorded in the test).
 * **Identity with only weak keys stays ambiguous**, as designed; nothing is merged automatically.
 * **Instruction and secret detection are heuristics.** They only add flags; safety rests on the absence of any channel from text to action.
+* **Deferred limitation R4: admission groups can be multiplied.** Each distinct registry config entry is its own admission group. A source
+  that can create many config entries therefore shrinks every other group's share of the 10,000 untrusted places. On the direct API,
+  10,001 groups admitted none of 50 real devices. The skipping is fully reported (`skipped_by_source`, `complete: false`).
+  **Blockers before real-world ingestion:**
+  * Establish, against a real Home Assistant version, whether a device or an integration it drives can create config entries without
+    the owner.
+  * If it can, either bound the number of registry admission groups (collapsing the rest into one), or admit first the untrusted records
+    that share a key value with a trusted record (at most 441 per trusted record).
+  * Add a regression test reproducing the direct-API case.
+* **Deferred limitation R7: aliased values cost exponential time to sanitize.** One record whose nested lists refer to the same list
+  object costs width^depth to sanitize (depth 3: 12 s). JSON input cannot alias, so the loader cannot reach this; only a direct API
+  caller can. **Blockers before real-world ingestion:**
+  * Every real input path must decode from JSON (or an equivalent tree format) before reconciliation, never pass shared objects.
+  * Otherwise add a node budget per record in `_clean_value` (`FIELD_REJECTED` beyond it), with a regression test.
 
-## 9. Owner decisions recorded (2026-10-13, in the review of PR #15)
-* **Accepted for this milestone:** the first-owner-key-only simulated bootstrap (SPEC 3.1 deviation); the JSON-quoted display text
-  (SPEC 3.2 deviation); the narrowly scoped F8 exception (additions only inside named milestone directories).
-* **DI-AC5 stays formally unmet as originally written.** It is not amended.
-* **Registry provenance (targeted review at `cd93df8`):**
-  * Home Assistant registry presence alone does not establish trusted provenance. Device-created registry records are multipliable
-    unless an owner-approved trust policy verifies them; SPEC 16 implements this, default deny.
-  * Budgets are provisional DI-0 defaults.
-  * `allow_query` stays disabled.
-  * No live external-data permission is granted.
-* **Other live-use decisions remain open** (below).
+## 9. Owner decisions and where each one comes from
+
+An independent reviewer's recommendation is not owner authorization (final narrow review of PR #15). A decision counts as confirmed
+here only when an owner message states it as the owner's decision or instruction. All of the messages cited below were sent by the owner
+in this session, on 2026-10-13, and are quoted verbatim. Anything that was worded as a recommendation, or that only appears in this
+repository's own text, is marked **pending**.
+
+| Decision | Status | Source |
+|---|---|---|
+| DI-0 may be implemented offline (code, synthetic fixtures, simulated keys, mutation tests, independent review, a PR), and nothing live is authorized | **Confirmed** | Owner message "GUPPI — Authorization to Begin DI-0". This authorizes the offline experiment only. It does not decide the proposal's open questions DI-1 to DI-11. |
+| First-owner-key-only simulated bootstrap (SPEC 14, 3.1 deviation) | **Pending** | Owner message "GUPPI DI-0 — Independent review of PR #15": "Owner recommendations for this milestone: accept the first-owner-key-only simulated bootstrap, JSON-quoted display, and narrowly scoped F8 exception." This is worded as a recommendation, so it awaits explicit confirmation. Earlier versions of this file and of the PR description listed it as accepted; that was an overstatement and is corrected here. |
+| JSON-quoted display text (SPEC 14, 3.2 deviation) | **Pending** | Same message and the same wording as the row above. |
+| Narrowly scoped F8 exception (Everyday test F8 allows additions only in named milestone directories) | **Pending** | Same message and the same wording. DI-AC5 stays unmet whether or not this exception is confirmed (next row). |
+| DI-AC5 stays formally unmet as originally written | **Confirmed** | "Keep DI-AC5 formally unmet as originally written" (same message), and again in the final narrow review: "Keep DI-AC5 formally unmet as originally written." |
+| The other SPEC 14 deviations (result codes, loader ids, field rules, redaction, address forms, hidden characters, gzip) | **Pending** | They are listed in SPEC 14 "for the owner to approve or reverse". No owner message approves them. |
+| Home Assistant registry presence alone does not establish trusted provenance; default deny (SPEC 16) | **Confirmed** | Owner message "GUPPI DI-0 — Targeted owner review of PR #15 at cd93df8": "Owner decision: Home Assistant registry presence alone does NOT establish trusted provenance. MQTT discovery and other device-created registry records must be treated as multipliable unless their origin is independently verified under an owner-approved trust policy." |
+| Pair and crawler budgets are provisional DI-0 defaults | **Confirmed as provisional only** | Same message: "Keep the established pair and crawler budgets as provisional DI-0 defaults." The values themselves are not approved as final. |
+| `allow_query` stays disabled; no live external-data permission is granted | **Confirmed** | Same message: "Leave allow_query disabled, and record that no live external-data permission is granted." |
+| Which registry config entries are trusted | **Pending (none approved)** | No owner message approves any config entry. The default list is empty. |
+| R3 kept as the flagged, conservative behavior | **Confirmed** | Final narrow review: "Keep R3 as the flagged conservative behavior." |
+| R4 and R7 recorded as deferred limitations, with blockers before real-world ingestion | **Confirmed** | Final narrow review: "Record R4 and R7 as deferred limitations, with explicit blockers before real-world ingestion." See section 8. |
 
 ## 9a. Decisions still open
 
+1. **The pending rows of section 9:** the three items recommended for this milestone, and the other SPEC 14 deviations.
 1. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
 2. **New bounds from the PR #15 review (SPEC section 15):** the values 64 / 4,096 / 100,000 / 50,000 (identity) and
    10 / 50 / 50 / 200 / 2 MB / 300 s (research), plus 250,000 trusted-to-untrusted pairs and 10,000 / 10,000 admission (SPEC 16),
    all provisional; whether any source may ever be `allow_query` (none is); **which config entries, if any, a real household approves**
-   (default: none), and the remaining counterexamples R4, R6, R7.
+   (default: none).
 3. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
    (external-data policy and whether to use Scrapy itself; DI-0 used neither network nor Scrapy), DI-7 (no model-assisted extraction yet),
    DI-8 (passport store and retention), **DI-10 (real authentication: key custody, signing device, ceremony)**, DI-11 (which provenance
