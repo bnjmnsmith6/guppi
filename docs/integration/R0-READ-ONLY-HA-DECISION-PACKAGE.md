@@ -11,8 +11,9 @@ Base: `main` at `9b58b61` (Everyday 0.1 complete for simulation only; `docs/STAT
 
 1. **Confirm or change the proposed first scope** (section 1): observe the living-room TCL Google TV's *power state* through a local Home Assistant
    instance, read-only, nothing else.
-2. **Answer the inventory** (section 2): whether Home Assistant exists, what runs it, and what equipment is on it. This repository contains no
-   evidence either way, and this session cannot and must not look.
+2. **Answer the inventory** (section 2): whether Home Assistant exists, what runs it, and what equipment is on it. When this package was first written the repository
+   contained no evidence either way, and this session cannot and must not look. The owner has since **reported** an instance and part of its
+   inventory (section 11); the rest of section 2.2 is still open, and none of it has been independently verified.
 3. **Decide the open questions** in section 3, in the order of section 8. The ones that change what gets built are: the ownership model, who may
    read the TV state, how TV state is classified, where GUPPI runs, who holds the credential, and the entry gate.
 4. **Choose an entry gate** (section 4): finish all research preconditions first (Option A), or a narrower risk-based gate with documented deviations (Option B).
@@ -44,20 +45,21 @@ authority, so the move from simulated to live is a *new source* that goes throug
 ### 2.1 What was checked, and the result
 | Check | Result |
 |---|---|
-| The repository (`docs`, `src`, `tools`, `README.md`) for any Home Assistant host, address, port, entity id, TV model or integration | **Nothing.** The only textual hits are numeric strings inside synthetic test fixtures. No real instance, host or device is recorded anywhere. |
+| The repository (`docs`, `src`, `tools`, `README.md`) for any Home Assistant host, address, port, entity id, TV model or integration | **Nothing** at the time of the check. The only textual hits were numeric strings inside synthetic test fixtures; no real instance, host or device was recorded. The only record added since is the owner's report in section 11, which is owner-reported, not an observation by GUPPI or the agent. |
 | The research (`docs/research`) | Recommends Home Assistant as the *physical-world integration plane* and says "Home Assistant only after synthetic contracts pass; begin read-only". It describes Home Assistant in general, not this household's. |
 | Everyday 0.1 | Uses a **simulated** Home Assistant with invented entity ids (`media_player.living_room_tv` and so on). Those ids are placeholders, not an inventory. |
 | A live probe of the household network | **Not done, and not permitted.** This session runs in a cloud container with no access to the home, and the task forbids connecting anything. |
 
-**Conclusion: whether a Home Assistant instance exists, and what equipment it has, is unknown to GUPPI's repository. Only the owner can say.**
-Nothing in this package should be read as saying one exists.
+**Conclusion of the original check: the repository held no record of a Home Assistant instance or its equipment. Only the owner can say.**
 
-**Update (2026-10-13):** the owner has since reported an inventory; see section 11. The check above is unchanged: the agent still has not observed any of it.
+**Update (2026-10-13):** the owner has since **reported** that an instance exists and described part of its inventory (section 11). This package treats
+that as owner-reported information: it is recorded, relied on for planning, and not independently verified. The agent has not observed the instance,
+the network or any device, and nothing in this package claims it has.
 
 ### 2.2 The inventory the owner is asked to supply (no credential is needed, and none should be sent)
 Please answer in plain words. Do **not** paste tokens, passwords, or full URLs that embed a secret.
 
-1. **Is there a Home Assistant instance today?** If not, standing one up is a separate task with its own decisions (R9, section 6), and this
+1. **Is there a Home Assistant instance today?** *(Owner-reported: yes, section 11.)* If not, standing one up is a separate task with its own decisions (R9, section 6), and this
    milestone cannot proceed until it exists.
 2. **What runs it:** Home Assistant OS, Container, Core or Supervised; the Home Assistant version; the machine it runs on; whether it is
    always on; whether it is backed up.
@@ -222,7 +224,7 @@ alone. In every case an application guard, a separate negative test, and the rev
 
 | # | Blocking condition | Resolved by |
 |---|---|---|
-| L1 | A Home Assistant instance exists and its inventory (section 2.2) is known | the owner |
+| L1 | A Home Assistant instance exists and its inventory (section 2.2) is known *(partly met by owner report, section 11; inventory incomplete)* | the owner |
 | L2 | The owner has decided: scope, ownership model, principals, sensitivity, external data, hosting, credential custody, retention (section 3) **and recorded them in the repository** | the owner (R0, R1) |
 | L3 | An entry gate is chosen (section 4) and, if Option B, its deviations are accepted in writing | the owner (R1) |
 | L4 | The threat model (R2) is reviewed, and the threat-boundary requirement (section 5) is accepted with a chosen pattern | the owner |
@@ -254,17 +256,18 @@ R0 this package → R1 entry-gate decision → R2 threat model → R3 integratio
 Answers can be given in a comment on the pull request that carries this document; the dependent design work (R1 onward) begins only after the owner records them.
 
 ## 9. What is verified and what is not
-* **Verified from the repository:** the open decisions and their wording (`docs/STATUS.md`, section 6); the research preconditions (`docs/research`, VISION section 14); the absence of any real-instance record; Everyday 0.1's simulated treatment of the TV.
+* **Verified from the repository:** the open decisions and their wording (`docs/STATUS.md`, section 6); the research preconditions (`docs/research`, VISION section 14); that, before the owner's report, the repository held no real-instance record; Everyday 0.1's simulated treatment of the TV.
 * **From earlier research in this project (a pinned Home Assistant source review):** the permission-policy and forgery facts in 5.2.
 * **From the web, partially:** token inheritance, the Android TV Remote limits, and the standby guidance, with the links above. **Not found, so unverified:** how a TCL Google TV reports standby in Home Assistant; whether the read-only group is assignable; what `subscribe_entities` returns to a restricted user; the owner's Home Assistant version and configuration.
-* **Not checked at all:** anything about the owner's actual network, instance or devices.
+* **Owner-reported, not verified by the agent:** the inventory in section 11 (an HA OS instance, the TV through Google Cast, the observed state and the owner's physical check).
+* **Not checked at all by the agent:** anything about the owner's actual network, instance or devices.
 
 Sources: [Home Assistant: Android TV Remote](https://home-assistant.io/integrations/androidtv_remote) · [Home Assistant authentication API](https://developers.home-assistant.io/docs/auth_api) · [token guide](https://hassette.readthedocs.io/en/stable/pages/getting-started/ha_token/) · [frontend discussion on long-lived tokens](https://github.com/home-assistant/frontend/discussions/11171) · [standby and availability discussion](https://community.home-assistant.io/t/lg-webos-tv-bringing-back-the-classic-availability-behaviour/1019363) · [Android TV thread](https://community.home-assistant.io/t/android-tv/267530).
 
 ## 10. Addendum: Device Intelligence (proposed)
 A later owner requirement adds device discovery, a versioned Device Passport and bounded documentation research. It is proposed separately in
 [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md) with an adversarial test plan in
-[`DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md`](DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md). It adds owner decisions DI-1 to DI-9 and an offline-only
+[`DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md`](DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md). It adds owner decisions DI-1 to DI-11 and an offline-only
 Experiment DI-0; it changes none of the decisions, blocking conditions or boundaries above, and live access stays blocked as in section 6.
 
 ## 11. Owner-reported inventory (2026-10-13)
@@ -277,7 +280,7 @@ analysis are in [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL
 * Unresolved: power-state semantics, physical verification, and future freshness.
 
 **What this changes in this package (no decision is made):**
-* **L1 is partly met:** an instance exists. Still unreported: HA version, accounts and administrators, remote access, and what else is on the instance,
+* **L1 is partly met, on the owner's report:** an instance exists. Still unreported: HA version, accounts and administrators, remote access, and what else is on the instance,
   especially anything that can unlock or open (section 2.2, items 2 to 4 and 7).
 * **The first source would be the Cast integration,** whose `playing` state is a media-session state, not a power state. The scope in section 1 (power state)
   needs a mapping for standby and off that has not been observed; until it is, the honest outputs are `UNKNOWN`/`INVALID`, never "off".
