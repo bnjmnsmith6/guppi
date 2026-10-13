@@ -258,3 +258,9 @@ Answers can be given in a comment on the pull request that carries this document
 * **Not checked at all:** anything about the owner's actual network, instance or devices.
 
 Sources: [Home Assistant: Android TV Remote](https://home-assistant.io/integrations/androidtv_remote) · [Home Assistant authentication API](https://developers.home-assistant.io/docs/auth_api) · [token guide](https://hassette.readthedocs.io/en/stable/pages/getting-started/ha_token/) · [frontend discussion on long-lived tokens](https://github.com/home-assistant/frontend/discussions/11171) · [standby and availability discussion](https://community.home-assistant.io/t/lg-webos-tv-bringing-back-the-classic-availability-behaviour/1019363) · [Android TV thread](https://community.home-assistant.io/t/android-tv/267530).
+
+## 10. Addendum: Device Intelligence (proposed)
+A later owner requirement adds device discovery, a versioned Device Passport and bounded documentation research. It is proposed separately in
+[`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md) with an adversarial test plan in
+[`DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md`](DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md). It adds owner decisions DI-1 to DI-9 and an offline-only
+Experiment DI-0; it changes none of the decisions, blocking conditions or boundaries above, and live access stays blocked as in section 6.
