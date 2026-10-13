@@ -24,6 +24,14 @@ def subject_records(seed_id: str, rec: identity.Reconciliation) -> list[dict]:
     return [r for r in rec.records if r["record_id"] == seed_id or r["record_id"] in linked]
 
 
+def subject_reconciliation(seed_id: str, rec: identity.Reconciliation) -> identity.Reconciliation:
+    """The part of a reconciliation a passport is written from, with what admission skipped (review C4: it was dropped here)."""
+    return identity.Reconciliation(pairs={p: s for p, s in rec.pairs.items() if seed_id in p},
+                                   flags={k: v for k, v in rec.flags.items()}, records=subject_records(seed_id, rec),
+                                   skipped=dict(rec.skipped), skipped_by_source=dict(rec.skipped_by_source),
+                                   overshared=list(rec.overshared))
+
+
 def research(researcher: Researcher, subject_id: str, seed: dict) -> ResearchResult:
     return researcher.research(subject_id, outbound.outbound_tokens(seed))
 
@@ -41,8 +49,7 @@ def write_passport(registrar: Registrar, subject_id: str, rec: identity.Reconcil
                    *, all_snapshots=None, questions=TV_QUESTIONS, policy=None) -> dict:
     """Compose sections from the evidence and have the registrar write them: version 1 for a new subject, else the next version with
     a computed change log."""
-    sub = identity.Reconciliation(pairs={p: s for p, s in rec.pairs.items() if seed_id in p},
-                                  flags={k: v for k, v in rec.flags.items()}, records=subject_records(seed_id, rec))
+    sub = subject_reconciliation(seed_id, rec)
     snaps = list(all_snapshots) if all_snapshots is not None else result.snapshots
     claims = []
     for s in snaps:

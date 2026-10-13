@@ -72,11 +72,21 @@ def load_ha_export(export: dict) -> list[dict]:
     for i, lease in enumerate(_list(export.get("router_leases"))):
         if isinstance(lease, dict):
             records.append(_plain_record("lease", "router_lease", i, {"keys": {k: lease[k] for k in ("mac", "hostname", "ip") if k in lease}}))
-    seen: dict[str, int] = {}
-    for r in records:                                     # re-review: a repeated export id must not make a real device vanish
+    # re-review: a repeated export id must not make a real device vanish.  Review C6: a generated name may itself be an id in the
+    # export ("x", "x", "x#2"), so every id as given is reserved first and a repeat gets the first free "#n"
+    used = {str(r["record_id"]) for r in records}
+    first: set[str] = set()
+    for r in records:
         rid = str(r["record_id"])
-        seen[rid] = seen.get(rid, 0) + 1
-        r["record_id"] = rid if seen[rid] == 1 else f"{rid}#{seen[rid]}"
+        if rid not in first:
+            first.add(rid)
+            r["record_id"] = rid
+            continue
+        n = 2
+        while f"{rid}#{n}" in used:
+            n += 1
+        r["record_id"] = f"{rid}#{n}"
+        used.add(r["record_id"])
     return records
 
 

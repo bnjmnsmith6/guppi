@@ -102,3 +102,130 @@ def test_k7_a_malformed_policy_is_rejected_not_widened():
     r = identity.reconcile(owner_pair(), trust="ce")
     assert r.refused == "INVALID_TRUST_POLICY" and r.pairs == {}
     assert not identity.TrustPolicy(frozenset({"ce"})).is_trusted({"channel": "ha_registry", "config_entry": ["ce"]})
+
+
+# ---------------------------------------------------------------- independent review of fce5336 (L1 to L8), written before the fixes
+def _household(n=5):
+    devices = [{"id": f"tv{i}", "config_entry": "ce_cast", "connections": [["mac", f"02:00:00:00:10:{i:02x}"]]} for i in range(n)]
+    owner = [{"kind": "owner_label", "keys": {"mac": f"02:00:00:00:10:{i:02x}"}} for i in range(n)]
+    leases = [{"mac": f"02:00:00:00:10:{i:02x}"} for i in range(n)]
+    return devices, owner, leases
+
+
+def test_l1_junk_announcements_cannot_exhaust_owner_corroboration():
+    # review C3: 1,600 junk mDNS records spent the global announced budget and every owner-to-device pair was skipped
+    devices, owner, leases = _household()
+    # junk values sized so that their pairs spend the announced budget exactly: 24 x 2,016 + 1,596 + 15 + 3 + 1 + 1 = 50,000
+    sizes = [64] * 24 + [57, 6, 3, 2, 2]
+    junk = [{"channel": "mdns", "keys": {"cast_uuid": f"{v:08x}-0000-4000-8000-000000000000"}} for v, n in enumerate(sizes) for _ in range(n)]
+    r = pipeline.discover({"devices": devices, "owner_records": owner, "router_leases": leases, "announcements": junk})
+    assert r.refused is None
+    for i in range(5):
+        assert r.pairs[frozenset((f"dev:tv{i}", f"owner:{i}"))] == "CORROBORATED"
+        assert frozenset((f"lease:{i}", f"owner:{i}")) in r.pairs
+    assert any("ANNOUNCED_PAIRS_SKIPPED" in f for f in r.flags.values())             # the junk side is still bounded and flagged
+    assert not any("ANNOUNCED_PAIRS_SKIPPED" in r.flags.get(f"owner:{i}", set()) for i in range(5))
+    assert r.announced_work == identity.MAX_ANNOUNCED_PAIRS                          # exhausted, and the owner's pairs survived it
+
+
+def test_l2_admission_is_fair_across_sources_and_reports_what_was_skipped():
+    # review C4: 10,000 self-created MQTT registry rows placed first crowded out the real device and every router lease
+    devices, owner, leases = _household(1)
+    flood = [{"id": f"q{i}", "config_entry": "mqtt", "name": f"n{i}"} for i in range(10_000)]
+    r = pipeline.discover({"devices": flood + devices, "owner_records": owner, "router_leases": leases})
+    ids = {x["record_id"] for x in r.records}
+    assert {"dev:tv0", "lease:0", "owner:0"} <= ids
+    assert r.pairs[frozenset(("dev:tv0", "owner:0"))] == "CORROBORATED"
+    assert r.skipped["untrusted_records"] == 2
+    assert r.skipped_by_source == {"ha_registry:mqtt": 2}
+    assert len(r.skipped_ids) == 2 and all(x.startswith("dev:q") for x in r.skipped_ids)
+
+
+def test_l2b_skipping_reaches_the_passport():
+    from guppi.device_intelligence import passport as pp
+    devices, owner, leases = _household(1)
+    flood = [{"id": f"q{i}", "config_entry": "mqtt", "name": f"n{i}"} for i in range(10_005)]
+    r = pipeline.discover({"devices": flood + devices, "owner_records": owner, "router_leases": leases})
+    sub = pipeline.subject_reconciliation("dev:tv0", r)               # what write_passport composes from
+    sections = pp.compose(sub.records, sub, [])
+    assert sections["admission"]["skipped"] == {"untrusted_records": 7}
+    assert sections["admission"]["skipped_by_source"] == {"ha_registry:mqtt": 7}
+
+
+def test_l3_an_untrusted_record_cannot_take_a_trusted_records_id():
+    # review C1: an mDNS record named "lbl" made the owner label MALFORMED
+    for spoof_first in (True, False):
+        spoof = [{"record_id": "lbl", "channel": "mdns", "keys": {"mac": MAC}}]
+        r = identity.reconcile(spoof + owner_pair() if spoof_first else owner_pair() + spoof)
+        assert r.pairs[frozenset(("lbl", "buy"))] == "CORROBORATED"
+        assert "MALFORMED" not in r.flags.get("lbl", set())
+        assert [x["channel"] for x in r.records if x["record_id"] == "lbl"] == ["owner_label"]
+        assert r.skipped.get("untrusted_id_collisions") == 1
+
+
+def test_l4_a_trusted_records_derivation_source_is_always_admitted():
+    # review C2: a flood placed first skipped the registry record an owner observation derives from, making it MALFORMED
+    flood = [{"record_id": f"m{i}", "channel": "mdns", "keys": {"name": f"n{i}"}} for i in range(identity.MAX_UNTRUSTED_RECORDS)]
+    src = {"record_id": "reg", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}}
+    obs = {"record_id": "obs", "channel": "owner_observation", "derived_from": "reg", "keys": {"mac": MAC}}
+    r = identity.reconcile(flood + [src, obs])
+    assert "MALFORMED" not in r.flags.get("obs", set()) and "reg" in {x["record_id"] for x in r.records}
+    # and when the source sits at the end of the very group that is flooded (fair admission alone would skip it)
+    msrc = {"record_id": "msrc", "channel": "mdns", "keys": {"mac": MAC}}
+    mobs = {"record_id": "mobs", "channel": "owner_observation", "derived_from": "msrc", "keys": {"mac": MAC}}
+    r = identity.reconcile(flood + [msrc, mobs])
+    assert "MALFORMED" not in r.flags.get("mobs", set()) and "msrc" in {x["record_id"] for x in r.records}
+    assert r.skipped == {}                                            # the flood itself fits; the source is admitted beyond it
+
+
+def test_l4b_an_untrusted_record_cannot_borrow_a_trusted_root():
+    # review C2 (older): an mDNS record deriving from an owner label inherited the owner's independent root
+    recs = [{"record_id": "lbl", "channel": "owner_label", "keys": {"name": "tv"}},
+            {"record_id": "fake", "channel": "mdns", "derived_from": "lbl", "keys": {"mac": MAC}},
+            {"record_id": "dev", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}}]
+    r = identity.reconcile(recs)
+    assert r.pairs.get(frozenset(("dev", "fake"))) != "CORROBORATED"
+
+
+def test_l5_trust_is_decided_once():
+    # review C5: trust was judged on the raw record at admission and on the sanitized one when budgeting
+    entry = "https://ha.local/entry?token=abc123"
+    recs = [{"record_id": f"h{b}-{i}", "channel": "ha_registry", "config_entry": entry,
+             "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}} for b in range(155) for i in range(64)]
+    for approved in (entry, identity.sanitize_record({"config_entry": entry})["config_entry"]):
+        r = identity.reconcile(recs, trust=identity.TrustPolicy(frozenset({approved})))
+        trusted_at_admission = approved == entry
+        assert (r.refused == "PAIR_BUDGET_EXCEEDED") == trusted_at_admission       # untrusted input never refuses
+
+
+def test_l6_the_loader_never_emits_a_duplicate_id():
+    # review C6: ids x, x, x#2 produced dev:x#2 twice
+    export = {"devices": [{"id": "x", "config_entry": "mqtt"}, {"id": "x", "config_entry": "mqtt"},
+                          {"id": "x#2", "config_entry": "ce_cast", "connections": [["mac", MAC]]}],
+              "owner_records": [{"kind": "owner_label", "keys": {"mac": MAC}}]}
+    from guppi.device_intelligence import inventory
+    ids = [r["record_id"] for r in inventory.load_ha_export(export)]
+    assert len(ids) == len(set(ids))
+    r = pipeline.discover(export, trust=identity.TrustPolicy(frozenset({"ce_cast"})))
+    assert r.pairs[frozenset(("dev:x#2", "owner:0"))] == "CORROBORATED"
+
+
+def test_l7_enrolled_checks_do_not_walk_flooded_values():
+    # review C8: 1,000 enrolled entries and a 10,000-record flood on one serial took 11.5 s (10,000 x 10,000 on a MAC: 225 s)
+    flood = [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC, "serial": "0"}} for i in range(10_000)]
+    enrolled = [{"device_id": f"e{i}", "keys": {"mac": MAC if i == 0 else f"02:00:00:03:{i // 256:02x}:{i % 256:02x}", "serial": "0"}}
+                for i in range(10_000)]
+    t0 = time.monotonic()
+    r = identity.reconcile(flood, enrolled)
+    assert time.monotonic() - t0 < 10
+    assert all("COLLIDES_WITH_ENROLLED" in r.flags[f"m{i}"] for i in (0, 9_999))   # a flood on an enrolled MAC is still flagged
+
+
+def test_l8_default_policy_behavior_of_the_approved_tests_is_stated():
+    # review gap: the tests that approve every registry entry no longer said what the default does; here it is, for H5
+    recs = [{"record_id": "r1", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC, "cast_uuid": "u1"}},
+            {"record_id": "r2", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}}]
+    assert identity.reconcile(recs).pairs[frozenset(("r1", "r2"))] == "CONFLICT"           # no flood: found by default too
+    flooded = identity.reconcile(recs + [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(100)])
+    assert frozenset(("r1", "r2")) not in flooded.pairs                                       # default deny: lost, and flagged
+    assert "KEY_VALUE_OVERSHARED" in flooded.flags["r1"]

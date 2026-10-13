@@ -423,9 +423,13 @@ def test_j2_a_pair_shared_under_several_keys_is_charged_once():
 
 
 def test_j3_every_member_of_a_skipped_value_is_flagged():
+    # recorded expectation change (independent review of fce5336, C3): trusted-to-untrusted pairs now have their own budget, so the
+    # owner label's pair is no longer lost to the flood; the untrusted pair still is, and both of its records are flagged
     flood = [{"record_id": f"f{g}-{i}", "channel": "mdns", "keys": {"name": f"a{g}"}} for g in range(30) for i in range(64)]
     real = [{"record_id": "mC", "channel": "mdns", "keys": {"name": "zz-real", "mac": "02:00:00:00:00:0c"}},
+            {"record_id": "sC", "channel": "ssdp", "keys": {"name": "zz-real"}},
             {"record_id": "oC", "channel": "owner_label", "keys": {"name": "zz-real"}}]
     r = identity.reconcile(flood + real)
-    assert frozenset(("mC", "oC")) not in r.pairs
-    assert "ANNOUNCED_PAIRS_SKIPPED" in r.flags["mC"] and "ANNOUNCED_PAIRS_SKIPPED" in r.flags["oC"]   # the owner's side sees it too
+    assert frozenset(("mC", "sC")) not in r.pairs
+    assert "ANNOUNCED_PAIRS_SKIPPED" in r.flags["mC"] and "ANNOUNCED_PAIRS_SKIPPED" in r.flags["sC"]
+    assert frozenset(("mC", "oC")) in r.pairs and "ANNOUNCED_PAIRS_SKIPPED" not in r.flags.get("oC", set())

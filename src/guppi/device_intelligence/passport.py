@@ -140,7 +140,11 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
                          "flags": ["SOURCE_UNAVAILABLE"] if s.url in unavailable else []} for s in snaps.values()),
                        key=lambda d: (d["url"], d["snapshot_id"]))
     record_flags = {_redact_id(k): sorted(v) for k, v in sorted(reconciliation.flags.items())}
-    return {"identity": identity, "links": links, "record_flags": record_flags, "observed": observed, "claims": out_claims,
+    # review C4: what reconciliation did not look at travels with the passport
+    admission = {"skipped": dict(getattr(reconciliation, "skipped", {}) or {}),
+                 "skipped_by_source": {_redact_id(k): v for k, v in sorted((getattr(reconciliation, "skipped_by_source", {}) or {}).items())},
+                 "overshared": list(getattr(reconciliation, "overshared", []) or [])}
+    return {"identity": identity, "links": links, "record_flags": record_flags, "admission": admission, "observed": observed, "claims": out_claims,
             "capabilities": capabilities, "unknowns": unknowns, "conflicts": conflicts, "documents": documents,
             "redaction_notice": REDACTION_NOTICE}
 
