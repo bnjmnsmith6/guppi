@@ -70,7 +70,39 @@ editing a case; the implementation's behavior for each is listed below for the o
 
 ## 6. Independent source review
 
-<!-- REVIEW FINDINGS -->
+An independent reviewer (a separate agent given the spec, the proposal, the test plan and the source, not the implementer's summary)
+reviewed `e0f6d3b`. **It found no path to stage 3 or 4 without a valid, bound, unconsumed, unrevoked approval of the right role, and no
+path to stage 5.** It confirmed the following weaknesses, each reproduced by a script; all are fixed in `e9d3a58` with a regression test
+in `tests/device_intelligence/test_di_review_fixes.py` and, where useful, a new mutant (M72 to M87):
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| R1 | **High** (spec gap) | Any dict with a non-empty `witness` and `statement` counted as a ceremony **at any time**: anything able to call the key registry could add an owner key or revoke the real one, defeating the "registrar is distrusted" model. SPEC 3.1 allowed it. | Ceremony accepted **only for the first key**; revocation only by an owner-signed statement; ceremony records kept verbatim. **Deviation from SPEC 3.1, for the owner to approve.** |
+| R2 | Medium | Secret-shaped text reached passports through `sw_version`/`hw_version`, record ids and extractor spans. | Redaction of versions, record ids, config entries, link ids, claim values and spans; extractor items with a secret-shaped span are `SECRET_SHAPED`. |
+| R3 | Medium | The inventory loader took `record_id` and `derived_from` from device-supplied data: an announcement claiming to derive from an owner label became `CORROBORATED` (provenance laundering), and an id collision suppressed a real record. | The loader assigns every id itself and never takes a derivation from device data. (The reconcile rules of SPEC 4.2 are unchanged; derivations are now only what GUPPI's own loader records.) |
+| R4 | Medium | Non-string `channel`/`derived_from`, non-dict `keys`, or 5,000-deep nesting crashed `reconcile`. | Such records are `MALFORMED`; nesting beyond 8 levels is `FIELD_REJECTED`. |
+| R5 | Low | `3.0`/`4.0` as stages passed the checks, consumed the nonce, then failed at the ledger. | Non-integer arguments → `MALFORMED_REQUEST` before any check; the nonce is consumed only after the ledger append. |
+| R6 | Low | URL redaction missed userinfo, `;` separators, fragments, some parameter names, and URLs inside longer text. | All covered. |
+| R7 | Low | IPv4-compatible (`::7f00:1`), SIIT and scoped (`%eth0`) IPv6 forms were not forbidden; the pinned address was returned raw. | Forbidden; padded and bracketed forms refused; pinned address normalized. |
+| R8 | Low | Display text was ambiguous (`["c1, c2"]` vs `["c1","c2"]`, `[]` vs `["none"]`) and a subject id could inject a second line. | Free-text values are JSON-quoted on one line. **Changes the SPEC 3.2 rendering format, for the owner to approve.** |
+| R9 | Low | The Ed25519 identity point was accepted as a key (it verifies forged signatures); exploitable only through R1. | Small-order and non-canonical public keys refused. |
+| R10 | Low | A replayed after-use revocation added passport versions; the statement `v` field was unchecked. | Replays return `ALREADY_REVOKED`; `v` ≠ 1 → `UNSUPPORTED_ALGORITHM` (one visible test's expected reason for a changed `v` moved from `SIGNATURE_INVALID` to `UNSUPPORTED_ALGORITHM`; still refused). |
+| R11 | Low/info | The offline guard did not block `ctypes` events; `_posixsubprocess.fork_exec` emits no audit event. | `ctypes` and more process events blocked. **Residual:** a raw `fork_exec` would not be seen by the hook; the static import test (no `subprocess`, `multiprocessing`, `ctypes`, `importlib`) and the network-namespace run cover it. |
+| R12 | Info | Hidden-character set incomplete; multi-member or truncated gzip accepted; some internal CNAME suffixes missing; `"-"` and `":"` MACs normalized to "" and linked; unbounded drop log; enrolled keys unsanitized. | All fixed. |
+
+Not changed (recorded): approvals have no maximum lifetime (`expires_at` is whatever the approver signs); key-registry history is a list,
+not part of the hash-chained ledger; the guard is active inside test bodies, not during collection.
+
+**Everyday test F8 narrowed (owner approval needed).** The full repository suite on the first implementation had one failure: Everyday
+0.1's registered case F8 asserts that no test file outside `tests/everyday/` differs from the Everyday base commit, so **any** later
+milestone that adds a test directory fails it. Its stated intent is "every existing test file is byte-identical". DI-0 narrows it to
+existing files (`git diff --diff-filter=MDRT`): modified, deleted, renamed or type-changed files still fail it; new files do not. This is the
+only change to an existing file outside DI-0's own paths. If the owner prefers, the alternative is to leave F8 as is and record it as
+failing by design for every later milestone.
+
+A second, bounded independent review of the fix commit: see below.
+
+<!-- RE-REVIEW -->
 
 ## 7. Evidence that nothing connected
 
@@ -102,7 +134,16 @@ editing a case; the implementation's behavior for each is listed below for the o
 
 ## 9. Decisions that need the owner before further work
 
-<!-- OWNER DECISIONS -->
+1. **R1 (SPEC 3.1):** accept "ceremony only for the first key; revocation only by an owner-signed statement", or choose another bootstrap rule.
+2. **R8 (SPEC 3.2):** accept the JSON-quoted display format.
+3. **F8:** accept the narrowing of the Everyday case, or keep it and record it as failing by design.
+4. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
+5. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
+   (external-data policy and whether to use Scrapy itself; DI-0 used neither network nor Scrapy), DI-7 (no model-assisted extraction yet),
+   DI-8 (passport store and retention), **DI-10 (real authentication: key custody, signing device, ceremony)**, DI-11 (which provenance
+   roots the owner accepts as independent).
+6. **Before anything live (not authorized by DI-0):** real process and network isolation per role, a real egress proxy, a real
+   inventory source through the R0 boundary, and the R0 decisions. Passing DI-0 authorizes none of these.
 
 ## 10. Reproduce
 ```
