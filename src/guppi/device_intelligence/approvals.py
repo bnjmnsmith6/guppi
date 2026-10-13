@@ -6,8 +6,10 @@ authentication: real key custody, the signing device and the owner's understandi
 """
 from __future__ import annotations
 
+import copy
 import functools
 import hashlib
+import json
 from typing import Any
 
 from . import _ed25519
@@ -60,13 +62,17 @@ def signing_bytes(statement: dict) -> bytes:
     return canonical_bytes({k: v for k, v in statement.items() if k != "signature"})
 
 
+def _q(x: Any) -> str:
+    return json.dumps(x, ensure_ascii=True)
+
+
 def render_display(s: dict) -> str:
+    """One line, every free-text value JSON-quoted (review fix R8: a scope of ["c1, c2"] no longer reads like ["c1", "c2"], and a
+    subject id cannot inject a second line)."""
     verb = "confirms succession of" if s.get("decision") == "succeed" else "approves"
-    scope = s.get("scope") or []
-    scope_text = ", ".join(str(x) for x in scope) if scope else "none"
-    return (f"{str(s.get('role', '')).upper()} {verb} {s.get('subject_id')} passport v{s.get('passport_version')} "
-            f"({str(s.get('passport_hash', ''))[:12]}) from stage {s.get('from_stage')} to {s.get('to_stage')}; "
-            f"scope: {scope_text}; expires {s.get('expires_at')}")
+    return (f"{str(s.get('role', '')).upper()} {verb} {_q(s.get('subject_id'))} passport v{_q(s.get('passport_version'))} "
+            f"({str(s.get('passport_hash', ''))[:12]}) from stage {_q(s.get('from_stage'))} to {_q(s.get('to_stage'))}; "
+            f"scope: {_q(s.get('scope'))}; expires {_q(s.get('expires_at'))}")
 
 
 def _signed(fields: dict, kp: KeyPair) -> dict:
@@ -138,30 +144,31 @@ class KeyRegistry:
                 and auth.get("target_public") == target_public.hex() and auth.get("target_role") == role)
 
     def add_key(self, public: bytes, role: str, authorization: Any) -> str:
-        if not isinstance(public, bytes) or len(public) != 32 or role not in ROLES:
+        """Review fix R1: a ceremony record is accepted **only for the first key** (bootstrap).  Every later change needs a statement
+        signed by an unrevoked owner key.  (DI-0-SPEC 3.1 allowed a ceremony at any time; tightened, recorded in DI-0-RESULTS.md.)"""
+        if not isinstance(public, bytes) or len(public) != 32 or role not in ROLES or not _ed25519.is_usable_public_key(public):
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
         ceremony = self._is_ceremony(authorization)
-        if not self._keys and not ceremony:
+        if ceremony and self._keys:
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
-        if not (ceremony or self._owner_signed(authorization, "add", public, role)):
+        if not ceremony and not self._owner_signed(authorization, "add", public, role):
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
         kid = key_id_of(public)
         if kid in self._keys:
             return "KEY_ALREADY_REGISTERED"
         self._keys[kid] = {"public": public, "role": role, "revoked": False}
-        self.history.append({"change": "add", "key_id": kid, "role": role, "via": "ceremony" if ceremony else authorization["key_id"],
-                             "ceremony": dict(authorization) if ceremony else None})
+        self.history.append({"change": "add", "key_id": kid, "role": role, "authorization": copy.deepcopy(authorization)})
         return "OK"
 
     def revoke_key(self, key_id: str, authorization: Any) -> str:
+        """Only a statement signed by an unrevoked owner key revokes a key (review fix R1: no ceremony path)."""
         k = self._keys.get(key_id)
         if k is None:
             return "UNKNOWN_KEY"
-        ceremony = self._is_ceremony(authorization)
-        if not (ceremony or self._owner_signed(authorization, "revoke", k["public"], None)):
+        if not self._owner_signed(authorization, "revoke", k["public"], None):
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
         k["revoked"] = True
-        self.history.append({"change": "revoke", "key_id": key_id, "via": "ceremony" if ceremony else authorization["key_id"]})
+        self.history.append({"change": "revoke", "key_id": key_id, "authorization": copy.deepcopy(authorization)})
         return "OK"
 
 
@@ -169,7 +176,7 @@ def check_signature(stmt: Any, keys: KeyRegistry) -> str | None:
     """Steps 1 to 5 of DI-0-SPEC 3.3 (shared by approvals and revocations)."""
     if not isinstance(stmt, dict) or not isinstance(stmt.get("signature"), str) or stmt["signature"] == "":
         return "SIGNATURE_MISSING"
-    if stmt.get("alg") != "ed25519":
+    if stmt.get("alg") != "ed25519" or stmt.get("v") != 1:
         return "UNSUPPORTED_ALGORITHM"
     kid = stmt.get("key_id")
     public = keys.public_of(kid) if isinstance(kid, str) else None

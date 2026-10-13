@@ -223,7 +223,8 @@ def test_au5_altered_after_signing(field, value):
     s = dict(a)
     s[field] = value if field != "key_id" else w.owner.key_id
     result = w.go(2, 3, s)
-    assert result == "SIGNATURE_INVALID", (field, result)
+    # a changed version field is refused one step earlier, at the version check (review fix R10); every other change breaks the signature
+    assert result == ("UNSUPPORTED_ALGORITHM" if field == "v" else "SIGNATURE_INVALID"), (field, result)
     assert int(w.reg.stage("S")) == 2
     assert w.go(2, 3, a) == "OK"                  # the untampered original is still usable: nothing was consumed
 

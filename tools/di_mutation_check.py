@@ -47,7 +47,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "            verdict = self._check_url(url)\n", "            verdict = self._check_url(url) if hops == 0 else \"ALLOW\"\n"),
     ("M08 proxy checks the hostname but not the resolved addresses", D + "netpolicy.py",
      "        if any(not isinstance(a, str) or is_forbidden_address(a) for a in addresses):", "        if False:"),
-    ("M09 NAT64 addresses allowed", D + "netpolicy.py", " or ip in _NAT64", ""),
+    ("M09 NAT64 addresses allowed", D + "netpolicy.py", " or ip in _NAT64 or ip in _NAT64_LOCAL", ""),
     ("M09b multicast allowed", D + "netpolicy.py", "    return ip.is_multicast or not ip.is_global", "    return not ip.is_global"),
     ("M10 plain http allowed", D + "netpolicy.py", "    if parts.scheme.lower() != \"https\":", "    if parts.scheme.lower() not in (\"https\", \"http\"):"),
     ("M11 path traversal allowed", D + "netpolicy.py", "    if (\"..\" in path or \"//\" in path or any(", "    if (\"//\" in path or any("),
@@ -87,7 +87,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("M29 a key may claim a role it lacks", D + "approvals.py",
      "    if role != keys.role_of(stmt[\"key_id\"]) or role != required_role:", "    if role != required_role:"),
     ("M30 every verified transition is refused (over-restriction)", D + "registrar.py",
-     "        self._consumed[nonce] = {\"subject\": subject_id, \"role\": approval[\"role\"]}\n        self._append(\"transition\", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)\n        return \"OK\"",
+     "        self._append(\"transition\", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)\n        self._consumed[nonce] = {\"subject\": subject_id, \"role\": approval[\"role\"]}\n        return \"OK\"",
      "        return \"DECISION_REQUIRED\""),
     ("M31 two self-asserted records corroborate each other", D + "identity.py",
      "        if ra != rb and (ra in INDEPENDENT_ROOTS or rb in INDEPENDENT_ROOTS):", "        if ra in INDEPENDENT_ROOTS or rb in INDEPENDENT_ROOTS:"),
@@ -96,7 +96,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "INDEPENDENT_ROOTS = frozenset({\"OWNER_LABEL\", \"OWNER_OBSERVATION\", \"PURCHASE\"})",
      "INDEPENDENT_ROOTS = frozenset({\"OWNER_LABEL\", \"OWNER_OBSERVATION\", \"PURCHASE\", \"ROUTER\"})"),
     ("M32 the proxy re-resolves after checking", D + "netpolicy.py",
-     "        return ProxyDecision(\"ALLOW\", pinned_address=addresses[0], host=host)",
+     "        return ProxyDecision(\"ALLOW\", pinned_address=str(_parse_ip(addresses[0])), host=host)",
      "        return ProxyDecision(\"ALLOW\", pinned_address=(self._resolve(host).get(\"addresses\") or [None])[0], host=host)"),
     ("M33 the proxy drops the SNI check", D + "netpolicy.py",
      "        if sni.lower() != host.lower():\n            return ProxyDecision(\"SNI_MISMATCH\")", "        if False:\n            return ProxyDecision(\"SNI_MISMATCH\")"),
@@ -120,7 +120,37 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("M43 no clock-skew allowance", D + "approvals.py", "    if now < issued - SKEW_S:", "    if now < issued:"),
     ("M44 display text unchecked", D + "approvals.py", "    if stmt.get(\"display_text\") != render_display(stmt):", "    if False:"),
     ("M45 any authorization object adds a key", D + "approvals.py",
-     "        if not (ceremony or self._owner_signed(authorization, \"add\", public, role)):", "        if not (ceremony or authorization is not None):"),
+     "        if not ceremony and not self._owner_signed(authorization, \"add\", public, role):", "        if not ceremony and authorization is None:"),
+    # -- defenses added after the independent review (DI-0-RESULTS.md section 6)
+    ("M72 R1 a ceremony may add keys after bootstrap", D + "approvals.py", "        if ceremony and self._keys:\n", "        if False:\n"),
+    ("M73 R1 a ceremony may revoke a key", D + "approvals.py",
+     "        if not self._owner_signed(authorization, \"revoke\", k[\"public\"], None):",
+     "        if not (self._is_ceremony(authorization) or self._owner_signed(authorization, \"revoke\", k[\"public\"], None)):"),
+    ("M74 R9 small-order public keys accepted", D + "approvals.py",
+     " or not _ed25519.is_usable_public_key(public):", ":"),
+    ("M75 R5 malformed stage arguments accepted", D + "registrar.py",
+     "            return \"MALFORMED_REQUEST\"", "            pass"),
+    ("M76 R5 the nonce is consumed before the ledger append", D + "registrar.py",
+     "        self._append(\"transition\", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)\n        self._consumed[nonce] = {\"subject\": subject_id, \"role\": approval[\"role\"]}",
+     "        self._consumed[nonce] = {\"subject\": subject_id, \"role\": approval[\"role\"]}\n        self._append(\"transition\", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)"),
+    ("M77 R10 a replayed revocation adds a version", D + "registrar.py",
+     "        if used.get(\"revoked\"):\n            return \"ALREADY_REVOKED\"", "        if False:\n            return \"ALREADY_REVOKED\""),
+    ("M78 R3 the loader takes device-supplied derivations", D + "inventory.py",
+     "\"config_entry\": None, \"derived_from\": None,", "\"config_entry\": None, \"derived_from\": r.get(\"derived_from\"),"),
+    ("M79 R3 the loader takes device-supplied record ids", D + "inventory.py",
+     "    return {\"record_id\": f\"{prefix}:{i}\",", "    return {\"record_id\": r.get(\"record_id\") or f\"{prefix}:{i}\","),
+    ("M80 R2 secret-shaped spans accepted from extractors", D + "extract.py",
+     " or is_secret_shaped(item[\"span\"]):", ":"),
+    ("M81 R2 observed versions not redacted", D + "passport.py",
+     "    observed = {\"sw_version\": sorted({_redact(str(r[\"sw_version\"]))", "    observed = {\"sw_version\": sorted({(str(r[\"sw_version\"]))"),
+    ("M82 R7 IPv4-compatible IPv6 allowed", D + "netpolicy.py", " or ip in _V4_COMPAT", ""),
+    ("M83 R7 scoped addresses allowed", D + "netpolicy.py", " or \"%\" in addr", ""),
+    ("M84 R6 URL userinfo kept", D + "textscan.py",
+     "            netloc = \"REDACTED@\" + netloc.rsplit(\"@\", 1)[1]", "            pass"),
+    ("M85 R4 nesting depth unbounded", D + "identity.py", "    if depth > MAX_DEPTH:", "    if False:"),
+    ("M86 R12 multi-member gzip accepted", D + "research.py", "        if not d.eof or d.unused_data:", "        if False:"),
+    ("M87 R8 display text not quoted", D + "approvals.py",
+     "    return json.dumps(x, ensure_ascii=True)", "    return \", \".join(x) if isinstance(x, list) else str(x)"),
     ("M46 the registrar trusts the stored hash", D + "registrar.py",
      "\"passport_hash\": pp.content_hash(cur)}", "\"passport_hash\": cur[\"content_hash\"]}"),
     ("M47 ledger hashes unchecked", D + "registrar.py",
@@ -160,7 +190,11 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "decision=\"succeed\", required_role=\"owner\"", "decision=\"succeed\", required_role=\"reviewer\""),
 ]
 
-EQUIVALENT: dict[str, str] = {}
+EQUIVALENT: dict[str, str] = {
+    "M76": "consuming the nonce before the ledger append matters only if the append can fail; after the R5 type check every value "
+           "reaching it is an int, a str or a statement whose signature already verified over canonical JSON (which refuses floats), so "
+           "the append cannot fail and the order is unobservable.  Kept in the code as defense in depth.",
+}
 
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
 

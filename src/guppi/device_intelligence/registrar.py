@@ -115,8 +115,11 @@ class Registrar:
                 "passport_hash": pp.content_hash(cur)}
 
     def request_transition(self, subject_id: str, from_stage: int, to_stage: int, approval: Any, scope: list, now: int) -> str:
-        if subject_id not in self._passports:
+        if not isinstance(subject_id, str) or subject_id not in self._passports:
             return "UNKNOWN_SUBJECT"
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (from_stage, to_stage)) or \
+                not isinstance(scope, (list, tuple)) or not (isinstance(now, int) and not isinstance(now, bool)):
+            return "MALFORMED_REQUEST"                    # review fix R5: a float stage passed the checks and burned the nonce
         bad = structural_check(int(self.stage(subject_id)), from_stage, to_stage)
         if bad:
             return bad
@@ -134,8 +137,8 @@ class Registrar:
             return result
         if not isinstance(nonce, str) or nonce == "":
             return "NONCE_REUSED"
-        self._consumed[nonce] = {"subject": subject_id, "role": approval["role"]}
         self._append("transition", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)
+        self._consumed[nonce] = {"subject": subject_id, "role": approval["role"]}
         return "OK"
 
     # ---------------------------------------------------------------- revocation (DI-0-SPEC 3.4)
@@ -156,6 +159,9 @@ class Registrar:
             return "OK"
         if role not in (used["role"], "owner"):
             return "WRONG_ROLE"
+        if used.get("revoked"):
+            return "ALREADY_REVOKED"                      # review fix R10: a replayed revocation adds nothing
+        used["revoked"] = True
         subject = used["subject"]
         self._append("revocation", subject, target_nonce=nonce, role=role, key_id=revocation["key_id"], now=now, after_use=True)
         self._append("flag", subject, flag="APPROVAL_REVOKED", target_nonce=nonce)
@@ -180,8 +186,8 @@ class Registrar:
             return result
         if not isinstance(nonce, str) or nonce == "":
             return "NONCE_REUSED"
-        self._consumed[nonce] = {"subject": old_subject, "role": "owner"}
         self._append("succession", old_subject, successor=new_subject, approval=statement, now=now)
+        self._consumed[nonce] = {"subject": old_subject, "role": "owner"}
         self._append("flag", old_subject, flag="SUCCEEDED", successor=new_subject)
         cur = self._passports[old_subject][-1]
         self.append_passport_version(old_subject, cur["sections"], [{"kind": "SUCCEEDED", "successor": new_subject, "at": now}],

@@ -80,7 +80,7 @@ def validate_extractor_output(snap: Snapshot, items: list) -> list[str]:
             out.append("BAD_KIND")
         elif not isinstance(item["span"], str) or item["span"] == "" or item["span"] not in body:
             out.append("SPAN_NOT_VERBATIM")
-        elif not isinstance(item["value"], str) or is_secret_shaped(item["value"]):
+        elif not isinstance(item["value"], str) or is_secret_shaped(item["value"]) or is_secret_shaped(item["span"]):
             out.append("SECRET_SHAPED")
         else:
             out.append("ACCEPTED")

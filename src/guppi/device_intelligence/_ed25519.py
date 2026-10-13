@@ -110,6 +110,14 @@ def sign(seed: bytes, msg: bytes) -> bytes:
     return R + int.to_bytes(s, 32, "little")
 
 
+def is_usable_public_key(public: bytes) -> bool:
+    """A canonical point that is not of small order (review fix R9: the identity point verifies forged signatures)."""
+    A = _decompress(public)
+    if A is None or _compress(A) != public:
+        return False
+    return not _equal(_mul(8, A), (0, 1, 1, 0))
+
+
 def verify(public: bytes, msg: bytes, signature: bytes) -> bool:
     if not isinstance(public, bytes) or not isinstance(signature, bytes) or len(public) != 32 or len(signature) != 64:
         return False

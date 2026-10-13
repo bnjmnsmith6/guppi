@@ -36,13 +36,16 @@ def _flow_record(f: dict) -> dict:
     props = f.get("properties") or {}
     keys = {k: props[k] for k in ("mac", "model", "manufacturer", "name", "serial", "cast_uuid") if props.get(k) is not None}
     return {"record_id": f"flow:{f.get('flow_id')}", "channel": "ha_discovery", "config_entry": f"flow:{f.get('flow_id')}",
-            "derived_from": f.get("derived_from"), "keys": keys, "sw_version": props.get("sw_version"),
+            "derived_from": None, "keys": keys, "sw_version": props.get("sw_version"),
             "attributes": {"domain": f.get("domain"), "source": f.get("source"), "paired": bool(f.get("paired"))}}
 
 
 def _plain_record(prefix: str, channel: str, i: int, r: dict) -> dict:
-    return {"record_id": r.get("record_id") or f"{prefix}:{i}", "channel": channel, "config_entry": None,
-            "derived_from": r.get("derived_from"), "keys": dict(r.get("keys") or {}), "sw_version": r.get("sw_version"),
+    """Review fix R3: the record id is assigned here, never taken from the data, and a derivation is never taken from data a device
+    supplies (an announcement claiming to derive from an owner label laundered the owner's independent root)."""
+    keys = r.get("keys") if isinstance(r.get("keys"), dict) else {}
+    return {"record_id": f"{prefix}:{i}", "channel": channel, "config_entry": None, "derived_from": None,
+            "keys": dict(keys), "sw_version": r.get("sw_version"),
             "attributes": {k: v for k, v in r.items() if k not in ("record_id", "keys", "kind", "derived_from", "sw_version")}}
 
 

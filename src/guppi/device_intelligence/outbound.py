@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections import deque
 from urllib.parse import quote
 
 _TOKEN = re.compile(r"^[a-z0-9][a-z0-9 ._+-]{0,63}$")
-DROPPED: list[dict] = []          # a log of dropped tokens: the field name and the reason, never the value
+DROPPED: deque = deque(maxlen=1000)   # a bounded log of dropped tokens: the field name and the reason, never the value
 
 
 def outbound_tokens(record: dict) -> dict[str, str]:

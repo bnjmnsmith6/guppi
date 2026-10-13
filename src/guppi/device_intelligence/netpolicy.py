@@ -13,9 +13,13 @@ from urllib.parse import urlsplit
 
 TIERS = ("T1", "T2", "T3", "T4", "T5")
 _CTRL_OR_SPACE = re.compile(r"[\x00-\x20\x7f]")
-_INTERNAL_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home.arpa")
+_INTERNAL_SUFFIXES = (".local", ".localhost", ".internal", ".lan", ".home.arpa", ".localdomain", ".corp", ".home", ".intranet",
+                      ".private")
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
 _6TO4 = ipaddress.ip_network("2002::/16")
+_V4_COMPAT = ipaddress.ip_network("::/96")
+_SIIT = ipaddress.ip_network("::ffff:0:0:0/96")
 
 
 @dataclass(frozen=True)
@@ -66,12 +70,15 @@ def _parse_ip(text: str):
 
 
 def is_forbidden_address(addr: str) -> bool:
+    if not isinstance(addr, str) or addr != addr.strip() or "%" in addr or addr.startswith("["):
+        return True                                       # review fix R7: scoped, padded and bracketed forms are refused
     try:
         ip = _parse_ip(addr)
     except (ValueError, TypeError, AttributeError):
         return True
     if ip.version == 6:
-        if ip.ipv4_mapped is not None or ip in _NAT64 or ip in _6TO4 or ip.teredo is not None or ip.sixtofour is not None:
+        if (ip.ipv4_mapped is not None or ip in _NAT64 or ip in _NAT64_LOCAL or ip in _6TO4 or ip in _V4_COMPAT or ip in _SIIT
+                or ip.teredo is not None or ip.sixtofour is not None):
             return True
     return ip.is_multicast or not ip.is_global          # some multicast ranges count as "global" to ipaddress
 
@@ -191,7 +198,7 @@ class ProxyPolicy:
             return ProxyDecision("CNAME_INTERNAL")
         if any(not isinstance(a, str) or is_forbidden_address(a) for a in addresses):
             return ProxyDecision("FORBIDDEN_ADDRESS")
-        return ProxyDecision("ALLOW", pinned_address=addresses[0], host=host)
+        return ProxyDecision("ALLOW", pinned_address=str(_parse_ip(addresses[0])), host=host)
 
 
 # ---------------------------------------------------------------- TLS identity, researcher side (6.5)

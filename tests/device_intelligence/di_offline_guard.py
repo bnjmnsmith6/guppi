@@ -8,7 +8,8 @@ BLOCKED_EVENTS = frozenset({
     "socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo",
     "subprocess.Popen", "os.system", "os.exec", "os.posix_spawn", "os.spawn", "os.fork", "os.forkpty",
     "urllib.Request", "http.client.connect", "ftplib.connect", "smtplib.connect", "imaplib.open", "poplib.connect",
-    "telnetlib.Telnet.open", "webbrowser.open",
+    "telnetlib.Telnet.open", "webbrowser.open", "ctypes.dlopen", "ctypes.dlsym", "ctypes.call_function", "ctypes.cdata",
+    "os.startfile", "pty.spawn", "_posixsubprocess.fork_exec",
 })
 
 _state = {"active": None, "meta": False}

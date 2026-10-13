@@ -157,6 +157,8 @@ def _bounded_body(resp: dict, max_bytes: int) -> bytes | None:
             return None
         if len(out) > max_bytes or d.unconsumed_tail:
             return None
+        if not d.eof or d.unused_data:                    # review fix R12: truncated or multi-member streams are refused
+            return None
         return out
     if resp.get("encoding") not in (None, "identity"):
         return None

@@ -4,7 +4,6 @@ Nothing is ever merged.  The output is a status per pair of records that share a
 """
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,6 +16,7 @@ INDEPENDENT_ROOTS = frozenset({"OWNER_LABEL", "OWNER_OBSERVATION", "PURCHASE"})
 KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifier", "name", "ip", "hostname")
 MAX_RECORDS = 10_000
 MAX_LEN = 256
+MAX_DEPTH = 8
 
 
 @dataclass
@@ -37,14 +37,17 @@ def _ok_text(v: Any) -> bool:
     return True
 
 
-def _clean_value(v: Any, flags: set[str]) -> Any:
+def _clean_value(v: Any, flags: set[str], depth: int = 0) -> Any:
+    if depth > MAX_DEPTH:                                # review fix R4: deep nesting raised RecursionError
+        flags.add("FIELD_REJECTED")
+        return None
     if isinstance(v, str):
         if not _ok_text(v):
             flags.add("FIELD_REJECTED")
             return None
         if is_instruction_like(v):
             flags.add("INSTRUCTION_LIKE_TEXT")
-        return redact_url(v) if looks_like_url(v) else v
+        return redact_url(v) if (looks_like_url(v) or "://" in v) else v
     if isinstance(v, (bool, int)) or v is None:
         return v
     if isinstance(v, dict):
@@ -53,12 +56,12 @@ def _clean_value(v: Any, flags: set[str]) -> Any:
             if not _ok_text(k):
                 flags.add("FIELD_REJECTED")
                 continue
-            c = _clean_value(x, flags)
+            c = _clean_value(x, flags, depth + 1)
             if c is not None or x is None:
                 out[k] = c
         return out
     if isinstance(v, (list, tuple)):
-        return [c for c in (_clean_value(x, flags) for x in v[:MAX_LEN]) if c is not None]
+        return [c for c in (_clean_value(x, flags, depth + 1) for x in v[:MAX_LEN]) if c is not None]
     flags.add("FIELD_REJECTED")
     return None
 
@@ -69,17 +72,24 @@ def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
     out: dict[str, Any] = {}
     for k in ("record_id", "channel", "config_entry", "derived_from", "sw_version", "hw_version"):
         v = record.get(k)
+        if v is not None and not isinstance(v, str):     # review fix R4: lists and dicts here crashed reconcile
+            flags.add("MALFORMED")
+            v = None
         out[k] = _clean_value(v, flags) if v is not None else None
     keys = {}
-    for k, v in (record.get("keys") or {}).items():
+    raw_keys = record.get("keys")
+    if raw_keys is not None and not isinstance(raw_keys, dict):
+        flags.add("MALFORMED")
+        raw_keys = None
+    for k, v in (raw_keys or {}).items():
         if k not in KEY_NAMES:
             flags.add("UNKNOWN_KEY_IGNORED")
             continue
         c = _clean_value(v, flags)
-        if isinstance(c, str) and c.strip():
+        if isinstance(c, str) and _norm(k, c) != "":      # review fix R12: "-" and ":" were MACs normalizing to ""
             keys[k] = c
     out["keys"] = keys
-    out["attributes"] = _clean_value(copy.deepcopy(record.get("attributes") or {}), flags) or {}
+    out["attributes"] = _clean_value(record.get("attributes") or {}, flags) or {}     # builds new objects; no deepcopy (recursion)
     return out
 
 
@@ -205,8 +215,9 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
         st = _link_status(a, b, roots[a["record_id"]], roots[b["record_id"]])
         if st:
             result.pairs[frozenset((a["record_id"], b["record_id"]))] = st
-    for e in enrolled:
-        ek = {"record_id": "<enrolled>", "channel": None, "config_entry": object(), "keys": dict(e.get("keys") or {})}
+    for e in enrolled if isinstance(enrolled, (list, tuple)) else []:
+        ek = sanitize_record({"record_id": "<enrolled>", "keys": e.get("keys") if isinstance(e, dict) else {}})
+        ek["config_entry"] = object()                    # never equal to a record's entry: ha_identifier never matches
         for c in usable:
             if _strong(c, ek):
                 result.flags[c["record_id"]].add("COLLIDES_WITH_ENROLLED")
