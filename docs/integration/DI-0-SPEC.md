@@ -359,3 +359,14 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
   URL, source, tier and content id (the latest retrieval); its change log reports `DOCUMENT_REVISED` by **content id**, keyed by URL
   and source, and makes no claim when an earlier passport lacks a content id. `SnapshotStore.changes()` still reports retrieval ids.
   Documents and claims carry `content_id` (and documents `retrieved_at`); `ResearchResult` reports `attempts` and `bytes_stored`.
+
+**Second refinements, after a bounded re-check of the refinements above (same date):**
+* 4.4: inside an over-shared value, an independent record is paired only with **anchored** members (channels other than `mdns`,
+  `ssdp`, `ha_discovery`, which a device or spoofer can multiply at will), at most 4,096 such pairs per value
+  (`OVERSHARED_PAIRS_SKIPPED` beyond it), and this work is **not** charged to the 100,000 budget: copied announcements can neither
+  refuse the household's reconciliation nor be corroborated through the over-shared value.
+* 8.2 / 2: a claim also carries `source_url`, and its id covers it: identical bytes from one source at two URLs are two claims. A
+  claim with no matching retrieval is kept as given, never dropped.
+* 7: every clock reading is checked (a non-number stops the run with `CLOCK_INVALID`; any reading earlier than one already seen with
+  `CLOCK_REGRESSION`); a malformed redirect `Location` is `MALFORMED_URL`; "requested once per run" compares one canonical spelling per
+  resource (scheme and host lower-cased, default port dropped, fragment removed).

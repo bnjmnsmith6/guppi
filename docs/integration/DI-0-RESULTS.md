@@ -187,6 +187,22 @@ instead of 5,001; P3 both provenances; P4 only the start URL) and the withheld c
 
 Mutants M108 to M117 cover F1 to F11.
 
+**Bounded re-check of the F-fixes.** A fresh reviewer confirmed F2 to F4, F6, F7, F10 and F11 sound and the withheld files untouched,
+and found:
+
+| # | Severity | Finding | Fix (`341ead2`, tests first-failing) |
+|---|---|---|---|
+| G1 | **Medium** | The F1 fix charged independent-member pairs to the global budget: with 3 owner records for one device, about 10,000 copied announcements refused the **whole** reconciliation (every device lost its output). | Independent records pair only with anchored members (not `mdns`, `ssdp`, `ha_discovery`), within a per-value bound, outside the global budget. Copies are flagged, never paired. |
+| G2 | Low | Past 64 copies, spoof-vs-spoof `CONFLICT` pairs disappear while owner corroboration of copies remained. | Addressed by G1: copies no longer pair at all; the over-share flag on every member is the signal. |
+| G3 | Low | F5 merged identical claims from one source at different URLs, order-dependently. | Claims carry `source_url`; ids are per URL. |
+| G4 | Low | Claims with no matching retrieval were silently dropped. | Kept as given. |
+| G5 | Low (pre-existing) | A malformed redirect `Location` or a non-number clock raised out of `research()`. | `MALFORMED_URL`; `CLOCK_INVALID`. |
+| G6 | Low | "Requested once" compared raw strings (`:443`, upper-case host). | Canonical spelling. |
+| G7 | Low | The clock reading after a fetch was not checked. | Every reading is checked. |
+
+Mutants M118 to M125 cover G1 to G7. One visible-test expectation was kept by renaming, not changed: PI-5 forbids a `url` field on
+claims (extraction must not nominate a fetch), so the provenance field is named `source_url`.
+
 ## 7. Evidence that nothing connected
 
 * **Audit-hook guard** (`tests/device_intelligence/conftest.py`, `di_offline_guard.py`): during every DI test, Python's audit hook refuses
