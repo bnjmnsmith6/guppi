@@ -1,4 +1,4 @@
-baseline: 450 passed in 36.43s
+baseline: 457 passed in 34.02s
 KILLED   M01 enrollment needs no owner decision
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 KILLED   M02 a decision written outside the registrar counts
@@ -82,7 +82,7 @@ KILLED   M36 a wildcard covers several labels
 KILLED   M37 internal CNAMEs allowed
          tests/device_intelligence/test_di_netpolicy.py::test_ss12_mixed_answers_and_cnames[answer4-CNAME_INTERNAL]
 SURVIVED M38 decompressed size unbounded
-         450 passed in 36.88s
+         457 passed in 34.51s
 KILLED   M39 redirect hop limit raised
          tests/device_intelligence/test_di_research.py::test_ss6_redirect_loop_and_limit
 KILLED   M40 page limit removed
@@ -114,7 +114,7 @@ KILLED   M89 pre-use revocation replay appends again
 KILLED   M90 N2 identifiers fully redacted (hex ids collapse)
          tests/device_intelligence/test_di_review_fixes.py::test_n2_hex_device_ids_keep_their_identity
 KILLED   M91 N3 owner-declared derivations dropped
-         tests/device_intelligence/test_di_review_fixes.py::test_n3_owner_declared_copy_is_one_root
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n5_a_resolved_owner_derivation_still_works_and_a_clean_export_is_complete
 KILLED   M92 duplicate export ids not made unique
          tests/device_intelligence/test_di_provenance_admission.py::test_l6_the_loader_never_emits_a_duplicate_id
 KILLED   M94 P1 over-shared key values still enumerate pairs
@@ -156,7 +156,7 @@ KILLED   M112 F5 re-retrievals duplicate claims
 KILLED   M113 F6 unknown content ids reported as revisions
          tests/device_intelligence/test_di_pr15_review.py::test_f6_documents_without_content_id_are_not_reported_as_revised
 KILLED   M114 F7 queue summary lost when another budget stops the crawl
-         tests/device_intelligence/test_di_passport_and_example.py
+         tests/device_intelligence/test_di_inventory_rejections.py
 KILLED   M115 F8 a backwards clock is accepted
          tests/device_intelligence/test_di_pr15_review.py::test_f8_a_clock_going_backwards_stops_the_run
 KILLED   M116 F10 a URL may be requested again by another source
@@ -178,13 +178,13 @@ KILLED   M117 F11 an empty query passes
 KILLED   M108 over-shared values give anchored members no pairs
          tests/device_intelligence/test_di_pr15_review.py::test_f1_overshared_value_cannot_erase_independent_evidence
 KILLED   M118 router leases count as anchored
-         tests/device_intelligence/test_di_pr15_review.py::test_h2_router_leases_are_not_anchored
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n7_rejections_change_no_trust_and_lease_fields_ignored_are_counted
 KILLED   M119 anchored pairs per over-shared value unbounded
          tests/device_intelligence/test_di_pr15_review.py::test_g1_anchored_pairs_per_value_are_bounded
 KILLED   M131 registry presence alone is trusted
-         tests/device_intelligence/test_di_provenance_admission.py::test_k0_default_policy_trusts_no_registry_entry
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
 KILLED   M132 budgeting ignores the policy (channel-based anchoring)
-         tests/device_intelligence/test_di_provenance_admission.py::test_k1_mqtt_registry_flood_cannot_refuse_the_household
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
 KILLED   M133 the caller's policy is ignored
          tests/device_intelligence/test_di_pr15_review.py::test_p1_many_moderate_buckets_exceed_the_pair_budget_and_refuse
 KILLED   M134 the pipeline drops the policy
@@ -216,11 +216,11 @@ KILLED   M146 the loader's generated names may collide
 KILLED   M147 over-shared values walked once per enrolled entry
          tests/device_intelligence/test_di_provenance_admission.py::test_l7_enrolled_checks_do_not_walk_flooded_values
 KILLED   M148 skipping does not reach the passport
-         tests/device_intelligence/test_di_provenance_admission.py::test_l2b_skipping_reaches_the_passport
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
 KILLED   M149 skipped ids not reported
          tests/device_intelligence/test_di_provenance_admission.py::test_l2_admission_is_fair_across_sources_and_reports_what_was_skipped
 KILLED   M150 passport admission section empty
-         tests/device_intelligence/test_di_provenance_admission.py::test_l2b_skipping_reaches_the_passport
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
 KILLED   M151 the loader's repeat naming restarts every time
          tests/device_intelligence/test_di_provenance_admission.py::test_m1_loader_id_dedup_is_linear
 KILLED   M152 admission groups carry raw config entries
@@ -235,6 +235,24 @@ KILLED   M156 an unresolvable untrusted source removes the owner record
          tests/device_intelligence/test_di_provenance_admission.py::test_m5_an_unresolvable_untrusted_source_does_not_remove_the_owner_record
 KILLED   M157 skipped ids reported unredacted
          tests/device_intelligence/test_di_provenance_admission.py::test_m2_admission_report_is_redacted
+KILLED   M158 an unknown owner kind disappears silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M159 an unresolved owner derivation becomes independent
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M160 the provenance root ignores an unresolved derivation
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M161 rejections do not reach the reconciliation
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M162 the passport calls rejected input complete
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M163 an unsupported announcement channel disappears silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n3_an_unsupported_announcement_channel_is_counted
+KILLED   M164 malformed entries disappear silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n2_malformed_entries_and_sections_are_counted
+KILLED   M165 sanitizing drops the unresolved marker
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M166 the passport's subject drops the rejections
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
 KILLED   M126 multipliable pairs charged to the refusing budget
          tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
 KILLED   M127 multipliable pairs unbounded
@@ -248,11 +266,11 @@ KILLED   M130 J3 only multipliable members of a skipped value are flagged
 KILLED   M93 N5 non-URL text rewritten
          tests/device_intelligence/test_di_identity.py::test_da7_cr5_urls_are_data_and_secrets_redacted
 SURVIVED M76 R5 the nonce is consumed before the ledger append
-         450 passed in 35.22s
+         457 passed in 34.89s
 KILLED   M77 R10 a replayed revocation adds a version
          tests/device_intelligence/test_di_review_fixes.py::test_r10_revocation_replay_is_idempotent
 KILLED   M78 R3 the loader takes device-supplied derivations
-         tests/device_intelligence/test_di_review_fixes.py::test_r3_loader_ignores_device_supplied_ids_and_derivations
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
 KILLED   M79 R3 the loader takes device-supplied record ids
          tests/device_intelligence/test_di_plan_coverage.py::test_ex4_hostile_variant_of_the_tv_example
 KILLED   M80 R2 secret-shaped spans accepted from extractors
@@ -318,6 +336,6 @@ KILLED   M69 a model disagreement is not a conflict
 KILLED   M71 succession needs only a reviewer
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 
-159 mutants: 157 killed, 2 equivalent (survived as expected), 0 unexpected
+168 mutants: 166 killed, 2 equivalent (survived as expected), 0 unexpected
   EQUIVALENT: M38 decompressed size unbounded - removing the size test after bounded decompression leaves the end-of-stream check added for R12: a body cut at the cap has not reached the end of its gzip member, so it is refused all the same (test_dos1 still sees TOO_LARGE).  Two guards, one outcome; both kept.
   EQUIVALENT: M76 R5 the nonce is consumed before the ledger append - consuming the nonce before the ledger append matters only if the append can fail; after the R5 type check every value reaching it is an int, a str or a statement whose signature already verified over canonical JSON (which refuses floats), so the append cannot fail and the order is unobservable.  Kept in the code as defense in depth.
