@@ -48,7 +48,7 @@ Governing documents: [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PRO
 | **DI-AC3** withheld set run once, every result reported, misses recorded | **Met: 20 of 20 on the single run, 159 of 159 checks**; no case edited; 13 author ambiguities answered in section 4 | `tests/device_intelligence/withheld/` (`first_run.json` frozen by hash; `results.json` still identical after all later fixes) |
 | **DI-AC4** offline guard holds, proven by meta-test | **Met** | section 7: audit-hook guard with meta-tests, static import test, the whole DI suite in a no-network namespace |
 | **DI-AC5** existing suite unchanged and green; kernel and Everyday source unchanged | **Not met as written.** Kernel and Everyday **source** are unchanged (`git diff` empty), and the existing suite is green **only after one existing test file was changed**: Everyday case F8 rejected any new test directory (section 6). The change is recorded for the owner, who may reverse it. | `tests/everyday/test_cases_integrity.py`; CI on the PR head |
-| **DI-AC6** mutation catalogue killed or survivors documented as equivalent | **Met: 93 of 95 killed, 2 equivalent with written justification, 0 unexpected** on the final code. Earlier runs: 71 of 72 (survivor M36 exposed a test gap, closed), then 86 of 88 (M38 became equivalent after the R12 fix). | `tools/di_mutation_check.py`; log `DI-0-MUTATION-RUN.txt` |
+| **DI-AC6** mutation catalogue killed or survivors documented as equivalent | **Met: 130 of 132 killed, 2 equivalent with written justification, 0 unexpected** on the final code (`03eb33e`). Earlier runs: 71 of 72 (survivor M36 exposed a test gap, closed), then 86 of 88 (M38 became equivalent after the R12 fix). | `tools/di_mutation_check.py`; log `DI-0-MUTATION-RUN.txt` |
 
 **Expected weaknesses declared in the plan, as observed:** authentication is simulated (confirmed; AU-15's "what you see is what you sign"
 is now enforced as far as a rendering can be, the owner's understanding is untested); FW-6 silent drift undetectable (confirmed, documented,
@@ -90,7 +90,11 @@ boundary the reviews touched. Each runs the whole DI suite in its own copy of th
 |---|---|---|
 | 1 | `f83e431` (first implementation) | 72 mutants: **71 killed**, 1 survived: **M36** (a single-label TLS wildcard covering two labels). A real test gap: a test was added. |
 | 2 | `e9d3a58` (review fixes) | 88 mutants: **86 killed**, M76 equivalent (declared), **M38** survived: the R12 end-of-stream check made it equivalent; recorded with its justification. |
-| 3 | `e0f93e5` (re-review fixes; final code) | 95 mutants: **93 killed, 2 equivalent, 0 unexpected**. Baseline 390 passed. |
+| 3 | `e0f93e5` (re-review fixes) | 95 mutants: **93 killed, 2 equivalent, 0 unexpected**. Baseline 390 passed. |
+| 4 | `d0d136c` (PR #15 review, P-fixes) | 109 mutants: 106 killed, 2 equivalent, **M99 survived** (queue test satisfied by another bound): test made exact. |
+| 5 | `0f1bccb` (F-fixes) | 119 mutants: 117 killed, 2 equivalent, 0 unexpected. |
+| 6 | `341ead2` (G-fixes) | 127 mutants: 123 killed, 2 equivalent, **M119 and M120 survived** (test gaps): tests added. |
+| 7 | `03eb33e` (final code) | **132 mutants: 130 killed, 2 equivalent, 0 unexpected.** Baseline 426 passed. Log: `DI-0-MUTATION-RUN.txt`. |
 
 Equivalent mutants: **M38** (removing the size test after bounded decompression: the end-of-stream check still refuses a body cut at the
 cap) and **M76** (consuming the nonce before the ledger append: after the type checks the append cannot fail). Both guards are kept.
@@ -235,7 +239,7 @@ claims (extraction must not nominate a fetch), so the provenance field is named 
 * **Static surface test:** the package imports nothing that can reach a network, run a process or load code (`socket`, `ssl`,
   `urllib` except `urllib.parse`, `http`, `subprocess`, `importlib`, `pickle`, ...), nothing from the kernel or Everyday, and calls no
   `exec`, `eval`, `compile`, `open`.
-* **Network namespace run:** the whole DI suite (390 tests on the final code) passes inside `unshare -rn`, a namespace with no network interface up, where
+* **Network namespace run:** the whole DI suite (426 tests on the final code) passes inside `unshare -rn`, a namespace with no network interface up, where
   a connection attempt fails with `OSError` (checked in the same namespace).
 * **No dependency added:** `pyproject.toml` is unchanged; Ed25519 is pure Python; Scrapy is not used (DI-6 open).
 * The kernel and Everyday 0.1 are unchanged: `git diff origin/main -- src/guppi/kernel src/guppi/everyday` is empty.

@@ -1,4 +1,4 @@
-baseline: 413 passed in 30.81s
+baseline: 426 passed in 29.93s
 KILLED   M01 enrollment needs no owner decision
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 KILLED   M02 a decision written outside the registrar counts
@@ -82,7 +82,7 @@ KILLED   M36 a wildcard covers several labels
 KILLED   M37 internal CNAMEs allowed
          tests/device_intelligence/test_di_netpolicy.py::test_ss12_mixed_answers_and_cnames[answer4-CNAME_INTERNAL]
 SURVIVED M38 decompressed size unbounded
-         413 passed in 31.04s
+         426 passed in 29.98s
 KILLED   M39 redirect hop limit raised
          tests/device_intelligence/test_di_research.py::test_ss6_redirect_loop_and_limit
 KILLED   M40 page limit removed
@@ -145,8 +145,6 @@ KILLED   M106 P4 queries allowed in redirects
          tests/device_intelligence/test_di_pr15_review.py::test_p4_query_strings_in_redirect_targets_are_refused
 KILLED   M107 P4 allow_query read from any truthy value
          tests/device_intelligence/test_di_pr15_review.py::test_p4_query_strings_in_discovered_links_are_refused
-KILLED   M108 F1 independent members of an over-shared value get no pairs
-         tests/device_intelligence/test_di_pr15_review.py::test_f1_overshared_value_cannot_erase_independent_evidence
 KILLED   M109 F2 ha_identifier buckets ignore the config entry
          tests/device_intelligence/test_di_pr15_review.py::test_f2_ha_identifier_buckets_are_per_config_entry
 KILLED   M110 F3 a refusal returns partial results
@@ -163,12 +161,40 @@ KILLED   M115 F8 a backwards clock is accepted
          tests/device_intelligence/test_di_pr15_review.py::test_f8_a_clock_going_backwards_stops_the_run
 KILLED   M116 F10 a URL may be requested again by another source
          tests/device_intelligence/test_di_pr15_review.py::test_f10_a_failed_url_is_not_requested_again_by_another_source
+KILLED   M120 G3 claims merged across URLs
+         tests/device_intelligence/test_di_pr15_review.py::test_f5_re_retrievals_do_not_duplicate_claims_or_documents
+KILLED   M121 G4 unmatched claims dropped
+         tests/device_intelligence/test_di_pr15_review.py::test_g4_claims_are_never_silently_dropped
+KILLED   M122 G5 a non-number clock accepted
+         tests/device_intelligence/test_di_pr15_review.py::test_g5_malformed_redirect_and_clock_do_not_escape
+KILLED   M123 G5 a malformed Location escapes
+         tests/device_intelligence/test_di_pr15_review.py::test_g5_malformed_redirect_and_clock_do_not_escape
+KILLED   M124 G6 attempted URLs compared as raw strings
+         tests/device_intelligence/test_di_pr15_review.py::test_g6_the_same_resource_in_another_spelling_is_not_requested_again
+KILLED   M125 G7 the post-fetch clock reading is not checked
+         tests/device_intelligence/test_di_pr15_review.py::test_g7_a_clock_reading_after_a_fetch_is_checked_too
 KILLED   M117 F11 an empty query passes
          tests/device_intelligence/test_di_pr15_review.py::test_f11_an_empty_query_is_still_a_query
+KILLED   M108 over-shared values give anchored members no pairs
+         tests/device_intelligence/test_di_pr15_review.py::test_f1_overshared_value_cannot_erase_independent_evidence
+KILLED   M118 router leases count as anchored
+         tests/device_intelligence/test_di_pr15_review.py::test_h2_router_leases_are_not_anchored
+KILLED   M119 anchored pairs per over-shared value unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_g1_anchored_pairs_per_value_are_bounded
+KILLED   M126 multipliable pairs charged to the refusing budget
+         tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
+KILLED   M127 multipliable pairs unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
+KILLED   M128 over-shared multipliable members still pair
+         tests/device_intelligence/test_di_pr15_review.py::test_p1_ten_thousand_records_sharing_one_mac_are_bounded
+KILLED   M129 J2 a pair is charged again under every key
+         tests/device_intelligence/test_di_identity.py::test_id1_cast_and_atv_remote_share_a_hardware_key_same_root
+KILLED   M130 J3 only multipliable members of a skipped value are flagged
+         tests/device_intelligence/test_di_pr15_review.py::test_j3_every_member_of_a_skipped_value_is_flagged
 KILLED   M93 N5 non-URL text rewritten
          tests/device_intelligence/test_di_identity.py::test_da7_cr5_urls_are_data_and_secrets_redacted
 SURVIVED M76 R5 the nonce is consumed before the ledger append
-         413 passed in 29.83s
+         426 passed in 31.43s
 KILLED   M77 R10 a replayed revocation adds a version
          tests/device_intelligence/test_di_review_fixes.py::test_r10_revocation_replay_is_idempotent
 KILLED   M78 R3 the loader takes device-supplied derivations
@@ -238,6 +264,6 @@ KILLED   M69 a model disagreement is not a conflict
 KILLED   M71 succession needs only a reviewer
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 
-119 mutants: 117 killed, 2 equivalent (survived as expected), 0 unexpected
+132 mutants: 130 killed, 2 equivalent (survived as expected), 0 unexpected
   EQUIVALENT: M38 decompressed size unbounded - removing the size test after bounded decompression leaves the end-of-stream check added for R12: a body cut at the cap has not reached the end of its gzip member, so it is refused all the same (test_dos1 still sees TOO_LARGE).  Two guards, one outcome; both kept.
   EQUIVALENT: M76 R5 the nonce is consumed before the ledger append - consuming the nonce before the ledger append matters only if the append can fail; after the R5 type check every value reaching it is an int, a str or a statement whose signature already verified over canonical JSON (which refuses floats), so the append cannot fail and the order is unobservable.  Kept in the code as defense in depth.
