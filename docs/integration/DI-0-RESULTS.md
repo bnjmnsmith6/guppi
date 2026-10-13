@@ -161,10 +161,31 @@ failing regression tests were committed first (`b3eff49`), then fixed (`94241b1`
 | P3 | `snapshot_id` was the body hash; compose indexed by it | identical bytes from `vendor_a` (T1) and `forum` (T4): the passport kept only the forum's provenance | retrieval identity vs content identity (above) |
 | P4 | arbitrary query parameters in discovered links and redirects | a `?uid=abc` link in a vendor page was fetched | refused (`QUERY_NOT_ALLOWED`) unless a source is explicitly `allow_query`; none is. **The owner may approve per-source exceptions later.** |
 
-Two existing visible tests were adjusted for the new structure, both recorded: SS-17's list of allowed researcher attribute types gained
-`ResearchBudget` (integers only); the withheld runner and every withheld result are unchanged (`results.json` still equals the first run).
+One existing visible test was adjusted for the new structure (recorded): SS-17's list of allowed researcher attribute types gained
+`ResearchBudget` (integers only). The withheld runner and every withheld result are unchanged (`results.json` rows still equal the first run).
 
-<!-- PR15 REVIEW -->
+**Mutation, first run on the P-fixes:** 109 mutants, 106 killed, M38 and M76 equivalent as before, **M99 (queue unbounded) survived**: the
+queue test was satisfied by another bound. The test was made exact (`8941486`) and M99 is now killed.
+
+**Independent review of the P-fixes.** It confirmed all four scenarios closed (P1 10,000 shared MACs: 0 pairs in about 0 s; P2 10 requests
+instead of 5,001; P3 both provenances; P4 only the start URL) and the withheld cases untouched, and found:
+
+| # | Severity | Finding | Fix (`007024a`, tests first-failing) |
+|---|---|---|---|
+| F1 | **Medium** | The over-share cap let 63 spoofed announcements erase an owner label's `CORROBORATED` link and every `CONFLICT` pair (pre-fix: 1,953 conflicts plus the corroboration; post: 0 pairs). | Pairs with an independent member of an over-shared value are still evaluated; the flag stays on every member. |
+| F2 | Low | `ha_identifier` values in other config entries counted toward the cap. | Buckets per config entry. |
+| F3 | Low | A pair-budget refusal returned partial flags. | A refusal returns nothing partial. |
+| F4 | Low (pre-existing) | Enrolled collisions were records x enrolled with no bound (10k x 10k: minutes). | Indexed, and at most 10,000 enrolled (`TOO_MANY_ENROLLED`). |
+| F5 | Low | Re-retrievals of the same bytes duplicated claim ids and documents in one passport. | One document per URL, source, tier and content; claims deduplicated. |
+| F6 | Low | A document without a content id was reported as revised. | No claim when the earlier content id is unknown. |
+| F7 | Low | The queue summary was lost when another budget stopped the crawl. | Recorded in all cases. |
+| F8 | Low | A backwards clock defeated the time budget. | `CLOCK_REGRESSION` stops the run. |
+| F9 | Low | Attempts are charged to the originating source, not the destination host. | By design; documented (SPEC 15). The total cap bounds it. |
+| F10 | Low (pre-existing) | A URL that failed for one source was requested again by another. | At most once per run (`ALREADY_ATTEMPTED`). |
+| F11 | Low | An empty query passed; data in path segments passes. | Any `?` is a query. Path data is **documented as a limitation, not an approved exception**: it comes from the document, not the household. |
+| F12 | Low | Documentation inaccuracies. | Corrected (this section, SPEC 15). |
+
+Mutants M108 to M117 cover F1 to F11.
 
 ## 7. Evidence that nothing connected
 

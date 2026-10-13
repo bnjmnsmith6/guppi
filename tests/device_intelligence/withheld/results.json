@@ -1151,7 +1151,7 @@
    "type": "outbound"
   }
  ],
- "run": "current (identical to the first run; no implementation change since)",
+ "run": "current: rows identical to the first run, re-verified by test_di_withheld.py on every test run (implementation changed after the first run; results did not)",
  "summary": {
   "met": 20,
   "total": 20

@@ -331,7 +331,7 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
 * **7 crawl work (P2).** A `ResearchBudget` bounds, independently of successful pages: attempts per source (10, and a source's
   `max_attempts`) and in total (50), where an attempt is every proxy request including each redirect hop and each refused or failed
   request; queued links per source (50); links scanned per document (200); total stored bytes (2,000,000); elapsed time (300 s by the
-  injected clock). Each bound is checked **before** the attempt it would allow. Hitting one records a `LIMIT_REACHED` event with the
+  injected clock). Each bound except bytes is checked **before** the attempt it would allow. Hitting one records a `LIMIT_REACHED` event with the
   bound's name (`ATTEMPT_BUDGET`, `TOTAL_ATTEMPT_BUDGET`, `QUEUE_LIMIT`, `LINKS_PER_DOCUMENT`, `BYTE_BUDGET`, `TIME_BUDGET`); a
   per-source bound stops that source, a total bound stops the run; queue overflow is one summary event with a count.
 * **7, 8.2, 10 snapshot identity (P3).** `content_id` is the SHA-256 of the body. `snapshot_id` identifies one **retrieval**: the
@@ -341,3 +341,21 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
 * **6.2 external data, query strings (P4).** The query of a **template-built** URL is owner-approved (it is in the source registry).
   A link found in a document, or a redirect target, that carries a query is refused (`QUERY_NOT_ALLOWED`) unless that host's source
   sets `allow_query: true`. No source in DI-0 does; enabling one is an owner decision. Fragments are removed before any request.
+
+**Refinements after the independent review of these additions (same date):**
+* 4.4: in an over-shared value, every pair between an **independent** member (owner label, owner observation, purchase record) and any
+  member is still evaluated (so spoofed announcements cannot erase an owner's corroboration); only pairs among self-asserted members are
+  skipped. An `ha_identifier` value is bucketed per config entry. A refusal (`PAIR_BUDGET_EXCEEDED`, `TOO_MANY_RECORDS`,
+  `TOO_MANY_ENROLLED`) returns no pairs, flags or records. At most 10,000 enrolled entries; collisions are found through the index.
+* 7: an attempt is charged to the source whose crawl made it, including links and redirects onto another approved host (whose own
+  limits then do not apply; the total attempt cap still does). A URL is requested at most once per run, across sources
+  (`ALREADY_ATTEMPTED`). The time budget needs a non-decreasing clock: a clock that goes backwards stops the run (`CLOCK_REGRESSION`).
+  The byte budget is necessarily checked after a body is received and bounded, before it is stored. The queue-overflow summary is
+  recorded even when another budget stops the crawl.
+* 6.2 / P4: any `?` makes a query, even an empty one. Data a document places in a **path** (`/b%3Fuid=abc`, `;uid=abc`, `/uid-abc/`)
+  is not a query and is not refused: it originates from the document, not the household, so it does not breach proposal 6.2. This is a
+  recorded limitation for the owner, not an approved exception.
+* 10 and 2 (supersedes the wording of sections 7 and 10 that said `snapshot_id` is the body hash): a passport shows one document per
+  URL, source, tier and content id (the latest retrieval); its change log reports `DOCUMENT_REVISED` by **content id**, keyed by URL
+  and source, and makes no claim when an earlier passport lacks a content id. `SnapshotStore.changes()` still reports retrieval ids.
+  Documents and claims carry `content_id` (and documents `retrieved_at`); `ResearchResult` reports `attempts` and `bytes_stored`.
