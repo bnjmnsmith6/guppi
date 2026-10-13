@@ -230,6 +230,52 @@ Two of this round's own regression tests (P1's refusal test, F3) were re-pointed
 announcements can no longer cause a refusal by design; their purpose (a refusal is safe and returns nothing partial) is unchanged. One visible-test expectation was kept by renaming, not changed: PI-5 forbids a `url` field on
 claims (extraction must not nominate a fetch), so the provenance field is named `source_url`.
 
+### Targeted owner review at `cd93df8`: registry provenance (2026-10-13)
+
+**Owner decision:** Home Assistant registry presence alone does not establish trusted provenance. MQTT discovery and other
+device-created registry records count as multipliable unless their origin is independently verified under an owner-approved trust
+policy. The resulting rules are in SPEC section 16. The P1 to P4 fixes are kept. The budgets stay provisional DI-0 defaults.
+`allow_query` stays disabled. **No live external-data permission is granted.**
+
+**Order of work.** In each round the tests were written first and failed before any fix:
+1. **K0 to K7.** All seven failed at `c849203`.
+2. **Implementation, `fce5336`.** Default-deny `TrustPolicy`, provenance-aware admission, and the policy passed through
+   `pipeline.discover`.
+3. **First independent review.** It found C1 to C9 on `fce5336`. Tests L1 to L8 were written; L1 to L7 failed on `fce5336`, and L8
+   only states what the default policy does. The fixes are in `2d432f1`.
+4. **Second independent review.** It found R1 to R7 on `2d432f1`. Tests M1 to M5 were written; all failed on `2d432f1` (M1 by a
+   300 s timeout). The fixes are in `f5818a7`.
+
+| # | Severity | Counterexample (demonstrated offline) | Outcome |
+|---|---|---|---|
+| owner | **High** | 364 MQTT-created registry entries refused the call (`PAIR_BUDGET_EXCEEDED`). More than 10,000 announcements refused everything (`TOO_MANY_RECORDS`). | Default deny. Untrusted records never refuse; they are admitted up to 10,000 and the rest are skipped and reported (K1, K2). |
+| C3 | Medium | 1,600 junk mDNS records spent the shared budget, so every owner-to-device pair was skipped. | Trusted-to-untrusted pairs have their own budget, which only a household with more than 566 trusted records can reach (L1). |
+| C4 | Medium | 10,000 MQTT rows placed first crowded out the real device and every lease. The skip was a count only and never reached the passport. | Fair admission per group (channel, or registry config entry). Counts per group, the first 100 skipped ids, and a passport `admission` section (L2, L2b). |
+| C1 | Medium (direct API) | An untrusted record with an owner record's id made the owner record MALFORMED. | The untrusted record is dropped and counted (L3). |
+| C2 | Medium (direct API) | A flood skipped an owner record's derivation source; an mDNS record deriving from an owner label inherited the label's independence. | The source is admitted beyond the cap. Independence needs an independent channel of the record's own (L4, L4b; ID-9 unchanged). |
+| C5 | Low | Trust was judged on the raw record at admission and on the sanitized record when budgeting, so untrusted input could refuse. | Trust is decided once (L5). |
+| C6 | Low | The loader could emit the same id twice (`x`, `x`, `x#2`). | Given ids are reserved first (L6). |
+| C8 | Low (older) | Enrolled checks walked over-shared values once per entry: 225 s for 10,000 entries. | Each value is walked once (L7). |
+| C9 | Info | The tests that approve every registry entry no longer stated the default. | L8 states it. |
+| R1 | Medium (my C6 fix) | Loader repeat naming was quadratic: 16,000 repeats took 23 s. | Linear (M1: 50,000 repeats). |
+| R2 | Medium | The passport `admission` section carried a raw config entry with credentials. | Group keys and skipped ids are redacted (M2). |
+| R3 | Medium | 63 spoofs on a device's MAC removed the owner label's pair with the (untrusted) registry entry; only `KEY_VALUE_OVERSHARED` showed it. | **Kept, made explicit.** A value copied by more than 64 records cannot corroborate an untrusted record, so pairing the owner label with the copies would corroborate spoofs. The owner record is flagged `OVERSHARED_UNTRUSTED_NOT_PAIRED`; approving the entry restores the pair (M3). Recorded in SPEC 16. |
+| R5 | Low (direct API) | An id that sanitizes to an owner id, a placeholder id, or a hijacked derivation source made an owner record MALFORMED. | Ids are compared as sanitized, placeholders are unique, and an unresolved untrusted source leaves the record usable (`DERIVATION_UNRESOLVED`) (M4, M5). |
+| R4 | Low to medium | **Remaining.** Many distinct registry config entries shrink every other group's admission share (direct API: 10,001 groups admitted 0 of 50 real devices). | Not fixed. Reachable through Home Assistant only if a device can make it create config entries, which is unverified. Skipping is reported in full. |
+| R6 | Medium for owner records | **Remaining.** The loader silently drops input it cannot map: an owner record with an unknown kind, non-dict entries, other announcement channels, an owner derivation outside the owner list. | Not fixed. It predates this round and is outside the owner's ask. A loader skip report is the proposed fix. |
+| R7 | Low (direct API) | **Remaining.** Aliased nested lists in one record cost width^depth to sanitize (depth 3: 12 s). JSON input cannot alias. | Not fixed. A node budget per record is the proposed fix. |
+
+**Recorded expectation changes in visible tests:**
+* DA-5: untrusted excess no longer refuses; more than 10,000 trusted records still does.
+* Eight PR #15 review tests (P1, F1, F3, G1 twice, H2, H3, H5) now approve their registry entries explicitly. Their assertions are
+  unchanged.
+* J3: the owner label's pair is no longer lost to an announcement flood. The untrusted pair still is, and both of its records are
+  flagged.
+* Mutants M59, M118, M129, M130, M132, M135 to M137 and M149 were retargeted at the rewritten code.
+
+The withheld cases, `first_run.json` and its hash are untouched, and the recorded results still match. The kernel and Everyday are
+unchanged.
+
 ## 7. Evidence that nothing connected
 
 * **Audit-hook guard** (`tests/device_intelligence/conftest.py`, `di_offline_guard.py`): during every DI test, Python's audit hook refuses
@@ -262,14 +308,21 @@ claims (extraction must not nominate a fetch), so the provenance field is named 
 * **Accepted for this milestone:** the first-owner-key-only simulated bootstrap (SPEC 3.1 deviation); the JSON-quoted display text
   (SPEC 3.2 deviation); the narrowly scoped F8 exception (additions only inside named milestone directories).
 * **DI-AC5 stays formally unmet as originally written.** It is not amended.
+* **Registry provenance (targeted review at `cd93df8`):**
+  * Home Assistant registry presence alone does not establish trusted provenance. Device-created registry records are multipliable
+    unless an owner-approved trust policy verifies them; SPEC 16 implements this, default deny.
+  * Budgets are provisional DI-0 defaults.
+  * `allow_query` stays disabled.
+  * No live external-data permission is granted.
 * **Other live-use decisions remain open** (below).
 
 ## 9a. Decisions still open
 
 1. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
 2. **New bounds from the PR #15 review (SPEC section 15):** the values 64 / 4,096 / 100,000 / 50,000 (identity) and
-   10 / 50 / 50 / 200 / 2 MB / 300 s (research); whether any source may ever be `allow_query`; whether Home Assistant registry entries
-   that devices can create themselves (MQTT discovery) should count as multipliable rather than anchored.
+   10 / 50 / 50 / 200 / 2 MB / 300 s (research), plus 250,000 trusted-to-untrusted pairs and 10,000 / 10,000 admission (SPEC 16),
+   all provisional; whether any source may ever be `allow_query` (none is); **which config entries, if any, a real household approves**
+   (default: none), and the remaining counterexamples R4, R6, R7.
 3. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
    (external-data policy and whether to use Scrapy itself; DI-0 used neither network nor Scrapy), DI-7 (no model-assisted extraction yet),
    DI-8 (passport store and retention), **DI-10 (real authentication: key custody, signing device, ceremony)**, DI-11 (which provenance
