@@ -202,41 +202,67 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
             result.flags[c["record_id"]].add("MALFORMED")
         roots[c["record_id"]] = root
     usable = [c for c in clean if "MALFORMED" not in result.flags[c["record_id"]]]
-    # index by key value so that 10,000 records do not cost 50 million comparisons
-    index: dict[tuple[str, str], list[int]] = {}
+    enrolled = list(enrolled) if isinstance(enrolled, (list, tuple)) else []
+    if len(enrolled) > MAX_RECORDS:
+        return Reconciliation(refused="TOO_MANY_ENROLLED")              # review F4: the enrolled side is bounded too
+
+    def refuse(reason: str) -> Reconciliation:
+        return Reconciliation(refused=reason)                           # review F3: nothing partial on a refusal
+
+    # index by key value so that 10,000 records do not cost 50 million comparisons; an ha_identifier is only a key inside its
+    # config entry, so its bucket includes the entry (review F2)
+    index: dict[tuple, list[int]] = {}
     for i, c in enumerate(usable):
         for k, v in c["keys"].items():
             if k in ("model", "manufacturer"):
                 continue
-            index.setdefault((k, _norm(k, v)), []).append(i)
+            bucket = (k, c.get("config_entry"), _norm(k, v)) if k == "ha_identifier" else (k, None, _norm(k, v))
+            index.setdefault(bucket, []).append(i)
     candidates: set[tuple[int, int]] = set()
-    for (key, _value), members in sorted(index.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+
+    def add(x: int, y: int) -> bool:
+        result.work += 1
+        if result.work > MAX_CANDIDATE_PAIRS:
+            return False
+        candidates.add((min(x, y), max(x, y)))
+        return True
+
+    for (key, _entry, _value), members in sorted(index.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
         if len(members) > MAX_SHARED_PER_VALUE:
-            # PR #15 review P1: 10,000 records sharing one MAC were 49,995,000 pairs.  An over-shared value yields no pairs; its
-            # records are flagged and the bucket is recorded (key name and size only).
+            # PR #15 review P1: 10,000 records sharing one MAC were 49,995,000 pairs.  An over-shared value is itself the signal
+            # (flagged on every member, recorded by key and size).  Pairs among its self-asserted members are not enumerated, but
+            # every pair with an *independent* member still is (review F1: spoofed announcements must not erase the owner's evidence).
             result.overshared.append({"key": key, "records": len(members)})
             for i in members:
                 result.flags[usable[i]["record_id"]].add("KEY_VALUE_OVERSHARED")
+            independent = [i for i in members if roots[usable[i]["record_id"]] in INDEPENDENT_ROOTS]
+            if len(independent) > MAX_SHARED_PER_VALUE:
+                continue                                                # both sides over-shared: no pairs at all
+            for a in independent:
+                for b in members:
+                    if a != b and not add(a, b):
+                        return refuse("PAIR_BUDGET_EXCEEDED")
             continue
         for x in range(len(members)):
             for y in range(x + 1, len(members)):
-                result.work += 1
-                if result.work > MAX_CANDIDATE_PAIRS:
-                    result.refused = "PAIR_BUDGET_EXCEEDED"
-                    result.flags = {k: v for k, v in result.flags.items() if v}
-                    return result
-                candidates.add((members[x], members[y]))
+                if not add(members[x], members[y]):
+                    return refuse("PAIR_BUDGET_EXCEEDED")
     for i, j in sorted(candidates):
         a, b = usable[i], usable[j]
         st = _link_status(a, b, roots[a["record_id"]], roots[b["record_id"]])
         if st:
             result.pairs[frozenset((a["record_id"], b["record_id"]))] = st
-    for e in enrolled if isinstance(enrolled, (list, tuple)) else []:
+    # enrolled collisions through the same index: linear, not records x enrolled (review F4)
+    for e in enrolled:
         ek = sanitize_record({"record_id": "<enrolled>", "keys": e.get("keys") if isinstance(e, dict) else {}})
         ek["config_entry"] = object()                    # never equal to a record's entry: ha_identifier never matches
-        for c in usable:
-            if _strong(c, ek):
-                result.flags[c["record_id"]].add("COLLIDES_WITH_ENROLLED")
+        seen: set[int] = set()
+        for k in ("cast_uuid", "mac", "serial"):
+            if k in ek["keys"]:
+                seen.update(index.get((k, None, _norm(k, ek["keys"][k])), []))
+        for i in seen:
+            if _strong(usable[i], ek):
+                result.flags[usable[i]["record_id"]].add("COLLIDES_WITH_ENROLLED")
     result.records = usable
     result.flags = {k: v for k, v in result.flags.items() if v}
     return result

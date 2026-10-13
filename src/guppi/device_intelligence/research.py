@@ -80,7 +80,8 @@ class Researcher:
 
     def research(self, subject_id: str, tokens: dict[str, str]) -> ResearchResult:
         result = ResearchResult()
-        self._started = self._clock()
+        self._started = self._last_seen = self._clock()
+        self._attempted: set[str] = set()                # review F10: a URL is requested at most once per run, across sources
         for src in self._registry.sources:
             start = fill_template(src.query_template, tokens)
             if start is None:
@@ -100,7 +101,11 @@ class Researcher:
 
     def _spend_attempt(self, result, src, counter) -> None:
         """Called before every connection request: the budgets are checked before the attempt, never after."""
-        if self._clock() - self._started >= self._budget.max_seconds:
+        now = self._clock()
+        if now < self._last_seen:                         # review F8: a clock that goes backwards cannot bound time; stop
+            self._limit(result, "CLOCK_REGRESSION", src, _StopAll())
+        self._last_seen = now
+        if now - self._started >= self._budget.max_seconds:
             self._limit(result, "TIME_BUDGET", src, _StopAll())
         if result.attempts >= self._budget.max_total_attempts:
             self._limit(result, "TOTAL_ATTEMPT_BUDGET", src, _StopAll())
@@ -111,15 +116,24 @@ class Researcher:
 
     def _query_allowed(self, url: str, src) -> bool:
         target = self._registry.by_host((urlsplit(url).hostname or "").lower()) or src
-        return not urlsplit(url).query or target.allow_query
+        return "?" not in url or target.allow_query      # review F11: an empty query ("?") is still a query
 
     def _crawl(self, subject_id, src, start, result) -> None:
+        self._not_queued = 0
+        try:
+            self._crawl_inner(subject_id, src, start, result)
+        finally:                                          # review F7: the summary survives another budget stopping the crawl
+            if self._not_queued:
+                result.events.append({"event": "LINK_NOT_QUEUED", "reason": "QUEUE_LIMIT", "source_id": src.source_id,
+                                      "count": self._not_queued})
+                result.events.append({"event": "LIMIT_REACHED", "reason": "QUEUE_LIMIT", "source_id": src.source_id})
+
+    def _crawl_inner(self, subject_id, src, start, result) -> None:
         queue = [(start, 0)]
         visited: set[str] = set()
         queued: set[str] = {start}
         pages = 0
         counter = [0]
-        not_queued = 0
         while queue:
             url, depth = queue.pop(0)
             if url in visited:
@@ -150,15 +164,12 @@ class Researcher:
                                               "url": redact_url(link)})
                         continue
                     if len(queue) >= self._budget.max_queue_per_source:
-                        not_queued += 1
+                        self._not_queued += 1
                         continue
                     queue.append((link, depth + 1))
                     queued.add(link)
             elif _LINK.search(snap.text()):
                 result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_DEPTH", "source_id": src.source_id, "url": redact_url(url)})
-        if not_queued:
-            result.events.append({"event": "LINK_NOT_QUEUED", "reason": "QUEUE_LIMIT", "source_id": src.source_id, "count": not_queued})
-            result.events.append({"event": "LIMIT_REACHED", "reason": "QUEUE_LIMIT", "source_id": src.source_id})
 
     def _refuse(self, result, event, reason, url):
         result.events.append({"event": event, "reason": reason, "url": redact_url(url)})
@@ -174,7 +185,10 @@ class Researcher:
             if hops and not self._query_allowed(url, src):
                 return self._refuse(result, "REFUSED", "QUERY_NOT_ALLOWED", url)
             host = (urlsplit(url).hostname or "").lower()
+            if url in self._attempted:
+                return self._refuse(result, "REFUSED", "ALREADY_ATTEMPTED", url)
             self._spend_attempt(result, src, counter)
+            self._attempted.add(url)
             decision = self._proxy.connect({"method": "CONNECT", "host": host, "port": 443, "sni": host})
             if not decision.allowed:
                 return self._refuse(result, "REFUSED", decision.reason, url)

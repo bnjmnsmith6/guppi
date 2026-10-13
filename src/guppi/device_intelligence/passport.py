@@ -92,7 +92,21 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
         old_fw = prev_fw[0] if len(prev_fw) == 1 else None
     new_fw = observed["sw_version"][0] if len(observed["sw_version"]) == 1 else None
     unavailable = set(unavailable_urls)
-    snaps = {s.snapshot_id: s for s in snapshots}
+    # one document per (url, source, content): re-retrievals of identical bytes collapse to the latest retrieval (review F5);
+    # identical bytes from *different* sources stay separate (PR #15 review P3)
+    latest: dict[tuple, Any] = {}
+    for s in snapshots:
+        k = (s.url, s.source_id, s.tier, s.content_id)
+        if k not in latest or s.retrieved_at >= latest[k].retrieved_at:
+            latest[k] = s
+    snaps = {s.snapshot_id: s for s in latest.values()}
+    keep = {(s.content_id, s.source_id, s.tier): s.snapshot_id for s in snaps.values()}
+    unique: dict[str, dict] = {}
+    for c in claims:
+        sid = keep.get((c.get("content_id"), c["source_id"], c["tier"]))
+        if sid is not None and c["claim_id"] not in unique:
+            unique[c["claim_id"]] = dict(c, snapshot_id=sid)
+    claims = list(unique.values())
     app_by_snapshot: dict[str, list[dict]] = {}
     for c in claims:
         app_by_snapshot.setdefault(c["snapshot_id"], []).append(c)

@@ -184,3 +184,104 @@ def test_p4_a_source_may_be_explicitly_allowed_queries():
     src = dict(VENDOR, allow_query=True)
     r, transport, _ = run({START: redirect, "https://docs.vendor-a.test/manuals/v2?page=2": ok("x")}, sources=(src,))
     assert len(r.snapshots) == 1
+
+
+# ---------------------------------------------------------------- independent review of the PR #15 fixes (F1 to F12)
+U1 = "00000000-0000-4000-8000-0000000000a1"
+
+
+def test_f1_overshared_value_cannot_erase_independent_evidence():
+    records = [{"record_id": "dev", "channel": "ha_registry", "config_entry": "ce", "keys": {"cast_uuid": U1}},
+               {"record_id": "lbl", "channel": "owner_label", "keys": {"cast_uuid": U1}}]
+    records += [{"record_id": f"s{i}", "channel": "ssdp", "keys": {"cast_uuid": U1}} for i in range(identity.MAX_SHARED_PER_VALUE)]
+    r = identity.reconcile(records)
+    assert r.pairs[frozenset(("dev", "lbl"))] == "CORROBORATED"           # the owner's evidence survives
+    assert all("KEY_VALUE_OVERSHARED" in r.flags[x["record_id"]] for x in records)   # and the spoofing signal is on every record
+    assert r.work <= identity.MAX_CANDIDATE_PAIRS
+
+
+def test_f2_ha_identifier_buckets_are_per_config_entry():
+    recs = [{"record_id": "a0", "channel": "ha_registry", "config_entry": "ce1", "keys": {"ha_identifier": "X"}},
+            {"record_id": "o1", "channel": "owner_label", "config_entry": "ce1", "keys": {"ha_identifier": "X"}}]
+    recs += [{"record_id": f"z{i}", "channel": "ha_registry", "config_entry": f"other{i}", "keys": {"ha_identifier": "X"}} for i in range(70)]
+    r = identity.reconcile(recs)
+    assert r.pairs[frozenset(("a0", "o1"))] == "CORROBORATED" and "KEY_VALUE_OVERSHARED" not in r.flags.get("o1", set())
+
+
+def test_f3_a_refusal_returns_nothing_partial():
+    per = identity.MAX_SHARED_PER_VALUE
+    recs = [{"record_id": f"b{b}-{i}", "channel": "mdns", "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}}
+            for b in range(60) for i in range(per)]
+    recs += [{"record_id": f"z{i}", "channel": "mdns", "keys": {"hostname": "zzz"}} for i in range(70)]
+    r = identity.reconcile(recs)
+    assert r.refused == "PAIR_BUDGET_EXCEEDED" and r.pairs == {} and r.flags == {} and r.overshared == [] and r.records == []
+
+
+def test_f4_enrolled_collisions_are_indexed_and_bounded():
+    recs = [{"record_id": f"r{i}", "channel": "mdns", "keys": {"mac": f"02:00:00:01:{i // 256:02x}:{i % 256:02x}"}} for i in range(10_000)]
+    enrolled = [{"device_id": f"e{i}", "keys": {"mac": f"02:00:00:02:{i // 256:02x}:{i % 256:02x}"}} for i in range(9_999)]
+    enrolled.append({"device_id": "hit", "keys": {"mac": "02:00:00:01:00:05"}})
+    t0 = time.monotonic()
+    r = identity.reconcile(recs, enrolled)
+    assert time.monotonic() - t0 < 10 and r.flags["r5"] == {"COLLIDES_WITH_ENROLLED"}
+    assert identity.reconcile(recs[:1], enrolled * 2).refused == "TOO_MANY_ENROLLED"
+
+
+def test_f5_re_retrievals_do_not_duplicate_claims_or_documents():
+    store = SnapshotStore()
+    body = b"Capability: OBSERVE power_state\n"
+    for t in (1, 2):
+        store.put(Snapshot.create(url="https://docs.vendor-a.test/manuals/x", source_id="vendor_a", tier="T1", body=body,
+                                  content_type="text/plain", retrieved_at=t, policy_version="t"))
+    snaps = store.all()
+    claims = [c for s in snaps for c in extract.parse_document(s)[0]]
+    sections = pp.compose([], identity.reconcile([]), claims, snapshots=snaps)
+    assert len(sections["claims"]) == 1 and len(sections["documents"]) == 1
+    assert sections["capabilities"]["OBSERVE power_state"]["claim_ids"] == [sections["claims"][0]["claim_id"]]
+    assert sections["documents"][0]["retrieved_at"] == 2                  # the latest retrieval is the one shown
+
+
+def test_f6_documents_without_content_id_are_not_reported_as_revised():
+    from guppi.device_intelligence.pipeline import registrar_document_changes
+    old = {"documents": [{"url": "u", "source_id": "s", "snapshot_id": "x", "flags": []}]}
+    new = {"documents": [{"url": "u", "source_id": "s", "snapshot_id": "y", "content_id": "c", "flags": []}]}
+    assert registrar_document_changes(old, new) == []
+
+
+def test_f7_queue_summary_survives_another_budget_stopping_the_source():
+    farm = "\n".join(f"https://docs.vendor-a.test/manuals/missing-{i}" for i in range(500))
+    src = dict(VENDOR, max_pages=3, max_depth=1, max_bytes=1_000_000)
+    r, _, _ = run({START: ok(farm)}, sources=(src,))
+    assert ("LIMIT_REACHED", "ATTEMPT_BUDGET") in reasons(r)
+    assert any(e["event"] == "LINK_NOT_QUEUED" and e["count"] > 0 for e in r.events)
+
+
+def test_f8_a_clock_going_backwards_stops_the_run():
+    class Backwards:
+        def __init__(self):
+            self.t = NOW
+
+        def __call__(self):
+            self.t -= 5
+            return self.t
+    farm = "\n".join(f"https://docs.vendor-a.test/manuals/p{i}" for i in range(100))
+    src = dict(VENDOR, max_pages=1000, max_depth=1, max_bytes=1_000_000, max_attempts=10_000)
+    big = ResearchBudget(max_attempts_per_source=10_000, max_total_attempts=10_000, max_queue_per_source=10_000,
+                         max_links_per_document=10_000, max_seconds=1)
+    r, transport, _ = run({START: ok(farm)}, budget=big, sources=(src,), clock=Backwards())
+    assert ("LIMIT_REACHED", "CLOCK_REGRESSION") in reasons(r) and len(transport.requests) <= 2
+
+
+def test_f10_a_failed_url_is_not_requested_again_by_another_source():
+    other = dict(VENDOR, source_id="other", host="docs2.vendor-a.test", query_template="https://docs2.vendor-a.test/manuals/{model}")
+    src = dict(VENDOR, max_pages=3, max_depth=1)
+    page = "https://docs2.vendor-a.test/manuals/tv-pro-x\n"
+    r, transport, _ = run({START: ok(page)}, sources=(src, other))
+    urls = [u for _, u in transport.requests]
+    assert urls.count("https://docs2.vendor-a.test/manuals/tv-pro-x") == 1
+
+
+def test_f11_an_empty_query_is_still_a_query():
+    src = dict(VENDOR, max_pages=3, max_depth=1)
+    r, transport, _ = run({START: ok("https://docs.vendor-a.test/manuals/d?\n")}, sources=(src,))
+    assert ("LINK_NOT_FOLLOWED", "QUERY_NOT_ALLOWED") in reasons(r) and len(transport.requests) == 1

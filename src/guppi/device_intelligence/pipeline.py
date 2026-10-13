@@ -65,10 +65,10 @@ def registrar_document_changes(old: dict, new: dict) -> list[dict]:
     old_by_url = {}
     for d in old["documents"]:
         old_by_url.setdefault((d["url"], d["source_id"]), set()).add(d.get("content_id"))
-    out = []
+    out: list[dict] = []
     for d in new["documents"]:
         before = old_by_url.get((d["url"], d["source_id"]))
-        if before is not None and d.get("content_id") not in before:        # a re-fetch of the same bytes is not a revision
+        if before is not None and None not in before and d.get("content_id") not in before:   # review F6: unknown -> no claim        # a re-fetch of the same bytes is not a revision
             out.append({"kind": "DOCUMENT_REVISED", "url": d["url"], "old": sorted(before), "new": d["content_id"]})
         if "SOURCE_UNAVAILABLE" in d["flags"]:
             out.append({"kind": "SOURCE_UNAVAILABLE", "url": d["url"], "snapshot_id": d["snapshot_id"]})
