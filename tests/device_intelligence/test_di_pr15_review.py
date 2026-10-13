@@ -98,11 +98,12 @@ def test_p2_thousands_of_failing_permitted_links_are_bounded():
 
 def test_p2_links_scanned_per_document_and_queue_are_bounded():
     farm = "\n".join(f"https://docs.vendor-a.test/manuals/p{i}" for i in range(5000))
-    src = dict(VENDOR, max_pages=100, max_depth=1, max_bytes=1_000_000)
+    src = dict(VENDOR, max_pages=100, max_depth=1, max_bytes=1_000_000, max_attempts=1000)   # only the queue and scan limits bind
     budget = ResearchBudget(max_attempts_per_source=1000, max_total_attempts=1000, max_queue_per_source=20, max_links_per_document=50)
     r, transport, _ = run({START: ok(farm)}, budget=budget, sources=(src,))
-    assert len(transport.requests) <= 1 + 20
-    assert ("LIMIT_REACHED", "QUEUE_LIMIT") in reasons(r) or ("LIMIT_REACHED", "LINKS_PER_DOCUMENT") in reasons(r)
+    assert len(transport.requests) == 1 + 20                    # the start page, then exactly the queue's 20
+    assert ("LIMIT_REACHED", "QUEUE_LIMIT") in reasons(r) and ("LIMIT_REACHED", "LINKS_PER_DOCUMENT") in reasons(r)
+    assert [e["count"] for e in r.events if e["event"] == "LINK_NOT_QUEUED"] == [30]                     # 50 scanned, 20 queued, 30 not queued
 
 
 def test_p2_total_attempts_across_sources():
