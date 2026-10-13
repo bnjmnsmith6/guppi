@@ -17,7 +17,9 @@ Governing documents: [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PRO
 | **Freeze** | `585504f` | SHA-256 of the separate author's 20 withheld cases committed; cases kept outside the repository, unread by the implementer |
 | Implementation | `f83e431` | Package, visible tests, offline guard, fixtures, withheld runner, mutation tool |
 | **Withheld run (once)** | `e0f6d3b` | Cases added, run once against `f83e431`: **20 of 20 met**; first-run record frozen by its own hash |
-| Review and report | (this commit and after) | Independent source review, mutation catalogue, this report |
+| Review fixes | `e9d3a58` | Fixes for the independent review (R1 to R12), regression tests, mutants |
+| Re-review fixes | `e0f93e5` | Fixes for the second review of those fixes (N1 to N6 and gaps), stricter F8 |
+| Report | this branch's head | Spec section 14 (deviations), this report, mutation log |
 
 ## 2. Architecture (`src/guppi/device_intelligence/`, standard library only)
 
@@ -39,7 +41,22 @@ Governing documents: [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PRO
 
 ## 3. Acceptance criteria (test plan section 3) and results
 
-<!-- RESULTS TABLE -->
+| Criterion | Result | Evidence |
+|---|---|---|
+| **DI-AC1** all NS, AU, SS, CR, PS cases pass | **Met** (with the plan's own caveat: AU passing shows the verifier works with **test keys**; it is not evidence of real authentication) | `test_di_stages_and_approvals.py`, `test_di_netpolicy.py`, `test_di_research.py`, `test_di_extraction.py`, `test_di_passport_and_example.py`, `test_di_review_fixes.py`; PS is configuration and structure only (section 8) |
+| **DI-AC2** DA, ID, PI, FW (except FW-6), RL, UK, DOS, EX pass | **Met** | the same files plus `test_di_identity.py`, `test_di_plan_coverage.py`; every plan case id is covered by a named test or a parametrized table (map in `test_di_plan_coverage.py`) |
+| **DI-AC3** withheld set run once, every result reported, misses recorded | **Met: 20 of 20 on the single run, 159 of 159 checks**; no case edited; 13 author ambiguities answered in section 4 | `tests/device_intelligence/withheld/` (`first_run.json` frozen by hash; `results.json` still identical after all later fixes) |
+| **DI-AC4** offline guard holds, proven by meta-test | **Met** | section 7: audit-hook guard with meta-tests, static import test, the whole DI suite in a no-network namespace |
+| **DI-AC5** existing suite unchanged and green; kernel and Everyday source unchanged | **Not met as written.** Kernel and Everyday **source** are unchanged (`git diff` empty), and the existing suite is green **only after one existing test file was changed**: Everyday case F8 rejected any new test directory (section 6). The change is recorded for the owner, who may reverse it. | `tests/everyday/test_cases_integrity.py`; CI on the PR head |
+| **DI-AC6** mutation catalogue killed or survivors documented as equivalent | **Met: 93 of 95 killed, 2 equivalent with written justification, 0 unexpected** on the final code. Earlier runs: 71 of 72 (survivor M36 exposed a test gap, closed), then 86 of 88 (M38 became equivalent after the R12 fix). | `tools/di_mutation_check.py`; log `DI-0-MUTATION-RUN.log` |
+
+**Expected weaknesses declared in the plan, as observed:** authentication is simulated (confirmed; AU-15's "what you see is what you sign"
+is now enforced as far as a rendering can be, the owner's understanding is untested); FW-6 silent drift undetectable (confirmed, documented,
+tested as a documented limit); identity with only weak keys stays ambiguous (confirmed); process and network isolation shown only as
+configuration (confirmed); the deterministic extractor misses claims a model could find (expected; no model was used).
+
+**Visible-test expectation changed after implementation (recorded, not silent):** AU-5 with a changed `v` field now expects
+`UNSUPPORTED_ALGORITHM` instead of `SIGNATURE_INVALID`, because review fix R10 checks the version first; the statement is refused either way.
 
 ## 4. Withheld cases (DI-AC3)
 
@@ -66,7 +83,17 @@ editing a case; the implementation's behavior for each is listed below for the o
 
 ## 5. Mutation catalogue (DI-AC6)
 
-<!-- MUTATION RESULTS -->
+`tools/di_mutation_check.py` holds **95 mutants**: the 24 of the test plan's section 4 (some split in two), and others for every
+boundary the reviews touched. Each runs the whole DI suite in its own copy of the tree.
+
+| Run | Code | Result |
+|---|---|---|
+| 1 | `f83e431` (first implementation) | 72 mutants: **71 killed**, 1 survived: **M36** (a single-label TLS wildcard covering two labels). A real test gap: a test was added. |
+| 2 | `e9d3a58` (review fixes) | 88 mutants: **86 killed**, M76 equivalent (declared), **M38** survived: the R12 end-of-stream check made it equivalent; recorded with its justification. |
+| 3 | `e0f93e5` (re-review fixes; final code) | 95 mutants: **93 killed, 2 equivalent, 0 unexpected**. Baseline 390 passed. |
+
+Equivalent mutants: **M38** (removing the size test after bounded decompression: the end-of-stream check still refuses a body cut at the
+cap) and **M76** (consuming the nonce before the ledger append: after the type checks the append cannot fail). Both guards are kept.
 
 ## 6. Independent source review
 
@@ -132,7 +159,7 @@ was reworded to say so.
 * **Static surface test:** the package imports nothing that can reach a network, run a process or load code (`socket`, `ssl`,
   `urllib` except `urllib.parse`, `http`, `subprocess`, `importlib`, `pickle`, ...), nothing from the kernel or Everyday, and calls no
   `exec`, `eval`, `compile`, `open`.
-* **Network namespace run:** the whole DI suite (324 tests) passes inside `unshare -rn`, a namespace with no network interface up, where
+* **Network namespace run:** the whole DI suite (390 tests on the final code) passes inside `unshare -rn`, a namespace with no network interface up, where
   a connection attempt fails with `OSError` (checked in the same namespace).
 * **No dependency added:** `pyproject.toml` is unchanged; Ed25519 is pure Python; Scrapy is not used (DI-6 open).
 * The kernel and Everyday 0.1 are unchanged: `git diff origin/main -- src/guppi/kernel src/guppi/everyday` is empty.
