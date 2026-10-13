@@ -1,0 +1,185 @@
+"""Regression tests for the owner-requested review of PR #15 (written before the fixes; DI-0-RESULTS.md section 6, "PR #15 review").
+
+P1  identity reconciliation must bound candidate-pair work, not only the record count.
+P2  the research crawler must bound attempted requests, queued links, links scanned, bytes and time, not only successful pages.
+P3  identical bytes from two sources must keep both retrievals' provenance.
+P4  links found in documents and redirect targets must not carry arbitrary query strings (external-data policy, proposal 6.2).
+"""
+from __future__ import annotations
+
+import time
+
+from di_helpers import fixture
+from guppi.device_intelligence import extract, identity, netpolicy
+from guppi.device_intelligence import passport as pp
+from guppi.device_intelligence.registrar import QuarantineArea
+from guppi.device_intelligence.research import ReplayTransport, Researcher, ResearchBudget
+from guppi.device_intelligence.snapshots import Snapshot, SnapshotStore
+
+MAC = "02:00:00:00:00:01"
+NOW = 1_800_000_000
+PUB = "93.184.215.14"
+TLS = {"not_before": NOW - 100, "not_after": NOW + 10**6, "trusted_chain": True}
+VENDOR = fixture("registry.json")["sources"][0]
+START = "https://docs.vendor-a.test/manuals/vendor-a/tv-pro-x"
+TOKENS = {"manufacturer": "vendor-a", "model": "tv-pro-x"}
+
+
+# ---------------------------------------------------------------- P1
+def test_p1_ten_thousand_records_sharing_one_mac_are_bounded():
+    records = [{"record_id": f"r{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(10_000)]
+    t0 = time.monotonic()
+    r = identity.reconcile(records)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 10, elapsed                                   # was: 49,995,000 pairs
+    assert r.work <= identity.MAX_CANDIDATE_PAIRS
+    assert r.pairs == {}                                           # no pair is invented from an over-shared value
+    assert all("KEY_VALUE_OVERSHARED" in r.flags[f"r{i}"] for i in range(10_000))
+    assert r.overshared == [{"key": "mac", "records": 10_000}]     # recorded, value not repeated
+
+
+def test_p1_many_moderate_buckets_exceed_the_pair_budget_and_refuse():
+    per = identity.MAX_SHARED_PER_VALUE                            # just under the per-value cap, many buckets
+    buckets = identity.MAX_CANDIDATE_PAIRS // (per * (per - 1) // 2) + 2
+    records = [{"record_id": f"b{b}-{i}", "channel": "mdns", "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}}
+               for b in range(buckets) for i in range(per)][: identity.MAX_RECORDS]
+    t0 = time.monotonic()
+    r = identity.reconcile(records)
+    assert time.monotonic() - t0 < 10
+    assert r.refused == "PAIR_BUDGET_EXCEEDED" and r.pairs == {}
+    assert r.work <= identity.MAX_CANDIDATE_PAIRS + 1
+
+
+def test_p1_ordinary_sharing_below_the_caps_still_links():
+    records = [{"record_id": f"r{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(identity.MAX_SHARED_PER_VALUE)]
+    records.append({"record_id": "label", "channel": "owner_label", "keys": {"mac": "02:00:00:00:00:99"}})
+    r = identity.reconcile(records)
+    assert r.refused is None and len(r.pairs) == identity.MAX_SHARED_PER_VALUE * (identity.MAX_SHARED_PER_VALUE - 1) // 2
+
+
+# ---------------------------------------------------------------- P2
+def ok(body, host="docs.vendor-a.test"):
+    return {"status": 200, "content_type": "text/plain", "body": body, "tls": {**TLS, "cert_names": [host]}}
+
+
+class Clock:
+    def __init__(self, step=0):
+        self.t, self.step = NOW, step
+
+    def __call__(self):
+        self.t += self.step
+        return self.t
+
+
+def run(responses, budget=None, sources=(VENDOR,), clock=None):
+    reg = netpolicy.SourceRegistry.from_dict({"policy_version": "t", "sources": list(sources)})
+    proxy = netpolicy.ProxyPolicy(reg, lambda h: {"cnames": [], "addresses": [PUB]})
+    transport = ReplayTransport({"responses": responses})
+    kwargs = {"budget": budget} if budget else {}
+    r = Researcher(reg, proxy, transport, clock or Clock(), QuarantineArea(), **kwargs).research("S", TOKENS)
+    return r, transport, proxy
+
+
+def reasons(r):
+    return [(e["event"], e.get("reason")) for e in r.events]
+
+
+def test_p2_thousands_of_failing_permitted_links_are_bounded():
+    farm = "\n".join(f"https://docs.vendor-a.test/manuals/missing-{i}" for i in range(5000))
+    src = dict(VENDOR, max_pages=3, max_depth=1, max_bytes=1_000_000)
+    r, transport, proxy = run({START: ok("Capability: OBSERVE power_state\n" + farm)}, sources=(src,))
+    b = ResearchBudget()
+    assert len(transport.requests) <= b.max_attempts_per_source
+    assert len(proxy.decisions) <= b.max_attempts_per_source
+    assert ("LIMIT_REACHED", "ATTEMPT_BUDGET") in reasons(r)
+    assert sum(1 for e in r.events if e["event"] == "LINK_NOT_QUEUED") <= 1          # one summary event, not 5,000
+    assert len(r.events) < 100
+
+
+def test_p2_links_scanned_per_document_and_queue_are_bounded():
+    farm = "\n".join(f"https://docs.vendor-a.test/manuals/p{i}" for i in range(5000))
+    src = dict(VENDOR, max_pages=100, max_depth=1, max_bytes=1_000_000)
+    budget = ResearchBudget(max_attempts_per_source=1000, max_total_attempts=1000, max_queue_per_source=20, max_links_per_document=50)
+    r, transport, _ = run({START: ok(farm)}, budget=budget, sources=(src,))
+    assert len(transport.requests) <= 1 + 20
+    assert ("LIMIT_REACHED", "QUEUE_LIMIT") in reasons(r) or ("LIMIT_REACHED", "LINKS_PER_DOCUMENT") in reasons(r)
+
+
+def test_p2_total_attempts_across_sources():
+    sources = [dict(VENDOR, source_id=f"s{i}", host=f"docs{i}.vendor-a.test", query_template=f"https://docs{i}.vendor-a.test/manuals/{{model}}")
+               for i in range(10)]
+    budget = ResearchBudget(max_total_attempts=4)
+    r, transport, _ = run({}, budget=budget, sources=sources)
+    assert len(transport.requests) <= 4 and ("LIMIT_REACHED", "TOTAL_ATTEMPT_BUDGET") in reasons(r)
+
+
+def test_p2_total_bytes_and_time():
+    sources = [dict(VENDOR, source_id=f"s{i}", host=f"docs{i}.vendor-a.test", query_template=f"https://docs{i}.vendor-a.test/manuals/{{model}}")
+               for i in range(5)]
+    responses = {f"https://docs{i}.vendor-a.test/manuals/tv-pro-x": ok("A" * 15000, f"docs{i}.vendor-a.test") for i in range(5)}
+    r, _, _ = run(responses, budget=ResearchBudget(max_total_bytes=40000), sources=sources)
+    assert len(r.snapshots) == 2 and ("LIMIT_REACHED", "BYTE_BUDGET") in reasons(r)
+    r, transport, _ = run(responses, budget=ResearchBudget(max_seconds=30), sources=sources, clock=Clock(step=20))
+    assert ("LIMIT_REACHED", "TIME_BUDGET") in reasons(r) and len(transport.requests) < 5
+
+
+def test_p2_redirect_hops_count_as_attempts():
+    chain = {START: {"status": 302, "headers": {"location": "/manuals/r1"}, "tls": {**TLS, "cert_names": ["docs.vendor-a.test"]}}}
+    for i in range(1, 5):
+        chain[f"https://docs.vendor-a.test/manuals/r{i}"] = {"status": 302, "headers": {"location": f"/manuals/r{i + 1}"},
+                                                             "tls": {**TLS, "cert_names": ["docs.vendor-a.test"]}}
+    r, transport, _ = run(chain, budget=ResearchBudget(max_attempts_per_source=3))
+    assert len(transport.requests) == 3 and ("LIMIT_REACHED", "ATTEMPT_BUDGET") in reasons(r)
+
+
+# ---------------------------------------------------------------- P3
+def test_p3_identical_bytes_from_two_sources_keep_both_provenances():
+    body = b"Applies-To-Firmware: 1.0-1.9\nCapability: OBSERVE power_state\n"
+    a = Snapshot.create(url="https://docs.vendor-a.test/manuals/x", source_id="vendor_a", tier="T1", body=body,
+                        content_type="text/plain", retrieved_at=1, policy_version="t")
+    b = Snapshot.create(url="https://forum.community.test/t/x", source_id="forum", tier="T4", body=body,
+                        content_type="text/plain", retrieved_at=2, policy_version="t")
+    assert a.content_id == b.content_id and a.snapshot_id != b.snapshot_id
+    store = SnapshotStore()
+    store.put(a)
+    store.put(b)
+    assert {s.source_id for s in store.all()} == {"vendor_a", "forum"}
+    claims = extract.parse_document(a)[0] + extract.parse_document(b)[0]
+    rec = identity.reconcile([])
+    sections = pp.compose([], rec, claims, snapshots=[a, b])
+    docs = {(d["source_id"], d["tier"], d["url"]) for d in sections["documents"]}
+    assert docs == {("vendor_a", "T1", a.url), ("forum", "T4", b.url)}
+    by_source = {(c["source_id"], c["tier"]) for c in sections["claims"]}
+    assert by_source == {("vendor_a", "T1"), ("forum", "T4")}
+    assert len({c["claim_id"] for c in sections["claims"]}) == len(sections["claims"])
+
+
+def test_p3_same_content_fetched_again_is_not_a_revision():
+    store = SnapshotStore()
+    body = b"Capability: OBSERVE power_state\n"
+    for t in (1, 2):
+        store.put(Snapshot.create(url="https://docs.vendor-a.test/manuals/x", source_id="vendor_a", tier="T1", body=body,
+                                  content_type="text/plain", retrieved_at=t, policy_version="t"))
+    assert store.changes() == []
+
+
+# ---------------------------------------------------------------- P4
+def test_p4_query_strings_in_discovered_links_are_refused():
+    body = "Capability: OBSERVE power_state\nhttps://docs.vendor-a.test/manuals/next?ref=tv-pro-x&uid=abc\n"
+    src = dict(VENDOR, max_pages=3, max_depth=1, max_bytes=1_000_000)
+    r, transport, _ = run({START: ok(body), "https://docs.vendor-a.test/manuals/next?ref=tv-pro-x&uid=abc": ok("x")}, sources=(src,))
+    assert [u for _, u in transport.requests] == [START]
+    assert ("LINK_NOT_FOLLOWED", "QUERY_NOT_ALLOWED") in reasons(r)
+
+
+def test_p4_query_strings_in_redirect_targets_are_refused():
+    redirect = {"status": 302, "headers": {"location": "/manuals/v2?session=xyz"}, "tls": {**TLS, "cert_names": ["docs.vendor-a.test"]}}
+    r, transport, _ = run({START: redirect, "https://docs.vendor-a.test/manuals/v2?session=xyz": ok("x")})
+    assert ("REFUSED", "QUERY_NOT_ALLOWED") in reasons(r) and len(transport.requests) == 1
+
+
+def test_p4_a_source_may_be_explicitly_allowed_queries():
+    redirect = {"status": 302, "headers": {"location": "/manuals/v2?page=2"}, "tls": {**TLS, "cert_names": ["docs.vendor-a.test"]}}
+    src = dict(VENDOR, allow_query=True)
+    r, transport, _ = run({START: redirect, "https://docs.vendor-a.test/manuals/v2?page=2": ok("x")}, sources=(src,))
+    assert len(r.snapshots) == 1
