@@ -239,6 +239,7 @@ def test_f5_re_retrievals_do_not_duplicate_claims_or_documents():
     assert len(sections["claims"]) == 1 and len(sections["documents"]) == 1
     assert sections["capabilities"]["OBSERVE power_state"]["claim_ids"] == [sections["claims"][0]["claim_id"]]
     assert sections["documents"][0]["retrieved_at"] == 2                  # the latest retrieval is the one shown
+    assert sections["claims"][0]["snapshot_id"] == sections["documents"][0]["snapshot_id"]   # and the claim points at it
 
 
 def test_f6_documents_without_content_id_are_not_reported_as_revised():
@@ -343,3 +344,12 @@ def test_g7_a_clock_reading_after_a_fetch_is_checked_too():
     seq = iter([NOW, NOW + 100, NOW + 1] + [NOW + 2] * 50)
     r, _, _ = run({START: ok("x")}, clock=lambda: next(seq))
     assert ("LIMIT_REACHED", "CLOCK_REGRESSION") in reasons(r) and not r.snapshots
+
+
+def test_g1_anchored_pairs_per_value_are_bounded():
+    own = [{"record_id": f"o{i}", "channel": "owner_label", "keys": {"hostname": "tv"}} for i in range(70)]
+    reg = [{"record_id": f"h{i}", "channel": "ha_registry", "config_entry": f"ce{i}", "keys": {"hostname": "tv"}} for i in range(70)]
+    r = identity.reconcile(own + reg)
+    assert len(own) * len(own + reg) > identity.MAX_ANCHORED_PAIRS_PER_VALUE
+    assert r.refused is None and r.pairs == {}
+    assert all("OVERSHARED_PAIRS_SKIPPED" in r.flags[x["record_id"]] for x in own + reg)
