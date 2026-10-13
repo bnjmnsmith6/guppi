@@ -222,7 +222,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("M133 the caller's policy is ignored", D + "identity.py",
      "    trust = TrustPolicy() if trust is None else trust", "    trust = TrustPolicy()"),
     ("M134 the pipeline drops the policy", D + "pipeline.py",
-     "inventory.load_ha_export(export), list(enrolled), trust)", "inventory.load_ha_export(export), list(enrolled))"),
+     "    rec = identity.reconcile(records, list(enrolled), trust)", "    rec = identity.reconcile(records, list(enrolled))"),
     ("M135 untrusted admission unbounded", D + "identity.py",
      "    remaining, quota = MAX_UNTRUSTED_RECORDS, {}", "    remaining, quota = 10 ** 9, {}"),
     ("M136 an untrusted flood refuses the call", D + "identity.py",
