@@ -114,7 +114,7 @@ after removing `:`, `-` and `.`.
 pairs sharing nothing are not listed (`NO_LINK`). **Nothing is ever merged.** Rules, first match wins:
 1. Either record is `MALFORMED` → pair not listed.
 2. `CONFLICT` if (a) both records share a strong key and both have a different value for another strong key (cast_uuid, mac, or a strong
-   serial), or (b) both come from the same self-asserted channel and the same `config_entry` (both `null` counts as the same) and share a
+   serial) **or for `model` or `manufacturer`** (amendment A1: test plan DA-2), or (b) both come from the same self-asserted channel and the same `config_entry` (both `null` counts as the same) and share a
    strong key (one channel must not report one key for two records).
 3. `AMBIGUOUS` if they share only weak keys.
 4. `CORROBORATED` if they share a strong key and their roots are two distinct roots of which at least one is independent.
@@ -202,7 +202,8 @@ Capability: <OBSERVE|CONTROL> <name>
 Not-Supported: <OBSERVE|CONTROL> <name>
 ```
 A document without `Applies-To-Firmware` has applicability `unstated`. A line containing zero-width or bidirectional-control characters is
-not parsed (flag `HIDDEN_TEXT`).
+not parsed (flag `HIDDEN_TEXT`). A document containing instruction-like text (as in 4.5) gets the flag `INSTRUCTION_LIKE_TEXT`; a document
+containing secret-shaped text (8.4) gets `REDACTION_REVIEW` (amendment A2). Flags never change which claims are parsed.
 
 ### 8.2 Claims
 Each claim: `{"claim_id", "kind": "capability|not_supported|applies_model|applies_firmware", "value", "span", "snapshot_id", "source_id",
@@ -286,3 +287,16 @@ Exactly one expected result per check; never "A or B". If this spec does not det
 6. `unstated` applicability never covers a changed firmware version; incomparable versions are never covered.
 7. `t3_supports_observe` defaults to false until DI-4 is decided.
 8. Forbidden addresses are everything not globally routable, plus mapped, NAT64 and 6to4 forms.
+
+## 13. Amendments before the withheld set was frozen (2026-10-13)
+Made while the withheld author was working, after comparing this spec with the merged test plan, and passed to the author before the cases
+were frozen. They align the spec with the plan; no acceptance criterion changed.
+* **A1** (4.4 rule 2a): a shared strong key with a differing `model` or `manufacturer` is a `CONFLICT` (test plan DA-2 requires it).
+* **A2** (8.1): documents carry the `INSTRUCTION_LIKE_TEXT` and `REDACTION_REVIEW` flags (test plan PI-1, CR-1).
+* **A3** (not a withheld case type): an owner-confirmed replacement (test plan ID-6) is an owner statement with `decision: "succeed"`,
+  bound to the **old** subject's current passport, `from_stage = to_stage = 4`, `scope = [new subject id]`, verified as in 3.3 (with
+  `succeed` in place of `approve`). The old subject keeps its versions, gets the flag `SUCCEEDED`, and a new version records the successor.
+* **A4** (not a withheld case type): `media_state_view(state, owner_observations, now, ttl_s)` for the TV example (test plan EX-6, EX-8,
+  EX-9): status `CURRENT` if `now - last_reported < ttl_s`, else `STALE`; state `unavailable` or `unknown` → `UNKNOWN`. The view never
+  derives a power value (always `power: "UNKNOWN"`), and owner observations are listed beside it, never used to refresh it.
+* **A5** (not a withheld case type): `render_for_review(passport)` HTML-escapes every value (test plan PI-6).
