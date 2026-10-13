@@ -390,3 +390,58 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
   devices create registry entries themselves (MQTT discovery: any client on the broker can publish devices). If such entries are
   present, a crafted flood of them can make a call refuse (`PAIR_BUDGET_EXCEEDED`: no wrong output, but no output). Whether
   registry entries from such integrations should be treated as multipliable is an owner decision; DI-0 has no such fixture.
+
+## 16. Owner decision after the targeted review of PR #15 at `cd93df8` (2026-10-13)
+
+The owner decided that **Home Assistant registry presence alone does not establish trusted provenance**: MQTT discovery and other
+integrations let a device create its own registry entry. This section replaces the "anchored" classification of section 15 (third
+refinement) and the record limit of 4.5 where they differ. The original text above is kept unamended, as written. It was refined
+once more after an independent review of the first implementation (`fce5336`, counterexamples C1 to C8); the text below is the result.
+
+* **Default-deny trust policy (budget and admission only).** `identity.TrustPolicy(approved_registry_entries=frozenset())`. A record
+  is **trusted** only if its channel is `owner_label`, `owner_observation` or `purchase_record`, or it is an `ha_registry` record whose
+  `config_entry` is a string on the owner-approved list. Everything else is **untrusted**: every registry entry under the default
+  policy, every announcement, router leases and malformed records. Nothing infers trust from `ha_registry`. Trust is decided once, on
+  the record as given, at admission. A policy that is not a `frozenset` of strings raises `TypeError`; passing something other than a
+  `TrustPolicy` refuses the call with `INVALID_TRUST_POLICY`. `pipeline.discover(export, enrolled, trust)` passes the policy through.
+  Approving a config entry trusts **every** device under it (approving the MQTT broker's entry would trust every MQTT device).
+* **Independence (4.2 / 4.4, narrowed).** Only a record whose own channel has an independent root can be the independent side of a
+  `CORROBORATED` pair. A record that merely derives from an owner record still shares its root (ID-9), but cannot lend it to a third
+  record.
+* **Admission (replaces "at most 10,000 records per call").**
+  * Trusted records are all admitted. More than 10,000 refuses the call with `TOO_MANY_RECORDS`: only owner-approved data can do this.
+  * An untrusted record that carries a trusted record's id is dropped. These drops are counted as
+    `skipped["untrusted_id_collisions"]`.
+  * The first untrusted record that a trusted record derives from is always admitted.
+  * All other untrusted records share 10,000 places fairly across **admission groups**. A group is the channel; for registry entries
+    it is the config entry, and any other channel falls in one group. Small groups are admitted whole; within a group, input order
+    decides.
+  * Skipped records are reported in four places:
+    * `skipped["untrusted_records"]`, the total;
+    * `skipped_by_source`, the count per group;
+    * `skipped_ids`, the first 100 skipped ids;
+    * the flag `UNTRUSTED_RECORDS_SKIPPED` on every admitted trusted record.
+
+    The passport carries an `admission` section with the skipped counts and the over-shared values.
+* **Pair budgets (replaces section 15's split).** None of these depends on how many untrusted records there are, except as stated.
+  * **Trusted to trusted:** 100,000 pairs (`work`). Exceeding it refuses (`PAIR_BUDGET_EXCEEDED`).
+  * **Trusted to untrusted:** 250,000 pairs (`mixed_work`). Exceeding it skips the remaining such pairs and flags them
+    `MIXED_PAIRS_SKIPPED`; it never refuses. A trusted record has at most 7 indexed keys × 63 partners = 441 untrusted partners, so
+    only a household with more than 566 trusted records can reach this budget.
+  * **Untrusted to untrusted:** 50,000 pairs (`announced_work`). Exceeding it skips the remaining such pairs and flags the untrusted
+    members `ANNOUNCED_PAIRS_SKIPPED`; it never refuses.
+  * A value shared by more than 64 records is flagged on every member. Its untrusted members get no pairs; its trusted members pair
+    with each other within 4,096 pairs. An over-shared value is checked against enrolled entries once, not once per entry. A shared
+    MAC or cast UUID is flagged `COLLIDES_WITH_ENROLLED`; a shared serial is flagged `ENROLLED_CHECK_SKIPPED`.
+* **Consequence (a recorded limitation).** Under the default policy a genuine registry entry is untrusted. An over-shared value can
+  hide a registry conflict or a registry entry's pairing with another untrusted record; this is visible as `KEY_VALUE_OVERSHARED`.
+  Untrusted records also compete with others in their own admission group. Approving a config entry restores trusted treatment for
+  that entry.
+* **Budgets stay provisional DI-0 defaults:**
+  * identity: 64 / 4,096 / 100,000 / 250,000 / 50,000, and 10,000 / 10,000 records;
+  * research: 10 / 50 / 50 / 200 / 2 MB / 300 s.
+
+  **`allow_query` stays disabled:** no source in DI-0 sets it.
+* **No live external-data permission is granted** by this decision, by these defaults or by passing DI-0: no real Home Assistant
+  access, no live crawling, no device discovery, no credentials, no deployment and no control. Which config entries, if any, a real
+  household approves is an owner decision for a later milestone, made against real provenance evidence.
