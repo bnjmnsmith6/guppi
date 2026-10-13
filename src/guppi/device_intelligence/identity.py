@@ -14,17 +14,44 @@ CHANNEL_ROOT = {"router_lease": "ROUTER", "owner_label": "OWNER_LABEL", "owner_o
                 "purchase_record": "PURCHASE"}
 INDEPENDENT_ROOTS = frozenset({"OWNER_LABEL", "OWNER_OBSERVATION", "PURCHASE"})
 KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifier", "name", "ip", "hostname")
-MAX_RECORDS = 10_000
+MAX_RECORDS = 10_000               # enrolled entries; kept for the enrolled bound (review F4)
+MAX_TRUSTED_RECORDS = 10_000       # owner-approved records per call; above it the call is refused (only the owner's data can do this)
+MAX_UNTRUSTED_RECORDS = 10_000     # untrusted records admitted per call, in input order; the rest are skipped and counted, never refused
 MAX_SHARED_PER_VALUE = 64          # PR #15 review P1: one key value shared by more records than this is not an identity signal
 MAX_CANDIDATE_PAIRS = 100_000      # PR #15 review P1: total pair work per call; above it the call is refused, nothing partial
 MAX_ANCHORED_PAIRS_PER_VALUE = 4_096   # anchored pairs evaluated inside one over-shared value (beyond: skipped and flagged)
 MAX_ANNOUNCED_PAIRS = 50_000           # pairs involving a multipliable record (beyond: skipped and flagged, never a refusal)
-# Records a device, a spoofer or a router can multiply at will.  Pairs that involve one are charged to MAX_ANNOUNCED_PAIRS and
-# skipped when it runs out; only pairs between anchored records (HA registry entries and the owner's own records) are charged to
-# MAX_CANDIDATE_PAIRS, so only the owner's own data can make a call refuse (narrow check of G1, H1 to H3).
-ANNOUNCED = ("mdns", "ssdp", "ha_discovery", "router_lease")
+# Pairs that involve an untrusted (multipliable) record are charged to MAX_ANNOUNCED_PAIRS and skipped when it runs out; only pairs
+# between trusted records are charged to MAX_CANDIDATE_PAIRS, so only owner-approved data can make a call refuse (narrow check of G1,
+# H1 to H3).  Which records are trusted is decided by TrustPolicy, default deny.
+# Owner decision at cd93df8: HA registry presence alone does not establish provenance (MQTT discovery and other integrations let a
+# device create its own registry entry).  Only the owner's own records are trusted by default; a registry entry is trusted only when
+# its config entry is on an owner-approved list.  Everything else, including malformed records, is multipliable.
+TRUSTED_CHANNELS = ("owner_label", "owner_observation", "purchase_record")
 MAX_LEN = 256
 MAX_DEPTH = 8
+
+
+@dataclass(frozen=True)
+class TrustPolicy:
+    """Owner-approved provenance for budget purposes.  The default trusts no Home Assistant registry entry."""
+    approved_registry_entries: frozenset = frozenset()
+
+    def __post_init__(self):
+        if not isinstance(self.approved_registry_entries, frozenset) or \
+                not all(isinstance(e, str) for e in self.approved_registry_entries):
+            raise TypeError("approved_registry_entries must be a frozenset of str")
+
+    def is_trusted(self, record: Any) -> bool:
+        if not isinstance(record, dict):
+            return False
+        channel = record.get("channel")
+        if not isinstance(channel, str):
+            return False
+        if channel in TRUSTED_CHANNELS:
+            return True
+        entry = record.get("config_entry")
+        return channel == "ha_registry" and isinstance(entry, str) and entry in self.approved_registry_entries
 
 
 @dataclass
@@ -36,6 +63,7 @@ class Reconciliation:
     work: int = 0                                         # anchored pairs considered (bounded by MAX_CANDIDATE_PAIRS)
     announced_work: int = 0                               # pairs involving a multipliable record (bounded by MAX_ANNOUNCED_PAIRS)
     overshared: list[dict] = field(default_factory=list)  # {"key", "records"} per over-shared value; the value is not repeated
+    skipped: dict[str, int] = field(default_factory=dict) # {"untrusted_records": n} when untrusted input exceeded its admission bound
 
 
 def _ok_text(v: Any) -> bool:
@@ -182,13 +210,31 @@ def _link_status(a: dict, b: dict, ra: str, rb: str) -> str | None:
     return None
 
 
-def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconciliation:
+def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: TrustPolicy | None = None) -> Reconciliation:
     result = Reconciliation()
-    if not isinstance(records, (list, tuple)) or len(records) > MAX_RECORDS:
-        result.refused = "TOO_MANY_RECORDS"
+    trust = TrustPolicy() if trust is None else trust
+    if not isinstance(trust, TrustPolicy) or not isinstance(records, (list, tuple)):
+        result.refused = "TOO_MANY_RECORDS" if not isinstance(records, (list, tuple)) else "INVALID_TRUST_POLICY"
         return result
-    clean = []
+    # Owner review at cd93df8: admission is provenance-aware.  Trusted records are all admitted (more than MAX_TRUSTED_RECORDS
+    # refuses: only the owner's data can do that).  Untrusted records are admitted in input order up to MAX_UNTRUSTED_RECORDS and
+    # the rest are skipped and counted, so a flood cannot suppress trusted evidence wherever it sits in the input.
+    admitted, n_trusted, n_untrusted = [], 0, 0
     for r in records:
+        if trust.is_trusted(r):
+            n_trusted += 1
+            if n_trusted > MAX_TRUSTED_RECORDS:
+                result.refused = "TOO_MANY_RECORDS"
+                return result
+            admitted.append(r)
+        else:
+            n_untrusted += 1
+            if n_untrusted <= MAX_UNTRUSTED_RECORDS:
+                admitted.append(r)
+    if n_untrusted > MAX_UNTRUSTED_RECORDS:
+        result.skipped = {"untrusted_records": n_untrusted - MAX_UNTRUSTED_RECORDS}
+    clean = []
+    for r in admitted:
         flags: set[str] = set()
         c = sanitize_record(r if isinstance(r, dict) else {}, flags)
         if not isinstance(c.get("record_id"), str) or c.get("channel") not in SELF_ASSERTED + tuple(CHANNEL_ROOT):
@@ -229,7 +275,7 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
     announced_open = True
 
     def anchored(i: int) -> bool:
-        return usable[i]["channel"] not in ANNOUNCED
+        return trust.is_trusted(usable[i])                       # default deny: registry presence alone is not provenance
 
     for (key, _entry, _value), members in sorted(index.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
         anchor = [i for i in members if anchored(i)]
@@ -285,6 +331,10 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
         for i in seen:
             if _strong(usable[i], ek):
                 result.flags[usable[i]["record_id"]].add("COLLIDES_WITH_ENROLLED")
+    if result.skipped:                                            # the owner's side sees that untrusted input was dropped
+        for c in usable:
+            if trust.is_trusted(c):
+                result.flags[c["record_id"]].add("UNTRUSTED_RECORDS_SKIPPED")
     result.records = usable
     result.flags = {k: v for k, v in result.flags.items() if v}
     return result

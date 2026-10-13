@@ -14,8 +14,8 @@ from .research import Researcher, ResearchResult
 TV_QUESTIONS = ("OBSERVE power_state", "OBSERVE standby_representation", "OBSERVE off_representation")
 
 
-def discover(export: dict, enrolled=()) -> identity.Reconciliation:
-    return identity.reconcile(inventory.load_ha_export(export), list(enrolled))
+def discover(export: dict, enrolled=(), trust: identity.TrustPolicy | None = None) -> identity.Reconciliation:
+    return identity.reconcile(inventory.load_ha_export(export), list(enrolled), trust)
 
 
 def subject_records(seed_id: str, rec: identity.Reconciliation) -> list[dict]:

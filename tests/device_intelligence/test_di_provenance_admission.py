@@ -79,3 +79,26 @@ def test_k5_pipeline_passes_the_policy_through():
     assert "KEY_VALUE_OVERSHARED" in default.flags["owner:0"]                     # and visibly so
     approved = pipeline.discover(export, trust=identity.TrustPolicy(approved_registry_entries=frozenset({"ce_cast"})))
     assert approved.pairs[frozenset(("dev:tv", "owner:0"))] == "CORROBORATED"
+
+
+def test_k6_skipping_is_visible_on_the_owner_side_and_absent_when_nothing_is_skipped():
+    spoofs = [{"record_id": f"m{i}", "channel": "mdns", "keys": {"name": f"n{i}"}} for i in range(identity.MAX_UNTRUSTED_RECORDS + 3)]
+    r = identity.reconcile(spoofs + owner_pair())
+    assert all("UNTRUSTED_RECORDS_SKIPPED" in r.flags[x] for x in ("lbl", "buy"))
+    ids = {x["record_id"] for x in r.records}                     # admitted in input order; the excess is not reconciled at all
+    assert "m0" in ids and f"m{identity.MAX_UNTRUSTED_RECORDS - 1}" in ids and f"m{identity.MAX_UNTRUSTED_RECORDS}" not in ids
+    assert len(r.records) == identity.MAX_UNTRUSTED_RECORDS + 2      # (M135 survivor, run 8)
+    r = identity.reconcile(spoofs[: identity.MAX_UNTRUSTED_RECORDS] + owner_pair())
+    assert r.skipped == {} and "UNTRUSTED_RECORDS_SKIPPED" not in r.flags.get("lbl", set())
+
+
+def test_k7_a_malformed_policy_is_rejected_not_widened():
+    for bad in ({"ce"}, ["ce"], frozenset({1}), "ce"):
+        try:
+            identity.TrustPolicy(approved_registry_entries=bad)
+        except TypeError:
+            continue
+        raise AssertionError(f"accepted {bad!r}")
+    r = identity.reconcile(owner_pair(), trust="ce")
+    assert r.refused == "INVALID_TRUST_POLICY" and r.pairs == {}
+    assert not identity.TrustPolicy(frozenset({"ce"})).is_trusted({"channel": "ha_registry", "config_entry": ["ce"]})

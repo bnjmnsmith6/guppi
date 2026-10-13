@@ -144,7 +144,11 @@ def test_da5_exactly_256_is_kept():
 
 
 def test_da5_too_many_records():
+    # recorded expectation change (owner review at cd93df8): more than 10,000 records no longer refuses the call whatever their
+    # origin.  Untrusted excess is skipped and counted; only more than 10,000 trusted (owner) records still refuse.
     r = identity.reconcile([rec(f"r{i}", "mdns", name="n") for i in range(10_001)])
+    assert r.refused is None and not r.pairs and r.skipped == {"untrusted_records": 1}
+    r = identity.reconcile([rec(f"r{i}", "owner_label", name=f"n{i}") for i in range(10_001)])
     assert r.refused == "TOO_MANY_RECORDS" and not r.pairs
     assert identity.reconcile([rec(f"r{i}", "mdns", mac=f"02:00:00:00:{i // 256:02x}:{i % 256:02x}") for i in range(10_000)]).refused is None
 
