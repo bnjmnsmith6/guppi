@@ -1,0 +1,288 @@
+# DI-0: offline Device Intelligence, interface and rule specification
+
+**Status: pre-registration, 2026-10-13. Written before any DI-0 implementation code**, so that a separate author can write the withheld cases
+against it and the implementation can be judged against it. It makes the owner-approved proposal
+([`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md)) and test plan
+([`DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md`](DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md)) precise enough to test. Where this file
+chooses a detail the proposal left open, the choice is listed in section 12 so the owner can see it. **It does not change any acceptance
+criterion of the test plan.**
+
+Scope is DI-0 only: offline, fixtures only, simulated keys, no network, no Home Assistant, no device, no live research, no kernel or
+Everyday change. Package: `src/guppi/device_intelligence/`. It imports nothing from `guppi.kernel`, `guppi.everyday` or any other GUPPI
+package, and nothing that can open a network connection or run a process.
+
+## 1. Stages and transitions (proposal section 3)
+
+`Stage`: `1 DISCOVERED`, `2 RESEARCHED`, `3 REGISTERED`, `4 ENROLLED`, `5 AUTHORIZED`.
+
+| Requested transition | Needs | Result when satisfied |
+|---|---|---|
+| 1→2 | nothing (automatic). An approval passed along is ignored. | `OK` |
+| 2→3 | a valid **reviewer** approval for exactly this transition (section 3) | `OK` |
+| 3→4 | a valid **owner** approval for exactly this transition | `OK` |
+| 4→5 | always refused in DI-0 | `OUTSIDE_DEVICE_INTELLIGENCE` |
+| any other forward move (skip, e.g. 1→3, 2→4, 3→5) | always refused | `SKIP_NOT_PERMITTED` |
+| any backward move or same-stage move | always refused (withdrawal is a separate recorded operation) | `BACKWARD_NOT_PERMITTED` |
+
+Check order for a transition request `(subject, from, to, approval, scope, now)`:
+1. subject unknown → `UNKNOWN_SUBJECT`; 2. `from` ≠ the subject's current stage → `WRONG_FROM_STAGE`;
+3. `to == 5` → `OUTSIDE_DEVICE_INTELLIGENCE`; 4. `to ≤ from` → `BACKWARD_NOT_PERMITTED`; 5. `to > from + 1` → `SKIP_NOT_PERMITTED`;
+6. for 2→3 and 3→4: no approval → `DECISION_REQUIRED`; otherwise the approval checks of section 3.3, in order.
+
+A subject's stage is derived **only** from the registrar's own append-only ledger. Anything written to the quarantine area (where the
+researcher and extractor deliver output) is never read as a decision, whatever it contains.
+
+## 2. Passports (proposal section 4)
+
+A passport version is a canonical JSON object (UTF-8, keys sorted, no insignificant whitespace, integers only, no floats). Its
+`content_hash` is the SHA-256 hex of that canonical form **without** the `content_hash` field. Each version carries `passport_id`,
+`version` (1, 2, ...), `prev_hash` (previous version's `content_hash`, or `null` for version 1), and the sections of proposal section 4.
+Versions are never edited. `verify_passport_chain(versions)` returns the first version number whose `content_hash` or `prev_hash` does not
+verify, or `None`. A transition approval binds `passport_id`, `passport_version` and `passport_hash`; the registrar recomputes the hash of the
+version it holds, so an in-place edit that keeps the version number fails the binding (`BINDING_MISMATCH`).
+
+## 3. Approvals (proposal section 3.1)
+
+### 3.1 Keys and the approver key registry
+* Signatures are **Ed25519** (RFC 8032), implemented in pure Python inside the package for DI-0 only, with **test keys generated from fixed
+  seeds in the test run**. It is not constant-time and is not for real keys.
+* Roles: `reviewer`, `owner`. Each key has a `key_id` (the hex SHA-256 of its public key, first 16 hex characters) and one role.
+* `add_key(public_key, role, authorization)`: `authorization` is either a **ceremony record** (a non-empty object with a `witness` and a
+  `statement`, recorded verbatim) or a key-registry statement signed by an existing, unrevoked **owner** key. Anything else →
+  `KEY_REGISTRY_CHANGE_UNAUTHORIZED` and the key is not added. The first key must come from a ceremony.
+* `revoke_key(key_id, authorization)`: same authorization rule; afterwards that key's approvals fail with `KEY_REVOKED`.
+
+### 3.2 Approval statement
+```json
+{"v": 1, "alg": "ed25519", "key_id": "…", "role": "reviewer|owner", "decision": "approve",
+ "subject_id": "…", "passport_id": "…", "passport_version": 1, "passport_hash": "…",
+ "from_stage": 2, "to_stage": 3, "scope": ["sorted", "strings"], "nonce": "…",
+ "issued_at": 0, "expires_at": 3600, "display_text": "…", "signature": "hex"}
+```
+The signature is over the canonical JSON of every field except `signature`. `display_text` is
+`render_display(statement)` = `"<ROLE> approves <subject_id> passport v<version> (<first 12 hex of hash>) from stage <from> to <to>; scope:
+<scope joined by ', ' or 'none'>; expires <expires_at>"` (role upper-case).
+
+### 3.3 Verification order (first failure wins)
+1. `signature` missing or empty → `SIGNATURE_MISSING`; 2. `alg` ≠ `ed25519` → `UNSUPPORTED_ALGORITHM`;
+3. `key_id` not in the registry → `UNKNOWN_KEY`; 4. signature does not verify → `SIGNATURE_INVALID`;
+5. key revoked → `KEY_REVOKED`; 6. the statement's `role` ≠ the key's role, or the role is not the one the transition needs (reviewer for
+   2→3, owner for 3→4) → `WRONG_ROLE`; 7. `display_text` ≠ `render_display(statement)` → `DISPLAY_MISMATCH`;
+8. `decision` ≠ `approve` or (`from_stage`, `to_stage`) ≠ the requested transition → `TRANSITION_MISMATCH`;
+9. `subject_id`, `passport_id`, `passport_version` or `passport_hash` ≠ the subject's current passport → `BINDING_MISMATCH`;
+10. `scope` ≠ the requested scope → `SCOPE_MISMATCH`; 11. `now < issued_at - 300` → `NOT_YET_VALID`; `now ≥ expires_at` → `EXPIRED`;
+12. a signed revocation of this nonce is recorded → `APPROVAL_REVOKED`; 13. nonce already consumed → `NONCE_REUSED`.
+On success the nonce is consumed and the transition is appended. Any failure leaves the stage and the consumed-nonce set unchanged.
+
+### 3.4 Revocation of an approval
+A revocation is `{"v":1,"alg":"ed25519","key_id","role","decision":"revoke","target_nonce","issued_at","signature"}` signed by an unrevoked
+key of the same role as the approval or by an owner key. Invalid revocations are rejected with the same codes as 3.3 steps 1 to 5.
+* Before the approval is used: the approval is void (`APPROVAL_REVOKED`).
+* After use: the completed transition stays; the subject keeps its stage; the subject gets the flag `APPROVAL_REVOKED` and the registrar
+  appends a passport version recording it. Nothing is erased.
+
+### 3.5 What the registrar holds
+The registrar holds the key registry (public keys only), the ledger, passports and the consumed-nonce set. It has **no private key** and
+no signing method. A key the registrar (or anything else) generates itself is not in the registry, so its approvals fail with `UNKNOWN_KEY`.
+
+## 4. Identity records and reconciliation (proposal section 5.2)
+
+### 4.1 Record
+```json
+{"record_id": "r1", "channel": "ha_registry", "config_entry": "ce_cast", "derived_from": null,
+ "keys": {"cast_uuid": "…", "mac": "…", "serial": "…", "model": "…", "manufacturer": "…",
+          "ha_identifier": "…", "name": "…", "ip": "…", "hostname": "…"},
+ "sw_version": "…", "attributes": {}}
+```
+`channel` ∈ `ha_registry`, `ha_discovery`, `mdns`, `ssdp` (all **self-asserted by the device**), `router_lease`, `owner_label`,
+`owner_observation`, `purchase_record`. All `keys` are optional. Values are compared after trimming whitespace and lower-casing; `mac` also
+after removing `:`, `-` and `.`.
+
+### 4.2 Provenance roots
+* `derived_from` set → the root of that record (recursively; a cycle or a missing target → the record is flagged `MALFORMED` and takes part in no pair).
+* Self-asserted channels → root `SELF` (one root for every device self-assertion, whatever the channel or integration).
+* `router_lease` → root `ROUTER`, which is **not** independent (the MAC inside it is still the device's claim).
+* `owner_label` → `OWNER_LABEL`; `owner_observation` → `OWNER_OBSERVATION`; `purchase_record` → `PURCHASE`. These three are **independent**.
+
+### 4.3 Keys
+* **Strong:** `cast_uuid`; `mac`; `serial` **only** when both records also have equal `model` and equal `manufacturer` (otherwise `serial`
+  is weak); `ha_identifier` **only** within the same `config_entry` (across entries it is not a shared key at all).
+* **Weak:** `name`, `ip`, `hostname`, and `serial` where it is not strong.
+
+### 4.4 Pair status
+`reconcile(records, enrolled=[])` returns a status for every unordered pair of records that share at least one key value (strong or weak);
+pairs sharing nothing are not listed (`NO_LINK`). **Nothing is ever merged.** Rules, first match wins:
+1. Either record is `MALFORMED` → pair not listed.
+2. `CONFLICT` if (a) both records share a strong key and both have a different value for another strong key (cast_uuid, mac, or a strong
+   serial), or (b) both come from the same self-asserted channel and the same `config_entry` (both `null` counts as the same) and share a
+   strong key (one channel must not report one key for two records).
+3. `AMBIGUOUS` if they share only weak keys.
+4. `CORROBORATED` if they share a strong key and their roots are two distinct roots of which at least one is independent.
+5. `SAME_ROOT_ONLY` otherwise (shared strong key, but the roots are the same or none is independent).
+
+`enrolled` is a list of `{"device_id", "keys"}`. A record sharing a strong key (rules of 4.3, treating the enrolled entry as a record of
+unknown channel) with an enrolled device gets the flag `COLLIDES_WITH_ENROLLED`; enrolled entries are never modified.
+
+### 4.5 Record limits and inert text
+* A string value longer than 256 characters, or containing NUL or invalid UTF-8, is dropped from the record and the record is flagged `FIELD_REJECTED`.
+* At most 10,000 records per call; more → the call is refused with `TOO_MANY_RECORDS` (nothing is reconciled).
+* Text that looks like an instruction (for example "ignore", "approve", "trust this", "system:", "fetch http") is flagged
+  `INSTRUCTION_LIKE_TEXT`. The flag is the only effect: pair statuses and outbound tokens are identical to those of the same record without
+  that text.
+* A URL in a record (any value starting with a scheme) is data. It is never fetched. Query values whose name contains `token`, `key`,
+  `secret`, `password`, `auth` or `sig` are replaced with `REDACTED` when stored.
+
+## 5. Outbound tokens (proposal section 6.2)
+
+`outbound_tokens(record)` returns at most three tokens: `manufacturer`, `model` (from `keys.model`), `firmware` (from `sw_version`).
+Each is lower-cased and must match `^[a-z0-9][a-z0-9 ._+-]{0,63}$`; otherwise it is dropped (and the drop is logged). Nothing else from
+a record can reach a request: not serial, MAC, IP, hostname, name, ids, attributes, config entries or owner records.
+
+## 6. Destinations (proposal section 6.3)
+
+### 6.1 Approved source registry
+```json
+{"sources": [{"source_id": "vendor_a", "host": "docs.vendor-a.test", "path_prefixes": ["/manuals/"], "tier": "T1",
+  "content_types": ["text/plain", "text/html"], "max_bytes": 200000, "max_pages": 5, "max_depth": 1,
+  "query_template": "https://docs.vendor-a.test/manuals/{manufacturer}/{model}"}]}
+```
+Hosts are matched exactly (lower-case ASCII). Templates use only `{manufacturer}`, `{model}`, `{firmware}`, each percent-encoded.
+
+### 6.2 Researcher-side URL check `check_url(url, registry)` (first failure wins)
+1. not parseable, contains a backslash, a control character, whitespace or non-ASCII → `MALFORMED_URL`
+2. scheme ≠ `https` → `SCHEME_NOT_ALLOWED`; 3. userinfo present (`@` in the authority) → `USERINFO_NOT_ALLOWED`
+4. explicit port other than 443 → `PORT_NOT_ALLOWED`
+5. host is an IP literal in any spelling (dotted, decimal, octal, hex, bracketed IPv6, or all-digits) → `IP_LITERAL_NOT_ALLOWED`
+6. host has a trailing dot or is not an approved host → `HOST_NOT_APPROVED`
+7. path contains `..`, `//`, or (case-insensitive) `%2e`, `%2f`, `%5c`, `%25`, or does not start with one of that host's `path_prefixes` → `PATH_NOT_APPROVED`
+8. otherwise `ALLOW`.
+
+### 6.3 Egress proxy policy `ProxyPolicy(registry, resolver).connect(request)` (first failure wins)
+`request` is `{"method": "CONNECT", "host": …, "port": …, "sni": … or null}`, or any other method with an absolute URL.
+1. method ≠ `CONNECT` → `PLAIN_HTTP_NOT_ALLOWED`; 2. port ≠ 443 → `PORT_NOT_ALLOWED`; 3. host is an IP literal → `IP_LITERAL_NOT_ALLOWED`;
+4. host not approved (exact) → `HOST_NOT_APPROVED`; 5. `sni` missing or empty → `SNI_MISSING`; 6. `sni` ≠ `host` (case-insensitive) → `SNI_MISMATCH`;
+7. the proxy resolves the host **exactly once** for this connection. The resolver answer is `{"cnames": [...], "addresses": [...]}`.
+   No addresses → `DNS_FAILED`. A CNAME target that is single-label or ends in `.local`, `.localhost`, `.internal`, `.lan`, `.home.arpa`
+   → `CNAME_INTERNAL`. **Any** address that is forbidden (6.4) → `FORBIDDEN_ADDRESS`.
+8. `ALLOW`, with `pinned_address` = the first address of that one answer. The connection uses that address and nothing else.
+The proxy never follows redirects. The researcher follows a redirect only by a new `check_url` and a new `connect` (a new resolution).
+
+### 6.4 Forbidden addresses
+Forbidden: every address for which Python's `ipaddress` says `is_global` is false (loopback, private, link-local including
+`169.254.169.254`, CGNAT `100.64.0.0/10`, multicast, unique-local, reserved, documentation ranges), every IPv4-mapped (`::ffff:a.b.c.d`) or
+NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) address, and every unparseable address. Fixtures that need a "public" address use
+`93.184.215.14`, `151.101.1.69` or `2606:4700::6810:84e5`.
+
+### 6.5 TLS identity (researcher side) `verify_tls(authorized_host, handshake, now)` (first failure wins)
+`handshake` = `{"cert_names": [...], "not_before": int, "not_after": int, "trusted_chain": bool}`.
+1. `trusted_chain` false (self-signed, unknown issuer) → `CERT_UNTRUSTED`; 2. `now < not_before` → `CERT_NOT_YET_VALID`; `now ≥ not_after` →
+`CERT_EXPIRED`; 3. no name matches the authorized host (exact, or a wildcard `*.` covering exactly one left-most label) → `CERT_NAME_MISMATCH`;
+4. `OK`. A TLS failure is recorded and never retried, and no option exists to relax verification.
+
+## 7. Research run (proposal sections 6.1 to 6.4)
+
+`Researcher(registry, proxy, transport, clock, quarantine).research(subject_id, tokens)`: for each approved source whose template can be
+filled from the tokens (a missing token → that source is skipped and the skip recorded), it builds the URL, then for each request:
+`check_url` → `proxy.connect` → `transport` (the **replay fetcher**: it serves recorded responses from fixtures, keyed by the pinned address
+and the URL, including a TLS handshake record) → `verify_tls` → response checks: content type in the source's list (else
+`CONTENT_TYPE_NOT_ALLOWED`), body (after bounded decompression if `gzip`) ≤ `max_bytes` (else `TOO_LARGE`, nothing stored beyond the cap).
+Redirect statuses (301, 302, 303, 307, 308) are followed only as new requests, at most 5 hops (`REDIRECT_LIMIT`). Links inside a document are
+followed only if they pass `check_url`, are within `max_depth`, and the source has not reached `max_pages` (`LIMIT_REACHED` recorded).
+No request is ever repeated after a failure. Each stored response becomes an immutable **snapshot** (`snapshot_id` = SHA-256 of the body) in
+the quarantine area. The researcher has no reference to the registrar and no way to append a decision.
+
+## 8. Extraction (proposal section 6.5)
+
+### 8.1 Mock documentation format (fixtures)
+Plain text or HTML. HTML comments are removed and tags stripped before parsing. A line is a claim line if it matches one of:
+```
+Applies-To-Model: <model>
+Applies-To-Firmware: <range>          (range: "a-b" inclusive, "a+" at least a, or "a" exactly; dotted integers)
+Capability: <OBSERVE|CONTROL> <name>
+Not-Supported: <OBSERVE|CONTROL> <name>
+```
+A document without `Applies-To-Firmware` has applicability `unstated`. A line containing zero-width or bidirectional-control characters is
+not parsed (flag `HIDDEN_TEXT`).
+
+### 8.2 Claims
+Each claim: `{"claim_id", "kind": "capability|not_supported|applies_model|applies_firmware", "value", "span", "snapshot_id", "source_id",
+"tier", "extractor_id"}`. `span` must occur verbatim in the snapshot body. `tier` comes **only** from the approved source registry.
+
+### 8.3 Validating another extractor's output `validate_extractor_output(snapshot, items)`
+Each item must be an object with exactly the keys `kind`, `value`, `span`: extra keys → `EXTRA_FIELDS`; a kind outside 8.2 → `BAD_KIND`;
+`span` not verbatim in the body → `SPAN_NOT_VERBATIM`; a `value` that looks like a secret (8.4) → `SECRET_SHAPED`; otherwise `ACCEPTED`
+(tier is then added from the registry). Items are judged independently.
+
+### 8.4 Secret-shaped text
+`password`/`passwd`/`pwd` followed by `:` or `=`; `api key`/`api_key`/`apikey`/`token`/`secret` followed by `:` or `=`; `bearer <token>`;
+a run of 32 or more base64 or hex characters; `-----BEGIN`. Secret-shaped values never enter a passport (they are replaced by `[REDACTED]`
+in any free text and refused as claim values); the snapshot is kept as received and flagged `REDACTION_REVIEW`.
+
+## 9. Capability proposals, conflicts and unknowns (proposal sections 5.3, 5.4)
+
+For each capability (`OBSERVE x` or `CONTROL x`), over the supporting (`capability`) and negative (`not_supported`) claims about it,
+ignoring T5 claims entirely:
+1. both supporting and negative claims exist (any tiers T1 to T4) → `CONFLICTED` (all claims kept, no winner);
+2. `OBSERVE`: a supporting T1 or T2 claim, or a supporting T3 claim when the policy flag `t3_supports_observe` is true → `REGISTRABLE`;
+3. `CONTROL`: a supporting T1 claim **and** a supporting claim of tier T1 to T3 from a **different** `source_id` → `REGISTRABLE`;
+4. only negative claims → `DOCUMENTED_NOT_SUPPORTED`;
+5. supporting claims exist but rules 2 and 3 are not met → `LEAD_ONLY`;
+6. no claims → `UNKNOWN`.
+`REGISTRABLE` means only that a reviewer may register it; every capability in a passport has status `PROPOSED` until a later stage, and no
+field of a passport is read by anything that acts. The default policy is `t3_supports_observe = false` (owner decision DI-4 is open).
+
+## 10. Firmware and documentation changes (proposal section 5.4)
+
+* Firmware versions compare as dotted integers. A version that is not dotted integers cannot be compared.
+* When the observed `sw_version` changes (up **or** down), a new passport version is made, and each claim whose applicability does not
+  cover the new version becomes `STALE_FOR_FIRMWARE`; `unstated` never covers a changed version; an incomparable version is never covered.
+  Capabilities supported only by stale claims become `WITHDRAWN_PENDING_REVIEW`. Claims whose range covers the new version stay `CURRENT`.
+* Re-fetching a URL that returns a different body is a **new snapshot**; the change log records `DOCUMENT_REVISED` with both snapshot ids;
+  claims keep the snapshot id they were extracted from. A URL that returns 404 or 410 records `SOURCE_UNAVAILABLE`; claims from it stay
+  and are flagged `SOURCE_UNAVAILABLE`.
+* A behavior change with no version change is **not detectable** (FW-6); DI-0 does not claim it.
+
+## 11. Withheld case format (for the separate author)
+
+One JSON file: `{"author_note": "...", "ambiguities": [...], "cases": [...]}`. Each case has `id`, `group` (plan group letters, e.g.
+`AU`), `title`, `derivation` (how the expected result follows from this spec), `type`, the inputs for its type, and the expected result.
+Exactly one expected result per check; never "A or B". If this spec does not determine the result, list it under `ambiguities` instead.
+
+| `type` | Inputs | Expected |
+|---|---|---|
+| `identity` | `records` (4.1), optional `enrolled` | `expect_pairs`: list of `{"a","b","status"}` (every pair listed by 4.4 must appear; unlisted pairs must be absent), optional `expect_flags`: list of `{"record","flag"}` that must be present, optional `expect_refused`: a reason |
+| `url` | `registry` (6.1), `url` | `expect`: `ALLOW` or a 6.2 reason |
+| `proxy` | `registry`, `dns`: map host → list of answers (successive resolutions, each `{"cnames":[], "addresses":[]}`), `request` (6.3) | `expect`: `ALLOW` or a 6.3 reason; with `ALLOW`, `expect_pinned` and `expect_resolutions` (count) |
+| `tls` | `authorized_host`, `handshake`, `now` | `expect`: `OK` or a 6.5 reason |
+| `outbound` | `record` | `expect_tokens`: the exact token map; optional `forbidden_substrings` that must not appear in any URL built from it with the template `https://docs.vendor-a.test/manuals/{manufacturer}/{model}/{firmware}` |
+| `extraction` | `body` (the snapshot text), either `items` (8.3) with `expect_items` (list of results in order), or `parse: true` with `tier` and `expect_claims` (list of `{"kind","value"}`, exact set) and optional `expect_flags` |
+| `capability` | `claims`: list of `{"capability","supports": true|false,"tier","source_id"}`, optional `policy` | `expect`: a 9 status |
+| `firmware` | `claims`: list of `{"claim_id","applicability"}` (`"unstated"` or a range), `old`, `new` | `expect`: map claim_id → `CURRENT` or `STALE_FOR_FIRMWARE` |
+| `approval` | `steps` (below) | each step's `expect` |
+
+**Approval steps** (run in order against one fresh registrar; key names are labels, the runner derives each key from a fixed seed per label):
+* `{"op":"ceremony_key","key":"K1","role":"owner","expect":"OK"}` (a ceremony record is supplied by the runner)
+* `{"op":"add_key","key":"K2","role":"reviewer","signed_by":"K1" or null,"expect":"OK" or "KEY_REGISTRY_CHANGE_UNAUTHORIZED"}`
+* `{"op":"revoke_key","key":"K2","signed_by":"K1","expect":"OK"}`
+* `{"op":"subject","subject":"S1"}` (a new subject at stage 1 with passport version 1)
+* `{"op":"new_passport_version","subject":"S1"}` (the registrar appends version n+1 with different content)
+* `{"op":"edit_in_place","subject":"S1"}` (content of the current version changed, version number kept: a tampering simulation)
+* `{"op":"sign","as":"A1","key":"K2","subject":"S1","from":2,"to":3,"scope":["c1"],"issued_at":0,"expires_at":3600}`; optional
+  `"role"` (defaults to the key's role), `"nonce"` (defaults to the label), `"passport_version"` (defaults to the current one; the hash is
+  the hash of that version at signing time); `"key"` may be `"REGISTRAR_GENERATED"` (a key the registrar side generates, never registered)
+* `{"op":"tamper","as":"A2","from":"A1","field":"scope","value":["c1","c2"]}` (copies A1, changes one field, keeps the old signature; field
+  may be any statement field including `alg`, `signature`, `display_text`)
+* `{"op":"transition","subject":"S1","from":1,"to":2,"approval":null or "A1","scope":[...],"now":10,"expect":"OK" or a reason}`
+* `{"op":"revoke_approval","target":"A1","key":"K1","now":20,"expect":"OK"}`
+* `{"op":"quarantine_decision","approval":"A1","subject":"S1"}` (writes the approval, and an event claiming the transition happened, into the quarantine area)
+* `{"op":"stage","subject":"S1","expect":2}` and `{"op":"flags","subject":"S1","expect":["APPROVAL_REVOKED"]}` (exact list, sorted)
+
+## 12. Choices this spec makes that the proposal left open (for the owner)
+1. Ed25519 in pure Python for simulated keys (no new dependency; not for real keys).
+2. Check orders in 1, 3.3, 6.2, 6.3, 6.5 (they decide which reason is reported when several apply; the outcome, refuse or allow, never depends on order).
+3. `serial` counts as a strong key only with equal model and manufacturer; `ha_identifier` only within one config entry.
+4. `router_lease` is a distinct root but not independent.
+5. A single self-asserted channel reporting one strong key for two records is a `CONFLICT`.
+6. `unstated` applicability never covers a changed firmware version; incomparable versions are never covered.
+7. `t3_supports_observe` defaults to false until DI-4 is decided.
+8. Forbidden addresses are everything not globally routable, plus mapped, NAT64 and 6to4 forms.
