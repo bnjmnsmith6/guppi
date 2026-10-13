@@ -255,17 +255,20 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
                 candidates.add((min(a, b), max(a, b)))
         if not multipliable:
             continue
-        cost = len(multipliable) * len(anchor) + len(multipliable) * (len(multipliable) - 1) // 2
-        if not announced_open or result.announced_work + cost > MAX_ANNOUNCED_PAIRS:
+        new: set[tuple[int, int]] = set()
+        if announced_open:                                       # a pair already listed under another key is not charged again
+            for m in range(len(multipliable)):
+                for other in anchor + multipliable[m + 1:]:
+                    pair = (min(multipliable[m], other), max(multipliable[m], other))
+                    if pair not in candidates:
+                        new.add(pair)
+        if not announced_open or result.announced_work + len(new) > MAX_ANNOUNCED_PAIRS:
             announced_open = False                               # once exhausted, stays exhausted: deterministic, never a refusal
-            for i in multipliable:
+            for i in members:                                    # every member, so the owner's side sees the loss too
                 result.flags[usable[i]["record_id"]].add("ANNOUNCED_PAIRS_SKIPPED")
             continue
-        result.announced_work += cost
-        for m in range(len(multipliable)):
-            for other in anchor + multipliable[m + 1:]:
-                a, b = multipliable[m], other
-                candidates.add((min(a, b), max(a, b)))
+        result.announced_work += len(new)
+        candidates |= new
     for i, j in sorted(candidates):
         a, b = usable[i], usable[j]
         st = _link_status(a, b, roots[a["record_id"]], roots[b["record_id"]])

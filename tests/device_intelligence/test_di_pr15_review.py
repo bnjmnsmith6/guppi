@@ -399,3 +399,19 @@ def test_h5_registry_conflict_inside_an_overshared_value_survives():
     recs += [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(100)]
     r = identity.reconcile(recs)
     assert r.pairs[frozenset(("r1", "r2"))] == "CONFLICT"
+
+
+# ---------------------------------------------------------------- narrow review of the anchored/multipliable split (J2, J3)
+def test_j2_a_pair_shared_under_several_keys_is_charged_once():
+    recs = [{"record_id": f"m{i}", "channel": "mdns", "keys": {"name": "n", "hostname": "h", "ip": "i"}} for i in range(60)]
+    r = identity.reconcile(recs)
+    assert r.announced_work == 60 * 59 // 2                       # 1,770 distinct pairs, not 3 x 1,770
+
+
+def test_j3_every_member_of_a_skipped_value_is_flagged():
+    flood = [{"record_id": f"f{g}-{i}", "channel": "mdns", "keys": {"name": f"a{g}"}} for g in range(30) for i in range(64)]
+    real = [{"record_id": "mC", "channel": "mdns", "keys": {"name": "zz-real", "mac": "02:00:00:00:00:0c"}},
+            {"record_id": "oC", "channel": "owner_label", "keys": {"name": "zz-real"}}]
+    r = identity.reconcile(flood + real)
+    assert frozenset(("mC", "oC")) not in r.pairs
+    assert "ANNOUNCED_PAIRS_SKIPPED" in r.flags["mC"] and "ANNOUNCED_PAIRS_SKIPPED" in r.flags["oC"]   # the owner's side sees it too

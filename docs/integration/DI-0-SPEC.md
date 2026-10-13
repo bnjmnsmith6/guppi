@@ -384,3 +384,9 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
 * A value shared by more than 64 records: every member flagged `KEY_VALUE_OVERSHARED`; multipliable members get no pairs; anchored
   members pair with each other (owner corroboration, registry conflicts) if there are at most 4,096 such pairs, else they are flagged
   `OVERSHARED_PAIRS_SKIPPED`.
+* A pair already listed under another key is not charged again; when a value's multipliable pairs are skipped, **every** member of
+  that value is flagged `ANNOUNCED_PAIRS_SKIPPED`, so the owner's side of a lost corroboration is visible too.
+* **Trust assumption (for the owner):** `ha_registry` records count as anchored. In a real Home Assistant, some integrations let
+  devices create registry entries themselves (MQTT discovery: any client on the broker can publish devices). If such entries are
+  present, a crafted flood of them can make a call refuse (`PAIR_BUDGET_EXCEEDED`: no wrong output, but no output). Whether
+  registry entries from such integrations should be treated as multipliable is an owner decision; DI-0 has no such fixture.

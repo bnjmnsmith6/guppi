@@ -213,6 +213,15 @@ owner's records, and found that the budget design itself was still wrong:
 | H4 | Low | All-or-nothing behavior at the per-value bound; the flag lands on every member. | Kept and documented: bounded and visible. |
 | H5 | Low | Registry-to-registry conflicts inside an over-shared value were never evaluated. | Anchored members of an over-shared value pair with each other. |
 
+**Narrow review of the redesign.** Multipliable records could cause no refusal and could not remove anchored pairs; the worst case
+it could build (10,000 records, all keys) evaluated 147,168 pairs in about 3 s and 88 MB. It found: **J1** (medium, threat model)
+registry entries are trusted as anchored although MQTT discovery lets devices create them: a flood of 364 such entries refuses the call.
+**Recorded as an owner decision** (SPEC 15). **J2** (low) a pair was charged once per key it appeared under, making suppression floods
+5 to 7 times cheaper: now charged once. **J3** (low) only the announcement side of a skipped value was flagged: now every member is.
+The remaining limitation is stated plainly in SPEC 15: a few hundred announcements on the LAN can suppress the owner-label
+corroboration of devices known **only** through announcements (now visibly flagged on both sides); registry-backed corroboration and
+registry conflicts cannot be suppressed this way. Mutants M129 and M130 cover J2 and J3.
+
 Two of this round's own regression tests (P1's refusal test, F3) were re-pointed from mDNS records to registry records, because
 announcements can no longer cause a refusal by design; their purpose (a refusal is safe and returns nothing partial) is unchanged. One visible-test expectation was kept by renaming, not changed: PI-5 forbids a `url` field on
 claims (extraction must not nominate a fetch), so the provenance field is named `source_url`.
@@ -254,8 +263,9 @@ claims (extraction must not nominate a fetch), so the provenance field is named 
 ## 9a. Decisions still open
 
 1. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
-2. **New bounds from the PR #15 review (SPEC section 15):** the values 64 / 100,000 (identity) and 10 / 50 / 50 / 200 / 2 MB / 300 s
-   (research), and whether any source may ever be `allow_query`.
+2. **New bounds from the PR #15 review (SPEC section 15):** the values 64 / 4,096 / 100,000 / 50,000 (identity) and
+   10 / 50 / 50 / 200 / 2 MB / 300 s (research); whether any source may ever be `allow_query`; whether Home Assistant registry entries
+   that devices can create themselves (MQTT discovery) should count as multipliable rather than anchored.
 3. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
    (external-data policy and whether to use Scrapy itself; DI-0 used neither network nor Scrapy), DI-7 (no model-assisted extraction yet),
    DI-8 (passport store and retention), **DI-10 (real authentication: key custody, signing device, ceremony)**, DI-11 (which provenance
