@@ -370,3 +370,17 @@ New bounds and identities, added after the owner found four gaps. Nothing above 
 * 7: every clock reading is checked (a non-number stops the run with `CLOCK_INVALID`; any reading earlier than one already seen with
   `CLOCK_REGRESSION`); a malformed redirect `Location` is `MALFORMED_URL`; "requested once per run" compares one canonical spelling per
   resource (scheme and host lower-cased, default port dropped, fragment removed).
+
+**Third refinement, after a narrow check of the second (same date), replacing the 4.4 bullets above where they differ:**
+* Records are **anchored** (`ha_registry`, `owner_label`, `owner_observation`, `purchase_record`) or **multipliable** (`mdns`, `ssdp`,
+  `ha_discovery`, `router_lease`: a device, a spoofer or a router can create any number of them).
+* Pairs between two anchored records are charged to the 100,000 budget, reported as `work`; exceeding it refuses the call
+  (`PAIR_BUDGET_EXCEEDED`). Only the owner's own data can reach this.
+* Every pair involving a multipliable record is charged to a separate 50,000 budget, reported as `announced_work`. When a value's
+  multipliable pairs would exceed it, they and those of every later value (values are processed in a fixed sorted order) are skipped,
+  and the multipliable members are flagged `ANNOUNCED_PAIRS_SKIPPED`. This never refuses the call. **Consequence (a recorded
+  limitation):** a flood of announcements can suppress the multipliable evidence that would otherwise have been listed, including an
+  owner label corroborating a device known only through announcements; the flags make the suppression visible.
+* A value shared by more than 64 records: every member flagged `KEY_VALUE_OVERSHARED`; multipliable members get no pairs; anchored
+  members pair with each other (owner corroboration, registry conflicts) if there are at most 4,096 such pairs, else they are flagged
+  `OVERSHARED_PAIRS_SKIPPED`.

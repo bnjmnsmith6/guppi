@@ -200,7 +200,21 @@ and found:
 | G6 | Low | "Requested once" compared raw strings (`:443`, upper-case host). | Canonical spelling. |
 | G7 | Low | The clock reading after a fetch was not checked. | Every reading is checked. |
 
-Mutants M118 to M125 cover G1 to G7. One visible-test expectation was kept by renaming, not changed: PI-5 forbids a `url` field on
+Mutants M119 to M125 cover G1 to G7 (M118 and M119 were redefined below).
+
+**Narrow check of the G1 change.** It confirmed the per-value bound and that copies inside an over-shared value never pair with the
+owner's records, and found that the budget design itself was still wrong:
+
+| # | Severity | Finding | Fix (`31f4b5c`, tests first-failing) |
+|---|---|---|---|
+| H1 | **High** | Announcements alone could still refuse the whole call through values shared by **64 or fewer** records, which were still charged to the 100,000 budget: 512 spoofed mDNS records carrying 7 keys sufficed, and the owner's corroboration was lost with everything else. | Pairs are split by who can multiply the records (SPEC 15, third refinement): multipliable pairs have their own budget and are skipped and flagged, never refused. |
+| H2 | Medium | Router leases counted as anchored, so 4,096 spoofed leases could erase an owner's corroboration of a registry device. | Leases are multipliable. |
+| H3 | Medium | Anchored work inside over-shared values had no global bound and was not counted (`work` 0 with 1,875,138 pairs, 23 s, about 750 MB). | Counted in `work` and charged to the 100,000 budget. |
+| H4 | Low | All-or-nothing behavior at the per-value bound; the flag lands on every member. | Kept and documented: bounded and visible. |
+| H5 | Low | Registry-to-registry conflicts inside an over-shared value were never evaluated. | Anchored members of an over-shared value pair with each other. |
+
+Two of this round's own regression tests (P1's refusal test, F3) were re-pointed from mDNS records to registry records, because
+announcements can no longer cause a refusal by design; their purpose (a refusal is safe and returns nothing partial) is unchanged. One visible-test expectation was kept by renaming, not changed: PI-5 forbids a `url` field on
 claims (extraction must not nominate a fetch), so the provenance field is named `source_url`.
 
 ## 7. Evidence that nothing connected
