@@ -48,7 +48,7 @@ Governing documents: [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PRO
 | **DI-AC3** withheld set run once, every result reported, misses recorded | **Met: 20 of 20 on the single run, 159 of 159 checks**; no case edited; 13 author ambiguities answered in section 4 | `tests/device_intelligence/withheld/` (`first_run.json` frozen by hash; `results.json` still identical after all later fixes) |
 | **DI-AC4** offline guard holds, proven by meta-test | **Met** | section 7: audit-hook guard with meta-tests, static import test, the whole DI suite in a no-network namespace |
 | **DI-AC5** existing suite unchanged and green; kernel and Everyday source unchanged | **Not met as written.** Kernel and Everyday **source** are unchanged (`git diff` empty), and the existing suite is green **only after one existing test file was changed**: Everyday case F8 rejected any new test directory (section 6). The change is recorded for the owner, who may reverse it. | `tests/everyday/test_cases_integrity.py`; CI on the PR head |
-| **DI-AC6** mutation catalogue killed or survivors documented as equivalent | **Met: RUN10_SHORT** on the final code (run 10, section 5); 130 of 132 on `03eb33e` before the registry-provenance review. Earlier runs: 71 of 72 (survivor M36 exposed a test gap, closed), then 86 of 88 (M38 became equivalent after the R12 fix). | `tools/di_mutation_check.py`; log `DI-0-MUTATION-RUN.txt` |
+| **DI-AC6** mutation catalogue killed or survivors documented as equivalent | **Met: 157 of 159 killed, 2 equivalent with written justification, 0 unexpected** on the final code (run 10, section 5); 130 of 132 on `03eb33e` before the registry-provenance review. Earlier runs: 71 of 72 (survivor M36 exposed a test gap, closed), then 86 of 88 (M38 became equivalent after the R12 fix). | `tools/di_mutation_check.py`; log `DI-0-MUTATION-RUN.txt` |
 
 **Expected weaknesses declared in the plan, as observed:** authentication is simulated (confirmed; AU-15's "what you see is what you sign"
 is now enforced as far as a rendering can be, the owner's understanding is untested); FW-6 silent drift undetectable (confirmed, documented,
@@ -97,7 +97,7 @@ boundary the reviews touched. Each runs the whole DI suite in its own copy of th
 | 7 | `03eb33e` | 132 mutants: 130 killed, 2 equivalent, 0 unexpected. Baseline 426 passed. |
 | 8 | `fce5336` (registry provenance, before the independent reviews) | 141 mutants: 139 killed, 2 equivalent, 0 unexpected (the M135 survivor in a targeted pre-run had become an assertion). |
 | 9 | `f5818a7` (both review rounds fixed) | 159 mutants: 153 killed, 2 equivalent, **4 pattern misses** (M31, M59, M92, M94: their code had been rewritten); retargeted and killed. |
-| 10 | final code | **RUN10_RESULT** Baseline 450 passed. Log: `DI-0-MUTATION-RUN.txt`. |
+| 10 | `5361376` (final code) | **159 mutants: 157 killed, 2 equivalent, 0 unexpected.** Baseline 450 passed. Log: `DI-0-MUTATION-RUN.txt`. |
 
 Equivalent mutants: **M38** (removing the size test after bounded decompression: the end-of-stream check still refuses a body cut at the
 cap) and **M76** (consuming the nonce before the ledger append: after the type checks the append cannot fail). Both guards are kept.
