@@ -52,6 +52,8 @@ authority, so the move from simulated to live is a *new source* that goes throug
 **Conclusion: whether a Home Assistant instance exists, and what equipment it has, is unknown to GUPPI's repository. Only the owner can say.**
 Nothing in this package should be read as saying one exists.
 
+**Update (2026-10-13):** the owner has since reported an inventory; see section 11. The check above is unchanged: the agent still has not observed any of it.
+
 ### 2.2 The inventory the owner is asked to supply (no credential is needed, and none should be sent)
 Please answer in plain words. Do **not** paste tokens, passwords, or full URLs that embed a secret.
 
@@ -264,3 +266,22 @@ A later owner requirement adds device discovery, a versioned Device Passport and
 [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md) with an adversarial test plan in
 [`DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md`](DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md). It adds owner decisions DI-1 to DI-9 and an offline-only
 Experiment DI-0; it changes none of the decisions, blocking conditions or boundaries above, and live access stays blocked as in section 6.
+
+## 11. Owner-reported inventory (2026-10-13)
+Supplied by the owner in the review of the Device Intelligence proposal. **Owner-reported; the agent did not observe, acquire or verify it.** Details and
+analysis are in [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md), section 9.
+* Home Assistant OS runs locally under VirtualBox on an Apple Silicon MacBook Pro.
+* The TCL Smart TV Pro is configured through **Google Cast** as `media_player.smart_tv_pro` (not through Android TV Remote, as section 2.3 guessed).
+* It reported `playing` (a streaming app) at about 8:09 PM on 2026-10-12; the owner physically saw the same program still playing at about 8:32 PM.
+* Android TV Remote was discovered by HA but **not paired**.
+* Unresolved: power-state semantics, physical verification, and future freshness.
+
+**What this changes in this package (no decision is made):**
+* **L1 is partly met:** an instance exists. Still unreported: HA version, accounts and administrators, remote access, and what else is on the instance,
+  especially anything that can unlock or open (section 2.2, items 2 to 4 and 7).
+* **The first source would be the Cast integration,** whose `playing` state is a media-session state, not a power state. The scope in section 1 (power state)
+  needs a mapping for standby and off that has not been observed; until it is, the honest outputs are `UNKNOWN`/`INVALID`, never "off".
+* **Freshness:** the reported time did not move during 23 minutes of continued play, so TTL and the choice of HA timestamp must be settled before mapping (R7).
+* **Hosting (item 7):** a laptop-hosted VM produces gaps when the laptop sleeps or leaves home; if GUPPI shares that MacBook, the R0 boundary's
+  independence from GUPPI is weaker (a host compromise reaches both), which is a factor in choosing Pattern P or X (section 5.3) and the host.
+* No credential, address, serial number, MAC or other household identifier is recorded here.
