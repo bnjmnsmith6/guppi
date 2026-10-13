@@ -39,9 +39,11 @@ def test_p1_ten_thousand_records_sharing_one_mac_are_bounded():
 
 
 def test_p1_many_moderate_buckets_exceed_the_pair_budget_and_refuse():
+    # anchored (registry) data only: copied announcements can no longer reach a refusal (see test_h1)
     per = identity.MAX_SHARED_PER_VALUE                            # just under the per-value cap, many buckets
     buckets = identity.MAX_CANDIDATE_PAIRS // (per * (per - 1) // 2) + 2
-    records = [{"record_id": f"b{b}-{i}", "channel": "mdns", "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}}
+    records = [{"record_id": f"b{b}-{i}", "channel": "ha_registry", "config_entry": f"ce{b}-{i}",
+                "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}}
                for b in range(buckets) for i in range(per)][: identity.MAX_RECORDS]
     t0 = time.monotonic()
     r = identity.reconcile(records)
@@ -210,8 +212,8 @@ def test_f2_ha_identifier_buckets_are_per_config_entry():
 
 def test_f3_a_refusal_returns_nothing_partial():
     per = identity.MAX_SHARED_PER_VALUE
-    recs = [{"record_id": f"b{b}-{i}", "channel": "mdns", "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}}
-            for b in range(60) for i in range(per)]
+    recs = [{"record_id": f"b{b}-{i}", "channel": "ha_registry", "config_entry": f"ce{b}-{i}",
+             "keys": {"mac": f"02:00:00:00:{b // 256:02x}:{b % 256:02x}"}} for b in range(60) for i in range(per)]
     recs += [{"record_id": f"z{i}", "channel": "mdns", "keys": {"hostname": "zzz"}} for i in range(70)]
     r = identity.reconcile(recs)
     assert r.refused == "PAIR_BUDGET_EXCEEDED" and r.pairs == {} and r.flags == {} and r.overshared == [] and r.records == []
@@ -353,3 +355,47 @@ def test_g1_anchored_pairs_per_value_are_bounded():
     assert len(own) * len(own + reg) > identity.MAX_ANCHORED_PAIRS_PER_VALUE
     assert r.refused is None and r.pairs == {}
     assert all("OVERSHARED_PAIRS_SKIPPED" in r.flags[x["record_id"]] for x in own + reg)
+
+
+
+# ---------------------------------------------------------------- narrow check of the G1 change (H1 to H5)
+def test_h1_announcements_alone_never_refuse_and_owner_evidence_survives():
+    groups = [{"record_id": f"m{g}-{i}", "channel": "mdns", "keys": {k: f"{k}-{(g * 64 + i) // 64 if k == 'name' else (g * 64 + i) % 512 // 64}-{k}"
+                                                                     for k in ("name", "hostname", "ip")}}
+              for g in range(50) for i in range(64)]
+    own = [{"record_id": "dev", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}},
+           {"record_id": "lbl", "channel": "owner_label", "keys": {"mac": MAC}}]
+    r = identity.reconcile(groups + own)
+    assert r.refused is None
+    assert r.pairs[frozenset(("dev", "lbl"))] == "CORROBORATED"
+    assert r.announced_work <= identity.MAX_ANNOUNCED_PAIRS
+    assert any("ANNOUNCED_PAIRS_SKIPPED" in f for f in r.flags.values())
+
+
+def test_h2_router_leases_are_not_anchored():
+    recs = [{"record_id": "dev", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}},
+            {"record_id": "lbl", "channel": "owner_label", "keys": {"mac": MAC}}]
+    recs += [{"record_id": f"l{i}", "channel": "router_lease", "keys": {"mac": MAC}} for i in range(4096)]
+    r = identity.reconcile(recs)
+    assert r.pairs[frozenset(("dev", "lbl"))] == "CORROBORATED" and "OVERSHARED_PAIRS_SKIPPED" not in r.flags["lbl"]
+
+
+def test_h3_anchored_work_is_globally_bounded_and_reported():
+    recs = []
+    for v in range(150):                                       # 150 over-shared values, each 32 labels + 33 registry entries
+        recs += [{"record_id": f"o{v}-{i}", "channel": "owner_label", "keys": {"name": f"n{v}"}} for i in range(32)]
+        recs += [{"record_id": f"h{v}-{i}", "channel": "ha_registry", "config_entry": f"c{v}-{i}", "keys": {"name": f"n{v}"}}
+                 for i in range(33)]
+    t0 = time.monotonic()
+    r = identity.reconcile(recs)
+    assert time.monotonic() - t0 < 20
+    assert r.refused == "PAIR_BUDGET_EXCEEDED"                 # 150 x 2,080 anchored pairs: owner-scale data beyond the budget
+    assert r.work <= identity.MAX_CANDIDATE_PAIRS + 1
+
+
+def test_h5_registry_conflict_inside_an_overshared_value_survives():
+    recs = [{"record_id": "r1", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC, "cast_uuid": U1}},
+            {"record_id": "r2", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC}}]
+    recs += [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(100)]
+    r = identity.reconcile(recs)
+    assert r.pairs[frozenset(("r1", "r2"))] == "CONFLICT"

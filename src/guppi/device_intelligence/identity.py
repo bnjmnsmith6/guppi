@@ -17,8 +17,12 @@ KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifi
 MAX_RECORDS = 10_000
 MAX_SHARED_PER_VALUE = 64          # PR #15 review P1: one key value shared by more records than this is not an identity signal
 MAX_CANDIDATE_PAIRS = 100_000      # PR #15 review P1: total pair work per call; above it the call is refused, nothing partial
-MAX_ANCHORED_PAIRS_PER_VALUE = 4_096   # re-check G1: independent x anchored pairs evaluated inside one over-shared value
-ANNOUNCED = ("mdns", "ssdp", "ha_discovery")   # channels a device (or a spoofer) can multiply at will
+MAX_ANCHORED_PAIRS_PER_VALUE = 4_096   # anchored pairs evaluated inside one over-shared value (beyond: skipped and flagged)
+MAX_ANNOUNCED_PAIRS = 50_000           # pairs involving a multipliable record (beyond: skipped and flagged, never a refusal)
+# Records a device, a spoofer or a router can multiply at will.  Pairs that involve one are charged to MAX_ANNOUNCED_PAIRS and
+# skipped when it runs out; only pairs between anchored records (HA registry entries and the owner's own records) are charged to
+# MAX_CANDIDATE_PAIRS, so only the owner's own data can make a call refuse (narrow check of G1, H1 to H3).
+ANNOUNCED = ("mdns", "ssdp", "ha_discovery", "router_lease")
 MAX_LEN = 256
 MAX_DEPTH = 8
 
@@ -29,7 +33,8 @@ class Reconciliation:
     flags: dict[str, set[str]] = field(default_factory=dict)
     refused: str | None = None
     records: list[dict] = field(default_factory=list)
-    work: int = 0                                         # candidate pairs considered (bounded by MAX_CANDIDATE_PAIRS)
+    work: int = 0                                         # anchored pairs considered (bounded by MAX_CANDIDATE_PAIRS)
+    announced_work: int = 0                               # pairs involving a multipliable record (bounded by MAX_ANNOUNCED_PAIRS)
     overshared: list[dict] = field(default_factory=list)  # {"key", "records"} per over-shared value; the value is not repeated
 
 
@@ -221,40 +226,46 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
             bucket = (k, c.get("config_entry"), _norm(k, v)) if k == "ha_identifier" else (k, None, _norm(k, v))
             index.setdefault(bucket, []).append(i)
     candidates: set[tuple[int, int]] = set()
+    announced_open = True
 
-    def add(x: int, y: int) -> bool:
-        result.work += 1
-        if result.work > MAX_CANDIDATE_PAIRS:
-            return False
-        candidates.add((min(x, y), max(x, y)))
-        return True
+    def anchored(i: int) -> bool:
+        return usable[i]["channel"] not in ANNOUNCED
 
     for (key, _entry, _value), members in sorted(index.items(), key=lambda kv: (kv[0][0], str(kv[0][1]), kv[0][2])):
+        anchor = [i for i in members if anchored(i)]
+        multipliable = [i for i in members if not anchored(i)]
         if len(members) > MAX_SHARED_PER_VALUE:
             # PR #15 review P1: 10,000 records sharing one MAC were 49,995,000 pairs.  An over-shared value is itself the signal
-            # (flagged on every member, recorded by key and size).  Pairs among its self-asserted members are not enumerated, but
-            # every pair with an *independent* member still is (review F1: spoofed announcements must not erase the owner's evidence).
+            # (flagged on every member, recorded by key and size).  Multipliable members get no pairs from it; anchored members
+            # still pair with each other (owner corroboration, registry conflicts), within a per-value bound.
             result.overshared.append({"key": key, "records": len(members)})
             for i in members:
                 result.flags[usable[i]["record_id"]].add("KEY_VALUE_OVERSHARED")
-            # re-check G1: independent members pair only with *anchored* members (records announcements cannot mint: HA
-            # registry entries, router leases, other independent records), within their own bound, never charged to the global
-            # budget, so copied announcements can neither refuse the household's reconciliation nor be corroborated wholesale.
-            independent = [i for i in members if roots[usable[i]["record_id"]] in INDEPENDENT_ROOTS]
-            anchored = [i for i in members if usable[i]["channel"] not in ANNOUNCED]
-            if len(independent) * len(anchored) > MAX_ANCHORED_PAIRS_PER_VALUE:
-                for i in members:
+            if len(anchor) * (len(anchor) - 1) // 2 > MAX_ANCHORED_PAIRS_PER_VALUE:
+                for i in anchor:
                     result.flags[usable[i]["record_id"]].add("OVERSHARED_PAIRS_SKIPPED")
                 continue
-            for a in independent:
-                for b in anchored:
-                    if a != b:
-                        candidates.add((min(a, b), max(a, b)))
-            continue
-        for x in range(len(members)):
-            for y in range(x + 1, len(members)):
-                if not add(members[x], members[y]):
+            multipliable = []
+        for x in range(len(anchor)):
+            for y in range(x + 1, len(anchor)):
+                result.work += 1
+                if result.work > MAX_CANDIDATE_PAIRS:
                     return refuse("PAIR_BUDGET_EXCEEDED")
+                a, b = anchor[x], anchor[y]
+                candidates.add((min(a, b), max(a, b)))
+        if not multipliable:
+            continue
+        cost = len(multipliable) * len(anchor) + len(multipliable) * (len(multipliable) - 1) // 2
+        if not announced_open or result.announced_work + cost > MAX_ANNOUNCED_PAIRS:
+            announced_open = False                               # once exhausted, stays exhausted: deterministic, never a refusal
+            for i in multipliable:
+                result.flags[usable[i]["record_id"]].add("ANNOUNCED_PAIRS_SKIPPED")
+            continue
+        result.announced_work += cost
+        for m in range(len(multipliable)):
+            for other in anchor + multipliable[m + 1:]:
+                a, b = multipliable[m], other
+                candidates.add((min(a, b), max(a, b)))
     for i, j in sorted(candidates):
         a, b = usable[i], usable[j]
         st = _link_status(a, b, roots[a["record_id"]], roots[b["record_id"]])
