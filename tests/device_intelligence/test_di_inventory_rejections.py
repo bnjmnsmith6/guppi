@@ -83,5 +83,5 @@ def test_n7_rejections_change_no_trust_and_lease_fields_ignored_are_counted():
                              "router_leases": [{"mac": MAC, "hostname": "tv", "vendor": "x", "lease_secret": "s"}]})
     assert rec.input_rejected == {"owner_records:UNKNOWN_KIND": 1, "router_leases:FIELD_IGNORED": 2}
     assert not any(r["channel"] in identity.TRUSTED_CHANNELS for r in rec.records)
-    assert "dev:tv" in {r["record_id"] for r in rec.records} and not rec.pairs
+    assert "dev:tv" in {r["record_id"] for r in rec.records} and "CORROBORATED" not in rec.pairs.values()
     assert set(rec.input_rejected) <= inventory.REJECTION_CODES

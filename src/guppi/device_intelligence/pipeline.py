@@ -15,7 +15,10 @@ TV_QUESTIONS = ("OBSERVE power_state", "OBSERVE standby_representation", "OBSERV
 
 
 def discover(export: dict, enrolled=(), trust: identity.TrustPolicy | None = None) -> identity.Reconciliation:
-    return identity.reconcile(inventory.load_ha_export(export), list(enrolled), trust)
+    records, rejected = inventory.load_ha_export_with_report(export)
+    rec = identity.reconcile(records, list(enrolled), trust)
+    rec.input_rejected = rejected                        # final narrow review R6: nothing the loader could not map disappears silently
+    return rec
 
 
 def subject_records(seed_id: str, rec: identity.Reconciliation) -> list[dict]:
@@ -29,7 +32,7 @@ def subject_reconciliation(seed_id: str, rec: identity.Reconciliation) -> identi
     return identity.Reconciliation(pairs={p: s for p, s in rec.pairs.items() if seed_id in p},
                                    flags={k: v for k, v in rec.flags.items()}, records=subject_records(seed_id, rec),
                                    skipped=dict(rec.skipped), skipped_by_source=dict(rec.skipped_by_source),
-                                   overshared=list(rec.overshared))
+                                   overshared=list(rec.overshared), input_rejected=dict(rec.input_rejected))
 
 
 def research(researcher: Researcher, subject_id: str, seed: dict) -> ResearchResult:

@@ -71,6 +71,7 @@ class Reconciliation:
     skipped: dict[str, int] = field(default_factory=dict) # {"untrusted_records": n, "untrusted_id_collisions": n}, when non-zero
     skipped_by_source: dict[str, int] = field(default_factory=dict)   # skipped untrusted records per admission group
     skipped_ids: list[str] = field(default_factory=list)  # the first MAX_SKIPPED_IDS skipped record ids, in input order
+    input_rejected: dict[str, int] = field(default_factory=dict)  # inventory input that could not be mapped, per reason (R6)
     mixed_work: int = 0                                   # trusted-to-untrusted pairs considered (bounded by MAX_MIXED_PAIRS)
 
 
@@ -136,6 +137,8 @@ def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
         if isinstance(c, str) and _norm(k, c) != "":      # review fix R12: "-" and ":" were MACs normalizing to ""
             keys[k] = c
     out["keys"] = keys
+    if record.get("derivation_unresolved") is True:      # only ever narrows independence (root_of)
+        out["derivation_unresolved"] = True
     out["attributes"] = _clean_value(record.get("attributes") or {}, flags) or {}     # builds new objects; no deepcopy (recursion)
     return out
 
@@ -150,6 +153,8 @@ def _norm(name: str, value: str) -> str:
 def root_of(record: dict, by_id: dict[str, dict], _seen: frozenset = frozenset()) -> str | None:
     """The provenance root (DI-0-SPEC 4.2), or ``None`` for a malformed derivation (cycle or missing target)."""
     rid = record.get("record_id")
+    if record.get("derivation_unresolved") is True:      # final narrow review R6: a declared source that resolves to nothing
+        return f"UNRESOLVED:{rid}"
     src = record.get("derived_from")
     if src is not None:
         if src in _seen or rid in _seen or src not in by_id:
@@ -331,6 +336,8 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: Tru
     for c, t in zip(clean, trusted_bit):
         root = root_of(c, by_id)
         src = c.get("derived_from")
+        if c.get("derivation_unresolved"):
+            result.flags[c["record_id"]].add("DERIVATION_UNRESOLVED")
         if root is None and t and src in by_id and not trusted_of.get(src, False):
             # second review R5 (iii): an untrusted source that cannot be resolved does not remove the owner's record; the record
             # keeps a root of its own that is not independent, and says so

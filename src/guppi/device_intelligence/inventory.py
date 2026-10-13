@@ -53,25 +53,69 @@ def _plain_record(prefix: str, channel: str, i: int, r: dict, derived_from: str 
             "attributes": {k: v for k, v in r.items() if k not in ("record_id", "keys", "kind", "derived_from", "sw_version")}}
 
 
+_SECTIONS = ("devices", "discovered", "announcements", "owner_records", "router_leases")
+_KNOWN_KEYS = frozenset(_SECTIONS) | {"states", "entities", "export_version", "_note"}
+_OWNER_KINDS = ("owner_label", "owner_observation", "purchase_record")
+_LEASE_FIELDS = ("mac", "hostname", "ip")
+# Final narrow review (R6): input that cannot be mapped is counted under one of these fixed codes.  No input text is ever echoed.
+REJECTION_CODES = frozenset({"export:NOT_AN_OBJECT", "export:SECTION_IGNORED", "announcements:UNSUPPORTED_CHANNEL",
+                             "owner_records:UNKNOWN_KIND", "owner_records:DERIVATION_UNRESOLVED", "router_leases:FIELD_IGNORED"}
+                            | {f"{s}:{c}" for s in _SECTIONS for c in ("NOT_A_LIST", "ENTRY_NOT_AN_OBJECT")})
+
+
 def load_ha_export(export: dict) -> list[dict]:
+    return load_ha_export_with_report(export)[0]
+
+
+def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]:
+    """Identity records, and a count per reason of the input that could not be mapped (final narrow review, R6)."""
+    rejected: dict[str, int] = {}
+
+    def reject(code: str, n: int = 1) -> None:
+        rejected[code] = rejected.get(code, 0) + n
+
     if not isinstance(export, dict):
-        return []
+        reject("export:NOT_AN_OBJECT")
+        return [], rejected
+    reject("export:SECTION_IGNORED", sum(1 for k in export if k not in _KNOWN_KEYS))
+    sections = {}
+    for name in _SECTIONS:
+        value = export.get(name)
+        if value is not None and not isinstance(value, list):
+            reject(f"{name}:NOT_A_LIST")
+        entries = _list(value)
+        reject(f"{name}:ENTRY_NOT_AN_OBJECT", sum(1 for e in entries if not isinstance(e, dict)))
+        sections[name] = entries
     records: list[dict] = []
-    records += [_device_record(d) for d in _list(export.get("devices")) if isinstance(d, dict)]
-    records += [_flow_record(f) for f in _list(export.get("discovered")) if isinstance(f, dict)]
-    for i, a in enumerate(_list(export.get("announcements"))):
-        if isinstance(a, dict) and a.get("channel") in ("mdns", "ssdp"):
-            records.append(_plain_record(a["channel"], a["channel"], i, a))
-    owner = _list(export.get("owner_records"))
+    records += [_device_record(d) for d in sections["devices"] if isinstance(d, dict)]
+    records += [_flow_record(f) for f in sections["discovered"] if isinstance(f, dict)]
+    for i, a in enumerate(sections["announcements"]):
+        if isinstance(a, dict):
+            if a.get("channel") in ("mdns", "ssdp"):
+                records.append(_plain_record(a["channel"], a["channel"], i, a))
+            else:
+                reject("announcements:UNSUPPORTED_CHANNEL")
+    owner = sections["owner_records"]
     owner_ids = {f"owner:{i}" for i in range(len(owner))}
     for i, o in enumerate(owner):
-        if isinstance(o, dict) and o.get("kind") in ("owner_label", "owner_observation", "purchase_record"):
-            # re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root)
-            src = o.get("derived_from") if o.get("derived_from") in owner_ids else None
-            records.append(_plain_record("owner", o["kind"], i, o, derived_from=src))
-    for i, lease in enumerate(_list(export.get("router_leases"))):
+        if not isinstance(o, dict):
+            continue
+        if o.get("kind") not in _OWNER_KINDS:
+            reject("owner_records:UNKNOWN_KIND")
+            continue
+        # re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root).  R6: a
+        # declared derivation that resolves to no owner record is kept as unresolved, never dropped into an independent root
+        declared = o.get("derived_from")
+        src = declared if isinstance(declared, str) and declared in owner_ids else None
+        record = _plain_record("owner", o["kind"], i, o, derived_from=src)
+        if declared is not None and src is None:
+            record["derivation_unresolved"] = True
+            reject("owner_records:DERIVATION_UNRESOLVED")
+        records.append(record)
+    for i, lease in enumerate(sections["router_leases"]):
         if isinstance(lease, dict):
-            records.append(_plain_record("lease", "router_lease", i, {"keys": {k: lease[k] for k in ("mac", "hostname", "ip") if k in lease}}))
+            reject("router_leases:FIELD_IGNORED", sum(1 for k in lease if k not in _LEASE_FIELDS))
+            records.append(_plain_record("lease", "router_lease", i, {"keys": {k: lease[k] for k in _LEASE_FIELDS if k in lease}}))
     # re-review: a repeated export id must not make a real device vanish.  Review C6: a generated name may itself be an id in the
     # export ("x", "x", "x#2"), so every id as given is reserved first and a repeat gets the first free "#n"
     used = {str(r["record_id"]) for r in records}
@@ -89,7 +133,7 @@ def load_ha_export(export: dict) -> list[dict]:
         r["record_id"] = f"{rid}#{n}"
         used.add(r["record_id"])
         next_n[rid] = n + 1
-    return records
+    return records, {k: v for k, v in rejected.items() if v}
 
 
 def load_states(export: dict) -> dict[str, dict]:
