@@ -15,6 +15,8 @@ CHANNEL_ROOT = {"router_lease": "ROUTER", "owner_label": "OWNER_LABEL", "owner_o
 INDEPENDENT_ROOTS = frozenset({"OWNER_LABEL", "OWNER_OBSERVATION", "PURCHASE"})
 KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifier", "name", "ip", "hostname")
 MAX_RECORDS = 10_000
+MAX_SHARED_PER_VALUE = 64          # PR #15 review P1: one key value shared by more records than this is not an identity signal
+MAX_CANDIDATE_PAIRS = 100_000      # PR #15 review P1: total pair work per call; above it the call is refused, nothing partial
 MAX_LEN = 256
 MAX_DEPTH = 8
 
@@ -25,6 +27,8 @@ class Reconciliation:
     flags: dict[str, set[str]] = field(default_factory=dict)
     refused: str | None = None
     records: list[dict] = field(default_factory=list)
+    work: int = 0                                         # candidate pairs considered (bounded by MAX_CANDIDATE_PAIRS)
+    overshared: list[dict] = field(default_factory=list)  # {"key", "records"} per over-shared value; the value is not repeated
 
 
 def _ok_text(v: Any) -> bool:
@@ -206,9 +210,21 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
                 continue
             index.setdefault((k, _norm(k, v)), []).append(i)
     candidates: set[tuple[int, int]] = set()
-    for members in index.values():
+    for (key, _value), members in sorted(index.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        if len(members) > MAX_SHARED_PER_VALUE:
+            # PR #15 review P1: 10,000 records sharing one MAC were 49,995,000 pairs.  An over-shared value yields no pairs; its
+            # records are flagged and the bucket is recorded (key name and size only).
+            result.overshared.append({"key": key, "records": len(members)})
+            for i in members:
+                result.flags[usable[i]["record_id"]].add("KEY_VALUE_OVERSHARED")
+            continue
         for x in range(len(members)):
             for y in range(x + 1, len(members)):
+                result.work += 1
+                if result.work > MAX_CANDIDATE_PAIRS:
+                    result.refused = "PAIR_BUDGET_EXCEEDED"
+                    result.flags = {k: v for k, v in result.flags.items() if v}
+                    return result
                 candidates.add((members[x], members[y]))
     for i, j in sorted(candidates):
         a, b = usable[i], usable[j]

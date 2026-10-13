@@ -33,6 +33,8 @@ class Source:
     max_pages: int
     max_depth: int
     query_template: str
+    max_attempts: int = 10
+    allow_query: bool = False          # PR #15 review P4: discovered links and redirects may carry a query only if the owner allows it
 
 
 class SourceRegistry:
@@ -54,7 +56,8 @@ class SourceRegistry:
             out.append(Source(source_id=s["source_id"], host=s["host"].lower(), path_prefixes=tuple(s.get("path_prefixes", ())),
                               tier=s.get("tier", "T4"), content_types=tuple(s.get("content_types", ("text/plain",))),
                               max_bytes=int(s.get("max_bytes", 200_000)), max_pages=int(s.get("max_pages", 1)),
-                              max_depth=int(s.get("max_depth", 0)), query_template=s.get("query_template", "")))
+                              max_depth=int(s.get("max_depth", 0)), query_template=s.get("query_template", ""),
+                              max_attempts=int(s.get("max_attempts", 10)), allow_query=s.get("allow_query") is True))
         return cls(out, d.get("policy_version", "unversioned"))
 
     def by_host(self, host: str) -> Source | None:

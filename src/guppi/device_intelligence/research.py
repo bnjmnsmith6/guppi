@@ -11,7 +11,7 @@ import re
 import zlib
 from dataclasses import dataclass, field
 from typing import Callable
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 from .netpolicy import ProxyPolicy, SourceRegistry, check_url, verify_tls
 from .outbound import fill_template
@@ -40,16 +40,39 @@ class ReplayTransport:
 class ResearchResult:
     snapshots: list[Snapshot] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)
+    attempts: int = 0
+    bytes_stored: int = 0
+
+
+@dataclass(frozen=True)
+class ResearchBudget:
+    """Work bounds independent of how many pages succeed (PR #15 review P2).  An *attempt* is one connection request to the proxy,
+    including each redirect hop and each refused or failed request."""
+    max_attempts_per_source: int = 10
+    max_total_attempts: int = 50
+    max_queue_per_source: int = 50
+    max_links_per_document: int = 200
+    max_total_bytes: int = 2_000_000
+    max_seconds: int = 300
+
+
+class _StopSource(Exception):
+    pass
+
+
+class _StopAll(Exception):
+    pass
 
 
 class Researcher:
     def __init__(self, registry: SourceRegistry, proxy: ProxyPolicy, transport: ReplayTransport, clock: Callable[[], int],
-                 quarantine, store: SnapshotStore | None = None):
+                 quarantine, store: SnapshotStore | None = None, budget: ResearchBudget = ResearchBudget()):
         self._registry = registry
         self._proxy = proxy
         self._transport = transport
         self._clock = clock
         self._quarantine = quarantine
+        self._budget = budget
         self.store = store if store is not None else SnapshotStore()
 
     def _check_url(self, url: str) -> str:
@@ -57,18 +80,46 @@ class Researcher:
 
     def research(self, subject_id: str, tokens: dict[str, str]) -> ResearchResult:
         result = ResearchResult()
+        self._started = self._clock()
         for src in self._registry.sources:
             start = fill_template(src.query_template, tokens)
             if start is None:
                 result.events.append({"event": "SKIPPED", "reason": "MISSING_TOKEN", "source_id": src.source_id})
                 continue
-            self._crawl(subject_id, src, start, result)
+            try:
+                self._crawl(subject_id, src, start, result)
+            except _StopSource:
+                continue
+            except _StopAll:
+                break
         return result
+
+    def _limit(self, result, reason, src, scope):
+        result.events.append({"event": "LIMIT_REACHED", "reason": reason, "source_id": src.source_id})
+        raise scope
+
+    def _spend_attempt(self, result, src, counter) -> None:
+        """Called before every connection request: the budgets are checked before the attempt, never after."""
+        if self._clock() - self._started >= self._budget.max_seconds:
+            self._limit(result, "TIME_BUDGET", src, _StopAll())
+        if result.attempts >= self._budget.max_total_attempts:
+            self._limit(result, "TOTAL_ATTEMPT_BUDGET", src, _StopAll())
+        if counter[0] >= min(self._budget.max_attempts_per_source, src.max_attempts):
+            self._limit(result, "ATTEMPT_BUDGET", src, _StopSource())
+        counter[0] += 1
+        result.attempts += 1
+
+    def _query_allowed(self, url: str, src) -> bool:
+        target = self._registry.by_host((urlsplit(url).hostname or "").lower()) or src
+        return not urlsplit(url).query or target.allow_query
 
     def _crawl(self, subject_id, src, start, result) -> None:
         queue = [(start, 0)]
         visited: set[str] = set()
+        queued: set[str] = {start}
         pages = 0
+        counter = [0]
+        not_queued = 0
         while queue:
             url, depth = queue.pop(0)
             if url in visited:
@@ -76,34 +127,54 @@ class Researcher:
             if pages >= src.max_pages:
                 result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_PAGES", "source_id": src.source_id, "url": redact_url(url)})
                 break
-            snap = self._fetch(subject_id, url, visited, result)
+            snap = self._fetch(subject_id, url, visited, result, src, counter)
             if snap is None:
                 continue
             pages += 1
             if depth < src.max_depth:
-                for link in _LINK.findall(snap.text()):
-                    if link in visited:
+                scanned = 0
+                for m in _LINK.finditer(snap.text()):
+                    scanned += 1
+                    if scanned > self._budget.max_links_per_document:
+                        result.events.append({"event": "LIMIT_REACHED", "reason": "LINKS_PER_DOCUMENT", "source_id": src.source_id,
+                                              "url": redact_url(url)})
+                        break
+                    link, _frag = urldefrag(m.group(0))
+                    if link in visited or link in queued:
                         continue
-                    if self._check_url(link) != "ALLOW":
-                        result.events.append({"event": "LINK_NOT_FOLLOWED", "reason": check_url(link, self._registry),
-                                              "source_id": src.source_id, "url": redact_url(link)})
+                    verdict = self._check_url(link)
+                    if verdict == "ALLOW" and not self._query_allowed(link, src):
+                        verdict = "QUERY_NOT_ALLOWED"
+                    if verdict != "ALLOW":
+                        result.events.append({"event": "LINK_NOT_FOLLOWED", "reason": verdict, "source_id": src.source_id,
+                                              "url": redact_url(link)})
+                        continue
+                    if len(queue) >= self._budget.max_queue_per_source:
+                        not_queued += 1
                         continue
                     queue.append((link, depth + 1))
+                    queued.add(link)
             elif _LINK.search(snap.text()):
                 result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_DEPTH", "source_id": src.source_id, "url": redact_url(url)})
+        if not_queued:
+            result.events.append({"event": "LINK_NOT_QUEUED", "reason": "QUEUE_LIMIT", "source_id": src.source_id, "count": not_queued})
+            result.events.append({"event": "LIMIT_REACHED", "reason": "QUEUE_LIMIT", "source_id": src.source_id})
 
     def _refuse(self, result, event, reason, url):
         result.events.append({"event": event, "reason": reason, "url": redact_url(url)})
         return None
 
-    def _fetch(self, subject_id, url, visited, result) -> Snapshot | None:
+    def _fetch(self, subject_id, url, visited, result, src, counter) -> Snapshot | None:
         hops = 0
         while True:
             visited.add(url)
             verdict = self._check_url(url)
             if verdict != "ALLOW":
                 return self._refuse(result, "REFUSED", verdict, url)
+            if hops and not self._query_allowed(url, src):
+                return self._refuse(result, "REFUSED", "QUERY_NOT_ALLOWED", url)
             host = (urlsplit(url).hostname or "").lower()
+            self._spend_attempt(result, src, counter)
             decision = self._proxy.connect({"method": "CONNECT", "host": host, "port": 443, "sni": host})
             if not decision.allowed:
                 return self._refuse(result, "REFUSED", decision.reason, url)
@@ -120,7 +191,7 @@ class Researcher:
                 hops += 1
                 if hops > MAX_REDIRECTS:
                     return self._refuse(result, "REFUSED", "REDIRECT_LIMIT", url)
-                url = urljoin(url, location)
+                url = urldefrag(urljoin(url, location))[0]
                 if url in visited:
                     return self._refuse(result, "REFUSED", "REDIRECT_LOOP", url)
                 continue
@@ -128,19 +199,22 @@ class Researcher:
                 return self._refuse(result, "SOURCE_UNAVAILABLE", f"HTTP_{status}", url)
             if status != 200:
                 return self._refuse(result, "FETCH_FAILED", f"HTTP_{status}", url)
-            src = self._registry.by_host(host)
+            target = self._registry.by_host(host)
             ctype = str(resp.get("content_type", "")).split(";")[0].strip().lower()
-            if ctype not in src.content_types:
+            if ctype not in target.content_types:
                 return self._refuse(result, "REFUSED", "CONTENT_TYPE_NOT_ALLOWED", url)
-            body = _bounded_body(resp, src.max_bytes)
+            body = _bounded_body(resp, target.max_bytes)
             if body is None:
                 return self._refuse(result, "REFUSED", "TOO_LARGE", url)
-            snap = Snapshot.create(url=redact_url(url), source_id=src.source_id, tier=src.tier, body=body, content_type=ctype,
+            if result.bytes_stored + len(body) > self._budget.max_total_bytes:
+                self._limit(result, "BYTE_BUDGET", src, _StopAll())
+            result.bytes_stored += len(body)
+            snap = Snapshot.create(url=redact_url(url), source_id=target.source_id, tier=target.tier, body=body, content_type=ctype,
                                    retrieved_at=now, policy_version=self._registry.policy_version)
             self.store.put(snap)
             self._quarantine.write({"type": "snapshot", "subject_id": subject_id, "snapshot": snap})
             result.snapshots.append(snap)
-            result.events.append({"event": "FETCHED", "source_id": src.source_id, "url": snap.url, "snapshot_id": snap.snapshot_id})
+            result.events.append({"event": "FETCHED", "source_id": target.source_id, "url": snap.url, "snapshot_id": snap.snapshot_id})
             return snap
 
 

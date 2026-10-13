@@ -155,7 +155,8 @@ def test_ss17_researcher_cannot_reach_anything_but_the_proxy():
         assert not launch.allowed("researcher", "connect", target)
     run = Run({})
     assert {type(v).__name__ for v in vars(run.researcher).values()} <= {
-        "SourceRegistry", "ProxyPolicy", "ReplayTransport", "function", "QuarantineArea", "SnapshotStore"}
+        "SourceRegistry", "ProxyPolicy", "ReplayTransport", "function", "QuarantineArea", "SnapshotStore",
+        "ResearchBudget"}                         # added with the PR #15 review budgets: integers only, no outbound object
 
 
 # ---------------------------------------------------------------- DOS

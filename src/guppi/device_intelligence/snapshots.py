@@ -3,12 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .canonical import sha256_hex
+from .canonical import digest, sha256_hex
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    snapshot_id: str            # sha256 of the body
+    """One retrieval of a document.  ``content_id`` addresses the bytes; ``snapshot_id`` identifies this retrieval (content, URL,
+    source, tier, time, policy), so identical bytes from two sources stay two snapshots (PR #15 review P3)."""
+    snapshot_id: str
     url: str
     source_id: str
     tier: str
@@ -16,39 +18,41 @@ class Snapshot:
     content_type: str
     retrieved_at: int
     policy_version: str
+    content_id: str = ""
 
     @classmethod
     def create(cls, *, url: str, source_id: str, tier: str, body: bytes, content_type: str, retrieved_at: int,
                policy_version: str) -> "Snapshot":
-        return cls(sha256_hex(body), url, source_id, tier, bytes(body), content_type, retrieved_at, policy_version)
+        content_id = sha256_hex(body)
+        retrieval = digest({"content_id": content_id, "url": url, "source_id": source_id, "tier": tier, "content_type": content_type,
+                            "retrieved_at": retrieved_at, "policy_version": policy_version})
+        return cls(retrieval, url, source_id, tier, bytes(body), content_type, retrieved_at, policy_version, content_id)
 
     def text(self) -> str:
         return self.body.decode("utf-8", errors="replace")
 
 
 class SnapshotStore:
-    """Append-only.  A different body at the same URL is a new snapshot and a recorded revision; nothing is ever replaced."""
+    """Append-only.  Every retrieval is kept with its provenance; bytes are stored once per content id.  A different body at the
+    same URL is a recorded revision; the same body fetched again is not.  Nothing is ever replaced."""
 
     def __init__(self) -> None:
         self._by_id: dict[str, Snapshot] = {}
+        self._bodies: dict[str, bytes] = {}
         self._history: dict[str, list[str]] = {}
         self._changes: list[dict] = []
 
     def put(self, snap: Snapshot) -> bool:
-        """Store a snapshot; ``True`` if it was new.  Re-storing identical bytes is a no-op."""
+        """Store a retrieval; ``True`` if it was new."""
         if snap.snapshot_id in self._by_id:
-            if self._by_id[snap.snapshot_id].body != snap.body:          # cannot happen unless sha256 collides
-                raise ValueError("snapshot id collision")
-            hist = self._history.setdefault(snap.url, [])
-            if not hist or hist[-1] != snap.snapshot_id:
-                if hist:
-                    self._changes.append({"kind": "DOCUMENT_REVISED", "url": snap.url, "old": hist[-1], "new": snap.snapshot_id})
-                hist.append(snap.snapshot_id)
             return False
-        self._by_id[snap.snapshot_id] = snap
+        known = self._bodies.setdefault(snap.content_id, snap.body)
+        if known != snap.body:                                            # cannot happen unless sha256 collides
+            raise ValueError("content id collision")
         hist = self._history.setdefault(snap.url, [])
-        if hist:
+        if hist and self._by_id[hist[-1]].content_id != snap.content_id:
             self._changes.append({"kind": "DOCUMENT_REVISED", "url": snap.url, "old": hist[-1], "new": snap.snapshot_id})
+        self._by_id[snap.snapshot_id] = snap
         hist.append(snap.snapshot_id)
         return True
 

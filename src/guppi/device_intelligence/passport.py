@@ -103,8 +103,9 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
         status = "CURRENT" if previous is None else caps.claim_status_after_firmware_change(app, old_fw, new_fw)
         s = snaps.get(c["snapshot_id"])
         flags = ["SOURCE_UNAVAILABLE"] if s is not None and s.url in unavailable else []
-        out_claims.append({**{k: (_redact(c[k]) if k in ("value", "span") else c[k])
-                              for k in ("claim_id", "kind", "value", "span", "snapshot_id", "source_id", "tier", "extractor_id")},
+        out_claims.append({**{k: (_redact(c[k]) if k in ("value", "span") else c.get(k))
+                              for k in ("claim_id", "kind", "value", "span", "snapshot_id", "content_id", "source_id", "tier",
+                                        "extractor_id")},
                            "applicability": app, "status": status, "flags": flags})
     capabilities: dict[str, dict] = {}
     names = sorted({c["value"] for c in out_claims if c["kind"] in ("capability", "not_supported")} | set(questions))
@@ -119,7 +120,8 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
     unknowns = sorted(n for n, v in capabilities.items() if v["evidence_status"] == "UNKNOWN" and not v["claim_ids"])
     conflicts = sorted(({"capability": n, "claim_ids": v["claim_ids"]} for n, v in capabilities.items()
                         if v["evidence_status"] == "CONFLICTED"), key=lambda x: x["capability"])
-    documents = sorted(({"snapshot_id": s.snapshot_id, "url": s.url, "source_id": s.source_id, "tier": s.tier,
+    documents = sorted(({"snapshot_id": s.snapshot_id, "content_id": s.content_id, "url": s.url, "source_id": s.source_id,
+                         "tier": s.tier, "retrieved_at": s.retrieved_at,
                          "flags": ["SOURCE_UNAVAILABLE"] if s.url in unavailable else []} for s in snaps.values()),
                        key=lambda d: (d["url"], d["snapshot_id"]))
     record_flags = {_redact_id(k): sorted(v) for k, v in sorted(reconciliation.flags.items())}
