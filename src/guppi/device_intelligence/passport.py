@@ -46,13 +46,24 @@ def render_for_review(version: dict) -> str:
 
 
 # ---------------------------------------------------------------- composing passport sections from evidence (proposal section 4)
-REDACTION_NOTICE = ("This passport holds no credential, no secret-shaped text and no household activity data. Every capability is a "
-                    "proposal with no authority; nothing reads a passport to act.")
+REDACTION_NOTICE = ("This passport holds no credential and no household activity data. Secret-shaped free text is redacted; content "
+                    "hashes and snapshot ids are digests, not secrets. Every capability is a proposal with no authority; nothing reads "
+                    "a passport to act.")
 
 
 def _redact(v: Any) -> Any:
     from .textscan import is_secret_shaped, redact_secrets
     return redact_secrets(v) if isinstance(v, str) and is_secret_shaped(v) else v
+
+
+def _redact_id(v: Any) -> Any:
+    """Identifiers keep their identity (re-review N2: real HA device ids are 32-hex and collapsed under full redaction); only an id
+    carrying a keyword-shaped secret (``password:``, ``token=``, ``bearer``, a key block) is replaced, by a stable digest."""
+    from .canonical import sha256_hex
+    from .textscan import has_keyword_secret
+    if isinstance(v, str) and has_keyword_secret(v):
+        return "[REDACTED-ID:" + sha256_hex(v.encode())[:12] + "]"
+    return v
 
 
 def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshots: Iterable = (), unavailable_urls: Iterable[str] = (),
@@ -67,11 +78,11 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
     for r in reconciliation.records:
         for k in KEY_NAMES:
             if k in r["keys"]:
-                identity.append({"record_id": _redact(r["record_id"]), "channel": r["channel"],
-                                 "config_entry": _redact(r.get("config_entry")), "root": root_of(r, by_id), "key": k,
+                identity.append({"record_id": _redact_id(r["record_id"]), "channel": r["channel"],
+                                 "config_entry": _redact_id(r.get("config_entry")), "root": root_of(r, by_id), "key": k,
                                  "value": _redact(r["keys"][k])})
     identity.sort(key=lambda x: (x["record_id"], x["key"]))
-    links = sorted(({"records": sorted(_redact(x) for x in p), "status": s} for p, s in reconciliation.pairs.items()),
+    links = sorted(({"records": sorted(_redact_id(x) for x in p), "status": s} for p, s in reconciliation.pairs.items()),
                    key=lambda x: x["records"])
     observed = {"sw_version": sorted({_redact(str(r["sw_version"])) for r in reconciliation.records if r.get("sw_version")}),
                 "hw_version": sorted({_redact(str(r["hw_version"])) for r in reconciliation.records if r.get("hw_version")})}
@@ -111,7 +122,7 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
     documents = sorted(({"snapshot_id": s.snapshot_id, "url": s.url, "source_id": s.source_id, "tier": s.tier,
                          "flags": ["SOURCE_UNAVAILABLE"] if s.url in unavailable else []} for s in snaps.values()),
                        key=lambda d: (d["url"], d["snapshot_id"]))
-    record_flags = {_redact(k): sorted(v) for k, v in sorted(reconciliation.flags.items())}
+    record_flags = {_redact_id(k): sorted(v) for k, v in sorted(reconciliation.flags.items())}
     return {"identity": identity, "links": links, "record_flags": record_flags, "observed": observed, "claims": out_claims,
             "capabilities": capabilities, "unknowns": unknowns, "conflicts": conflicts, "documents": documents,
             "redaction_notice": REDACTION_NOTICE}

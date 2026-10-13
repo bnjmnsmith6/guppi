@@ -25,7 +25,7 @@ _LINES = [
 
 def _visible_lines(text: str) -> list[str]:
     no_comments = _COMMENT.sub("\n", text)
-    return _TAG.sub("\n", no_comments).splitlines()
+    return [line.rstrip("\r") for line in _TAG.sub("\n", no_comments).split("\n")]
 
 
 def parse_document(snap: Snapshot) -> tuple[list[dict], set[str]]:

@@ -179,3 +179,103 @@ def test_m36_wildcard_one_label_only():
     h = {"cert_names": ["*.vendor-a.test"], "not_before": 0, "not_after": 10, "trusted_chain": True}
     assert netpolicy.verify_tls("a.docs.vendor-a.test", h, 5) == "CERT_NAME_MISMATCH"
     assert netpolicy.verify_tls("docs.vendor-a.test", h, 5) == "OK"
+
+
+# ---------------------------------------------------------------- re-review of e9d3a58 (N1 to N6 and the confirmed gaps)
+def test_n1_failed_revocation_leaves_no_state():
+    w = World()
+    assert w.go(1, 2) == "OK"
+    a = w.sign(w.reviewer, 2, 3, nonce="rv")
+    assert w.go(2, 3, a) == "OK"
+    rev = approvals.sign_revocation(w.owner, "owner", "rv", 50)
+    assert w.reg.record_revocation(rev, 50.5) == "MALFORMED_REQUEST"
+    assert w.reg.record_revocation(rev, 51) == "OK"
+    assert "APPROVAL_REVOKED" in w.reg.flags("S") and len(w.reg.passports("S")) == 2
+
+
+def test_pre_use_revocation_replay_appends_nothing():
+    w = World()
+    rev = approvals.sign_revocation(w.owner, "owner", "future", 5)
+    assert w.reg.record_revocation(rev, 5) == "OK"
+    n = len(w.reg.ledger())
+    assert [w.reg.record_revocation(rev, 6) for _ in range(5)] == ["ALREADY_REVOKED"] * 5
+    assert len(w.reg.ledger()) == n
+
+
+def test_n2_hex_device_ids_keep_their_identity():
+    a, b = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
+    export = {"devices": [{"id": a, "config_entry": "ce1", "connections": [["mac", "02:00:00:00:00:01"]]},
+                          {"id": b, "config_entry": "ce2", "connections": [["mac", "02:00:00:00:00:01"]]}]}
+    rec = pipeline.discover(export)
+    sections = pp.compose(rec.records, rec, [])
+    assert sections["links"] == [{"records": [f"dev:{a}", f"dev:{b}"], "status": "SAME_ROOT_ONLY"}]
+    secret_id = identity.reconcile([{"record_id": "dev:tv token=abcd", "channel": "mdns", "keys": {"mac": "02:00:00:00:00:01"}},
+                                    {"record_id": "x", "channel": "owner_label", "keys": {"mac": "02:00:00:00:00:01"}}])
+    assert "abcd" not in json.dumps(pp.compose(secret_id.records, secret_id, []))
+
+
+def test_n3_owner_declared_copy_is_one_root():
+    export = {"owner_records": [{"kind": "owner_label", "keys": {"serial": "SN-1", "model": "M", "manufacturer": "V"}},
+                                {"kind": "owner_observation", "derived_from": "owner:0",
+                                 "keys": {"serial": "SN-1", "model": "M", "manufacturer": "V"}}],
+              "announcements": [{"channel": "mdns", "derived_from": "owner:0", "keys": {"serial": "SN-1", "model": "M", "manufacturer": "V"}}]}
+    rec = pipeline.discover(export)
+    assert rec.pairs[frozenset(("owner:0", "owner:1"))] == "SAME_ROOT_ONLY"       # one owner act, one root
+    assert rec.pairs[frozenset(("owner:0", "mdns:0"))] == "CORROBORATED"          # the device's own claim cannot borrow the owner's root
+
+
+def test_n4_non_string_version_is_a_rejected_field():
+    out = identity.reconcile([{"record_id": "a", "channel": "mdns", "sw_version": 5, "keys": {"mac": "02:00:00:00:00:01"}},
+                              {"record_id": "b", "channel": "owner_label", "keys": {"mac": "02:00:00:00:00:01"}}])
+    assert out.flags["a"] == {"FIELD_REJECTED"} and out.pairs[frozenset(("a", "b"))] == "CORROBORATED"
+
+
+@pytest.mark.parametrize("value", ["Kitchen:Speaker", "SN:ABC123", "http://cam.test/x?country_code=SE&author=me;signal=1",
+                                   "https://cam.test/a?flag"])
+def test_n5_non_secrets_are_left_byte_for_byte(value):
+    clean = identity.sanitize_record({"record_id": "a", "channel": "ssdp", "attributes": {"v": value}})
+    assert clean["attributes"]["v"] == value
+
+
+@pytest.mark.parametrize("value,secret", [
+    ("http:/admin:hunter2@cam.test/x", "hunter2"), ("//admin:hunter2@cam.test/x", "hunter2"), ("http:\\\\admin:hunter2@cam.test", "hunter2"),
+    ("http://c.test/?pw=hunter2", "hunter2"), ("http://c.test/?jwt=hunter2", "hunter2"), ("http://c.test/?psk=hunter2", "hunter2"),
+    ("http://c.test/?p=hunter2", "hunter2"), ('http://c.test/?token="hunter2"', "hunter2"),
+])
+def test_rereview_url_redaction_gaps(value, secret):
+    clean = identity.sanitize_record({"record_id": "a", "channel": "ssdp", "attributes": {"v": value}})
+    assert secret not in json.dumps(clean)
+
+
+def test_n6_succession_argument_checks():
+    w = World()
+    assert w.reg.record_succession(["S"], "S", {}, 0) == "UNKNOWN_SUBJECT"
+    w.reg.new_subject("T", {"note": "t"})
+    assert w.reg.record_succession("S", "T", {}, 1.5) == "MALFORMED_REQUEST"
+
+
+def test_rereview_duplicate_export_ids_do_not_hide_a_device():
+    export = {"devices": [{"id": "d", "config_entry": "ce1", "connections": [["mac", "02:00:00:00:00:01"]]},
+                          {"id": "d", "config_entry": "ce2", "connections": [["mac", "02:00:00:00:00:02"]]}]}
+    ids = [r["record_id"] for r in pipeline.discover(export).records]
+    assert ids == ["dev:d", "dev:d#2"]
+
+
+@pytest.mark.parametrize("export", [{"discovered": [{"flow_id": "f", "properties": "x"}]}, {"devices": [{"id": "d", "identifiers": 5}]},
+                                    {"announcements": True}, {"owner_records": "x"}, "not a dict"])
+def test_rereview_loader_survives_hostile_shapes(export):
+    pipeline.discover(export) if isinstance(export, dict) else inventory.load_ha_export(export)
+
+
+def test_rereview_line_separator_is_hidden_text():
+    snap = Snapshot.create(url="https://docs.vendor-a.test/manuals/x", source_id="vendor_a", tier="T1",
+                           body="Capability: OBSERVE power _state\n".encode(), content_type="text/plain", retrieved_at=0,
+                           policy_version="t")
+    claims, flags = extract.parse_document(snap)
+    assert not claims and "HIDDEN_TEXT" in flags
+
+
+def test_rereview_bootstrap_key_must_be_an_owner():
+    reg = approvals.KeyRegistry()
+    assert reg.add_key(keypair("rev").public, "reviewer", CEREMONY) == "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
+    assert reg.add_key(keypair("own").public, "owner", CEREMONY) == "OK"

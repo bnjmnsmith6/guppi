@@ -143,6 +143,8 @@ class Registrar:
 
     # ---------------------------------------------------------------- revocation (DI-0-SPEC 3.4)
     def record_revocation(self, revocation: Any, now: int) -> str:
+        if not (isinstance(now, int) and not isinstance(now, bool)):
+            return "MALFORMED_REQUEST"                    # re-review N1: a failed append must not leave state half-changed
         bad = check_signature(revocation, self._keys)
         if bad:
             return bad
@@ -154,16 +156,18 @@ class Registrar:
             return "TRANSITION_MISMATCH"
         used = self._consumed.get(nonce)
         if used is None:
-            self._revoked.setdefault(nonce, set()).add(role)
+            if role in self._revoked.get(nonce, set()):
+                return "ALREADY_REVOKED"                  # re-review: a replayed pre-use revocation appends nothing
             self._append("revocation", None, target_nonce=nonce, role=role, key_id=revocation["key_id"], now=now)
+            self._revoked.setdefault(nonce, set()).add(role)
             return "OK"
         if role not in (used["role"], "owner"):
             return "WRONG_ROLE"
         if used.get("revoked"):
             return "ALREADY_REVOKED"                      # review fix R10: a replayed revocation adds nothing
-        used["revoked"] = True
         subject = used["subject"]
         self._append("revocation", subject, target_nonce=nonce, role=role, key_id=revocation["key_id"], now=now, after_use=True)
+        used["revoked"] = True
         self._append("flag", subject, flag="APPROVAL_REVOKED", target_nonce=nonce)
         cur = self._passports[subject][-1]
         self.append_passport_version(subject, cur["sections"],
@@ -173,8 +177,11 @@ class Registrar:
 
     # ---------------------------------------------------------------- succession (DI-0-SPEC A3)
     def record_succession(self, old_subject: str, new_subject: str, statement: Any, now: int) -> str:
-        if old_subject not in self._passports or new_subject not in self._passports:
+        if not (isinstance(old_subject, str) and isinstance(new_subject, str)) or \
+                old_subject not in self._passports or new_subject not in self._passports:
             return "UNKNOWN_SUBJECT"
+        if not (isinstance(now, int) and not isinstance(now, bool)):
+            return "MALFORMED_REQUEST"
         if int(self.stage(old_subject)) != int(Stage.ENROLLED):
             return "WRONG_FROM_STAGE"
         nonce = statement.get("nonce") if isinstance(statement, dict) else None

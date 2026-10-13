@@ -10,15 +10,19 @@ _DEVICE_FIELDS = {"id", "config_entry", "domain", "identifiers", "connections", 
                   "hw_version", "serial_number", "name", "via_device_id"}
 
 
+def _list(x: Any) -> list:
+    return x if isinstance(x, list) else []
+
+
 def _device_record(d: dict) -> dict:
     keys: dict[str, Any] = {}
-    for ident in d.get("identifiers") or []:
+    for ident in _list(d.get("identifiers")):
         if isinstance(ident, (list, tuple)) and len(ident) == 2:
             domain, value = ident
             if domain == "cast":
                 keys["cast_uuid"] = value
             keys["ha_identifier"] = f"{domain}:{value}"
-    for conn in d.get("connections") or []:
+    for conn in _list(d.get("connections")):
         if isinstance(conn, (list, tuple)) and len(conn) == 2 and conn[0] == "mac":
             keys["mac"] = conn[1]
     for src, dst in (("manufacturer", "manufacturer"), ("model", "model"), ("serial_number", "serial"), ("name", "name")):
@@ -33,35 +37,46 @@ def _device_record(d: dict) -> dict:
 
 
 def _flow_record(f: dict) -> dict:
-    props = f.get("properties") or {}
+    props = f.get("properties") if isinstance(f.get("properties"), dict) else {}     # device-supplied: any shape
     keys = {k: props[k] for k in ("mac", "model", "manufacturer", "name", "serial", "cast_uuid") if props.get(k) is not None}
     return {"record_id": f"flow:{f.get('flow_id')}", "channel": "ha_discovery", "config_entry": f"flow:{f.get('flow_id')}",
             "derived_from": None, "keys": keys, "sw_version": props.get("sw_version"),
             "attributes": {"domain": f.get("domain"), "source": f.get("source"), "paired": bool(f.get("paired"))}}
 
 
-def _plain_record(prefix: str, channel: str, i: int, r: dict) -> dict:
+def _plain_record(prefix: str, channel: str, i: int, r: dict, derived_from: str | None = None) -> dict:
     """Review fix R3: the record id is assigned here, never taken from the data, and a derivation is never taken from data a device
     supplies (an announcement claiming to derive from an owner label laundered the owner's independent root)."""
     keys = r.get("keys") if isinstance(r.get("keys"), dict) else {}
-    return {"record_id": f"{prefix}:{i}", "channel": channel, "config_entry": None, "derived_from": None,
+    return {"record_id": f"{prefix}:{i}", "channel": channel, "config_entry": None, "derived_from": derived_from,
             "keys": dict(keys), "sw_version": r.get("sw_version"),
             "attributes": {k: v for k, v in r.items() if k not in ("record_id", "keys", "kind", "derived_from", "sw_version")}}
 
 
 def load_ha_export(export: dict) -> list[dict]:
+    if not isinstance(export, dict):
+        return []
     records: list[dict] = []
-    records += [_device_record(d) for d in export.get("devices") or [] if isinstance(d, dict)]
-    records += [_flow_record(f) for f in export.get("discovered") or [] if isinstance(f, dict)]
-    for i, a in enumerate(export.get("announcements") or []):
+    records += [_device_record(d) for d in _list(export.get("devices")) if isinstance(d, dict)]
+    records += [_flow_record(f) for f in _list(export.get("discovered")) if isinstance(f, dict)]
+    for i, a in enumerate(_list(export.get("announcements"))):
         if isinstance(a, dict) and a.get("channel") in ("mdns", "ssdp"):
             records.append(_plain_record(a["channel"], a["channel"], i, a))
-    for i, o in enumerate(export.get("owner_records") or []):
+    owner = _list(export.get("owner_records"))
+    owner_ids = {f"owner:{i}" for i in range(len(owner))}
+    for i, o in enumerate(owner):
         if isinstance(o, dict) and o.get("kind") in ("owner_label", "owner_observation", "purchase_record"):
-            records.append(_plain_record("owner", o["kind"], i, o))
-    for i, lease in enumerate(export.get("router_leases") or []):
+            # re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root)
+            src = o.get("derived_from") if o.get("derived_from") in owner_ids else None
+            records.append(_plain_record("owner", o["kind"], i, o, derived_from=src))
+    for i, lease in enumerate(_list(export.get("router_leases"))):
         if isinstance(lease, dict):
             records.append(_plain_record("lease", "router_lease", i, {"keys": {k: lease[k] for k in ("mac", "hostname", "ip") if k in lease}}))
+    seen: dict[str, int] = {}
+    for r in records:                                     # re-review: a repeated export id must not make a real device vanish
+        rid = str(r["record_id"])
+        seen[rid] = seen.get(rid, 0) + 1
+        r["record_id"] = rid if seen[rid] == 1 else f"{rid}#{seen[rid]}"
     return records
 
 

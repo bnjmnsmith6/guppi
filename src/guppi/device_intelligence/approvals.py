@@ -149,7 +149,7 @@ class KeyRegistry:
         if not isinstance(public, bytes) or len(public) != 32 or role not in ROLES or not _ed25519.is_usable_public_key(public):
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
         ceremony = self._is_ceremony(authorization)
-        if ceremony and self._keys:
+        if ceremony and (self._keys or role != "owner"):   # re-review: a reviewer bootstrap would lock the owner out
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
         if not ceremony and not self._owner_signed(authorization, "add", public, role):
             return "KEY_REGISTRY_CHANGE_UNAUTHORIZED"

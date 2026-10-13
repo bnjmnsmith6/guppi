@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .textscan import is_instruction_like, looks_like_url, redact_url
+from .textscan import is_instruction_like, redact_url
 
 SELF_ASSERTED = ("ha_registry", "ha_discovery", "mdns", "ssdp")
 CHANNEL_ROOT = {"router_lease": "ROUTER", "owner_label": "OWNER_LABEL", "owner_observation": "OWNER_OBSERVATION",
@@ -47,7 +47,7 @@ def _clean_value(v: Any, flags: set[str], depth: int = 0) -> Any:
             return None
         if is_instruction_like(v):
             flags.add("INSTRUCTION_LIKE_TEXT")
-        return redact_url(v) if (looks_like_url(v) or "://" in v) else v
+        return redact_url(v)
     if isinstance(v, (bool, int)) or v is None:
         return v
     if isinstance(v, dict):
@@ -73,7 +73,7 @@ def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
     for k in ("record_id", "channel", "config_entry", "derived_from", "sw_version", "hw_version"):
         v = record.get(k)
         if v is not None and not isinstance(v, str):     # review fix R4: lists and dicts here crashed reconcile
-            flags.add("MALFORMED")
+            flags.add("FIELD_REJECTED" if k in ("sw_version", "hw_version") else "MALFORMED")   # re-review N4
             v = None
         out[k] = _clean_value(v, flags) if v is not None else None
     keys = {}
