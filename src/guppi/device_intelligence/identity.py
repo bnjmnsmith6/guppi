@@ -17,6 +17,8 @@ KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifi
 MAX_RECORDS = 10_000
 MAX_SHARED_PER_VALUE = 64          # PR #15 review P1: one key value shared by more records than this is not an identity signal
 MAX_CANDIDATE_PAIRS = 100_000      # PR #15 review P1: total pair work per call; above it the call is refused, nothing partial
+MAX_ANCHORED_PAIRS_PER_VALUE = 4_096   # re-check G1: independent x anchored pairs evaluated inside one over-shared value
+ANNOUNCED = ("mdns", "ssdp", "ha_discovery")   # channels a device (or a spoofer) can multiply at will
 MAX_LEN = 256
 MAX_DEPTH = 8
 
@@ -235,13 +237,19 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconci
             result.overshared.append({"key": key, "records": len(members)})
             for i in members:
                 result.flags[usable[i]["record_id"]].add("KEY_VALUE_OVERSHARED")
+            # re-check G1: independent members pair only with *anchored* members (records announcements cannot mint: HA
+            # registry entries, router leases, other independent records), within their own bound, never charged to the global
+            # budget, so copied announcements can neither refuse the household's reconciliation nor be corroborated wholesale.
             independent = [i for i in members if roots[usable[i]["record_id"]] in INDEPENDENT_ROOTS]
-            if len(independent) > MAX_SHARED_PER_VALUE:
-                continue                                                # both sides over-shared: no pairs at all
+            anchored = [i for i in members if usable[i]["channel"] not in ANNOUNCED]
+            if len(independent) * len(anchored) > MAX_ANCHORED_PAIRS_PER_VALUE:
+                for i in members:
+                    result.flags[usable[i]["record_id"]].add("OVERSHARED_PAIRS_SKIPPED")
+                continue
             for a in independent:
-                for b in members:
-                    if a != b and not add(a, b):
-                        return refuse("PAIR_BUDGET_EXCEEDED")
+                for b in anchored:
+                    if a != b:
+                        candidates.add((min(a, b), max(a, b)))
             continue
         for x in range(len(members)):
             for y in range(x + 1, len(members)):

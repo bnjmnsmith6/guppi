@@ -80,7 +80,11 @@ class Researcher:
 
     def research(self, subject_id: str, tokens: dict[str, str]) -> ResearchResult:
         result = ResearchResult()
-        self._started = self._last_seen = self._clock()
+        self._last_seen = None
+        try:
+            self._started = self._read_clock(result, None)
+        except _StopAll:
+            return result
         self._attempted: set[str] = set()                # review F10: a URL is requested at most once per run, across sources
         for src in self._registry.sources:
             start = fill_template(src.query_template, tokens)
@@ -96,15 +100,23 @@ class Researcher:
         return result
 
     def _limit(self, result, reason, src, scope):
-        result.events.append({"event": "LIMIT_REACHED", "reason": reason, "source_id": src.source_id})
+        result.events.append({"event": "LIMIT_REACHED", "reason": reason, "source_id": src.source_id if src else None})
         raise scope
+
+    def _read_clock(self, result, src) -> int:
+        """Every clock reading is checked: a non-number (CLOCK_INVALID) or a reading earlier than one already seen
+        (CLOCK_REGRESSION, review F8 and re-check G7) stops the run."""
+        now = self._clock()
+        if not isinstance(now, (int, float)) or isinstance(now, bool):
+            self._limit(result, "CLOCK_INVALID", src, _StopAll())
+        if self._last_seen is not None and now < self._last_seen:
+            self._limit(result, "CLOCK_REGRESSION", src, _StopAll())
+        self._last_seen = now
+        return now
 
     def _spend_attempt(self, result, src, counter) -> None:
         """Called before every connection request: the budgets are checked before the attempt, never after."""
-        now = self._clock()
-        if now < self._last_seen:                         # review F8: a clock that goes backwards cannot bound time; stop
-            self._limit(result, "CLOCK_REGRESSION", src, _StopAll())
-        self._last_seen = now
+        now = self._read_clock(result, src)
         if now - self._started >= self._budget.max_seconds:
             self._limit(result, "TIME_BUDGET", src, _StopAll())
         if result.attempts >= self._budget.max_total_attempts:
@@ -185,15 +197,15 @@ class Researcher:
             if hops and not self._query_allowed(url, src):
                 return self._refuse(result, "REFUSED", "QUERY_NOT_ALLOWED", url)
             host = (urlsplit(url).hostname or "").lower()
-            if url in self._attempted:
+            if _canon(url) in self._attempted:            # re-check G6: one resource, however it is spelled
                 return self._refuse(result, "REFUSED", "ALREADY_ATTEMPTED", url)
             self._spend_attempt(result, src, counter)
-            self._attempted.add(url)
+            self._attempted.add(_canon(url))
             decision = self._proxy.connect({"method": "CONNECT", "host": host, "port": 443, "sni": host})
             if not decision.allowed:
                 return self._refuse(result, "REFUSED", decision.reason, url)
             resp = self._transport.fetch(decision.pinned_address, url)
-            now = self._clock()
+            now = self._read_clock(result, src)
             tls = verify_tls(host, resp.get("tls"), now)
             if tls != "OK":
                 return self._refuse(result, "TLS_FAILED", tls, url)
@@ -205,7 +217,10 @@ class Researcher:
                 hops += 1
                 if hops > MAX_REDIRECTS:
                     return self._refuse(result, "REFUSED", "REDIRECT_LIMIT", url)
-                url = urldefrag(urljoin(url, location))[0]
+                try:
+                    url = urldefrag(urljoin(url, location))[0]
+                except ValueError:                        # re-check G5: a malformed Location never escapes research()
+                    return self._refuse(result, "REFUSED", "MALFORMED_URL", url)
                 if url in visited:
                     return self._refuse(result, "REFUSED", "REDIRECT_LOOP", url)
                 continue
@@ -230,6 +245,18 @@ class Researcher:
             result.snapshots.append(snap)
             result.events.append({"event": "FETCHED", "source_id": target.source_id, "url": snap.url, "snapshot_id": snap.snapshot_id})
             return snap
+
+
+def _canon(url: str) -> str:
+    """One spelling per resource: scheme and host lower-cased, the default port dropped, fragment removed."""
+    try:
+        p = urlsplit(url)
+        host = (p.hostname or "").lower()
+        port = p.port
+    except ValueError:
+        return url
+    netloc = host if port in (None, 443) else f"{host}:{port}"
+    return f"{p.scheme.lower()}://{netloc}{p.path}" + (f"?{p.query}" if "?" in url.split("#", 1)[0] else "")
 
 
 def _bounded_body(resp: dict, max_bytes: int) -> bytes | None:

@@ -94,18 +94,19 @@ def compose(records: list[dict], reconciliation, claims: list[dict], *, snapshot
     unavailable = set(unavailable_urls)
     # one document per (url, source, content): re-retrievals of identical bytes collapse to the latest retrieval (review F5);
     # identical bytes from *different* sources stay separate (PR #15 review P3)
+    snapshots = list(snapshots)
     latest: dict[tuple, Any] = {}
     for s in snapshots:
         k = (s.url, s.source_id, s.tier, s.content_id)
         if k not in latest or s.retrieved_at >= latest[k].retrieved_at:
             latest[k] = s
     snaps = {s.snapshot_id: s for s in latest.values()}
-    keep = {(s.content_id, s.source_id, s.tier): s.snapshot_id for s in snaps.values()}
+    keep = {(s.content_id, s.source_id, s.tier, s.url): s.snapshot_id for s in snaps.values()}
     unique: dict[str, dict] = {}
-    for c in claims:
-        sid = keep.get((c.get("content_id"), c["source_id"], c["tier"]))
-        if sid is not None and c["claim_id"] not in unique:
-            unique[c["claim_id"]] = dict(c, snapshot_id=sid)
+    for c in claims:                                  # re-check G3/G4: per URL, and a claim with no matching retrieval is kept
+        sid = keep.get((c.get("content_id"), c["source_id"], c["tier"], c.get("source_url")))
+        if c["claim_id"] not in unique:
+            unique[c["claim_id"]] = dict(c, snapshot_id=sid) if sid is not None else dict(c)
     claims = list(unique.values())
     app_by_snapshot: dict[str, list[dict]] = {}
     for c in claims:

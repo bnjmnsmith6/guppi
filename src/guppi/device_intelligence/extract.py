@@ -60,8 +60,8 @@ def parse_document(snap: Snapshot) -> tuple[list[dict], set[str]]:
 
 def _claim(snap: Snapshot, kind: str, value: str, span: str) -> dict:
     c = {"kind": kind, "value": value, "span": span, "content_id": snap.content_id, "source_id": snap.source_id,
-         "tier": snap.tier, "extractor_id": EXTRACTOR_ID}
-    c["claim_id"] = "cl-" + digest(c)[:16]          # stable across re-retrievals of the same bytes from the same source
+         "tier": snap.tier, "source_url": snap.url, "extractor_id": EXTRACTOR_ID}
+    c["claim_id"] = "cl-" + digest(c)[:16]          # stable across re-retrievals of the same bytes at the same URL from the same source
     c["snapshot_id"] = snap.snapshot_id             # the retrieval it was read from (PR #15 review P3)
     return c
 

@@ -285,3 +285,61 @@ def test_f11_an_empty_query_is_still_a_query():
     src = dict(VENDOR, max_pages=3, max_depth=1)
     r, transport, _ = run({START: ok("https://docs.vendor-a.test/manuals/d?\n")}, sources=(src,))
     assert ("LINK_NOT_FOLLOWED", "QUERY_NOT_ALLOWED") in reasons(r) and len(transport.requests) == 1
+
+
+# ---------------------------------------------------------------- bounded re-check of 007024a (G1 to G7)
+def test_g1_announcement_copies_cannot_refuse_the_household():
+    own = [{"record_id": k, "channel": k, "keys": {"mac": MAC, "cast_uuid": U1}} for k in ("owner_label", "owner_observation", "purchase_record")]
+    dev = [{"record_id": "dev", "channel": "ha_registry", "config_entry": "ce", "keys": {"mac": MAC, "cast_uuid": U1}}]
+    other = [{"record_id": "dev2", "channel": "ha_registry", "config_entry": "ce2", "keys": {"mac": "02:00:00:00:00:77"}},
+             {"record_id": "lbl2", "channel": "owner_label", "keys": {"mac": "02:00:00:00:00:77"}}]
+    spoofs = [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC, "cast_uuid": U1}} for i in range(9_990)]
+    r = identity.reconcile(own + dev + other + spoofs)
+    assert r.refused is None
+    assert r.pairs[frozenset(("dev", "owner_label"))] == "CORROBORATED"
+    assert r.pairs[frozenset(("dev2", "lbl2"))] == "CORROBORATED"                 # the rest of the household keeps its output
+    assert not any(p for p in r.pairs if any(x.startswith("m") for x in p))       # copies get the flag, never a pair
+    assert "KEY_VALUE_OVERSHARED" in r.flags["m5"]
+
+
+def test_g3_identical_bytes_at_two_urls_keep_two_claims():
+    body = b"Capability: OBSERVE power_state\n"
+    a = Snapshot.create(url="https://docs.vendor-a.test/manuals/a", source_id="vendor_a", tier="T1", body=body,
+                        content_type="text/plain", retrieved_at=1, policy_version="t")
+    b = Snapshot.create(url="https://docs.vendor-a.test/manuals/b", source_id="vendor_a", tier="T1", body=body,
+                        content_type="text/plain", retrieved_at=1, policy_version="t")
+    claims = extract.parse_document(a)[0] + extract.parse_document(b)[0]
+    for order in ([a, b], [b, a]):
+        s = pp.compose([], identity.reconcile([]), claims, snapshots=order, unavailable_urls=[a.url])
+        flags = sorted((c["snapshot_id"] == a.snapshot_id, c["flags"]) for c in s["claims"])
+        assert flags == [(False, []), (True, ["SOURCE_UNAVAILABLE"])]
+
+
+def test_g4_claims_are_never_silently_dropped():
+    a = Snapshot.create(url="https://docs.vendor-a.test/manuals/a", source_id="vendor_a", tier="T1",
+                        body=b"Capability: OBSERVE power_state\n", content_type="text/plain", retrieved_at=1, policy_version="t")
+    claims = extract.parse_document(a)[0]
+    assert len(pp.compose([], identity.reconcile([]), claims)["claims"]) == 1                 # no snapshots passed
+    orphan = dict(claims[0], content_id=None, claim_id="cl-orphan")
+    assert len(pp.compose([], identity.reconcile([]), claims + [orphan], snapshots=[a])["claims"]) == 2
+
+
+def test_g5_malformed_redirect_and_clock_do_not_escape():
+    bad = {"status": 302, "headers": {"location": "https://[::1/x"}, "tls": {**TLS, "cert_names": ["docs.vendor-a.test"]}}
+    r, _, _ = run({START: bad})
+    assert ("REFUSED", "MALFORMED_URL") in reasons(r)
+    r, transport, _ = run({START: ok("x")}, clock=lambda: "not a number")
+    assert ("LIMIT_REACHED", "CLOCK_INVALID") in reasons(r) and transport.requests == []
+
+
+def test_g6_the_same_resource_in_another_spelling_is_not_requested_again():
+    src = dict(VENDOR, max_pages=10, max_depth=1)
+    page = "https://docs.vendor-a.test:443/manuals/vendor-a/tv-pro-x\nhttps://DOCS.vendor-a.test/manuals/vendor-a/tv-pro-x\n"
+    r, transport, _ = run({START: ok(page)}, sources=(src,))
+    assert len(transport.requests) == 1
+
+
+def test_g7_a_clock_reading_after_a_fetch_is_checked_too():
+    seq = iter([NOW, NOW + 100, NOW + 1] + [NOW + 2] * 50)
+    r, _, _ = run({START: ok("x")}, clock=lambda: next(seq))
+    assert ("LIMIT_REACHED", "CLOCK_REGRESSION") in reasons(r) and not r.snapshots
