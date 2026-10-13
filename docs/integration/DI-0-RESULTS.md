@@ -150,6 +150,22 @@ is single-threaded); `_posixsubprocess.fork_exec` raises no audit event (covered
 content hashes in passports match the "secret-shaped" pattern by their form and are left as they are (they are digests); the passport notice
 was reworded to say so.
 
+### Owner-requested review of PR #15 (2026-10-13)
+The owner found four further gaps after CI was green. Each was reproduced on `0afb691` **before** any fix (`tools/di_pr15_repro.py`),
+failing regression tests were committed first (`b3eff49`), then fixed (`94241b1`); the spec additions are DI-0-SPEC section 15.
+
+| # | Finding | Reproduced on `0afb691` | Fix |
+|---|---|---|---|
+| P1 | `MAX_RECORDS` did not bound candidate pairs | 1,000 records sharing a MAC: 499,500 pairs, 5.8 s; 3,000: 4,498,500 pairs, 62.8 s (10,000 would be 49,995,000) | per-value cap 64 (`KEY_VALUE_OVERSHARED`, recorded by key and size) and a 100,000 pair budget (`PAIR_BUDGET_EXCEEDED`, a safe refusal); 10,000 records sharing a MAC now finish in well under a second with no pairs |
+| P2 | `max_pages` counted only successful fetches | a permitted page linking to 5,000 permitted, failing URLs with `max_pages=3`: **5,001 requests** | `ResearchBudget`: attempts per source and total (every proxy request, redirect hops and failures included), queue, links scanned per document, bytes, time; each checked before the attempt |
+| P3 | `snapshot_id` was the body hash; compose indexed by it | identical bytes from `vendor_a` (T1) and `forum` (T4): the passport kept only the forum's provenance | retrieval identity vs content identity (above) |
+| P4 | arbitrary query parameters in discovered links and redirects | a `?uid=abc` link in a vendor page was fetched | refused (`QUERY_NOT_ALLOWED`) unless a source is explicitly `allow_query`; none is. **The owner may approve per-source exceptions later.** |
+
+Two existing visible tests were adjusted for the new structure, both recorded: SS-17's list of allowed researcher attribute types gained
+`ResearchBudget` (integers only); the withheld runner and every withheld result are unchanged (`results.json` still equals the first run).
+
+<!-- PR15 REVIEW -->
+
 ## 7. Evidence that nothing connected
 
 * **Audit-hook guard** (`tests/device_intelligence/conftest.py`, `di_offline_guard.py`): during every DI test, Python's audit hook refuses
@@ -178,17 +194,22 @@ was reworded to say so.
 * **Identity with only weak keys stays ambiguous**, as designed; nothing is merged automatically.
 * **Instruction and secret detection are heuristics.** They only add flags; safety rests on the absence of any channel from text to action.
 
-## 9. Decisions that need the owner before further work
+## 9. Owner decisions recorded (2026-10-13, in the review of PR #15)
+* **Accepted for this milestone:** the first-owner-key-only simulated bootstrap (SPEC 3.1 deviation); the JSON-quoted display text
+  (SPEC 3.2 deviation); the narrowly scoped F8 exception (additions only inside named milestone directories).
+* **DI-AC5 stays formally unmet as originally written.** It is not amended.
+* **Other live-use decisions remain open** (below).
 
-1. **R1 (SPEC 3.1):** accept "ceremony only for the first key; revocation only by an owner-signed statement", or choose another bootstrap rule.
-2. **R8 (SPEC 3.2):** accept the JSON-quoted display format.
-3. **F8:** accept the narrowing of the Everyday case, or keep it and record it as failing by design.
-4. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
-5. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
+## 9a. Decisions still open
+
+1. **The 13 withheld-author ambiguities (section 4):** confirm or change each implemented answer.
+2. **New bounds from the PR #15 review (SPEC section 15):** the values 64 / 100,000 (identity) and 10 / 50 / 50 / 200 / 2 MB / 300 s
+   (research), and whether any source may ever be `allow_query`.
+3. **Still open from the proposal:** DI-3 (one person in two roles), DI-4 (whether T3 may support OBSERVE; default off), DI-5 and DI-6
    (external-data policy and whether to use Scrapy itself; DI-0 used neither network nor Scrapy), DI-7 (no model-assisted extraction yet),
    DI-8 (passport store and retention), **DI-10 (real authentication: key custody, signing device, ceremony)**, DI-11 (which provenance
    roots the owner accepts as independent).
-6. **Before anything live (not authorized by DI-0):** real process and network isolation per role, a real egress proxy, a real
+4. **Before anything live (not authorized by DI-0):** real process and network isolation per role, a real egress proxy, a real
    inventory source through the R0 boundary, and the R0 decisions. Passing DI-0 authorizes none of these.
 
 ## 10. Reproduce

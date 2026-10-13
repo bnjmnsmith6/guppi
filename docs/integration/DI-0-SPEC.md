@@ -322,3 +322,22 @@ review finding (details in `DI-0-RESULTS.md` section 6). None changed a withheld
   variation selectors, fillers); lines split on newlines only; an extractor item whose `span` is secret-shaped is `SECRET_SHAPED`;
   passports redact secret-shaped versions, claim values and spans, and replace an identifier only if it carries a keyword-shaped secret.
 * **7** A gzip body must be exactly one complete member.
+
+## 15. Additions after the owner-requested review of PR #15 (2026-10-13)
+New bounds and identities, added after the owner found four gaps. Nothing above was edited; no acceptance criterion changed.
+* **4.4 pair work (P1).** A key value shared by more than **64** usable records yields no pairs; each of those records is flagged
+  `KEY_VALUE_OVERSHARED`, and the result lists `{key, records}` (not the value). If the remaining candidate pairs exceed **100,000**, the
+  call is refused with `PAIR_BUDGET_EXCEEDED` and no pairs are returned. The result reports `work` (candidate pairs considered).
+* **7 crawl work (P2).** A `ResearchBudget` bounds, independently of successful pages: attempts per source (10, and a source's
+  `max_attempts`) and in total (50), where an attempt is every proxy request including each redirect hop and each refused or failed
+  request; queued links per source (50); links scanned per document (200); total stored bytes (2,000,000); elapsed time (300 s by the
+  injected clock). Each bound is checked **before** the attempt it would allow. Hitting one records a `LIMIT_REACHED` event with the
+  bound's name (`ATTEMPT_BUDGET`, `TOTAL_ATTEMPT_BUDGET`, `QUEUE_LIMIT`, `LINKS_PER_DOCUMENT`, `BYTE_BUDGET`, `TIME_BUDGET`); a
+  per-source bound stops that source, a total bound stops the run; queue overflow is one summary event with a count.
+* **7, 8.2, 10 snapshot identity (P3).** `content_id` is the SHA-256 of the body. `snapshot_id` identifies one **retrieval**: the
+  digest of content id, URL, source id, tier, content type, retrieval time and policy version. Bytes are stored once per content id;
+  every retrieval keeps its own provenance. A claim's `claim_id` is stable for the same content, source and tier; the claim also
+  carries the `snapshot_id` it was read from. A revision is a different `content_id` at the same URL; re-fetching identical bytes is not.
+* **6.2 external data, query strings (P4).** The query of a **template-built** URL is owner-approved (it is in the source registry).
+  A link found in a document, or a redirect target, that carries a query is refused (`QUERY_NOT_ALLOWED`) unless that host's source
+  sets `allow_query: true`. No source in DI-0 does; enabling one is an owner decision. Fragments are removed before any request.
