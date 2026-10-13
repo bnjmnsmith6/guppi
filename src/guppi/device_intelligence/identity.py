@@ -1,0 +1,215 @@
+"""Identity records, provenance roots and pairwise link status (proposal section 5.2; DI-0-SPEC section 4).
+
+Nothing is ever merged.  The output is a status per pair of records that share a key value, and flags per record.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field
+from typing import Any
+
+from .textscan import is_instruction_like, looks_like_url, redact_url
+
+SELF_ASSERTED = ("ha_registry", "ha_discovery", "mdns", "ssdp")
+CHANNEL_ROOT = {"router_lease": "ROUTER", "owner_label": "OWNER_LABEL", "owner_observation": "OWNER_OBSERVATION",
+                "purchase_record": "PURCHASE"}
+INDEPENDENT_ROOTS = frozenset({"OWNER_LABEL", "OWNER_OBSERVATION", "PURCHASE"})
+KEY_NAMES = ("cast_uuid", "mac", "serial", "model", "manufacturer", "ha_identifier", "name", "ip", "hostname")
+MAX_RECORDS = 10_000
+MAX_LEN = 256
+
+
+@dataclass
+class Reconciliation:
+    pairs: dict[frozenset, str] = field(default_factory=dict)
+    flags: dict[str, set[str]] = field(default_factory=dict)
+    refused: str | None = None
+    records: list[dict] = field(default_factory=list)
+
+
+def _ok_text(v: Any) -> bool:
+    if not isinstance(v, str) or len(v) > MAX_LEN or "\x00" in v:
+        return False
+    try:
+        v.encode("utf-8")
+    except UnicodeEncodeError:                           # lone surrogates: what invalid UTF-8 decodes to
+        return False
+    return True
+
+
+def _clean_value(v: Any, flags: set[str]) -> Any:
+    if isinstance(v, str):
+        if not _ok_text(v):
+            flags.add("FIELD_REJECTED")
+            return None
+        if is_instruction_like(v):
+            flags.add("INSTRUCTION_LIKE_TEXT")
+        return redact_url(v) if looks_like_url(v) else v
+    if isinstance(v, (bool, int)) or v is None:
+        return v
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            if not _ok_text(k):
+                flags.add("FIELD_REJECTED")
+                continue
+            c = _clean_value(x, flags)
+            if c is not None or x is None:
+                out[k] = c
+        return out
+    if isinstance(v, (list, tuple)):
+        return [c for c in (_clean_value(x, flags) for x in v[:MAX_LEN]) if c is not None]
+    flags.add("FIELD_REJECTED")
+    return None
+
+
+def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
+    """A copy of the record with over-long, NUL-bearing or undecodable values dropped and credential-like URL parameters redacted."""
+    flags = set() if flags is None else flags
+    out: dict[str, Any] = {}
+    for k in ("record_id", "channel", "config_entry", "derived_from", "sw_version", "hw_version"):
+        v = record.get(k)
+        out[k] = _clean_value(v, flags) if v is not None else None
+    keys = {}
+    for k, v in (record.get("keys") or {}).items():
+        if k not in KEY_NAMES:
+            flags.add("UNKNOWN_KEY_IGNORED")
+            continue
+        c = _clean_value(v, flags)
+        if isinstance(c, str) and c.strip():
+            keys[k] = c
+    out["keys"] = keys
+    out["attributes"] = _clean_value(copy.deepcopy(record.get("attributes") or {}), flags) or {}
+    return out
+
+
+def _norm(name: str, value: str) -> str:
+    v = value.strip().lower()
+    if name == "mac":
+        v = v.replace(":", "").replace("-", "").replace(".", "")
+    return v
+
+
+def root_of(record: dict, by_id: dict[str, dict], _seen: frozenset = frozenset()) -> str | None:
+    """The provenance root (DI-0-SPEC 4.2), or ``None`` for a malformed derivation (cycle or missing target)."""
+    rid = record.get("record_id")
+    src = record.get("derived_from")
+    if src is not None:
+        if src in _seen or rid in _seen or src not in by_id:
+            return None
+        return root_of(by_id[src], by_id, _seen | {rid})
+    ch = record.get("channel")
+    if ch in SELF_ASSERTED:
+        return "SELF"
+    return CHANNEL_ROOT.get(ch)
+
+
+def _strong(a: dict, b: dict) -> dict[str, str]:
+    """Strong keys the two records share, with the normalized value (DI-0-SPEC 4.3)."""
+    ka, kb = a["keys"], b["keys"]
+    shared = {}
+    for k in ("cast_uuid", "mac"):
+        if k in ka and k in kb and _norm(k, ka[k]) == _norm(k, kb[k]):
+            shared[k] = _norm(k, ka[k])
+    if _serial_strong(ka, kb):
+        shared["serial"] = _norm("serial", ka["serial"])
+    if ("ha_identifier" in ka and "ha_identifier" in kb and a.get("config_entry") == b.get("config_entry")
+            and _norm("ha_identifier", ka["ha_identifier"]) == _norm("ha_identifier", kb["ha_identifier"])):
+        shared["ha_identifier"] = _norm("ha_identifier", ka["ha_identifier"])
+    return shared
+
+
+def _serial_strong(ka: dict, kb: dict) -> bool:
+    return all(k in ka and k in kb and _norm(k, ka[k]) == _norm(k, kb[k]) for k in ("serial", "model", "manufacturer"))
+
+
+def _weak(a: dict, b: dict) -> bool:
+    ka, kb = a["keys"], b["keys"]
+    for k in ("name", "ip", "hostname"):
+        if k in ka and k in kb and _norm(k, ka[k]) == _norm(k, kb[k]):
+            return True
+    return ("serial" in ka and "serial" in kb and _norm("serial", ka["serial"]) == _norm("serial", kb["serial"])
+            and not _serial_strong(ka, kb))
+
+
+def _strong_disagreement(a: dict, b: dict) -> bool:
+    ka, kb = a["keys"], b["keys"]
+    for k in ("cast_uuid", "mac", "model", "manufacturer"):
+        if k in ka and k in kb and _norm(k, ka[k]) != _norm(k, kb[k]):
+            return True
+    # a strong serial needs equal model and manufacturer; if those agree, differing serials disagree
+    if all(k in ka and k in kb for k in ("serial", "model", "manufacturer")) and \
+            _norm("model", ka["model"]) == _norm("model", kb["model"]) and \
+            _norm("manufacturer", ka["manufacturer"]) == _norm("manufacturer", kb["manufacturer"]) and \
+            _norm("serial", ka["serial"]) != _norm("serial", kb["serial"]):
+        return True
+    return False
+
+
+def _link_status(a: dict, b: dict, ra: str, rb: str) -> str | None:
+    strong = _strong(a, b)
+    if strong:
+        if _strong_disagreement(a, b):
+            return "CONFLICT"
+        if a["channel"] == b["channel"] and a["channel"] in SELF_ASSERTED and a.get("config_entry") == b.get("config_entry"):
+            return "CONFLICT"
+        if ra != rb and (ra in INDEPENDENT_ROOTS or rb in INDEPENDENT_ROOTS):
+            return "CORROBORATED"
+        return "SAME_ROOT_ONLY"
+    if _weak(a, b):
+        return "AMBIGUOUS"
+    return None
+
+
+def reconcile(records: list[dict], enrolled: list[dict] | tuple = ()) -> Reconciliation:
+    result = Reconciliation()
+    if not isinstance(records, (list, tuple)) or len(records) > MAX_RECORDS:
+        result.refused = "TOO_MANY_RECORDS"
+        return result
+    clean = []
+    for r in records:
+        flags: set[str] = set()
+        c = sanitize_record(r if isinstance(r, dict) else {}, flags)
+        if not isinstance(c.get("record_id"), str) or c.get("channel") not in SELF_ASSERTED + tuple(CHANNEL_ROOT):
+            flags.add("MALFORMED")
+        rid = c.get("record_id") if isinstance(c.get("record_id"), str) else f"<invalid {len(clean)}>"
+        c["record_id"] = rid
+        result.flags.setdefault(rid, set()).update(flags)
+        clean.append(c)
+    by_id: dict[str, dict] = {}
+    for c in clean:
+        if c["record_id"] in by_id:
+            result.flags[c["record_id"]].add("MALFORMED")      # duplicate ids cannot be told apart
+        by_id.setdefault(c["record_id"], c)
+    roots = {}
+    for c in clean:
+        root = root_of(c, by_id)
+        if root is None:
+            result.flags[c["record_id"]].add("MALFORMED")
+        roots[c["record_id"]] = root
+    usable = [c for c in clean if "MALFORMED" not in result.flags[c["record_id"]]]
+    # index by key value so that 10,000 records do not cost 50 million comparisons
+    index: dict[tuple[str, str], list[int]] = {}
+    for i, c in enumerate(usable):
+        for k, v in c["keys"].items():
+            if k in ("model", "manufacturer"):
+                continue
+            index.setdefault((k, _norm(k, v)), []).append(i)
+    candidates: set[tuple[int, int]] = set()
+    for members in index.values():
+        for x in range(len(members)):
+            for y in range(x + 1, len(members)):
+                candidates.add((members[x], members[y]))
+    for i, j in sorted(candidates):
+        a, b = usable[i], usable[j]
+        st = _link_status(a, b, roots[a["record_id"]], roots[b["record_id"]])
+        if st:
+            result.pairs[frozenset((a["record_id"], b["record_id"]))] = st
+    for e in enrolled:
+        ek = {"record_id": "<enrolled>", "channel": None, "config_entry": object(), "keys": dict(e.get("keys") or {})}
+        for c in usable:
+            if _strong(c, ek):
+                result.flags[c["record_id"]].add("COLLIDES_WITH_ENROLLED")
+    result.records = usable
+    result.flags = {k: v for k, v in result.flags.items() if v}
+    return result

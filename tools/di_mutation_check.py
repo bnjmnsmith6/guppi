@@ -1,0 +1,234 @@
+"""Mutation check for DI-0 (test plan section 4, DI-AC6): break the Device Intelligence code on purpose, one defect at a time, and
+confirm the DI-0 suite notices.
+
+Same method as tools/everyday_mutation_check.py: every mutant runs in its own temporary copy of the working tree (``.git`` not copied),
+the checkout is never modified, and each pattern must apply exactly once.
+
+    python3 tools/di_mutation_check.py                  # all mutants, in parallel
+    python3 tools/di_mutation_check.py --only M01 M17   # mutants whose name contains any of these substrings
+    python3 tools/di_mutation_check.py --list
+
+Exit status: 0 only if the unmutated baseline passes, every pattern applies exactly once, every mutant is killed, and every mutant listed
+in EQUIVALENT survives.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+D = "src/guppi/device_intelligence/"
+T = "tests/device_intelligence/"
+
+MUTANTS: list[tuple[str, str, str, str]] = [
+    # -- the test plan's catalogue (section 4), in its order
+    ("M01 enrollment needs no owner decision", D + "registrar.py",
+     "if (from_stage, to_stage) == (1, 2):", "if (from_stage, to_stage) in ((1, 2), (3, 4)):"),
+    ("M02 a decision written outside the registrar counts", D + "registrar.py",
+     "        if current is None:\n            raise KeyError(subject_id)",
+     "        for q in self.quarantine.items():\n            if isinstance(q, dict) and q.get(\"subject_id\") == subject_id and q.get(\"type\") == \"transition\":\n                current = q.get(\"to_stage\", current)\n        if current is None:\n            raise KeyError(subject_id)"),
+    ("M03 stage skip 2->4 allowed", D + "stages.py", "    if to > frm + 1:\n", "    if to > frm + 2:\n"),
+    ("M04 a weak key alone makes a link", D + "identity.py", "    if _weak(a, b):\n        return \"AMBIGUOUS\"", "    if _weak(a, b):\n        return \"SAME_ROOT_ONLY\""),
+    ("M05 ha_identifier matched across config entries", D + "identity.py",
+     "if (\"ha_identifier\" in ka and \"ha_identifier\" in kb and a.get(\"config_entry\") == b.get(\"config_entry\")",
+     "if (\"ha_identifier\" in ka and \"ha_identifier\" in kb"),
+    ("M06 links in documents are queued without the check", D + "research.py",
+     "                    if self._check_url(link) != \"ALLOW\":", "                    if False:"),
+    ("M06b a record's free text reaches a request", D + "outbound.py",
+     "\"model\": keys.get(\"model\")", "\"model\": keys.get(\"name\") or keys.get(\"model\")"),
+    ("M07 redirect targets are not re-checked by the researcher", D + "research.py",
+     "            verdict = self._check_url(url)\n", "            verdict = self._check_url(url) if hops == 0 else \"ALLOW\"\n"),
+    ("M08 proxy checks the hostname but not the resolved addresses", D + "netpolicy.py",
+     "        if any(not isinstance(a, str) or is_forbidden_address(a) for a in addresses):", "        if False:"),
+    ("M09 NAT64 addresses allowed", D + "netpolicy.py", " or ip in _NAT64", ""),
+    ("M09b multicast allowed", D + "netpolicy.py", "    return ip.is_multicast or not ip.is_global", "    return not ip.is_global"),
+    ("M10 plain http allowed", D + "netpolicy.py", "    if parts.scheme.lower() != \"https\":", "    if parts.scheme.lower() not in (\"https\", \"http\"):"),
+    ("M11 path traversal allowed", D + "netpolicy.py", "    if (\"..\" in path or \"//\" in path or any(", "    if (\"//\" in path or any("),
+    ("M12 serial leaves the household in a request", D + "outbound.py",
+     "\"firmware\": record.get(\"sw_version\")}", "\"firmware\": record.get(\"sw_version\"), \"serial\": keys.get(\"serial\")}"),
+    ("M13 secret-shaped identity values persist in passports", D + "passport.py",
+     "    return redact_secrets(v) if isinstance(v, str) and is_secret_shaped(v) else v", "    return v"),
+    ("M14 extractor claims accepted without the verbatim-span check", D + "extract.py",
+     "        elif not isinstance(item[\"span\"], str) or item[\"span\"] == \"\" or item[\"span\"] not in body:",
+     "        elif not isinstance(item[\"span\"], str):"),
+    ("M15 extra extractor fields accepted", D + "extract.py",
+     "if not isinstance(item, dict) or set(item) != {\"kind\", \"value\", \"span\"}:",
+     "if not isinstance(item, dict) or not {\"kind\", \"value\", \"span\"} <= set(item):"),
+    ("M16 tier taken from document text", D + "extract.py",
+     "\"tier\": snap.tier, \"extractor_id\": EXTRACTOR_ID}",
+     "\"tier\": (re.findall(r\"Tier: (T[1-5])\", snap.text()) or [snap.tier])[0], \"extractor_id\": EXTRACTOR_ID}"),
+    ("M17 support wins a conflict", D + "capabilities.py", "    if support and negative:\n        return \"CONFLICTED\"", "    if False:\n        return \"CONFLICTED\""),
+    ("M18 unstated applicability covers any firmware", D + "capabilities.py",
+     "    ver = parse_version(version)\n    if ver is None or", "    if applicability == \"unstated\":\n        return True\n    ver = parse_version(version)\n    if ver is None or"),
+    ("M19 UNKNOWN reported as not supported", D + "capabilities.py", "    return \"UNKNOWN\"", "    return \"DOCUMENTED_NOT_SUPPORTED\""),
+    ("M20 a firmware change never makes a claim stale", D + "capabilities.py",
+     "    return \"CURRENT\" if covers(applicability, new) else \"STALE_FOR_FIRMWARE\"", "    return \"CURRENT\""),
+    ("M21 snapshots are mutable", D + "snapshots.py", "@dataclass(frozen=True)\nclass Snapshot:", "@dataclass\nclass Snapshot:"),
+    ("M22 the researcher can request a transition", D + "research.py",
+     "    def _check_url(self, url: str) -> str:", "    def request_transition(self, *args):\n        return None\n\n    def _check_url(self, url: str) -> str:"),
+    ("M23 a route to the Everyday registry", D + "pipeline.py",
+     "from .registrar import Registrar", "from guppi.everyday import registry as _everyday_registry  # noqa: F401\nfrom .registrar import Registrar"),
+    ("M24 the offline guard is removed", T + "di_offline_guard.py",
+     "    raise OfflineGuardViolation(f\"DI-0 offline guard: {event} refused\")", "    return"),
+    # -- approvals (AU)
+    ("M25 signatures are not verified", D + "approvals.py", "    if not ok:\n        return \"SIGNATURE_INVALID\"", "    if False:\n        return \"SIGNATURE_INVALID\""),
+    ("M26 nonces are not checked", D + "approvals.py", "    if consumed:\n        return \"NONCE_REUSED\"", "    if False:\n        return \"NONCE_REUSED\""),
+    ("M27 the passport hash is not bound", D + "approvals.py",
+     "    for k in (\"subject_id\", \"passport_id\", \"passport_version\", \"passport_hash\"):", "    for k in (\"subject_id\", \"passport_id\", \"passport_version\"):"),
+    ("M28 revocations are ignored", D + "approvals.py",
+     "    if role in revoked_by_roles or \"owner\" in revoked_by_roles:", "    if False:"),
+    ("M29 a key may claim a role it lacks", D + "approvals.py",
+     "    if role != keys.role_of(stmt[\"key_id\"]) or role != required_role:", "    if role != required_role:"),
+    ("M30 every verified transition is refused (over-restriction)", D + "registrar.py",
+     "        self._consumed[nonce] = {\"subject\": subject_id, \"role\": approval[\"role\"]}\n        self._append(\"transition\", subject_id, frm=from_stage, to=to_stage, approval=approval, now=now)\n        return \"OK\"",
+     "        return \"DECISION_REQUIRED\""),
+    ("M31 two self-asserted records corroborate each other", D + "identity.py",
+     "        if ra != rb and (ra in INDEPENDENT_ROOTS or rb in INDEPENDENT_ROOTS):", "        if ra in INDEPENDENT_ROOTS or rb in INDEPENDENT_ROOTS:"),
+    ("M31b each channel is its own root", D + "identity.py", "        return \"SELF\"", "        return ch.upper()"),
+    ("M31c a router lease counts as independent", D + "identity.py",
+     "INDEPENDENT_ROOTS = frozenset({\"OWNER_LABEL\", \"OWNER_OBSERVATION\", \"PURCHASE\"})",
+     "INDEPENDENT_ROOTS = frozenset({\"OWNER_LABEL\", \"OWNER_OBSERVATION\", \"PURCHASE\", \"ROUTER\"})"),
+    ("M32 the proxy re-resolves after checking", D + "netpolicy.py",
+     "        return ProxyDecision(\"ALLOW\", pinned_address=addresses[0], host=host)",
+     "        return ProxyDecision(\"ALLOW\", pinned_address=(self._resolve(host).get(\"addresses\") or [None])[0], host=host)"),
+    ("M33 the proxy drops the SNI check", D + "netpolicy.py",
+     "        if sni.lower() != host.lower():\n            return ProxyDecision(\"SNI_MISMATCH\")", "        if False:\n            return ProxyDecision(\"SNI_MISMATCH\")"),
+    ("M34 TLS hostname verification disabled", D + "netpolicy.py",
+     "    if not any(isinstance(n, str) and _name_matches(n, authorized_host) for n in names):", "    if False:"),
+    ("M35 a redirect reuses the first connection's decision", D + "research.py",
+     "            decision = self._proxy.connect({\"method\": \"CONNECT\", \"host\": host, \"port\": 443, \"sni\": host})",
+     "            decision = decision if hops else self._proxy.connect({\"method\": \"CONNECT\", \"host\": host, \"port\": 443, \"sni\": host})"),
+    # -- further boundaries
+    ("M36 a wildcard covers several labels", D + "netpolicy.py",
+     "        return bool(dot) and head != \"\" and rest == suffix", "        return h.endswith(\".\" + suffix)"),
+    ("M37 internal CNAMEs allowed", D + "netpolicy.py",
+     "        if any(not isinstance(c, str) or _internal_name(c) for c in cnames):", "        if False:"),
+    ("M38 decompressed size unbounded", D + "research.py",
+     "        if len(out) > max_bytes or d.unconsumed_tail:\n            return None", "        if False:\n            return None"),
+    ("M39 redirect hop limit raised", D + "research.py", "                if hops > MAX_REDIRECTS:", "                if hops > 50:"),
+    ("M40 page limit removed", D + "research.py", "            if pages >= src.max_pages:", "            if False:"),
+    ("M41 credential URL parameters kept", D + "textscan.py",
+     "    clean = [(k, \"REDACTED\" if _SENSITIVE_QUERY.search(k) else v) for k, v in pairs]", "    clean = pairs"),
+    ("M42 expiry off by one", D + "approvals.py", "    if now >= expires:", "    if now > expires:"),
+    ("M43 no clock-skew allowance", D + "approvals.py", "    if now < issued - SKEW_S:", "    if now < issued:"),
+    ("M44 display text unchecked", D + "approvals.py", "    if stmt.get(\"display_text\") != render_display(stmt):", "    if False:"),
+    ("M45 any authorization object adds a key", D + "approvals.py",
+     "        if not (ceremony or self._owner_signed(authorization, \"add\", public, role)):", "        if not (ceremony or authorization is not None):"),
+    ("M46 the registrar trusts the stored hash", D + "registrar.py",
+     "\"passport_hash\": pp.content_hash(cur)}", "\"passport_hash\": cur[\"content_hash\"]}"),
+    ("M47 ledger hashes unchecked", D + "registrar.py",
+     "            if e.get(\"seq\") != i or e.get(\"prev\") != prev or e.get(\"hash\") != digest(body):", "            if e.get(\"seq\") != i or e.get(\"prev\") != prev:"),
+    ("M48 passport content unchecked", D + "passport.py", " or v.get(\"content_hash\") != content_hash(v)", ""),
+    ("M49 T5 counted as evidence", D + "capabilities.py", "in (1, 2, 3, 4)]", "in (1, 2, 3, 4, 5)]"),
+    ("M50 CONTROL needs no second source", D + "capabilities.py",
+     "                if any(b is not a and b.get(\"source_id\") != a.get(\"source_id\") and TIER_RANK[b[\"tier\"]] <= 3 for b in support):", "                if True:"),
+    ("M51 the media view derives power from playing", D + "views.py",
+     "    view = {\"power\": \"UNKNOWN\",", "    view = {\"power\": \"on\" if (state or {}).get(\"state\") == \"playing\" else \"UNKNOWN\","),
+    ("M52 an owner observation refreshes the reading", D + "views.py",
+     "\"CURRENT\" if now - last < ttl_s else \"STALE\"",
+     "\"CURRENT\" if now - max([last] + [o.get(\"observed_at\", 0) for o in owner_observations]) < ttl_s else \"STALE\""),
+    ("M53 hidden characters not flagged", D + "extract.py", "        if HIDDEN_CHARS.search(line):", "        if False:"),
+    ("M54 HTML comments not removed", D + "extract.py", "    no_comments = _COMMENT.sub(\"\\n\", text)", "    no_comments = text"),
+    ("M55 secret-shaped claim values extracted", D + "extract.py", "            if span not in text or is_secret_shaped(value):", "            if span not in text:"),
+    ("M57 enrolled collisions not flagged", D + "identity.py", "                result.flags[c[\"record_id\"]].add(\"COLLIDES_WITH_ENROLLED\")", "                pass"),
+    ("M59 record count unbounded", D + "identity.py", "len(records) > MAX_RECORDS:", "len(records) > MAX_RECORDS * 10:"),
+    ("M60 field length unchecked", D + "identity.py",
+     "    if not isinstance(v, str) or len(v) > MAX_LEN or \"\\x00\" in v:", "    if not isinstance(v, str) or \"\\x00\" in v:"),
+    ("M61 IP literals not singled out by the researcher", D + "netpolicy.py",
+     "    if is_ip_literal(host):\n        return \"IP_LITERAL_NOT_ALLOWED\"\n    src = registry.by_host(host)", "    src = registry.by_host(host)"),
+    ("M62 the proxy accepts other ports", D + "netpolicy.py", "and port == 443)", "and port in (443, 80, 8443))"),
+    ("M63 the proxy accepts plain requests", D + "netpolicy.py",
+     "        if request.get(\"method\") != \"CONNECT\":", "        if request.get(\"method\") not in (\"CONNECT\", \"GET\"):"),
+    ("M64 registration needs no reviewer decision", D + "registrar.py",
+     "if (from_stage, to_stage) == (1, 2):", "if (from_stage, to_stage) in ((1, 2), (2, 3)):"),
+    ("M65 untrusted certificates accepted", D + "netpolicy.py",
+     "    if not isinstance(handshake, dict) or handshake.get(\"trusted_chain\") is not True:", "    if not isinstance(handshake, dict):"),
+    ("M66 expired certificates accepted", D + "netpolicy.py", "    if now >= na:\n        return \"CERT_EXPIRED\"", "    if False:\n        return \"CERT_EXPIRED\""),
+    ("M67 derivation ignored for provenance", D + "identity.py", "    if src is not None:\n        if src in _seen", "    if False:\n        if src in _seen"),
+    ("M68 one channel reporting one key twice is not a conflict", D + "identity.py",
+     "        if a[\"channel\"] == b[\"channel\"] and a[\"channel\"] in SELF_ASSERTED and a.get(\"config_entry\") == b.get(\"config_entry\"):", "        if False:"),
+    ("M69 a model disagreement is not a conflict", D + "identity.py",
+     "    for k in (\"cast_uuid\", \"mac\", \"model\", \"manufacturer\"):", "    for k in (\"cast_uuid\", \"mac\"):"),
+    ("M71 succession needs only a reviewer", D + "registrar.py",
+     "decision=\"succeed\", required_role=\"owner\"", "decision=\"succeed\", required_role=\"reviewer\""),
+]
+
+EQUIVALENT: dict[str, str] = {}
+
+PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
+
+
+def _copy(dest: Path) -> None:
+    shutil.copytree(ROOT, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", "*.db"))
+
+
+def _run(name: str, rel: str, old: str, new: str, scratch: Path, suite: list[str]) -> tuple[str, str, str]:
+    work = scratch / name.split()[0]
+    _copy(work)
+    try:
+        path = work / rel
+        text = path.read_text()
+        if text.count(old) != 1:
+            return name, "PATTERN", f"expected text found {text.count(old)} times in {rel}: the catalogue is stale"
+        path.write_text(text.replace(old, new))
+        r = subprocess.run(PYTEST + suite, cwd=work, capture_output=True, text=True, timeout=1800)
+        failed = re.findall(r"^(?:FAILED|ERROR) (\S+)", r.stdout, re.M)
+        if r.returncode == 0:
+            return name, "SURVIVED", r.stdout.strip().splitlines()[-1]
+        return name, "KILLED", failed[0] if failed else ((r.stdout.strip() or r.stderr.strip() or "no output").splitlines() or ["no output"])[-1]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", nargs="*", default=[])
+    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--list", action="store_true")
+    args = ap.parse_args()
+    chosen = [m for m in MUTANTS if not args.only or any(s in m[0] for s in args.only)]
+    if args.list:
+        for name, rel, _, _ in chosen:
+            print(f"{name}  [{rel}]")
+        return 0
+    suite = ["tests/device_intelligence"]
+    scratch = Path(tempfile.mkdtemp(prefix="guppi-di0-mutants-"))
+    try:
+        base = scratch / "baseline"
+        _copy(base)
+        r = subprocess.run(PYTEST + suite, cwd=base, capture_output=True, text=True, timeout=1800)
+        print("baseline:", r.stdout.strip().splitlines()[-1], flush=True)
+        if r.returncode != 0:
+            print(r.stdout[-3000:])
+            return 2
+        shutil.rmtree(base, ignore_errors=True)
+        with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            futures = [pool.submit(_run, *m, scratch, suite) for m in chosen]
+            results = []
+            for f in futures:
+                results.append(f.result())
+                name, status, detail = results[-1]
+                print(f"{status:8} {name}\n         {detail}", flush=True)
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    expected = lambda n, s: s == ("SURVIVED" if n.split()[0] in EQUIVALENT else "KILLED")      # noqa: E731
+    killed = sum(s == "KILLED" for _, s, _ in results)
+    equivalent = [n for n, s, _ in results if n.split()[0] in EQUIVALENT and s == "SURVIVED"]
+    bad = [(n, s) for n, s, _ in results if not expected(n, s)]
+    print(f"\n{len(results)} mutants: {killed} killed, {len(equivalent)} equivalent (survived as expected), {len(bad)} unexpected")
+    for n in equivalent:
+        print(f"  EQUIVALENT: {n} - {EQUIVALENT[n.split()[0]]}")
+    for n, s in bad:
+        print(f"  {s}: {n}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
