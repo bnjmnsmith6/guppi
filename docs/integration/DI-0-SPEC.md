@@ -300,3 +300,25 @@ were frozen. They align the spec with the plan; no acceptance criterion changed.
   EX-9): status `CURRENT` if `now - last_reported < ttl_s`, else `STALE`; state `unavailable` or `unknown` → `UNKNOWN`. The view never
   derives a power value (always `power: "UNKNOWN"`), and owner observations are listed beside it, never used to refresh it.
 * **A5** (not a withheld case type): `render_for_review(passport)` HTML-escapes every value (test plan PI-6).
+
+## 14. Deviations introduced after the independent reviews (2026-10-13, for the owner to approve or reverse)
+The sections above are kept as they were pre-registered. The implementation now departs from them as follows, each to close a confirmed
+review finding (details in `DI-0-RESULTS.md` section 6). None changed a withheld-case result.
+* **3.1** A ceremony record is accepted only for the **first** key, which must be an **owner** key; keys are revoked only by an
+  owner-signed statement; small-order or non-canonical public keys are refused. (Was: a ceremony at any time, for adding or revoking.)
+* **3.2** `display_text` quotes every free-text value as JSON on one line (`REVIEWER approves "S" passport v1 (...) from stage 2 to 3;
+  scope: ["c1"]; expires 3600`). (Was: unquoted, scope joined by commas.)
+* **1 / 3.3 / 3.4** New result codes: `MALFORMED_REQUEST` (non-integer stage or time, before any other check), `ALREADY_REVOKED` (a
+  replayed revocation, before or after use, which records nothing). A statement whose `v` is not 1 is `UNSUPPORTED_ALGORITHM` (step 2).
+* **4.1 / 4.2** The inventory loader assigns every record id itself and never takes a derivation from device-supplied data; the owner's
+  own records may declare a derivation from another owner record. Repeated export ids get a `#n` suffix. (The reconcile rules are unchanged.)
+* **4.5** Non-string `record_id`, `channel`, `config_entry`, `derived_from` or a non-object `keys` make a record `MALFORMED`; a non-string
+  version, nesting deeper than 8, or an empty normalized key value is `FIELD_REJECTED` (or dropped). URL redaction covers userinfo in any
+  spelling, fragments, `;` separators, URLs anywhere in a value, and a wider, exact list of credential-like parameter names; text that is
+  not a URL is never rewritten.
+* **6.3 / 6.4** More internal CNAME suffixes (`.localdomain`, `.corp`, `.home`, `.intranet`, `.private`); IPv4-compatible, SIIT, NAT64
+  local-use, scoped, padded and bracketed address forms are forbidden; the pinned address is the normalized form of the first address.
+* **8.1 / 8.3 / 8.4** A wider set of invisible characters is `HIDDEN_TEXT` (soft hyphen, tag characters, line and paragraph separators,
+  variation selectors, fillers); lines split on newlines only; an extractor item whose `span` is secret-shaped is `SECRET_SHAPED`;
+  passports redact secret-shaped versions, claim values and spans, and replace an identifier only if it carries a keyword-shaped secret.
+* **7** A gzip body must be exactly one complete member.

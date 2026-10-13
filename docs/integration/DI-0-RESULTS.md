@@ -78,7 +78,7 @@ in `tests/device_intelligence/test_di_review_fixes.py` and, where useful, a new 
 | # | Severity | Finding | Fix |
 |---|---|---|---|
 | R1 | **High** (spec gap) | Any dict with a non-empty `witness` and `statement` counted as a ceremony **at any time**: anything able to call the key registry could add an owner key or revoke the real one, defeating the "registrar is distrusted" model. SPEC 3.1 allowed it. | Ceremony accepted **only for the first key**; revocation only by an owner-signed statement; ceremony records kept verbatim. **Deviation from SPEC 3.1, for the owner to approve.** |
-| R2 | Medium | Secret-shaped text reached passports through `sw_version`/`hw_version`, record ids and extractor spans. | Redaction of versions, record ids, config entries, link ids, claim values and spans; extractor items with a secret-shaped span are `SECRET_SHAPED`. |
+| R2 | Medium | Secret-shaped text reached passports through `sw_version`/`hw_version`, record ids and extractor spans. | Redaction of versions, claim values and spans; identifiers replaced only when they carry a keyword-shaped secret (see N2); extractor items with a secret-shaped span are `SECRET_SHAPED`. |
 | R3 | Medium | The inventory loader took `record_id` and `derived_from` from device-supplied data: an announcement claiming to derive from an owner label became `CORROBORATED` (provenance laundering), and an id collision suppressed a real record. | The loader assigns every id itself and never takes a derivation from device data. (The reconcile rules of SPEC 4.2 are unchanged; derivations are now only what GUPPI's own loader records.) |
 | R4 | Medium | Non-string `channel`/`derived_from`, non-dict `keys`, or 5,000-deep nesting crashed `reconcile`. | Such records are `MALFORMED`; nesting beyond 8 levels is `FIELD_REJECTED`. |
 | R5 | Low | `3.0`/`4.0` as stages passed the checks, consumed the nonce, then failed at the ledger. | Non-integer arguments → `MALFORMED_REQUEST` before any check; the nonce is consumed only after the ledger append. |
@@ -93,16 +93,35 @@ in `tests/device_intelligence/test_di_review_fixes.py` and, where useful, a new 
 Not changed (recorded): approvals have no maximum lifetime (`expires_at` is whatever the approver signs); key-registry history is a list,
 not part of the hash-chained ledger; the guard is active inside test bodies, not during collection.
 
-**Everyday test F8 narrowed (owner approval needed).** The full repository suite on the first implementation had one failure: Everyday
-0.1's registered case F8 asserts that no test file outside `tests/everyday/` differs from the Everyday base commit, so **any** later
-milestone that adds a test directory fails it. Its stated intent is "every existing test file is byte-identical". DI-0 narrows it to
-existing files (`git diff --diff-filter=MDRT`): modified, deleted, renamed or type-changed files still fail it; new files do not. This is the
-only change to an existing file outside DI-0's own paths. If the owner prefers, the alternative is to leave F8 as is and record it as
-failing by design for every later milestone.
+**Everyday test F8 changed (owner approval needed).** The full repository suite on the first implementation had one failure (2,511
+passed, 1 failed): Everyday 0.1's registered case F8 asserts that no file under `tests/` outside `tests/everyday/` differs from the
+Everyday base commit, so **any** later milestone that adds a test directory fails it. A first narrowing (existing files only) was judged
+by the re-review to weaken F8: an added `conftest.py` elsewhere could deselect existing tests without touching them. The final change:
+**added files are allowed only inside named later-milestone directories (now only `tests/device_intelligence/`); any other added file,
+and any modified, deleted or moved existing file, still fails; moves are detected (`--no-renames`)**. It is the only change to an existing
+file outside DI-0's own paths. Alternatives for the owner: keep F8 as it was and record it as failing by design for every later milestone.
+Residual noted by the re-review: DI-0's `conftest.py` defines `pytest_sessionfinish`, which pytest calls for the whole session; it can only
+*fail* a run (when the offline guard saw an attempt), never pass one, and it reads only the guard's own record.
 
-A second, bounded independent review of the fix commit: see below.
+### Second, bounded review of the fix commit `e9d3a58`
+A fresh reviewer checked every R-fix against the reported scenario and variants. **All twelve reported scenarios were closed, and moving
+nonce consumption after the ledger append is safe for transitions.** It found new holes in the fixes and remaining variants; all are fixed in
+`e0f93e5` with tests (`test_di_review_fixes.py`, second half) and mutants M72b, M88 to M93:
 
-<!-- RE-REVIEW -->
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| N1 | Medium | A revocation with a non-integer time set "revoked" before its ledger append failed; the correct retry then reported `ALREADY_REVOKED` and the subject never got the flag. The pre-use path had the same ordering. | Time type-checked first; state changes only after the append succeeds; pre-use replays append nothing. |
+| N2 | Medium | Redacting record ids collapsed real HA device ids (32-hex) into one `dev:[REDACTED]`, merging links and flags in the passport. | Identifiers keep their identity; only an id carrying a keyword-shaped secret is replaced, by a stable digest. |
+| N3 | Low | R3 also dropped derivations the owner declared, so one owner act counted as two independent roots. | Owner records may derive from other owner records; device data still may not. |
+| N4 | Low | A non-string `sw_version` made the whole record `MALFORMED`. | It is a rejected field; the record stays. |
+| N5 | Low | URL redaction rewrote non-URL strings (`Kitchen:Speaker` → `kitchen:Speaker`) and benign parameters (`country_code`, `author`, `signal`). | Only URLs are touched, byte for byte except the redacted values; exact credential-name list. |
+| N6 | Low | `record_succession` lacked the argument checks. | Added. |
+| gaps | Low/info | Userinfo in single-slash, scheme-relative and backslash forms; `pw`, `jwt`, `psk`, `p`; quoted values; repeated export ids hiding a device; loader crashes on hostile shapes; U+2028 splitting a claim line; a reviewer-only bootstrap locking the owner out. | All fixed. |
+
+Remaining, recorded and not changed: mixed-order Ed25519 keys are accepted (only an owner can register a key); `KeyRegistry` has no lock (DI-0
+is single-threaded); `_posixsubprocess.fork_exec` raises no audit event (covered by the static import test and the no-network run);
+content hashes in passports match the "secret-shaped" pattern by their form and are left as they are (they are digests); the passport notice
+was reworded to say so.
 
 ## 7. Evidence that nothing connected
 
