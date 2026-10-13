@@ -229,3 +229,59 @@ def test_l8_default_policy_behavior_of_the_approved_tests_is_stated():
     flooded = identity.reconcile(recs + [{"record_id": f"m{i}", "channel": "mdns", "keys": {"mac": MAC}} for i in range(100)])
     assert frozenset(("r1", "r2")) not in flooded.pairs                                       # default deny: lost, and flagged
     assert "KEY_VALUE_OVERSHARED" in flooded.flags["r1"]
+
+
+# ---------------------------------------------------------------- second independent review, of 2d432f1 (M1 to M5), written before the fixes
+def test_m1_loader_id_dedup_is_linear():
+    # review R1: the C6 fix restarted the "#n" search for every repeat (16,000 repeats: 23 s)
+    from guppi.device_intelligence import inventory
+    t0 = time.monotonic()
+    ids = [r["record_id"] for r in inventory.load_ha_export({"devices": [{"config_entry": "mqtt"}] * 50_000})]
+    assert time.monotonic() - t0 < 5 and len(set(ids)) == 50_000
+
+
+def test_m2_admission_report_is_redacted():
+    # review R2: the admission group key and skipped ids carried a raw config entry with credentials
+    entry = "https://alice:hunter2@hub.local/api?sig=S3CR3TSIG&code=123456"
+    flood = [{"record_id": f"https://x.local/?sig=S{i}", "channel": "ha_registry", "config_entry": entry, "keys": {"name": f"n{i}"}}
+             for i in range(identity.MAX_UNTRUSTED_RECORDS + 1)]
+    r = identity.reconcile(flood + owner_pair())
+    text = repr((r.skipped, r.skipped_by_source, r.skipped_ids))
+    assert "hunter2" not in text and "S3CR3TSIG" not in text and "123456" not in text and "?sig=S1" not in text
+    assert sum(r.skipped_by_source.values()) == 1 and len(r.skipped_ids) == 1
+
+
+def test_m3_an_owner_record_in_an_overshared_value_says_what_it_lost():
+    # review R3: 63 spoofs on a device's MAC removed the owner label's pair with the (untrusted) registry entry, and only
+    # KEY_VALUE_OVERSHARED said so.  A copied value cannot be corroborated, so the pair is not made; the loss is named on the owner side
+    export = {"devices": [{"id": "tv", "config_entry": "ce_cast", "connections": [["mac", MAC]]}],
+              "owner_records": [{"kind": "owner_label", "keys": {"mac": MAC}}],
+              "announcements": [{"channel": "mdns", "keys": {"mac": MAC}} for _ in range(63)]}
+    r = pipeline.discover(export)
+    assert frozenset(("dev:tv", "owner:0")) not in r.pairs
+    assert "OVERSHARED_UNTRUSTED_NOT_PAIRED" in r.flags["owner:0"]
+    approved = pipeline.discover(export, trust=identity.TrustPolicy(frozenset({"ce_cast"})))
+    assert approved.pairs[frozenset(("dev:tv", "owner:0"))] == "CORROBORATED"   # approving the entry restores it
+
+
+def test_m4_ids_are_compared_as_reconciled():
+    # review R5 (i), (ii): an id that sanitizes to a trusted id, and a synthesized placeholder id, made the owner record MALFORMED
+    tid = "https://hub/x?token=abc"
+    owner = [{"record_id": tid, "channel": "owner_label", "keys": {"mac": MAC}},
+             {"record_id": "buy", "channel": "purchase_record", "keys": {"mac": MAC}}]
+    r = identity.reconcile([{"record_id": "https://hub/x?token=zzz", "channel": "mdns", "keys": {"mac": MAC}}] + owner)
+    assert len(r.pairs) == 1 and set(r.pairs.values()) == {"CORROBORATED"} and r.skipped.get("untrusted_id_collisions") == 1
+    owner = [{"record_id": "<invalid 0>", "channel": "owner_label", "keys": {"mac": MAC}},
+             {"record_id": "buy", "channel": "purchase_record", "keys": {"mac": MAC}}]
+    r = identity.reconcile([{"record_id": 7, "channel": "mdns", "keys": {"mac": MAC}}] + owner)
+    assert r.pairs.get(frozenset(("<invalid 0>", "buy"))) == "CORROBORATED"
+
+
+def test_m5_an_unresolvable_untrusted_source_does_not_remove_the_owner_record():
+    # review R5 (iii): an untrusted namesake of an owner record's source, itself deriving from nothing, made the owner record MALFORMED
+    recs = [{"record_id": "mdns:5", "channel": "mdns", "derived_from": "nope", "keys": {"mac": MAC}},
+            {"record_id": "obs", "channel": "owner_observation", "derived_from": "mdns:5", "keys": {"mac": MAC}},
+            {"record_id": "buy", "channel": "purchase_record", "keys": {"mac": MAC}}]
+    r = identity.reconcile(recs)
+    assert "obs" in {x["record_id"] for x in r.records} and "DERIVATION_UNRESOLVED" in r.flags["obs"]
+    assert r.pairs[frozenset(("obs", "buy"))] == "CORROBORATED"                # buy is independent by its own channel

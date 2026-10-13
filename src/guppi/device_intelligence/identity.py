@@ -224,11 +224,16 @@ def _link_status(a: dict, b: dict, ra: str, rb: str) -> str | None:
     return None
 
 
+def _as_reconciled(v: Any) -> str | None:
+    """A string field as reconciliation will see it (length-checked, credentials redacted); ``None`` if it would be rejected."""
+    return _clean_value(v, set()) if isinstance(v, str) else None
+
+
 def _admission_group(r: Any) -> str:
     channel = r.get("channel") if isinstance(r, dict) else None
     if channel == "ha_registry":
-        entry = r.get("config_entry")
-        return f"ha_registry:{entry}" if _ok_text(entry) else "ha_registry:<invalid>"
+        entry = _as_reconciled(r.get("config_entry"))            # second review R2: reported, so redacted like everything else
+        return f"ha_registry:{entry}" if entry is not None else "ha_registry:<invalid>"
     return channel if channel in ("mdns", "ssdp", "ha_discovery", "router_lease") else "<other>"
 
 
@@ -244,15 +249,16 @@ def _admit(records: list, trust: TrustPolicy, result: Reconciliation) -> list[tu
     if sum(bits) > MAX_TRUSTED_RECORDS:
         result.refused = "TOO_MANY_RECORDS"
         return None
-    trusted_ids = {r["record_id"] for r, t in zip(records, bits) if t and isinstance(r.get("record_id"), str)}
-    sources = {r["derived_from"] for r, t in zip(records, bits) if t and isinstance(r.get("derived_from"), str)} - trusted_ids
+    # ids are compared as reconciliation will see them (second review R5 (i): "...?token=zzz" and "...?token=abc" are one id there)
+    trusted_ids = {_as_reconciled(r.get("record_id")) for r, t in zip(records, bits) if t} - {None}
+    sources = {_as_reconciled(r.get("derived_from")) for r, t in zip(records, bits) if t} - {None} - trusted_ids
     admit = list(bits)
     groups: dict[str, list[int]] = {}
     collisions = 0
     for n, (r, t) in enumerate(zip(records, bits)):
         if t:
             continue
-        rid = r.get("record_id") if isinstance(r, dict) else None
+        rid = _as_reconciled(r.get("record_id")) if isinstance(r, dict) else None
         if isinstance(rid, str) and rid in trusted_ids:
             collisions += 1
         elif isinstance(rid, str) and rid in sources:
@@ -280,8 +286,8 @@ def _admit(records: list, trust: TrustPolicy, result: Reconciliation) -> list[tu
     if collisions:
         result.skipped["untrusted_id_collisions"] = collisions
     for n in sorted(skipped_ids)[:MAX_SKIPPED_IDS]:
-        rid = records[n].get("record_id") if isinstance(records[n], dict) else None
-        result.skipped_ids.append(rid if _ok_text(rid) else f"<input {n}>")
+        rid = _as_reconciled(records[n].get("record_id")) if isinstance(records[n], dict) else None
+        result.skipped_ids.append(rid if rid is not None else f"<input {n}>")
     return [(r, t) for r, t, a in zip(records, bits, admit) if a]
 
 
@@ -295,24 +301,41 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: Tru
     if admitted is None:
         return result
     clean, trusted_bit = [], []
+    all_flags = []
     for r, is_trusted in admitted:
         flags: set[str] = set()
         c = sanitize_record(r if isinstance(r, dict) else {}, flags)
         if not isinstance(c.get("record_id"), str) or c.get("channel") not in SELF_ASSERTED + tuple(CHANNEL_ROOT):
             flags.add("MALFORMED")
-        rid = c.get("record_id") if isinstance(c.get("record_id"), str) else f"<invalid {len(clean)}>"
-        c["record_id"] = rid
-        result.flags.setdefault(rid, set()).update(flags)
         clean.append(c)
+        all_flags.append(flags)
         trusted_bit.append(is_trusted)                   # review C5: trust is decided once, at admission, on the record as given
+    taken = {c["record_id"] for c in clean if isinstance(c.get("record_id"), str)}
+    for n, (c, flags) in enumerate(zip(clean, all_flags)):
+        if not isinstance(c.get("record_id"), str):      # second review R5 (ii): a placeholder never takes an id given in the input
+            rid = f"<invalid {n}>"
+            while rid in taken:
+                rid += "#"
+            taken.add(rid)
+            c["record_id"] = rid
+        result.flags.setdefault(c["record_id"], set()).update(flags)
+    trusted_of: dict[str, bool] = {}
+    for c, t in zip(clean, trusted_bit):
+        trusted_of.setdefault(c["record_id"], t)
     by_id: dict[str, dict] = {}
     for c in clean:
         if c["record_id"] in by_id:
             result.flags[c["record_id"]].add("MALFORMED")      # duplicate ids cannot be told apart
         by_id.setdefault(c["record_id"], c)
     roots = {}
-    for c in clean:
+    for c, t in zip(clean, trusted_bit):
         root = root_of(c, by_id)
+        src = c.get("derived_from")
+        if root is None and t and src in by_id and not trusted_of.get(src, False):
+            # second review R5 (iii): an untrusted source that cannot be resolved does not remove the owner's record; the record
+            # keeps a root of its own that is not independent, and says so
+            root = f"UNRESOLVED:{c['record_id']}"
+            result.flags[c["record_id"]].add("DERIVATION_UNRESOLVED")
         if root is None:
             result.flags[c["record_id"]].add("MALFORMED")
         roots[c["record_id"]] = root
@@ -355,6 +378,11 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: Tru
                 for i in anchor:
                     result.flags[usable[i]["record_id"]].add("OVERSHARED_PAIRS_SKIPPED")
                 continue
+            if anchor and multipliable:
+                # second review R3: a value copied by more than 64 records cannot corroborate an untrusted record, so the owner's
+                # record is not paired with any of them; it is told so, not only that the value is over-shared
+                for i in anchor:
+                    result.flags[usable[i]["record_id"]].add("OVERSHARED_UNTRUSTED_NOT_PAIRED")
             multipliable = []
         for x in range(len(anchor)):
             for y in range(x + 1, len(anchor)):

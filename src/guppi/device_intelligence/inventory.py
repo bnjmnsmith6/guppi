@@ -76,17 +76,19 @@ def load_ha_export(export: dict) -> list[dict]:
     # export ("x", "x", "x#2"), so every id as given is reserved first and a repeat gets the first free "#n"
     used = {str(r["record_id"]) for r in records}
     first: set[str] = set()
+    next_n: dict[str, int] = {}
     for r in records:
         rid = str(r["record_id"])
         if rid not in first:
             first.add(rid)
             r["record_id"] = rid
             continue
-        n = 2
+        n = next_n.get(rid, 2)                            # second review R1: resume per id, so repeats cost linear time
         while f"{rid}#{n}" in used:
             n += 1
         r["record_id"] = f"{rid}#{n}"
         used.add(r["record_id"])
+        next_n[rid] = n + 1
     return records
 
 
