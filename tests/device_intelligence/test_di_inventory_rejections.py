@@ -85,3 +85,59 @@ def test_n7_rejections_change_no_trust_and_lease_fields_ignored_are_counted():
     assert not any(r["channel"] in identity.TRUSTED_CHANNELS for r in rec.records)
     assert "dev:tv" in {r["record_id"] for r in rec.records} and "CORROBORATED" not in rec.pairs.values()
     assert set(rec.input_rejected) <= inventory.REJECTION_CODES
+
+
+# ---------------------------------------------------------------- remaining R6 edge case (O1 to O4), written before the fix
+def _owner_ids(rec):
+    return {r["record_id"] for r in rec.records if r["record_id"].startswith("owner:")}
+
+
+def _never_independent(rec, rid):
+    assert "DERIVATION_UNRESOLVED" in rec.flags[rid]
+    assert not any(s == "CORROBORATED" for p, s in rec.pairs.items() if rid in p)
+
+
+def test_o1_an_owner_record_deriving_from_itself():
+    rec = pipeline.discover({"devices": [DEVICE], "owner_records": [{"kind": "owner_observation", "derived_from": "owner:0",
+                                                                    "keys": {"mac": MAC}}]})
+    assert "owner:0" in _owner_ids(rec)                                     # kept, not discarded as MALFORMED
+    _never_independent(rec, "owner:0")
+    assert rec.input_rejected == {"owner_records:DERIVATION_UNRESOLVED": 1}
+    assert admission(rec)["complete"] is False
+
+
+def test_o2_two_owner_records_deriving_from_each_other():
+    rec = pipeline.discover({"devices": [DEVICE], "owner_records": [
+        {"kind": "owner_label", "derived_from": "owner:1", "keys": {"mac": MAC}},
+        {"kind": "owner_observation", "derived_from": "owner:0", "keys": {"mac": MAC}}]})
+    assert _owner_ids(rec) == {"owner:0", "owner:1"}
+    _never_independent(rec, "owner:0")
+    _never_independent(rec, "owner:1")
+    assert rec.input_rejected == {"owner_records:DERIVATION_UNRESOLVED": 2}
+    assert admission(rec)["complete"] is False
+
+
+def test_o3_a_valid_owner_record_deriving_from_a_rejected_owner_entry():
+    for bad in ({"kind": "owner-label", "keys": {"mac": MAC}}, "not an object"):
+        rec = pipeline.discover({"devices": [DEVICE], "owner_records": [
+            bad, {"kind": "owner_observation", "derived_from": "owner:0", "keys": {"mac": MAC}}]})
+        assert _owner_ids(rec) == {"owner:1"}
+        _never_independent(rec, "owner:1")
+        assert rec.input_rejected.get("owner_records:DERIVATION_UNRESOLVED") == 1
+        assert admission(rec)["complete"] is False
+
+
+def test_o3b_a_chain_through_an_unresolved_owner_record_is_not_independent_either():
+    rec = pipeline.discover({"devices": [DEVICE], "owner_records": [
+        {"kind": "owner_label", "derived_from": "owner:9", "keys": {"mac": MAC}},
+        {"kind": "owner_observation", "derived_from": "owner:0", "keys": {"mac": MAC}}]})
+    assert _owner_ids(rec) == {"owner:0", "owner:1"}
+    assert not any(s == "CORROBORATED" for p, s in rec.pairs.items() if "owner:1" in p)
+
+
+def test_o4_a_record_discarded_in_reconciliation_is_never_silent():
+    # safety net: a record the loader passes on but reconciliation drops as MALFORMED (here a non-string config entry)
+    rec = pipeline.discover({"devices": [DEVICE, {"id": "x", "config_entry": ["ce"]}], "owner_records": [LABEL]})
+    assert "dev:x" not in {r["record_id"] for r in rec.records}
+    assert rec.skipped.get("malformed_records") == 1
+    assert admission(rec)["complete"] is False
