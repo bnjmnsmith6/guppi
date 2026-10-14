@@ -348,6 +348,8 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: Tru
         roots[c["record_id"]] = root
     keep = [n for n, c in enumerate(clean) if "MALFORMED" not in result.flags[c["record_id"]]]
     usable = [clean[n] for n in keep]
+    if len(keep) < len(clean):                           # R6 safety net: a record discarded here is never silent
+        result.skipped["malformed_records"] = len(clean) - len(keep)
     usable_trusted = [trusted_bit[n] for n in keep]
     enrolled = list(enrolled) if isinstance(enrolled, (list, tuple)) else []
     if len(enrolled) > MAX_RECORDS:
@@ -454,7 +456,7 @@ def reconcile(records: list[dict], enrolled: list[dict] | tuple = (), trust: Tru
         for i in seen:
             if _strong(usable[i], ek):
                 result.flags[usable[i]["record_id"]].add("COLLIDES_WITH_ENROLLED")
-    if result.skipped:                                            # the owner's side sees that untrusted input was dropped
+    if result.skipped.get("untrusted_records") or result.skipped.get("untrusted_id_collisions"):   # the owner's side sees it
         for c, t in zip(usable, usable_trusted):
             if t:
                 result.flags[c["record_id"]].add("UNTRUSTED_RECORDS_SKIPPED")

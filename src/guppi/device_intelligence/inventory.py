@@ -96,19 +96,32 @@ def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]
             else:
                 reject("announcements:UNSUPPORTED_CHANNEL")
     owner = sections["owner_records"]
-    owner_ids = {f"owner:{i}" for i in range(len(owner))}
+    accepted = {f"owner:{i}": o for i, o in enumerate(owner) if isinstance(o, dict) and o.get("kind") in _OWNER_KINDS}
+    reject("owner_records:UNKNOWN_KIND", sum(1 for o in owner if isinstance(o, dict) and o.get("kind") not in _OWNER_KINDS))
+
+    def resolves(rid: str) -> bool:
+        """re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root).  R6: the
+        chain must end at an accepted owner record with no declaration; a missing, rejected or cyclic target (itself included) does
+        not resolve."""
+        seen = set()
+        while True:
+            declared = accepted[rid].get("derived_from")
+            if declared is None:
+                return True
+            if not isinstance(declared, str) or declared not in accepted or declared in seen or declared == rid:
+                return False
+            seen.add(rid)
+            rid = declared
+
     for i, o in enumerate(owner):
-        if not isinstance(o, dict):
+        rid = f"owner:{i}"
+        if rid not in accepted:
             continue
-        if o.get("kind") not in _OWNER_KINDS:
-            reject("owner_records:UNKNOWN_KIND")
-            continue
-        # re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root).  R6: a
-        # declared derivation that resolves to no owner record is kept as unresolved, never dropped into an independent root
         declared = o.get("derived_from")
-        src = declared if isinstance(declared, str) and declared in owner_ids else None
+        src = declared if declared is not None and resolves(rid) else None
         record = _plain_record("owner", o["kind"], i, o, derived_from=src)
         if declared is not None and src is None:
+            # kept, never dropped and never independent: its root is its own and not independent (identity.root_of)
             record["derivation_unresolved"] = True
             reject("owner_records:DERIVATION_UNRESOLVED")
         records.append(record)

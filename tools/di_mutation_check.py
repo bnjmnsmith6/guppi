@@ -141,7 +141,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("M90 N2 identifiers fully redacted (hex ids collapse)", D + "passport.py",
      "    if isinstance(v, str) and has_keyword_secret(v):", "    if isinstance(v, str) and (has_keyword_secret(v) or len(v) > 30):"),
     ("M91 N3 owner-declared derivations dropped", D + "inventory.py",
-     "        src = declared if isinstance(declared, str) and declared in owner_ids else None", "        src = None"),
+     "        src = declared if declared is not None and resolves(rid) else None", "        src = None"),
     ("M92 duplicate export ids not made unique", D + "inventory.py",
      "        if rid not in first:", "        if True:"),
     # -- PR #15 review (P1 to P4)
@@ -279,7 +279,7 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "        rid = records[n].get(\"record_id\") if isinstance(records[n], dict) else None"),
     # -- final narrow review (R6): inventory rejections (N1 to N7)
     ("M158 an unknown owner kind disappears silently", D + "inventory.py",
-     "            reject(\"owner_records:UNKNOWN_KIND\")\n            continue", "            continue"),
+     "    reject(\"owner_records:UNKNOWN_KIND\", sum(", "    (lambda *a: None)(\"owner_records:UNKNOWN_KIND\", sum("),
     ("M159 an unresolved owner derivation becomes independent", D + "inventory.py",
      "            record[\"derivation_unresolved\"] = True\n", ""),
     ("M160 the provenance root ignores an unresolved derivation", D + "identity.py",
@@ -297,6 +297,13 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "    if record.get(\"derivation_unresolved\") is True:      # only ever narrows", "    if False:      # only ever narrows"),
     ("M166 the passport's subject drops the rejections", D + "pipeline.py",
      ", input_rejected=dict(rec.input_rejected))", ")"),
+    # -- remaining R6 edge case (O1 to O4)
+    ("M167 a rejected owner entry counts as a derivation target", D + "inventory.py",
+     "if isinstance(o, dict) and o.get(\"kind\") in _OWNER_KINDS}", "if isinstance(o, dict)}"),
+    ("M168 a record discarded in reconciliation is silent", D + "identity.py",
+     "        result.skipped[\"malformed_records\"] = len(clean) - len(keep)", "        pass"),
+    ("M169 a derivation chain is not followed", D + "inventory.py",
+     "            seen.add(rid)\n            rid = declared", "            return True"),
     ("M126 multipliable pairs charged to the refusing budget", D + "identity.py",
      "        if not announced_open or result.announced_work + len(new) > MAX_ANNOUNCED_PAIRS:",
      "        if result.work + len(new) > MAX_CANDIDATE_PAIRS:\n            return refuse(\"PAIR_BUDGET_EXCEEDED\")\n        if False:"),
