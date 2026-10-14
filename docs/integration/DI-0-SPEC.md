@@ -464,9 +464,13 @@ after two independent reviews (of `fce5336`: C1 to C9; of `2d432f1`: R1 to R7); 
 
   No input text is echoed. The counts travel as `Reconciliation.input_rejected` into the passport's `admission` section, together with
   `complete`, which is false when anything was rejected or skipped.
-* **4.2, unresolved owner derivations.** An owner record that declares a derivation resolving to no owner record is kept and flagged
-  `DERIVATION_UNRESOLVED`. Its root is its own and is not independent. (Before, the declaration was dropped and the record became an
-  independent root.)
+* **4.2, unresolved owner derivations.** A declared owner derivation resolves only if its chain ends at an accepted owner record that
+  declares nothing. Any other owner record is kept, flagged `DERIVATION_UNRESOLVED` and counted. This covers a missing target, a target
+  that is the record itself, a cycle, a rejected or non-object owner entry, and a chain through an unresolved record. Its root is its own
+  and is not independent. (Before, a missing target was dropped and the record became an independent root; a self or cyclic target
+  was dropped later as MALFORMED without a count.)
+* **Safety net.** Any record that reconciliation discards as MALFORMED is counted as `skipped["malformed_records"]`, so `complete` is
+  false.
 * **Deferred limitations (owner instruction), each blocking real-world ingestion until resolved.** Both are described in
   `DI-0-RESULTS.md` section 8.
   * **R4:** each registry config entry is its own admission group. Blocker: establish whether a device can make Home Assistant create

@@ -304,6 +304,20 @@ was **silently given an independent root** and corroborated the device. The fix 
 * Default deny and the no-authority rules are unchanged. A near-miss owner kind (`"owner_label "`) is rejected and trusts nothing (N7).
 * Mutants M158 to M166 cover the fix; M91 was retargeted at the rewritten line.
 
+**Remaining R6 edge case (follow-up on `d74130b`).** The loader treated an owner derivation as resolved whenever the target index
+existed. Three cases slipped through: a target that was the record itself, a target in a derivation cycle, and a target whose owner
+entry had been rejected. Reconciliation then dropped such a record as MALFORMED without recording a rejection, and the passport said
+`complete: true`.
+* **Tests first.** O1 (self), O2 (mutual), O3 (a rejected target, both an unknown kind and a non-object) and O4 (a safety net) were
+  committed failing at `fb65d97`. O3b, a chain through an unresolved record, already held and is kept as a guard.
+* **The fix (`f4cfb1f`).**
+  * A declared derivation resolves only if its chain ends at an accepted owner record that declares nothing.
+  * Every other owner record is kept, flagged `DERIVATION_UNRESOLVED`, never independent, and counted as
+    `owner_records:DERIVATION_UNRESOLVED`.
+  * Safety net: any record that reconciliation discards as MALFORMED is counted as `skipped["malformed_records"]`, so the passport is
+    never complete after a silent drop. `UNTRUSTED_RECORDS_SKIPPED` stays tied to untrusted skips.
+  * Mutants M167 to M169 cover the fix; M91 and M158 were retargeted at the rewritten lines.
+
 **Approvals.** Section 9 now cites, for each decision, the owner message it comes from, quoted verbatim. Items that were only
 recommended are marked pending. **DI-AC5 stays formally unmet as originally written.**
 
