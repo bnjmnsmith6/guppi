@@ -1,4 +1,4 @@
-baseline: 457 passed in 34.02s
+baseline: 462 passed in 36.50s
 KILLED   M01 enrollment needs no owner decision
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 KILLED   M02 a decision written outside the registrar counts
@@ -82,7 +82,7 @@ KILLED   M36 a wildcard covers several labels
 KILLED   M37 internal CNAMEs allowed
          tests/device_intelligence/test_di_netpolicy.py::test_ss12_mixed_answers_and_cnames[answer4-CNAME_INTERNAL]
 SURVIVED M38 decompressed size unbounded
-         457 passed in 34.51s
+         462 passed in 36.98s
 KILLED   M39 redirect hop limit raised
          tests/device_intelligence/test_di_research.py::test_ss6_redirect_loop_and_limit
 KILLED   M40 page limit removed
@@ -253,6 +253,12 @@ KILLED   M165 sanitizing drops the unresolved marker
          tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
 KILLED   M166 the passport's subject drops the rejections
          tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M167 a rejected owner entry counts as a derivation target
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o3_a_valid_owner_record_deriving_from_a_rejected_owner_entry
+KILLED   M168 a record discarded in reconciliation is silent
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o4_a_record_discarded_in_reconciliation_is_never_silent
+KILLED   M169 a derivation chain is not followed
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o2_two_owner_records_deriving_from_each_other
 KILLED   M126 multipliable pairs charged to the refusing budget
          tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
 KILLED   M127 multipliable pairs unbounded
@@ -266,7 +272,7 @@ KILLED   M130 J3 only multipliable members of a skipped value are flagged
 KILLED   M93 N5 non-URL text rewritten
          tests/device_intelligence/test_di_identity.py::test_da7_cr5_urls_are_data_and_secrets_redacted
 SURVIVED M76 R5 the nonce is consumed before the ledger append
-         457 passed in 34.89s
+         462 passed in 36.82s
 KILLED   M77 R10 a replayed revocation adds a version
          tests/device_intelligence/test_di_review_fixes.py::test_r10_revocation_replay_is_idempotent
 KILLED   M78 R3 the loader takes device-supplied derivations
@@ -336,6 +342,6 @@ KILLED   M69 a model disagreement is not a conflict
 KILLED   M71 succession needs only a reviewer
          tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
 
-168 mutants: 166 killed, 2 equivalent (survived as expected), 0 unexpected
+171 mutants: 169 killed, 2 equivalent (survived as expected), 0 unexpected
   EQUIVALENT: M38 decompressed size unbounded - removing the size test after bounded decompression leaves the end-of-stream check added for R12: a body cut at the cap has not reached the end of its gzip member, so it is refused all the same (test_dos1 still sees TOO_LARGE).  Two guards, one outcome; both kept.
   EQUIVALENT: M76 R5 the nonce is consumed before the ledger append - consuming the nonce before the ledger append matters only if the append can fail; after the R5 type check every value reaching it is an int, a str or a statement whose signature already verified over canonical JSON (which refuses floats), so the append cannot fail and the order is unobservable.  Kept in the code as defense in depth.
