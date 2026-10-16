@@ -1,0 +1,16 @@
+{"_note": "SYNTHETIC. Shaped like the owner's report (DEVICE-INTELLIGENCE-PROPOSAL.md 9.1); every identifier is a placeholder. No credential, address, serial or MAC of a real device.",
+ "export_version": 1,
+ "devices": [
+  {"id": "dev_cast_1", "config_entry": "ce_cast", "domain": "cast",
+   "identifiers": [["cast", "00000000-0000-4000-8000-00000000aaaa"]], "connections": [["mac", "02:00:00:00:00:01"]],
+   "manufacturer": "Vendor-A", "model": "TV-PRO-X", "sw_version": "1.5", "name": "Smart TV Pro"}
+ ],
+ "entities": [{"entity_id": "media_player.smart_tv_pro", "device_id": "dev_cast_1", "platform": "cast"}],
+ "states": [{"entity_id": "media_player.smart_tv_pro", "state": "playing", "attributes": {"app_name": "APP_A"}, "last_reported": 1791860940}],
+ "discovered": [
+  {"flow_id": "flow_atvr_1", "domain": "androidtv_remote", "source": "zeroconf", "paired": false,
+   "properties": {"name": "Smart TV Pro", "mac": "02:00:00:00:00:01", "model": "TV-PRO-X", "manufacturer": "Vendor-A"}}
+ ],
+ "owner_records": [
+  {"kind": "owner_observation", "entity_id": "media_player.smart_tv_pro", "observed": "same content still playing", "observed_at": 1791862320}
+ ]}

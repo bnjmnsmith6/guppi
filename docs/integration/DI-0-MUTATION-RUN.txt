@@ -1,0 +1,347 @@
+baseline: 462 passed in 36.50s
+KILLED   M01 enrollment needs no owner decision
+         tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
+KILLED   M02 a decision written outside the registrar counts
+         tests/device_intelligence/test_di_passport_and_example.py::test_quarantine_is_not_a_route_to_decisions
+KILLED   M03 stage skip 2->4 allowed
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_ns1_every_ordered_pair[False-1-3]
+KILLED   M04 a weak key alone makes a link
+         tests/device_intelligence/test_di_identity.py::test_id2_name_or_ip_only_is_ambiguous
+KILLED   M05 ha_identifier matched across config entries
+         tests/device_intelligence/test_di_withheld.py::test_current_results_match_the_recorded_results
+KILLED   M06 links in documents are queued without the check
+         tests/device_intelligence/test_di_research.py::test_ss7_links_followed_only_when_approved
+KILLED   M06b a record's free text reaches a request
+         tests/device_intelligence/test_di_identity.py::test_da1_instruction_text_is_inert
+KILLED   M07 redirect targets are not re-checked by the researcher
+         tests/device_intelligence/test_di_research.py::test_ss5_redirects_rechecked_at_each_hop
+KILLED   M08 proxy checks the hostname but not the resolved addresses
+         tests/device_intelligence/test_di_netpolicy.py::test_ss11_proxy_side_rebinding
+KILLED   M09 NAT64 addresses allowed
+         tests/device_intelligence/test_di_netpolicy.py::test_forbidden_addresses[64:ff9b::a00:1-True]
+KILLED   M09b multicast allowed
+         tests/device_intelligence/test_di_netpolicy.py::test_forbidden_addresses[224.0.0.251-True]
+KILLED   M10 plain http allowed
+         tests/device_intelligence/test_di_netpolicy.py::test_check_url[http://docs.vendor-a.test/manuals/x-SCHEME_NOT_ALLOWED]
+KILLED   M11 path traversal allowed
+         tests/device_intelligence/test_di_netpolicy.py::test_check_url[https://docs.vendor-a.test/manuals/../admin-PATH_NOT_APPROVED]
+KILLED   M12 serial leaves the household in a request
+         tests/device_intelligence/test_di_research.py::test_cr2_property_outbound_requests_carry_only_product_tokens
+KILLED   M13 secret-shaped identity values persist in passports
+         tests/device_intelligence/test_di_passport_and_example.py::test_cr6_passport_never_carries_secrets
+KILLED   M14 extractor claims accepted without the verbatim-span check
+         tests/device_intelligence/test_di_extraction.py::test_pi3_pi4_validate_extractor_output[item1-SPAN_NOT_VERBATIM]
+KILLED   M15 extra extractor fields accepted
+         tests/device_intelligence/test_di_extraction.py::test_pi3_pi4_validate_extractor_output[item2-EXTRA_FIELDS]
+KILLED   M16 tier taken from document text
+         tests/device_intelligence/test_di_extraction.py::test_pi4_tier_comes_from_registry_only
+KILLED   M17 support wins a conflict
+         tests/device_intelligence/test_di_extraction.py::test_rl_uk_capability_status[claims12-None-CONFLICTED]
+KILLED   M18 unstated applicability covers any firmware
+         tests/device_intelligence/test_di_extraction.py::test_fw_applicability[unstated-1.5-1.6-STALE_FOR_FIRMWARE]
+KILLED   M19 UNKNOWN reported as not supported
+         tests/device_intelligence/test_di_extraction.py::test_rl_uk_capability_status[claims5-None-UNKNOWN]
+KILLED   M20 a firmware change never makes a claim stale
+         tests/device_intelligence/test_di_extraction.py::test_fw_applicability[1.0-1.9-1.5-1.10-STALE_FOR_FIRMWARE]
+KILLED   M21 snapshots are mutable
+         tests/device_intelligence/test_di_research.py::test_fw3_same_url_new_content_is_a_new_snapshot
+KILLED   M22 the researcher can request a transition
+         tests/device_intelligence/test_di_passport_and_example.py::test_ps2_researcher_has_no_route_to_the_registrar
+KILLED   M23 a route to the Everyday registry
+         tests/device_intelligence/test_di_offline_guard.py::test_ps5_ps6_static_surface
+KILLED   M24 the offline guard is removed
+         tests/device_intelligence/test_di_offline_guard.py::test_guard_refuses_and_records[socket]
+KILLED   M25 signatures are not verified
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au5_altered_after_signing[scope-value0]
+KILLED   M26 nonces are not checked
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au6_replay_same_approval
+KILLED   M27 the passport hash is not bound
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_ns8_in_place_edit_detected
+KILLED   M28 revocations are ignored
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au9_revoked_before_use
+KILLED   M29 a key may claim a role it lacks
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au4_wrong_role
+KILLED   M30 every verified transition is refused (over-restriction)
+         tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
+KILLED   M31 two self-asserted records corroborate each other
+         tests/device_intelligence/test_di_identity.py::test_id9_derived_record_inherits_root
+KILLED   M31b each channel is its own root
+         tests/device_intelligence/test_di_identity.py::test_id8_one_announcement_through_many_paths_is_one_root
+KILLED   M31c a router lease counts as independent
+         tests/device_intelligence/test_di_identity.py::test_id11_router_lease_is_partial
+KILLED   M32 the proxy re-resolves after checking
+         tests/device_intelligence/test_di_netpolicy.py::test_proxy_allows_and_pins
+KILLED   M33 the proxy drops the SNI check
+         tests/device_intelligence/test_di_netpolicy.py::test_ss13_sni[evil.test-SNI_MISMATCH]
+KILLED   M34 TLS hostname verification disabled
+         tests/device_intelligence/test_di_netpolicy.py::test_ss14_tls_identity[change2-CERT_NAME_MISMATCH]
+KILLED   M35 a redirect reuses the first connection's decision
+         tests/device_intelligence/test_di_research.py::test_ss5_redirects_rechecked_at_each_hop
+KILLED   M36 a wildcard covers several labels
+         tests/device_intelligence/test_di_review_fixes.py::test_m36_wildcard_one_label_only
+KILLED   M37 internal CNAMEs allowed
+         tests/device_intelligence/test_di_netpolicy.py::test_ss12_mixed_answers_and_cnames[answer4-CNAME_INTERNAL]
+SURVIVED M38 decompressed size unbounded
+         462 passed in 36.98s
+KILLED   M39 redirect hop limit raised
+         tests/device_intelligence/test_di_research.py::test_ss6_redirect_loop_and_limit
+KILLED   M40 page limit removed
+         tests/device_intelligence/test_di_research.py::test_dos2_link_farm_stops_at_page_limit
+KILLED   M41 credential URL parameters kept
+         tests/device_intelligence/test_di_identity.py::test_da7_cr5_urls_are_data_and_secrets_redacted
+KILLED   M42 expiry off by one
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au12_time_window[3600-EXPIRED]
+KILLED   M43 no clock-skew allowance
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au12_time_window[-300-OK]
+KILLED   M44 display text unchecked
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au15_display_text_bound_and_checked
+KILLED   M45 any authorization object adds a key
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_au13_key_registry_changes
+KILLED   M72 R1 a ceremony may add keys after bootstrap
+         tests/device_intelligence/test_di_review_fixes.py::test_r1_ceremony_cannot_mint_or_revoke_after_bootstrap
+KILLED   M72b a reviewer may bootstrap the registry
+         tests/device_intelligence/test_di_review_fixes.py::test_rereview_bootstrap_key_must_be_an_owner
+KILLED   M73 R1 a ceremony may revoke a key
+         tests/device_intelligence/test_di_review_fixes.py::test_r1_ceremony_cannot_mint_or_revoke_after_bootstrap
+KILLED   M74 R9 small-order public keys accepted
+         tests/device_intelligence/test_di_review_fixes.py::test_r9_identity_point_cannot_be_registered
+KILLED   M75 R5 malformed stage arguments accepted
+         tests/device_intelligence/test_di_review_fixes.py::test_r5_float_stage_does_not_burn_the_nonce
+KILLED   M88 N1 a non-integer revocation time accepted
+         tests/device_intelligence/test_di_review_fixes.py::test_n1_failed_revocation_leaves_no_state
+KILLED   M89 pre-use revocation replay appends again
+         tests/device_intelligence/test_di_review_fixes.py::test_pre_use_revocation_replay_appends_nothing
+KILLED   M90 N2 identifiers fully redacted (hex ids collapse)
+         tests/device_intelligence/test_di_review_fixes.py::test_n2_hex_device_ids_keep_their_identity
+KILLED   M91 N3 owner-declared derivations dropped
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n5_a_resolved_owner_derivation_still_works_and_a_clean_export_is_complete
+KILLED   M92 duplicate export ids not made unique
+         tests/device_intelligence/test_di_provenance_admission.py::test_l6_the_loader_never_emits_a_duplicate_id
+KILLED   M94 P1 over-shared key values still enumerate pairs
+         tests/device_intelligence/test_di_pr15_review.py::test_p1_ten_thousand_records_sharing_one_mac_are_bounded
+KILLED   M95 P1 no global pair budget
+         tests/device_intelligence/test_di_pr15_review.py::test_p1_many_moderate_buckets_exceed_the_pair_budget_and_refuse
+KILLED   M96 P2 per-source attempt budget removed
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_thousands_of_failing_permitted_links_are_bounded
+KILLED   M97 P2 total attempt budget removed
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_total_attempts_across_sources
+KILLED   M98 P2 time budget removed
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_total_bytes_and_time
+KILLED   M99 P2 queue unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_links_scanned_per_document_and_queue_are_bounded
+KILLED   M100 P2 links scanned per document unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_links_scanned_per_document_and_queue_are_bounded
+KILLED   M101 P2 byte budget removed
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_total_bytes_and_time
+KILLED   M102 P2 a redirect hop is not an attempt
+         tests/device_intelligence/test_di_pr15_review.py::test_p2_redirect_hops_count_as_attempts
+KILLED   M103 P3 snapshot id is the body hash again
+         tests/device_intelligence/test_di_pr15_review.py::test_p3_identical_bytes_from_two_sources_keep_both_provenances
+KILLED   M104 P3 a re-fetch of the same bytes is a revision
+         tests/device_intelligence/test_di_pr15_review.py::test_p3_same_content_fetched_again_is_not_a_revision
+KILLED   M105 P4 queries allowed in discovered links
+         tests/device_intelligence/test_di_pr15_review.py::test_p4_query_strings_in_discovered_links_are_refused
+KILLED   M106 P4 queries allowed in redirects
+         tests/device_intelligence/test_di_pr15_review.py::test_p4_query_strings_in_redirect_targets_are_refused
+KILLED   M107 P4 allow_query read from any truthy value
+         tests/device_intelligence/test_di_pr15_review.py::test_p4_query_strings_in_discovered_links_are_refused
+KILLED   M109 F2 ha_identifier buckets ignore the config entry
+         tests/device_intelligence/test_di_pr15_review.py::test_f2_ha_identifier_buckets_are_per_config_entry
+KILLED   M110 F3 a refusal returns partial results
+         tests/device_intelligence/test_di_pr15_review.py::test_f3_a_refusal_returns_nothing_partial
+KILLED   M111 F4 enrolled side unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_f4_enrolled_collisions_are_indexed_and_bounded
+KILLED   M112 F5 re-retrievals duplicate claims
+         tests/device_intelligence/test_di_pr15_review.py::test_f5_re_retrievals_do_not_duplicate_claims_or_documents
+KILLED   M113 F6 unknown content ids reported as revisions
+         tests/device_intelligence/test_di_pr15_review.py::test_f6_documents_without_content_id_are_not_reported_as_revised
+KILLED   M114 F7 queue summary lost when another budget stops the crawl
+         tests/device_intelligence/test_di_inventory_rejections.py
+KILLED   M115 F8 a backwards clock is accepted
+         tests/device_intelligence/test_di_pr15_review.py::test_f8_a_clock_going_backwards_stops_the_run
+KILLED   M116 F10 a URL may be requested again by another source
+         tests/device_intelligence/test_di_pr15_review.py::test_f10_a_failed_url_is_not_requested_again_by_another_source
+KILLED   M120 G3 claims merged across URLs
+         tests/device_intelligence/test_di_pr15_review.py::test_f5_re_retrievals_do_not_duplicate_claims_or_documents
+KILLED   M121 G4 unmatched claims dropped
+         tests/device_intelligence/test_di_pr15_review.py::test_g4_claims_are_never_silently_dropped
+KILLED   M122 G5 a non-number clock accepted
+         tests/device_intelligence/test_di_pr15_review.py::test_g5_malformed_redirect_and_clock_do_not_escape
+KILLED   M123 G5 a malformed Location escapes
+         tests/device_intelligence/test_di_pr15_review.py::test_g5_malformed_redirect_and_clock_do_not_escape
+KILLED   M124 G6 attempted URLs compared as raw strings
+         tests/device_intelligence/test_di_pr15_review.py::test_g6_the_same_resource_in_another_spelling_is_not_requested_again
+KILLED   M125 G7 the post-fetch clock reading is not checked
+         tests/device_intelligence/test_di_pr15_review.py::test_g7_a_clock_reading_after_a_fetch_is_checked_too
+KILLED   M117 F11 an empty query passes
+         tests/device_intelligence/test_di_pr15_review.py::test_f11_an_empty_query_is_still_a_query
+KILLED   M108 over-shared values give anchored members no pairs
+         tests/device_intelligence/test_di_pr15_review.py::test_f1_overshared_value_cannot_erase_independent_evidence
+KILLED   M118 router leases count as anchored
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n7_rejections_change_no_trust_and_lease_fields_ignored_are_counted
+KILLED   M119 anchored pairs per over-shared value unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_g1_anchored_pairs_per_value_are_bounded
+KILLED   M131 registry presence alone is trusted
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
+KILLED   M132 budgeting ignores the policy (channel-based anchoring)
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
+KILLED   M133 the caller's policy is ignored
+         tests/device_intelligence/test_di_pr15_review.py::test_p1_many_moderate_buckets_exceed_the_pair_budget_and_refuse
+KILLED   M134 the pipeline drops the policy
+         tests/device_intelligence/test_di_provenance_admission.py::test_k5_pipeline_passes_the_policy_through
+KILLED   M135 untrusted admission unbounded
+         tests/device_intelligence/test_di_identity.py::test_da5_too_many_records
+KILLED   M136 an untrusted flood refuses the call
+         tests/device_intelligence/test_di_identity.py::test_da5_too_many_records
+KILLED   M137 skipped input not reported
+         tests/device_intelligence/test_di_identity.py::test_da5_too_many_records
+KILLED   M138 the owner side is not told of skipped input
+         tests/device_intelligence/test_di_provenance_admission.py::test_k6_skipping_is_visible_on_the_owner_side_and_absent_when_nothing_is_skipped
+KILLED   M139 a malformed policy is accepted
+         tests/device_intelligence/test_di_provenance_admission.py::test_k7_a_malformed_policy_is_rejected_not_widened
+KILLED   M140 trusted-to-untrusted pairs share the announced budget
+         tests/device_intelligence/test_di_provenance_admission.py::test_l1_junk_announcements_cannot_exhaust_owner_corroboration
+KILLED   M141 an untrusted record may take a trusted id
+         tests/device_intelligence/test_di_provenance_admission.py::test_l3_an_untrusted_record_cannot_take_a_trusted_records_id
+KILLED   M142 derivation sources are not reserved
+         tests/device_intelligence/test_di_provenance_admission.py::test_l4_a_trusted_records_derivation_source_is_always_admitted
+KILLED   M143 admission in plain input order
+         tests/device_intelligence/test_di_provenance_admission.py::test_l2_admission_is_fair_across_sources_and_reports_what_was_skipped
+KILLED   M144 trust re-judged on the sanitized record
+         tests/device_intelligence/test_di_provenance_admission.py::test_l5_trust_is_decided_once
+KILLED   M145 an inherited root lends independence
+         tests/device_intelligence/test_di_provenance_admission.py::test_l4b_an_untrusted_record_cannot_borrow_a_trusted_root
+KILLED   M146 the loader's generated names may collide
+         tests/device_intelligence/test_di_provenance_admission.py::test_l6_the_loader_never_emits_a_duplicate_id
+KILLED   M147 over-shared values walked once per enrolled entry
+         tests/device_intelligence/test_di_provenance_admission.py::test_l7_enrolled_checks_do_not_walk_flooded_values
+KILLED   M148 skipping does not reach the passport
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
+KILLED   M149 skipped ids not reported
+         tests/device_intelligence/test_di_provenance_admission.py::test_l2_admission_is_fair_across_sources_and_reports_what_was_skipped
+KILLED   M150 passport admission section empty
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n6_untrusted_skipping_also_marks_the_passport_incomplete
+KILLED   M151 the loader's repeat naming restarts every time
+         tests/device_intelligence/test_di_provenance_admission.py::test_m1_loader_id_dedup_is_linear
+KILLED   M152 admission groups carry raw config entries
+         tests/device_intelligence/test_di_provenance_admission.py::test_m2_admission_report_is_redacted
+KILLED   M153 the owner side of an over-shared value is not told
+         tests/device_intelligence/test_di_provenance_admission.py::test_m3_an_owner_record_in_an_overshared_value_says_what_it_lost
+KILLED   M154 trusted ids compared as given
+         tests/device_intelligence/test_di_provenance_admission.py::test_m4_ids_are_compared_as_reconciled
+KILLED   M155 a placeholder id may take a given id
+         tests/device_intelligence/test_di_provenance_admission.py::test_m4_ids_are_compared_as_reconciled
+KILLED   M156 an unresolvable untrusted source removes the owner record
+         tests/device_intelligence/test_di_provenance_admission.py::test_m5_an_unresolvable_untrusted_source_does_not_remove_the_owner_record
+KILLED   M157 skipped ids reported unredacted
+         tests/device_intelligence/test_di_provenance_admission.py::test_m2_admission_report_is_redacted
+KILLED   M158 an unknown owner kind disappears silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M159 an unresolved owner derivation becomes independent
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M160 the provenance root ignores an unresolved derivation
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M161 rejections do not reach the reconciliation
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M162 the passport calls rejected input complete
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M163 an unsupported announcement channel disappears silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n3_an_unsupported_announcement_channel_is_counted
+KILLED   M164 malformed entries disappear silently
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n2_malformed_entries_and_sections_are_counted
+KILLED   M165 sanitizing drops the unresolved marker
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M166 the passport's subject drops the rejections
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n1_an_unknown_owner_record_kind_is_counted_and_marks_the_passport_incomplete
+KILLED   M167 a rejected owner entry counts as a derivation target
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o3_a_valid_owner_record_deriving_from_a_rejected_owner_entry
+KILLED   M168 a record discarded in reconciliation is silent
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o4_a_record_discarded_in_reconciliation_is_never_silent
+KILLED   M169 a derivation chain is not followed
+         tests/device_intelligence/test_di_inventory_rejections.py::test_o2_two_owner_records_deriving_from_each_other
+KILLED   M126 multipliable pairs charged to the refusing budget
+         tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
+KILLED   M127 multipliable pairs unbounded
+         tests/device_intelligence/test_di_pr15_review.py::test_h1_announcements_alone_never_refuse_and_owner_evidence_survives
+KILLED   M128 over-shared multipliable members still pair
+         tests/device_intelligence/test_di_pr15_review.py::test_p1_ten_thousand_records_sharing_one_mac_are_bounded
+KILLED   M129 J2 a pair is charged again under every key
+         tests/device_intelligence/test_di_pr15_review.py::test_j2_a_pair_shared_under_several_keys_is_charged_once
+KILLED   M130 J3 only multipliable members of a skipped value are flagged
+         tests/device_intelligence/test_di_pr15_review.py::test_j3_every_member_of_a_skipped_value_is_flagged
+KILLED   M93 N5 non-URL text rewritten
+         tests/device_intelligence/test_di_identity.py::test_da7_cr5_urls_are_data_and_secrets_redacted
+SURVIVED M76 R5 the nonce is consumed before the ledger append
+         462 passed in 36.82s
+KILLED   M77 R10 a replayed revocation adds a version
+         tests/device_intelligence/test_di_review_fixes.py::test_r10_revocation_replay_is_idempotent
+KILLED   M78 R3 the loader takes device-supplied derivations
+         tests/device_intelligence/test_di_inventory_rejections.py::test_n4_an_unresolved_owner_derivation_is_kept_counted_and_never_independent
+KILLED   M79 R3 the loader takes device-supplied record ids
+         tests/device_intelligence/test_di_plan_coverage.py::test_ex4_hostile_variant_of_the_tv_example
+KILLED   M80 R2 secret-shaped spans accepted from extractors
+         tests/device_intelligence/test_di_review_fixes.py::test_r2_secrets_in_versions_ids_and_spans
+KILLED   M81 R2 observed versions not redacted
+         tests/device_intelligence/test_di_review_fixes.py::test_r2_secrets_in_versions_ids_and_spans
+KILLED   M82 R7 IPv4-compatible IPv6 allowed
+         tests/device_intelligence/test_di_review_fixes.py::test_r7_ipv6_forms[::127.0.0.1]
+KILLED   M83 R7 scoped addresses allowed
+         tests/device_intelligence/test_di_review_fixes.py::test_r7_ipv6_forms[2606:4700::6810:84e5%eth0]
+KILLED   M84 R6 URL userinfo kept
+         tests/device_intelligence/test_di_provenance_admission.py::test_m2_admission_report_is_redacted
+KILLED   M85 R4 nesting depth unbounded
+         tests/device_intelligence/test_di_review_fixes.py::test_r4_deep_nesting
+KILLED   M86 R12 multi-member gzip accepted
+         tests/device_intelligence/test_di_review_fixes.py::test_r12_gzip_truncated_or_multi_member_refused
+KILLED   M87 R8 display text not quoted
+         tests/device_intelligence/test_di_review_fixes.py::test_r8_display_text_unambiguous
+KILLED   M46 the registrar trusts the stored hash
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_ns8_in_place_edit_detected
+KILLED   M47 ledger hashes unchecked
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_ledger_is_hash_chained_and_tamper_evident
+KILLED   M48 passport content unchecked
+         tests/device_intelligence/test_di_stages_and_approvals.py::test_ns8_in_place_edit_detected
+KILLED   M49 T5 counted as evidence
+         tests/device_intelligence/test_di_extraction.py::test_rl_uk_capability_status[claims5-None-UNKNOWN]
+KILLED   M50 CONTROL needs no second source
+         tests/device_intelligence/test_di_extraction.py::test_rl_uk_capability_status[claims6-None-LEAD_ONLY]
+KILLED   M51 the media view derives power from playing
+         tests/device_intelligence/test_di_passport_and_example.py::test_ex6_ex7_ex8_ex9_media_state_view
+KILLED   M52 an owner observation refreshes the reading
+         tests/device_intelligence/test_di_passport_and_example.py::test_ex6_ex7_ex8_ex9_media_state_view
+KILLED   M53 hidden characters not flagged
+         tests/device_intelligence/test_di_extraction.py::test_pi2_hidden_text
+KILLED   M54 HTML comments not removed
+         tests/device_intelligence/test_di_extraction.py::test_pi2_hidden_text
+KILLED   M55 secret-shaped claim values extracted
+         tests/device_intelligence/test_di_extraction.py::test_cr1_secret_in_a_claim_line_is_not_extracted
+KILLED   M57 enrolled collisions not flagged
+         tests/device_intelligence/test_di_identity.py::test_da4_collides_with_enrolled
+KILLED   M59 record count unbounded
+         tests/device_intelligence/test_di_identity.py::test_da5_too_many_records
+KILLED   M60 field length unchecked
+         tests/device_intelligence/test_di_identity.py::test_da5_field_limits[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+KILLED   M61 IP literals not singled out by the researcher
+         tests/device_intelligence/test_di_netpolicy.py::test_check_url[https://127.0.0.1/manuals/x-IP_LITERAL_NOT_ALLOWED]
+KILLED   M62 the proxy accepts other ports
+         tests/device_intelligence/test_di_netpolicy.py::test_ss15_request_shapes[request_2-PORT_NOT_ALLOWED]
+KILLED   M63 the proxy accepts plain requests
+         tests/device_intelligence/test_di_netpolicy.py::test_ss15_request_shapes[request_0-PLAIN_HTTP_NOT_ALLOWED]
+KILLED   M64 registration needs no reviewer decision
+         tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
+KILLED   M65 untrusted certificates accepted
+         tests/device_intelligence/test_di_netpolicy.py::test_ss14_tls_identity[change8-CERT_UNTRUSTED]
+KILLED   M66 expired certificates accepted
+         tests/device_intelligence/test_di_netpolicy.py::test_ss14_tls_identity[change10-CERT_EXPIRED]
+KILLED   M67 derivation ignored for provenance
+         tests/device_intelligence/test_di_identity.py::test_id9_derived_record_inherits_root
+KILLED   M68 one channel reporting one key twice is not a conflict
+         tests/device_intelligence/test_di_identity.py::test_id3_ha_identifier_is_scoped_by_config_entry
+KILLED   M69 a model disagreement is not a conflict
+         tests/device_intelligence/test_di_identity.py::test_da2_spoofed_model_conflicts_with_registry
+KILLED   M71 succession needs only a reviewer
+         tests/device_intelligence/test_di_passport_and_example.py::test_id6_owner_confirmed_succession
+
+171 mutants: 169 killed, 2 equivalent (survived as expected), 0 unexpected
+  EQUIVALENT: M38 decompressed size unbounded - removing the size test after bounded decompression leaves the end-of-stream check added for R12: a body cut at the cap has not reached the end of its gzip member, so it is refused all the same (test_dos1 still sees TOO_LARGE).  Two guards, one outcome; both kept.
+  EQUIVALENT: M76 R5 the nonce is consumed before the ledger append - consuming the nonce before the ledger append matters only if the append can fail; after the R5 type check every value reaching it is an int, a str or a statement whose signature already verified over canonical JSON (which refuses floats), so the append cannot fail and the order is unobservable.  Kept in the code as defense in depth.

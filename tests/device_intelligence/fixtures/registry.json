@@ -1,0 +1,12 @@
+{"policy_version": "di0-fixture-1",
+ "sources": [
+  {"source_id": "vendor_a", "host": "docs.vendor-a.test", "path_prefixes": ["/manuals/"], "tier": "T1",
+   "content_types": ["text/plain", "text/html"], "max_bytes": 20000, "max_pages": 3, "max_depth": 1,
+   "query_template": "https://docs.vendor-a.test/manuals/{manufacturer}/{model}"},
+  {"source_id": "integration_docs", "host": "integrations.docs.test", "path_prefixes": ["/cast/"], "tier": "T3",
+   "content_types": ["text/plain"], "max_bytes": 20000, "max_pages": 1, "max_depth": 0,
+   "query_template": "https://integrations.docs.test/cast/{manufacturer}"},
+  {"source_id": "forum", "host": "forum.community.test", "path_prefixes": ["/t/"], "tier": "T4",
+   "content_types": ["text/plain"], "max_bytes": 20000, "max_pages": 1, "max_depth": 0,
+   "query_template": "https://forum.community.test/t/{model}"}
+ ]}
