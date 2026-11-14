@@ -1,0 +1,21 @@
+# Code owners for the agent-ops control plane.
+# The paths in docs/agent-ops/procedures.md:45-46 are listed first.
+# Four additional paths are included so a pull request that edits the
+# Device Intelligence mutation tool, agent-ops docs, this status record,
+# or the frozen evidence kernel also requires the owner's review:
+# /tools/di_mutation_check.py, /docs/agent-ops/, /docs/STATUS.md,
+# and /src/guppi/kernel/.
+# Only @bnjmnsmith6 is named.
+
+/.github/ @bnjmnsmith6
+/tools/agent_ops/ @bnjmnsmith6
+/tools/agentops.py @bnjmnsmith6
+/tools/mutation_check.py @bnjmnsmith6
+/tools/di_mutation_check.py @bnjmnsmith6
+/tests/ @bnjmnsmith6
+/pyproject.toml @bnjmnsmith6
+/dev-records/ @bnjmnsmith6
+/docs/experiments/ @bnjmnsmith6
+/docs/agent-ops/ @bnjmnsmith6
+/docs/STATUS.md @bnjmnsmith6
+/src/guppi/kernel/ @bnjmnsmith6
