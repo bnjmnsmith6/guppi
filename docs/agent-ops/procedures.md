@@ -40,7 +40,7 @@ To make approval a control, in order of value:
    repository only; no administration, workflows, secrets or environments permission; no review or merge rights. Stop
    giving agent sessions the owner's token.
 2. **A ruleset on `main`:** pull request required; one approval from a code owner; dismiss stale approvals; require
-   approval of the most recent push; required check `tests` (pinned to GitHub Actions); block force pushes and deletion;
+   approval of the most recent push; required check `test` (the job of the `tests` workflow; pinned to GitHub Actions); block force pushes and deletion;
    no bypass for agents; merge commits or squash only.
 3. **CODEOWNERS** naming only the owner for `.github/`, `tools/agent_ops/`, `tools/agentops.py`, `tools/mutation_check.py`,
    `tests/`, `pyproject.toml`, `dev-records/` and `docs/experiments/`, so a pull request that edits the workflow or this
@@ -53,6 +53,14 @@ To make approval a control, in order of value:
    A CI job with a read-only token (`pull-requests: read`) running `agentops verify-github` for the real-task logs a
    pull request adds would close that. It is the owner's call: the job would see a token in a run that also executes the
    pull request's code.
+
+**Owner decision, 2026-11-14: write access on `agent/**` branches, not a fork.** The agent identity is the machine user
+`guppi-grokbot`, a collaborator with the **Write** role (not admin) on this repository. It pushes to `agent/**` branches
+here and opens pull requests from them, instead of working from a read-only fork. Enforcement is GitHub's: the `Main`
+ruleset (pull request required, one code-owner approval, dismiss stale approvals, approval of the most recent push,
+required check `test`, no deletion or force push, empty bypass list); CODEOWNERS naming only the owner; and the
+`agent-branches` ruleset (no deletion or force push on `agent/**`, `agent-ops/records/**` and `claude/**`). As
+configured on 2026-11-14, the required check is not pinned to an app and the `Main` ruleset also allows rebase merges.
 
 **How a merge is recorded.** In v1, it is not: merge observation is disabled (architecture.md section 17), so a task's
 record ends at APPROVED. The owner merges the pull request on GitHub, and nothing else merges; watching `main` after
