@@ -4,7 +4,7 @@ The single record of what exists today. It is updated in the pull request that c
 own pull request. Historical reports keep their original status text and conclusions and are never rewritten. Where git
 and a document disagree about what is merged, git is right.
 
-**Status: proposed, 2026-10-09.** Facts below are as of `main` at `ee32537` (merge of PR #7).
+**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14.
 
 **Adoption.** This record and `docs/VISION.md` become **Adopted** automatically upon the owner's explicit approval and
 merge of PR #8. Before those conditions are met, they remain proposed. No follow-up status edit is required to
@@ -24,9 +24,12 @@ establish adoption.
 | B-F2-4 and the broader Milestone B contract | proposed, not started | — | `02-expectation-contract.md` |
 | Investigation contract (DR Milestone C) | research only, not started | — | `docs/research/` |
 | Agent-ops foundation v1 | complete (owner close-out, 2026-10-06); ends at APPROVED; merge observation disabled | PR #6 (`d0937bf`), PR #7 (`ee32537`) | `docs/agent-ops/handoff.md` |
-| Grokbot phase 1 | gated: the five repository controls the owner listed were not in place at the v1 close-out (none confirmed since); then a minimal plan needs the owner's approval | — | `docs/agent-ops/handoff.md` |
+| Grokbot phase 1 | still gated; see section 7 for the observed state as of 2026-11-14. A separate agent account (`guppi-grokbot`) is a Write collaborator, and a ruleset on `main` is active. CODEOWNERS is pending. Agent-branch and tag rulesets are not yet configured. A Phase 1 plan still needs the owner's approval before coding work. | — | `docs/agent-ops/handoff.md`; this record, section 7 |
 | Canonical vision | proposed (draft 5). Becomes adopted automatically upon the owner's explicit approval and merge of PR #8; before then it remains proposed. No follow-up status edit is required. | — | `docs/VISION.md` (PR #8) |
 | GUPPI Everyday 0.1 | **complete, for simulation only** (owner close-out after the merge of PR #10). Scope as given by the owner (2026-10-08): a simulated Home Assistant adapter, living-room TV power and input, living-room lamp on/off, front-door lock read-state only, and a typed current-information lookup seam with no live call. Design P2 and the simulation-only decisions O-1 to O-13 are adopted. **No live device, credential, network operation or door-lock command exists, there are no automatic retries, the evidence kernel is unchanged, and nothing here grants real-device authority.** **Recorded exceptions, unchanged:** AC1 is met for the 84 registered cases but not fully if the independent withheld set is included (13/15, then 14/15 after a simulator repair): an **accepted release exception**, not a passing result. The one remaining miss, W12, is accepted by the owner as a test-author oracle error (its frozen expectation stands). AC3 was falsified on an earlier head, corrected before merge, and is recorded as such. Details: `docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md`, sections 3a to 3c. **Every decision about live use stays open** (section 6, decisions 1 to 5 and 8). | design: PR #9 (`0d012c2`); implementation: PR #10 (`1238eb4`) | `docs/everyday/EVERYDAY-0.1-DESIGN.md`, `docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md` |
+| R0, first read-only Home Assistant decision package | merged as a proposal only (2026-10-13). It decides nothing; every owner decision in it stays Open. Nothing in it implements an integration, acquires a credential, or connects a device. | PR #12 (`a2bdc54`); later updates in PR #13 (`3dcce53`) and PR #14 (`fa7ccae`) | `docs/integration/R0-READ-ONLY-HA-DECISION-PACKAGE.md` |
+| Device Intelligence proposal and adversarial test plan | merged as a proposal only (2026-10-13). Nothing in it is adopted. | PR #13 (`3dcce53`), PR #14 (`fa7ccae`) | `docs/integration/DEVICE-INTELLIGENCE-PROPOSAL.md`, `docs/integration/DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md` |
+| DI-0, offline Device Intelligence | merged, offline and simulated only. Independently re-verified on current `main` at `c21bf9c` (2026-11-14, network off): 2,654 repo tests passed, 462 Device Intelligence tests passed, 169 of 171 mutants killed, 2 equivalent (M38, M76). **DI-AC5 stays formally unmet as originally written.** R3 stays the flagged, conservative behavior. R4 and R7 remain deferred limitations and must be fixed before any real data is ingested. Passing DI-0 grants nothing live. | PR #15 (`c21bf9c`) | `docs/integration/DI-0-SPEC.md`, `docs/integration/DI-0-RESULTS.md` |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
 | Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
@@ -97,7 +100,7 @@ Updated in the pull request that changes any row.
 | Live integration or hardware | none |
 | Runtime credentials | none |
 | Household data sent outside the home | none |
-| Agent merge authority | none granted (the owner merges). Not enforced at the v1 close-out (2026-10-06): agent sessions act under the owner's login with admin rights, and `main` has no ruleset (`procedures.md`, "The owner's GitHub settings"; `handoff.md`, Grokbot gate) |
+| Agent merge authority | none granted (the owner merges). As of 2026-11-14: `guppi-grokbot` is a Write collaborator with no admin rights, and an active ruleset on `main` requires a pull request, one approval, code-owner review, dismissal of stale approvals, approval of the latest push, and the status check `test`; deletions and force pushes are blocked, and the bypass list is empty. CODEOWNERS is pending. Agent-branch and tag rulesets are not yet configured. See section 7. The v1 close-out (2026-10-06) recorded that these controls were not in place (`procedures.md`, "The owner's GitHub settings"; `handoff.md`, Grokbot gate). |
 
 ## 5. Superseded status lines
 
@@ -142,3 +145,17 @@ On 2026-10-12 the owner approved, and by merging PR #9 adopted, the simulation-o
 | 10 | **Sequencing the rest of the vision.** Where conversation and voice, perception, awareness of people, learning, investigation in the running product and other domains enter the order. Also: personality, voice and avatar direction; the maintenance system's autonomy ceiling, hosting and data access; next domains; first success measures. | Later | §7, §11, §12, §14 |
 | 11 | **Records housekeeping.** Adopt this status record; leave stale lines in historical reports untouched (preferred) or approve dated notes; and record the B-F2-3 close-out (see the B-F2-3 section above), including the two flagged queries and the PR-2 choice. | Adoption of the vision | — |
 | 12 | **Adoption of the vision itself,** and which engineering proposals in it to approve individually. | Everyday 0.1 design | all |
+
+## 7. Grokbot Phase 1 access gate (observed, 2026-11-14)
+
+Observed on GitHub the same day, via the `guppi-grokbot` account, for `bnjmnsmith6/guppi`. This is a status record, not an approval of Phase 1 coding work.
+
+| Control | Observed state |
+|---|---|
+| Agent identity | `guppi-grokbot` is a collaborator with the **Write** role. It has push and pull access, and no admin or maintain rights. |
+| Ruleset on `main` | One branch ruleset, named `Main`, is **active** and targets the default branch. It restricts deletions (`deletion`), blocks force pushes (`non_fast_forward`), and requires a pull request with 1 approval, code-owner review, dismissal of stale approvals, and approval of the latest push. The required status check is `test`. The bypass list is empty (`current_user_can_bypass` is `never`). |
+| CODEOWNERS | Not on `main`. Pending PR A (`agent/codeowners`). Until that is merged, the ruleset's code-owner review requirement has no owners file to apply. |
+| Agent-branch and tag rulesets | Not configured. The repository has only the one `Main` ruleset. There is no ruleset targeting `agent/**`, `agent-ops/records/**`, `claude/**`, or tags. |
+
+A Phase 1 plan still needs the owner's approval before coding work begins.
+
