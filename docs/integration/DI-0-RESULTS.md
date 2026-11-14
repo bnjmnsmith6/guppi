@@ -1,6 +1,6 @@
 # DI-0: offline Device Intelligence, results
 
-**Status: implementation for owner review, 2026-10-13. Not merged.** DI-0 ran **offline only**: synthetic and sanitized fixtures,
+**Status: merged in PR #15 (`c21bf9c`), 2026-10-15. Originally written for owner review, 2026-10-13.** DI-0 ran **offline only**: synthetic and sanitized fixtures,
 simulated keys, a replay-only fetcher, no network, no Home Assistant, no device, no credential. Passing DI-0 grants nothing: not DI-1, not
 a Home Assistant connection, not live research, not device control.
 
