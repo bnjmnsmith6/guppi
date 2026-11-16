@@ -54,6 +54,11 @@ whose inbox files the task log does not cite. **This inbox path is specified, no
 
 ## GitHub privileges
 
+**Owner decision, 2026-11-14:** `guppi-grokbot` has the **Write** role on this repository and works on `agent/**`
+branches here instead of a fork; it still has no admin, review or merge rights. The fork-only design below, and the
+fork wording above, are superseded by that decision; what enforces it is listed in
+[`procedures.md`](procedures.md#the-owners-github-settings-what-only-the-owner-can-do).
+
 - **Fork-only.** The worker opens pull requests from its own fork. GitHub then gives those pull requests a read-only token
   and no secrets, and the owner can require approval before a fork's workflows run. It has no push access to
   `bnjmnsmith6/guppi` at all, so it cannot push to `main`, to records branches, or to another worker's branch, and cannot
