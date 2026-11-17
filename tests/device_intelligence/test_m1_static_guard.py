@@ -38,18 +38,33 @@ def _docstrings(tree: ast.AST) -> set[int]:
     return out
 
 
-def _imports(tree: ast.AST, package: str) -> list[str]:
-    names = []
+def _imports(tree: ast.AST, package: str) -> list[tuple[str, str | None]]:
+    """(module, imported name or None) per import; relative imports resolved against ``package``."""
+    out: list[tuple[str, str | None]] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            names += [a.name for a in node.names]
+            out += [(a.name, None) for a in node.names]
         elif isinstance(node, ast.ImportFrom):
             if node.level:
                 base = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
-                names.append(f"{base}.{node.module}" if node.module else base)
+                module = f"{base}.{node.module}" if node.module else base
             else:
-                names.append(node.module or "")
-    return names
+                module = node.module or ""
+            out += [(module, a.name) for a in node.names]
+    return out
+
+
+KERNEL_INTERNALS = {"kernel", "store", "project", "interpret"}
+
+
+def _guppi_import_ok(module: str, name: str | None, own: str | None) -> bool:
+    if own and (module == own or module.startswith(own + ".")):
+        return True
+    if name is not None and f"{module}.{name}" in ALLOWED_GUPPI:
+        return True                                                   # from guppi.device_intelligence import textscan
+    if module == "guppi.kernel" and name in KERNEL_INTERNALS:
+        return False                                                  # public names only, never the kernel's modules
+    return module in ALLOWED_GUPPI                                    # names from an allowed module
 
 
 def surface_problems(source: str, rel: str) -> list[str]:
@@ -58,15 +73,14 @@ def surface_problems(source: str, rel: str) -> list[str]:
     package = "guppi." + rel.rsplit("/", 1)[0].replace("/", ".")
     own = package if package == "guppi.awareness" else None
     problems = []
-    for name in _imports(tree, package):
-        top = name.split(".")[0]
-        if top in FORBIDDEN_MODULES:
-            problems.append(f"{rel}: imports {name}")
-        if top in TEST_ONLY or name.split(".")[-1] in TEST_ONLY:
-            problems.append(f"{rel}: imports test code {name}")
-        if top == "guppi" and name not in ALLOWED_GUPPI and not (own and name.startswith("guppi.awareness")) \
-                and not (rel.startswith("sources/") and name in ("guppi.sources", "guppi.sources._wire")):
-            problems.append(f"{rel}: imports {name}")
+    for module, name in _imports(tree, package):
+        parts = module.split(".") + ([name] if name else [])
+        if parts[0] in FORBIDDEN_MODULES:
+            problems.append(f"{rel}: imports {module}")
+        if any(p in TEST_ONLY for p in parts):
+            problems.append(f"{rel}: imports test code {module}")
+        if parts[0] == "guppi" and not _guppi_import_ok(module, name, own):
+            problems.append(f"{rel}: imports {module}.{name}" if name else f"{rel}: imports {module}")
     skip = _docstrings(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -76,13 +90,13 @@ def surface_problems(source: str, rel: str) -> list[str]:
             if isinstance(fn, ast.Attribute):
                 if fn.attr in FORBIDDEN_ATTR_CALLS or fn.attr.startswith(("exec", "spawn")):
                     problems.append(f"{rel}:{node.lineno}: calls .{fn.attr}")
-                if fn.attr in GOVERNANCE or (isinstance(fn, ast.Attribute) and fn.attr == "EvidenceKernel"):
+                if fn.attr in GOVERNANCE or fn.attr == "EvidenceKernel":
                     problems.append(f"{rel}:{node.lineno}: governance call .{fn.attr}")
                 if fn.attr == "ingest" and rel != REPLAY:
                     problems.append(f"{rel}:{node.lineno}: .ingest outside {REPLAY}")
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
             text = node.value
-            if "/api/" in text or text.rsplit(".", 1)[-1] in SERVICE_VERBS or text in SERVICE_VERBS:
+            if "/api/" in text or text.rsplit(".", 1)[-1] in SERVICE_VERBS:
                 problems.append(f"{rel}:{node.lineno}: service-shaped string {text!r}")
     return problems
 
@@ -97,7 +111,8 @@ def _files() -> list[tuple[str, Path]]:
 def test_the_awareness_package_has_the_pr1_modules():
     names = {rel for rel, _ in _files()}
     assert {"awareness/__init__.py", "awareness/snapshot.py", "awareness/recognize.py"} <= names
-    assert not list(AWARENESS.glob("*/")) or all(not p.is_dir() or p.name == "__pycache__" for p in AWARENESS.iterdir())
+    subpackages = [p.name for p in AWARENESS.iterdir() if p.is_dir() and p.name != "__pycache__"]
+    assert subpackages == []                                 # a subpackage would sit outside this guard
 
 
 def test_awareness_and_the_snapshot_adapter_keep_their_static_surface():
@@ -111,10 +126,11 @@ def test_no_other_layer_imports_awareness_and_nothing_in_src_imports_test_code()
     offenders = []
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
-        names = _imports(ast.parse(path.read_text()), "guppi." + rel.rsplit("/", 1)[0].replace("/", "."))
-        if not rel.startswith("awareness/") and any(n.startswith("guppi.awareness") for n in names):
+        imports = _imports(ast.parse(path.read_text()), "guppi." + rel.rsplit("/", 1)[0].replace("/", "."))
+        parts = [module.split(".") + ([name] if name else []) for module, name in imports]
+        if not rel.startswith("awareness/") and any(p[:2] == ["guppi", "awareness"] for p in parts):
             offenders.append(rel)
-        if any(n.split(".")[0] in TEST_ONLY or n.split(".")[-1] in TEST_ONLY for n in names):
+        if any(x in TEST_ONLY for p in parts for x in p):
             offenders.append(rel)
     assert offenders == []
 
@@ -130,6 +146,10 @@ def test_controls_imports():
     assert surface_problems("import m1_world\n", "awareness/x.py")
     assert surface_problems("from ..everyday import engine\n", "awareness/x.py")
     assert surface_problems("from guppi.sources import ha_sim\n", "sources/sim_ha_snapshot.py")
+    assert surface_problems("from . import ha_sim\n", "sources/sim_ha_snapshot.py")
+    assert surface_problems("from guppi.kernel import kernel\n", "awareness/x.py")
+    assert surface_problems("from guppi import everyday\n", "awareness/x.py")
+    assert surface_problems("from guppi.device_intelligence import textscan, registrar\n", "awareness/x.py")
     assert not surface_problems("from guppi.kernel import StateProjection\nfrom . import snapshot\nimport json\n", "awareness/x.py")
     assert not surface_problems("from guppi.kernel.contract import Claim\nfrom ._wire import parse_iso8601\n", "sources/sim_ha_snapshot.py")
     assert not surface_problems("from guppi.device_intelligence import textscan\n", "awareness/x.py")

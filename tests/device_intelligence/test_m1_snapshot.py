@@ -393,3 +393,12 @@ def test_a_naive_state_time_is_not_dropped_the_kernel_flags_it():
 
 def test_uuid_constants_differ():
     assert UUID_A != UUID_B
+
+
+def test_a_malformed_duplicate_cannot_leave_its_rival_as_the_only_survivor():
+    t = base()
+    bad = state("light.d", "off")
+    bad["last_reported"] = "2026-13-01T00:00:00+00:00"
+    t["states"] = [state("light.d", "on"), bad]
+    s = sn.validate(t)
+    assert s.states == () and s.counts == {"states:DUPLICATE_ENTITY_CONFLICT": 2}
