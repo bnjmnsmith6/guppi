@@ -23,7 +23,9 @@ _SENSITIVE_PARTS = frozenset({"token", "secret", "password", "passwd", "pwd", "c
 _SENSITIVE_SUFFIXES = ("token", "secret", "password", "apikey", "api_key", "passwd")
 # a URL: scheme plus one or more slashes or backslashes, or a scheme-relative //host form; quotes stay inside
 _URL_IN_TEXT = re.compile(r"(?i)(?:\b[a-z][a-z0-9+.-]*:[/\\]+|(?<![^\s\"'(<=])//)[^\s<>]+")
-_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]*:[/\\]*|(?<![^\s\"'(<=])//)([^\s/\\@<>]+@)")
+# userinfo runs to the *last* @ before the path, as URL parsers read it, so a raw @ in a password leaves nothing of it behind; a ? or #
+# does not end the match, which can over-redact (never under-redact) an @ in a query or fragment, as before
+_USERINFO = re.compile(r"(?i)([a-z][a-z0-9+.-]*:[/\\]*|(?<![^\s\"'(<=])//)([^\s/\\<>]+@)")
 _KEYWORD_SECRET = [re.compile(r"(?i)\b(password|passwd|pwd)\s*[:=]"), re.compile(r"(?i)\b(api[\s_-]?key|apikey|token|secret)\s*[:=]"),
                    re.compile(r"(?i)\bbearer\s+\S+"), re.compile(r"-----BEGIN")]
 
