@@ -266,3 +266,35 @@ Each PR: implementer (executor) writes tests first, then code; a separate indepe
 - **Authority semantics change needed: none.** No capability, approval, registry or Everyday path is touched. `infer` and `explain` output nothing actionable.
 - **Tension to flag (not a change):** the M1 harness uses the kernel's existing governance (register resource / source, approve mapping with synthetic conformance cases) in simulation, as Everyday's harness does, for devices that were never DI-enrolled. The DI proposal (section 10) places kernel contact at enrollment. M1 documents its fixtures as a simulated configured household and keeps all governance calls in test code. An independent critique was requested on this point; any change it brings lands in PR 2.
 - **Latent hazard to record (not changed):** `sources/ha_sim.py` `HaStateAdapter(kind="tv")` maps a TV entity's state straight to `power`. Correct for Everyday's simulated on/off TV; wrong for a Cast entity. M1 never uses it for Cast and asserts that in TCL-9.
+
+## 12. Bedrock critique adopted (2026-11-17)
+
+Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside this repo). GUPPI Lead adopted the following. Where this section and earlier sections disagree, this section wins.
+
+- **Four PRs instead of three.**
+  - PR 1: snapshot format, recognition, static guard, withheld-set hash.
+  - PR 2: governance manifest plus `m1_world.py` harness (C1, C2, C4). Budget: 250 lines or fewer.
+  - PR 3: `sources/sim_ha_snapshot.py`, replay, timeline, plus observation-level adversarial cases ADV-1..13, 15..17, 23..25, 27..30, 36, 38..40.
+  - PR 4: inference, explanations, acceptance, withheld run, results doc, plus ADV-14, 18..22, 26, 31..35, 37.
+  - Withheld-set scope labels written as "PR2"/"PR3" now mean PR 3/PR 4.
+- **C1:** a governance manifest as data. The harness may register only what the manifest lists, and a test checks that set equality.
+- **C2:** manifest invariants as tests. No Cast or `media_player` source maps to `power`. No two same-root sources map to one property unless the manifest marks them `same_root: true`.
+- **C3:** the static guard covers `src/guppi/awareness/*` and also `src/guppi/sources/sim_ha_snapshot.py`, applied as soon as that file exists. Nothing under `src/` may import `m1_world` or other test code.
+- **C4:** every `DeviceView`, and every explanation resting on a manifest mapping, carries the fixed note "simulated configuration; device not enrolled".
+- **D1:** sources from the same device never count as independent agreement. The wording is "reported ... by N sources from the same device", never "independent".
+- **D2:** an entity in recognition status `DEVICE_CONFLICT`, `ORPHAN` or `IDENTITY_CHANGED` is quarantined and never feeds a known or OBSERVED projection attributed to a device. PR 1 exposes `EntityView.quarantined` and `quarantine_reasons`, plus `Recognition.quarantined`.
+- **D3:** the banned-word list is replaced by a template test. Every output line must match one of a fixed set of templates, and untrusted text may appear only inside quoted slots.
+- **Explicit `now`:** every query takes an explicit `now`. Nothing reads the wall clock.
+- **Uncertainty carry-forward:** an inference carries its inputs' uncertainty flags (for example `MEANING_UNCORROBORATED` and `order_uncertain`).
+- **ADV-23..40 adopted** as listed in the critique, section 3, assigned to PRs as above. **AC2 covers ADV-1..40**, with ADV-21/22 placed in PR 4 (this fixes the ADV-1..20 file gap).
+- **AC5** also adds `src/guppi/sources` to the diff check. The only allowed change there is the new `sim_ha_snapshot.py`, in PR 3.
+- **AC6** adds these mutations: "independent" without a root check; a `DEVICE_CONFLICT` entity ingested silently; age computed from the wall clock; two SUGGESTS lines merged; malformed `assumed_state` routed to the measured source.
+
+**PR 1 deviations from sections 3–4 (disclosed):**
+- An entity seen only in `states`, with no entity-registry row, gets the new status `UNLISTED` and is quarantined alongside `DEVICE_CONFLICT` and `ORPHAN`.
+- `AVAILABILITY` is dropped from the role catalog (critique D13 inconsistency). Handling of `unavailable` moves to the PR 3 timeline.
+- Snapshot validation from critique D9/D10 is done in PR 1:
+  - bounded tree depth and node budget
+  - timestamp validity
+  - duplicates judged before validity, so a malformed copy cannot leave its rival as the sole survivor
+- Limit: the withheld set was written by the same agent that implemented PR 1, from the spec and before any code, not by a separate author.
