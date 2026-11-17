@@ -151,6 +151,27 @@ def test_identity_changed_stays_until_the_identity_matches_the_first_seen_one_ag
     assert not r4.entities["media_player.tv_a"].quarantined
 
 
+def test_identity_drift_is_not_forgotten_when_the_entity_skips_a_snapshot():
+    """Found by the PR 1 checker pass (written after the implementation): a snapshot without the entity used to drop its baseline."""
+    r1 = recog(_with_identity(snapshot_id="s1"))
+    gap = _with_identity(snapshot_id="s2")
+    gap["entities"], gap["states"] = [], []
+    r2 = recog(gap, previous=r1)
+    assert "media_player.tv_a" not in r2.entities
+    r3 = recog(_with_identity(uuid=UUID_B, snapshot_id="s3"), previous=r2)
+    e = r3.entities["media_player.tv_a"]
+    assert e.flags == frozenset({"IDENTITY_CHANGED"}) and e.quarantined
+
+
+def test_identity_drift_is_not_forgotten_after_an_orphan_snapshot():
+    r1 = recog(_with_identity(snapshot_id="s1"))
+    orphan = _with_identity(snapshot_id="s2")
+    orphan["entities"] = [{"entity_id": "media_player.tv_a", "device_id": "gone", "platform": "cast"}]
+    r2 = recog(orphan, previous=r1)
+    r3 = recog(_with_identity(uuid=UUID_B, snapshot_id="s3"), previous=r2)
+    assert "IDENTITY_CHANGED" in r3.entities["media_player.tv_a"].flags
+
+
 def test_a_removed_identifier_is_a_change():
     r1 = recog(_with_identity(snapshot_id="s1"))
     r2 = recog(_with_identity(mac=None, snapshot_id="s2"), previous=r1)

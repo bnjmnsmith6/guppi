@@ -89,6 +89,7 @@ class Recognition:
     refused: str | None                # DI reconciliation refusal, if any (nothing partial then)
     input_rejected: dict
     snapshot_counts: dict
+    baselines: dict = field(default_factory=dict)   # entity id -> first-seen identity, kept while the entity is absent
 
     @property
     def quarantined(self) -> tuple:
@@ -128,8 +129,7 @@ def recognize(snap: Snapshot, *, approved_targets: Mapping[str, tuple] | None = 
     entities = {}
     for eid, (did, status) in rows.items():
         current = devices[did].identity if did is not None else {}
-        prior = previous.entities.get(eid) if previous is not None else None
-        baseline = dict(prior.baseline_identity) if prior is not None else {}
+        baseline = dict(previous.baselines.get(eid, {})) if previous is not None else {}
         flags = set()
         if did is not None:
             if baseline and _changed(baseline, current):
@@ -140,4 +140,7 @@ def recognize(snap: Snapshot, *, approved_targets: Mapping[str, tuple] | None = 
                                     "IDENTITY_CHANGED" if flags else None) if r)
         entities[eid] = EntityView(eid, did, status, role_for(targets.get(eid)), frozenset(flags), bool(reasons), reasons, baseline)
 
-    return Recognition(snap.snapshot_id, devices, entities, dict(rec.pairs), rec.refused, dict(rejected), dict(snap.counts))
+    baselines = dict(previous.baselines) if previous is not None else {}
+    baselines.update({eid: e.baseline_identity for eid, e in entities.items()})
+    return Recognition(snap.snapshot_id, devices, entities, dict(rec.pairs), rec.refused, dict(rejected), dict(snap.counts),
+                       baselines)
