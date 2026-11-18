@@ -22,8 +22,9 @@ on:
         type: string
       owner_words_source:
         description: >-
-          Where the words came from, "<who and channel>, YYYY-MM-DD HH:MM CT",
-          saying "directly" or "relayed".
+          Exactly "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT" or
+          "Ben's words relayed by <agent>, YYYY-MM-DD HH:MM CT"; the date is
+          recorded_on or the day before.
         required: true
         type: string
       recorded_on:

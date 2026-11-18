@@ -501,7 +501,7 @@ def test_gate_exception_guide_has_no_owner_opened_path():
     for need in ("after codeowners is on main", "never push to the entry branch", "never open the entry pull request yourself",
                  "--owner-words-source", "owner_words_source", "goes red on main and on every pull request",
                  "not the setup yes", "printable ascii",
-                 "ask an agent to open the removal or revert pull request", "you do not tap revert",
+                 "ask an agent to open the removal or revert pull request", "you do not use the revert button",
                  "no owner-opened route, for the entry or for its removal"):
         assert need in lowered, need
 

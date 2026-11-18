@@ -4,7 +4,7 @@
 
 After PR #30 merges, the checker runs in CI against the live gate file and the real America/Chicago date. A green check on a later exception PR means something only because that checker is on `main`. Until then, do not treat a green `test` check as proof that the entry is valid.
 
-**Path A or nothing.** The only way an entry is recorded is Path A: an agent opens a one-file pull request that quotes the owner's words verbatim with their cited source, and only the owner approves and merges it. Path A is a separate owner decision in its own PR (#32). Until the owner approves and merges that PR, no entry is recorded by anyone. There is no owner-opened route: if the owner opened the entry pull request himself, the ruleset's approval requirement would make `guppi-grokbot` the only possible approver, or the pull request could not merge at all.
+**Path A or nothing.** The only way an entry is recorded is Path A: an agent opens a one-file pull request that quotes the owner's words verbatim with their cited source, and only the owner approves and merges it. Path A is a separate owner decision in its own PR (#32). Until the owner approves and merges that PR, no entry is recorded by anyone. There is no owner-opened route, for the entry or for its removal: if the owner opened (or pushed to) the entry, removal or revert pull request himself, the ruleset's approval requirement would make `guppi-grokbot` the only possible approver, or the pull request could not merge at all.
 
 Do not hand-edit the JSON from scratch on your phone.
 
@@ -23,7 +23,7 @@ Use printable ASCII only: plain letters, digits and punctuation. The checker ref
 
 ## Where your words came from (`owner_words_source`)
 
-Every entry carries a required `owner_words_source`. It reads `<who and channel>, YYYY-MM-DD HH:MM CT` (24-hour, America/Chicago) and must say `directly` or `relayed`, for example `Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT` or `Ben's words relayed by Grok Bot, 2026-11-18 13:45 CT`. Its date must not be later than `recorded_on`. It is plain ASCII with no IP address, entity id or secret.
+Every entry carries a required `owner_words_source` in exactly one of two forms (24-hour time, America/Chicago): `Ben, directly in <channel>, YYYY-MM-DD HH:MM CT` or `Ben's words relayed by <agent>, YYYY-MM-DD HH:MM CT`, for example `Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT`. Nothing before `Ben` or after `CT`; the channel or agent must not say directly, relayed, not or never. Its date is `recorded_on` or the day before (an older quote is refused, so a fresh one is needed). It is plain ASCII with no IP address, entity id or secret.
 
 ## Dates
 
@@ -58,8 +58,8 @@ After `expires_on` (America/Chicago), the `test` check goes red on main and on e
 
 Undo is two fields, not one line. `expires_on` and `trial_end` must stay equal.
 
-- Preferred: on the merged pull request, tap **Revert**, then approve and merge the revert yourself (an agent may open the revert PR; you do not push to it).
-- Or set both `expires_on` and `trial_end` to the same date:
+- Preferred: ask an agent to open the removal or revert pull request (it removes the entry, or sets the two dates below). You read it, approve and merge it. You do not use the Revert button and you do not push to it: that button would make you the author and last pusher, the same trap as opening the entry yourself.
+- Or the agent's pull request sets both `expires_on` and `trial_end` to the same date:
   - Same-day undo on the recording day (both fields set to `recorded_on`) turns CI red immediately, because expiry must be after `recorded_on`.
   - Both fields set to yesterday: CI fails immediately.
   - Both fields set to today when `recorded_on` is earlier: valid today, CI fails tomorrow.
