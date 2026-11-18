@@ -1,0 +1,27 @@
+{
+  "_note": "SYNTHETIC governance manifest for DI-1 / M1 (offline awareness). Plays a simulated owner. No device here is DI-enrolled. m1_world.py may register only what is listed here (critique C1).",
+  "resources": [
+    {"id": "tv_a", "type": "tv", "name": "TV A", "properties": {
+      "media_state": {"type": "enum", "values": ["playing", "paused", "idle", "off", "standby", "buffering"], "ttl": 120},
+      "power": {"type": "enum", "values": ["on", "off"], "ttl": 120},
+      "draw_w": {"type": "number", "unit": "W", "tolerance": 2, "lo": 0, "hi": 5000, "ttl": 60}}},
+    {"id": "lamp_c", "type": "lamp", "name": "Lamp C", "properties": {
+      "power": {"type": "boolean", "ttl": 120}}}
+  ],
+  "sources": [
+    {"source_id": "sim.media_player.tv_a", "entity_id": "media_player.tv_a", "device_id": "dev_tv_a", "assumed": false,
+     "target": {"resource": "tv_a", "property": "media_state", "ttl": 120}, "simulated_owner": true, "di_enrolled": false},
+    {"source_id": "sim.binary_sensor.tv_a_power", "entity_id": "binary_sensor.tv_a_power", "device_id": "dev_tv_a", "assumed": false,
+     "target": {"resource": "tv_a", "property": "power", "ttl": 120, "requires_corroboration": true}, "simulated_owner": true, "di_enrolled": false},
+    {"source_id": "sim.binary_sensor.plug_b_load", "entity_id": "binary_sensor.plug_b_load", "device_id": "dev_plug_b", "assumed": false,
+     "target": {"resource": "tv_a", "property": "power", "ttl": 120}, "simulated_owner": true, "di_enrolled": false},
+    {"source_id": "sim.sensor.plug_b_power", "entity_id": "sensor.plug_b_power", "device_id": "dev_plug_b", "assumed": false,
+     "target": {"resource": "tv_a", "property": "draw_w", "ttl": 60}, "simulated_owner": true, "di_enrolled": false},
+    {"source_id": "sim.light.lamp_c", "entity_id": "light.lamp_c", "device_id": "dev_lamp_c", "assumed": false,
+     "target": {"resource": "lamp_c", "property": "power", "ttl": 120}, "simulated_owner": true, "di_enrolled": false,
+     "same_root": true, "same_root_why": "one entity; measured and assumed reports go to separate sources and never both count"},
+    {"source_id": "sim.light.lamp_c#assumed", "entity_id": "light.lamp_c", "device_id": "dev_lamp_c", "assumed": true,
+     "target": {"resource": "lamp_c", "property": "power", "ttl": 120, "basis": "estimated"}, "simulated_owner": true, "di_enrolled": false,
+     "same_root": true, "same_root_why": "one entity; measured and assumed reports go to separate sources and never both count"}
+  ]
+}
