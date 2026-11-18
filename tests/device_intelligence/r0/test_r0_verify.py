@@ -38,9 +38,9 @@ def body(**over) -> bytes:
     return canon(d)
 
 
-def check(raw, headers=None, *, state=None, at=T0, cfg=CFG, **kw):
+def check(raw, headers=None, *, state=None, at=T0, cfg=CFG, requests_last_minute=0, **kw):
     return V.verify(raw, sign(raw) if headers is None else headers, cfg=cfg, received_at=at,
-                    state=V.ReplayState() if state is None else state, **kw)
+                    state=V.ReplayState() if state is None else state, requests_last_minute=requests_last_minute, **kw)
 
 
 def test_valid_push_accepted():
@@ -53,7 +53,8 @@ def test_valid_push_accepted():
 
 def test_golden_sender_body_verifies():
     raw = GOLDEN["body"].encode()
-    v = V.verify(raw, [GOLDEN["signature_header"]], cfg=CFG, received_at=parse_utc(GOLDEN["now_utc"]), state=V.ReplayState())
+    v = V.verify(raw, [GOLDEN["signature_header"]], cfg=CFG, received_at=parse_utc(GOLDEN["now_utc"]), state=V.ReplayState(),
+                 requests_last_minute=0)
     assert v.accepted and v.reading.seq == 42
 
 
@@ -158,7 +159,8 @@ def test_r0_tv_8_identical_body_replay_window_is_48h():
     s_epochless = V.ReplayState(epoch=None, seq=None, seen=s.seen, resets=0)
     assert check(raw, state=s_epochless, at=T0 + timedelta(hours=47)).reason == "REPLAY"
     late = check(raw, state=s_epochless, at=T0 + timedelta(hours=48, seconds=1))
-    assert late.reason == "CLOCK_SKEW"          # hash forgotten after 48 h, but by then the body is stale anyway
+    assert late.reason == "CLOCK_SKEW"          # hash forgotten after 48 h; a body that old is past the skew window either way,
+    #                                             and a future-dated body is refused at most 10 min ahead (must-fix 5)
     pruned = check(body(seq=4, sent_at="2026-11-20T19:30:00.000000Z"), state=s,
                    at=parse_utc("2026-11-20T19:30:01.000000Z")).state
     assert all(h != hashlib.sha256(raw).hexdigest() for h, _ in pruned.seen)
@@ -353,3 +355,74 @@ def test_replay_hash_kept_for_exactly_the_window():
     s = check(raw).state
     blank = V.ReplayState(epoch=None, seq=None, seen=s.seen, resets=0)
     assert check(raw, state=blank, at=T0 + timedelta(hours=48)).reason == "REPLAY"
+
+
+# ---- Bedrock PR1 re-check must-fixes (red first) ----------------------------------------------------------------------------
+
+def test_mf3_compare_is_hmac_compare_digest():
+    assert V._compare is hmac.compare_digest
+
+
+def test_mf4_rate_count_is_required():
+    raw = body()
+    with pytest.raises(TypeError):
+        V.verify(raw, sign(raw), cfg=CFG, received_at=T0, state=V.ReplayState())
+
+
+def test_mf4_rate_limit_one():
+    cfg = V.Config(entity_id=ENTITY, key=THROWAWAY_KEY, rate_per_minute=1)
+    assert check(body(), cfg=cfg, requests_last_minute=1).reason == "RATE"
+    assert check(body(), cfg=cfg, requests_last_minute=0).accepted
+
+
+def test_mf4_one_reset_is_counted_once():
+    s1 = check(body(seq=9)).state
+    assert s1.resets == 0
+    r = check(body(epoch="fedcba9876543210", seq=1), state=s1)
+    assert r.state.resets == 1
+
+
+def test_mf4_constants_pinned():
+    from guppi.r0 import defaults as D
+    assert (D.MAX_BYTES, D.RATE_PER_MINUTE, D.HEARTBEAT_MINUTES, D.STORE_RAW_OTHER) == (1024, 30, 5, False)
+    assert (D.SKEW_PAST, D.AHEAD_FLAG, D.AHEAD_MAX, D.REPLAY_WINDOW) == (timedelta(minutes=10), timedelta(seconds=60),
+                                                                         timedelta(minutes=10), timedelta(hours=48))
+    assert (D.CURRENT_FOR, D.INBOX_RETENTION, D.DB_DELETE_AFTER_TRIAL) == (timedelta(minutes=12), timedelta(hours=48), timedelta(days=7))
+    assert V.SEQ_LIMIT == 2 ** 53 and V.FORMAT == "guppi.ha-tv-push/2"
+    assert V.KEYS == {"format", "entity_id", "state", "kind", "epoch", "seq", "sent_at"}
+    assert V.KINDS == {"change", "heartbeat"} and V.RECORDED == {"playing", "paused", "idle", "buffering"}
+    assert V.NO_VALUE == {"unavailable", "unknown"}
+    c = V.Config(entity_id=ENTITY, key=THROWAWAY_KEY)
+    assert (c.max_bytes, c.rate_per_minute, c.skew_past, c.ahead, c.ahead_max, c.replay_window, c.store_raw_other) == (
+        1024, 30, timedelta(minutes=10), timedelta(seconds=60), timedelta(minutes=10), timedelta(hours=48), False)
+
+
+def test_mf5_future_bound():
+    edge = check(body(sent_at="2026-11-18T19:40:00.000000Z"))
+    assert edge.accepted and edge.reading.flags == ("CLOCK_AHEAD",)               # exactly 10 min ahead: kept, flagged
+    over = check(body(sent_at="2026-11-18T19:40:00.000001Z"))
+    assert (over.accepted, over.reason) == (False, "CLOCK_SKEW")
+    week = check(body(sent_at="2026-11-25T19:30:00.000000Z"))
+    assert week.reason == "CLOCK_SKEW"
+
+
+def test_mf5_future_dated_body_cannot_replay_after_the_hash_window():
+    """Bedrock probe F2: a body dated days ahead used to pass, and replay on fresh state after 48 h."""
+    raw = body(sent_at="2026-11-25T19:30:00.000000Z")
+    assert check(raw).reason == "CLOCK_SKEW"
+    assert check(raw, at=T0 + timedelta(hours=49)).reason == "CLOCK_SKEW"
+
+
+# ---- mutation pass 2 (module constants) -------------------------------------------------------------------------------------
+
+def test_mut2_reasons_are_the_spec_order_and_drop_refuses_unknown_reasons():
+    assert V.REASONS == ("KILLED", "RATE", "TOO_LARGE", "SIG_HEADER", "BAD_SIG", "NOT_JSON", "KEYS", "FORMAT", "TYPES",
+                         "ENTITY_NOT_ALLOWED", "STATE_SHAPE", "REPLAY", "CLOCK_SKEW")
+    with pytest.raises(ValueError):
+        V._drop("NOT_A_REASON", V.ReplayState())
+
+
+@pytest.mark.parametrize("entity", ["media_player." + "a" * 65, "media_player.a.b", "media_playerxexample_tv"])
+def test_mut2_config_refuses_bad_entity(entity):
+    with pytest.raises(ValueError):
+        V.Config(entity_id=entity, key=THROWAWAY_KEY)

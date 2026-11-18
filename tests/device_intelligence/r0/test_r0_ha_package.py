@@ -103,25 +103,32 @@ def test_r0_tv_24_rule_fires(name):
 
 # ---- R0-TV-25: the signing oracle (static half) -----------------------------------------------------------------------------
 
+P = "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv "
+GOOD = P + "{{ states('media_player.example_tv') }}"
 BAD_TEMPLATES = {
-    "attribute form": "python3 /config/guppi_r0/push.py change {{ states.media_player.example_tv.state }}",
-    "variable": "python3 /config/guppi_r0/push.py change {{ state }}",
-    "variable fallback": "python3 /config/guppi_r0/push.py change {{ state | default(states('media_player.example_tv')) }}",
-    "filter": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') | lower }}",
-    "two expressions": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }} {{ x }}",
-    "statement": "python3 /config/guppi_r0/push.py change {% if x %}playing{% endif %}",
-    "comment": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}{# x #}",
-    "attribute read": "python3 /config/guppi_r0/push.py change {{ state_attr('media_player.example_tv', 'media_title') }}",
-    "is_state": "python3 /config/guppi_r0/push.py change {{ is_state('media_player.example_tv', 'on') }}",
-    "double quotes": 'python3 /config/guppi_r0/push.py change {{ states("media_player.example_tv") }}',
-    "entity from variable": "python3 /config/guppi_r0/push.py change {{ states(entity) }}",
-    "templated command name": "{{ cmd }} /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}",
-    "other script": "python3 /config/other.py change {{ states('media_player.example_tv') }}",
-    "kind mismatch": "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}",
-    "extra argument": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }} --key x",
-    "other entity": "python3 /config/guppi_r0/push.py change {{ states('media_player.other') }}",
-    "trailing space": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }} ",
-    "no template": "python3 /config/guppi_r0/push.py change playing",
+    "attribute form": P + "{{ states.media_player.example_tv.state }}",
+    "variable": P + "{{ state }}",
+    "variable fallback": P + "{{ state | default(states('media_player.example_tv')) }}",
+    "filter": P + "{{ states('media_player.example_tv') | lower }}",
+    "two expressions": P + "{{ states('media_player.example_tv') }} {{ x }}",
+    "statement": P + "{% if x %}playing{% endif %}",
+    "comment": P + "{{ states('media_player.example_tv') }}{# x #}",
+    "attribute read": P + "{{ state_attr('media_player.example_tv', 'media_title') }}",
+    "is_state": P + "{{ is_state('media_player.example_tv', 'on') }}",
+    "double quotes": P + '{{ states("media_player.example_tv") }}',
+    "entity from variable": P + "{{ states(entity) }}",
+    "templated command name": "{{ cmd }} -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states('media_player.example_tv') }}",
+    "other script": GOOD.replace("/config/guppi_r0/push.py", "/config/other.py"),
+    "kind mismatch": GOOD.replace(" change ", " heartbeat "),
+    "extra argument": GOOD + " --key x",
+    "other entity everywhere": GOOD.replace("example_tv", "other"),
+    "argv entity differs from template entity": "python3 -I -S /config/guppi_r0/push.py change media_player.other {{ states('media_player.example_tv') }}",
+    "templated argv entity": "python3 -I -S /config/guppi_r0/push.py change {{ entity }} {{ states('media_player.example_tv') }}",
+    "no isolation flags": GOOD.replace("python3 -I -S ", "python3 "),
+    "only -I": GOOD.replace("python3 -I -S ", "python3 -I "),
+    "flags reordered": GOOD.replace("python3 -I -S ", "python3 -S -I "),
+    "trailing space": GOOD + " ",
+    "no template": P + "playing",
 }
 
 
@@ -142,7 +149,7 @@ def test_r0_tv_25_no_variable_can_reach_the_command():
 def test_r0_tv_25_a_render_that_is_not_one_clean_token_sends_nothing(tmp_path, rendered):
     """Whatever HA's renderer returns, push.py sends only a single well-shaped state token."""
     cmd = DOC["shell_command"]["guppi_r0_change"].replace("{{ states('media_player.example_tv') }}", rendered)
-    argv = shlex.split(cmd)[2:]
+    argv = shlex.split(cmd)[4:]
     opener = FakeOpener()
     code = push.main(argv, base_dir=make_base(tmp_path), clock=lambda: parse_utc(GOLDEN["now_utc"]), opener=opener,
                      out=io.StringIO(), err=io.StringIO())
@@ -157,9 +164,9 @@ def test_r0_tv_26_template_to_request_chain(tmp_path):
     rendered = L.render_model(template, GOLDEN["ha_state"])
     assert rendered == GOLDEN["rendered_command"]
     argv = shlex.split(rendered)
-    assert argv[:2] == ["python3", "/config/guppi_r0/push.py"] and argv[2:] == GOLDEN["argv"]
+    assert argv[:4] == ["python3", "-I", "-S", "/config/guppi_r0/push.py"] and argv[4:] == GOLDEN["argv"]
     opener = FakeOpener()
-    code = push.main(argv[2:], base_dir=make_base(tmp_path, seq=GOLDEN["seq_file_before"]),
+    code = push.main(argv[4:], base_dir=make_base(tmp_path, seq=GOLDEN["seq_file_before"]),
                      clock=lambda: parse_utc(GOLDEN["now_utc"]), opener=opener, out=io.StringIO(), err=io.StringIO())
     assert code == 0
     req, timeout = opener.calls[0]
@@ -168,7 +175,7 @@ def test_r0_tv_26_template_to_request_chain(tmp_path):
 
 def test_render_model_refuses_anything_but_the_exact_form():
     with pytest.raises(ValueError):
-        L.render_model("python3 /config/guppi_r0/push.py change {{ state }}", "playing")
+        L.render_model(P + "{{ state }}", "playing")
 
 
 def test_heartbeat_interval_is_a_parameter():
@@ -176,3 +183,59 @@ def test_heartbeat_interval_is_a_parameter():
     auto(d)["triggers"][1]["minutes"] = "/10"
     assert any("heartbeat" in p for p in L.lint(d))
     assert L.lint(d, heartbeat_minutes=10) == []
+
+
+# ---- Bedrock PR1 re-check must-fixes 7 and 9 (red first) --------------------------------------------------------------------
+
+def test_mf7_commands_run_python_isolated():
+    for name, cmd in DOC["shell_command"].items():
+        assert cmd.startswith("python3 -I -S /config/guppi_r0/push.py "), name
+
+
+@pytest.mark.parametrize("text", ['{"a": 1.0}', '{"a": 1e3}', '{"a": -0.5}', '{"a": 2E-1}'])
+def test_mf9_floats_refused(text):
+    with pytest.raises(ValueError):
+        L.load_package(text)
+
+
+@pytest.mark.parametrize("text", ['{"a": "\\u00e9"}', '{"a": "\\ud83d\\ude00"}', '{"\\u0061": 1}'])
+def test_mf9_unicode_escapes_refused(text):
+    with pytest.raises(ValueError):
+        L.load_package(text)
+
+
+def test_mf9_bedrock_yaml_json_differential_inputs_all_refused():
+    """The 4 inputs where PyYAML and json disagree (Bedrock PR1 critique, deviation 2): each is refused before lint."""
+    refused = 0
+    for text in ('{"x": 1e3}', '{"x": "\\ud83d\\ude00"}', '{"x": 1, "x": 2}'):
+        with pytest.raises(ValueError):
+            L.load_package(text)
+        refused += 1
+    assert any("tab" in p for p in L.check_text('{"x":\t1}'))
+    assert refused == 3
+
+
+# ---- mutation pass 2 (module constants) -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("template", [
+    "python3 -I -S /config/guppi_r0/push.py toggle media_player.example_tv {{ states('media_player.example_tv') }}",
+    "python3 -I -S /config/guppi_r0/pushxpy change media_player.example_tv {{ states('media_player.example_tv') }}",
+    P.replace("example_tv", "a" * 65) + "{{ states('media_player." + "a" * 65 + "') }}",
+    P.replace("example_tv", "a.b") + "{{ states('media_player.a.b') }}",
+    P.replace("media_player.", "media_playerx") + "{{ states('media_playerxexample_tv') }}",
+])
+def test_mut2_render_model_refuses_near_misses(template):
+    with pytest.raises(ValueError):
+        L.render_model(template, "playing")
+    assert L.COMMAND_RE.fullmatch(template) is None
+
+
+@pytest.mark.parametrize("key", sorted(L.FORBIDDEN_KEYS))
+def test_mut2_each_forbidden_key_is_named(key):
+    assert f"automation: {key} is forbidden" in mutated(lambda d: auto(d).__setitem__(key, {}))
+    assert any(p.startswith(f"{key}: forbidden at actions") for p in mutated(lambda d: auto(d)["actions"][0].__setitem__(key, {})))
+
+
+def test_mut2_forbidden_keys_are_pinned():
+    assert L.FORBIDDEN_KEYS == {"data", "data_template", "variables", "response_variable", "target", "service_data",
+                                "continue_on_error"}

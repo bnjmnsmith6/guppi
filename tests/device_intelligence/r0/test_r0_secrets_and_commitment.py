@@ -13,6 +13,7 @@ JWT = re.compile("ey" + r"J[A-Za-z0-9_-]{8,}\.ey" + r"J[A-Za-z0-9_-]{8,}")
 PEM = re.compile("-----BEGIN " + r"[A-Z ]*PRIVATE KEY")
 HEX64 = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{64}(?![0-9a-fA-F])")
 ALLOWED_HEX = {THROWAWAY_KEY.hex(), GOLDEN["signature_header"][3:], COMMITMENT["sha256"]}
+PIN = re.compile(r"--hash=sha256:([0-9a-f]{64})")
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 
 
@@ -36,8 +37,9 @@ def test_r0_tv_21_no_tokens_keys_or_unknown_hex_in_r0_files():
             problems.append((p.name, "jwt-like token"))
         if PEM.search(text):
             problems.append((p.name, "private key block"))
+        package_hashes = set(PIN.findall(text)) if p.name == "requirements-r0-optional.txt" else set()   # public wheel hashes
         for h in HEX64.findall(text):
-            if h.lower() not in ALLOWED_HEX:
+            if h.lower() not in ALLOWED_HEX | package_hashes:
                 problems.append((p.name, "unknown 64-hex value " + h[:8]))
     assert problems == []
 
@@ -64,3 +66,8 @@ def test_withheld_commitment_matches_the_spec():
     assert COMMITMENT["sha256"] == "9cd4948783f90384facb4826555291cae086b9f660723c4cf63117535c71bcd9"
     assert COMMITMENT["cases"] == 15 and COMMITMENT["set"] == "WH-01..WH-15" and COMMITMENT["run_in"] == "R0-PR3"
     assert COMMITMENT["sha256"] in SPEC and "WH-01 to WH-15 (15 cases)" in SPEC
+
+
+def test_r0_tv_21_package_hashes_are_allowed_only_as_pins_in_the_requirements_file():
+    text = (REPO / "tests" / "device_intelligence" / "r0" / "optional" / "requirements-r0-optional.txt").read_text()
+    assert len(PIN.findall(text)) == 3 and len(HEX64.findall(text)) == 3

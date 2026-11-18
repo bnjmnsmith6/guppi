@@ -15,4 +15,5 @@ MAX_BYTES = 1024
 RATE_PER_MINUTE = 30
 SKEW_PAST = timedelta(minutes=10)
 AHEAD_FLAG = timedelta(seconds=60)
+AHEAD_MAX = timedelta(minutes=10)          # spec deviation (Bedrock PR1 re-check must-fix 5): sent_at further ahead is CLOCK_SKEW
 REPLAY_WINDOW = timedelta(hours=48)

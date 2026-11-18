@@ -1,5 +1,5 @@
 {
-  "_note": "R0-PR1 golden fixture (spec section 3.2, test R0-TV-26). Synthetic only. The key is a THROWAWAY test value, bytes 0x00..0x1f, never a real secret. The body below was written by hand from the spec and the signature computed with Python's hmac module outside push.py, before push.py existed.",
+  "_note": "R0-PR1 golden fixture (spec section 3.2, test R0-TV-26). Synthetic only. The key is a THROWAWAY test value, bytes 0x00..0x1f, never a real secret. The body below was written by hand from the spec and the signature computed with Python's hmac module outside push.py, before push.py existed. Revised for Bedrock's PR1 re-check (must-fixes 6 and 7): the command runs python3 -I -S and passes the entity literal in argv; the body bytes and signature are unchanged.",
   "throwaway_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   "config": {
     "entity_id": "media_player.example_tv",
@@ -15,10 +15,11 @@
   },
   "now_utc": "2026-11-18T19:30:00.123456Z",
   "ha_state": "playing",
-  "template": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}",
-  "rendered_command": "python3 /config/guppi_r0/push.py change playing",
+  "template": "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states('media_player.example_tv') }}",
+  "rendered_command": "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv playing",
   "argv": [
     "change",
+    "media_player.example_tv",
     "playing"
   ],
   "body": "{\"entity_id\":\"media_player.example_tv\",\"epoch\":\"0123456789abcdef\",\"format\":\"guppi.ha-tv-push/2\",\"kind\":\"change\",\"sent_at\":\"2026-11-18T19:30:00.123456Z\",\"seq\":42,\"state\":\"playing\"}",

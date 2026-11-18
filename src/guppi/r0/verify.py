@@ -6,7 +6,8 @@ logs, opens files or touches the network; the receiver (R0-PR2) owns I/O and the
 Order, first failure wins:
 KILLED, RATE, TOO_LARGE, SIG_HEADER, BAD_SIG (HMAC over the raw bytes, constant-time; nothing is parsed before this), NOT_JSON
 (strict UTF-8, duplicate keys and NaN/Infinity rejected), KEYS, FORMAT, TYPES, ENTITY_NOT_ALLOWED, STATE_SHAPE, REPLAY, CLOCK_SKEW.
-Accepted readings may carry SEQ_RESET and CLOCK_AHEAD (carried uncertainty, spec 4.2).
+Accepted readings may carry SEQ_RESET and CLOCK_AHEAD (carried uncertainty, spec 4.2).  A sent_at more than `ahead_max` (10 min)
+in the future is CLOCK_SKEW, not CLOCK_AHEAD: a spec deviation, recorded in docs/integration/R0-PR1-RESULTS.md.
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ class Config:
     rate_per_minute: int = D.RATE_PER_MINUTE
     skew_past: timedelta = D.SKEW_PAST
     ahead: timedelta = D.AHEAD_FLAG
+    ahead_max: timedelta = D.AHEAD_MAX
     replay_window: timedelta = D.REPLAY_WINDOW
     store_raw_other: bool = D.STORE_RAW_OTHER
 
@@ -92,6 +94,8 @@ def requests_in_last_minute(times, now: datetime) -> int:
 
 
 def _drop(reason: str, state: ReplayState, detail: str | None = None) -> Verdict:
+    if reason not in REASONS:                       # one closed vocabulary (spec 3.3); a typo must not become a new reason
+        raise ValueError(f"unknown drop reason {reason!r}")
     return Verdict(False, reason, None, state, detail)
 
 
@@ -115,8 +119,9 @@ def _parse_time(text: str) -> datetime | None:
         return None
 
 
-def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state: ReplayState, killed: bool = False,
-           requests_last_minute: int = 0) -> Verdict:
+def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state: ReplayState, requests_last_minute: int,
+           killed: bool = False) -> Verdict:
+    """`requests_last_minute` is required: a receiver that forgot it would never rate-limit (Bedrock PR1 re-check, must-fix 4)."""
     if killed:
         return _drop("KILLED", state)
     if requests_last_minute >= cfg.rate_per_minute:
@@ -164,7 +169,7 @@ def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state
             return _drop("REPLAY", state, "second_epoch")
         resets += 1
         flags.append("SEQ_RESET")
-    if received_at - sent_at > cfg.skew_past:
+    if received_at - sent_at > cfg.skew_past or sent_at - received_at > cfg.ahead_max:
         return _drop("CLOCK_SKEW", state)
     if sent_at - received_at > cfg.ahead:
         flags.append("CLOCK_AHEAD")
