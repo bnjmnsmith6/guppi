@@ -135,14 +135,19 @@ ATTRIBUTE_FORM = (
 
 
 def test_spec_r0_tv_25_attribute_form_oracle_is_caught():
-    """Negative control: the same 'paused' check must catch the attribute-form template (an oracle)."""
-    caught = 0
+    """Negative control: the same 'paused' check, run on the attribute-form template, must fail.
+
+    `{"states": "paused"}` makes the attribute form raise (a string has no `media_player`); the nested
+    payload is the oracle and must leak `paused`.  The non-shadowing payload still renders the real state.
+    """
+    assert render(ATTRIBUTE_FORM, "off", SPEC_PAYLOADS[2])[-1] == "off"
+    leaked = []
     for data in SPEC_PAYLOADS[:2]:
         try:
             argv = render(ATTRIBUTE_FORM, "off", data)
         except Exception:
-            pytest.fail(f"attribute-form oracle raised instead of rendering paused; data={data!r}")
-        if "paused" not in " ".join(argv):
-            pytest.fail(f"attribute-form oracle did not leak paused: argv={argv!r}")
-        caught += 1
-    assert caught == 2
+            continue
+        if "paused" in " ".join(argv):
+            leaked.append(data)
+    assert leaked, "attribute-form oracle must leak paused for at least one shadowing payload"
+    assert SPEC_PAYLOADS[1] in leaked          # the nested form is the known oracle
