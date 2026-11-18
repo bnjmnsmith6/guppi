@@ -1,14 +1,10 @@
-# Read-only installable variant of the R0 gate-exception form.
-# Always a dry run: validates and shows the exact resulting file, writes nothing,
-# opens no PR. This file may be copied to .github/workflows/r0-gate-exception.yml
-# without changing tests/agent_ops/test_cli.py (no write permissions, no
-# expressions in run: blocks, persist-credentials: false).
-#
-# The full form (dry_run off opens a one-file PR) is in
-# docs/integration/r0-gate-exception.workflow.yml. Installing that copy also
-# needs a narrow exception in test_workflows_follow_the_safety_rules, and
-# Everyday F8 forbids this PR from editing that existing test file.
-# This workflow does not change repository settings.
+# Optional read-only dry-run form (docs only). Always a dry run: validates and
+# shows the exact resulting file, writes nothing, opens no PR. This pull request
+# does not install it under .github/workflows/. If the owner copies it there,
+# it already follows the existing workflow safety rules (no write permissions,
+# no expressions in run: blocks, persist-credentials: false).
+# There is no write/open-PR form in this repository (Path A is a separate
+# owner decision). This workflow does not change repository settings.
 name: R0 gate-exception form
 
 on:

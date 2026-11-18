@@ -2,9 +2,10 @@
 """Checker and CLI for a scoped `owner_exceptions` entry in the DI enrollment gate (spec 4.3).
 
 This module validates an entry if one exists, and it passes when none exists.  It never
-writes an owner entry by itself in CI.  The optional render/apply helpers are used by the
-owner form (dry run by default).  They do not close the gate, and they do not count toward
-`gate_may_close`.
+writes an owner entry.  `render` prints the exact file a dry run would write; there is
+no `apply`.  The checker does not close the gate and does not count toward `gate_may_close`.
+CI validates the live gate file against the real America/Chicago date.  Unit tests inject
+the clock; they do not read the wall clock.
 
 Lives under tools/, not in the Device Intelligence package: the package's static surface
 forbids json.loads and file I/O (PS-5 / PS-6).
@@ -35,7 +36,11 @@ RESOURCE = "tv_media"
 PROPERTY = "media_state"
 MODE = "read-only"
 KERNEL_DB_PATH = "~/guppi-r0/trial-<START_DATE>/r0-kernel.sqlite"
+# Unsourced typo guard, not a trial length. The 14-day trial (spec C6) plus any
+# setup lead time is an owner choice, not decided in this module. 45 is kept
+# until the owner sets a lead time; it is not in the spec.
 HARD_CAP_DAYS = 45
+CLI_COMMANDS = ("validate", "render")
 OWNER_WORDS_MIN = 40
 OWNER_WORDS_MAX = 500
 REQUIRED_KEYS = (
@@ -103,7 +108,7 @@ def _check_words(words: object) -> str:
     return words
 
 
-def _check_entry(entry: object, today: date, *, form_time: bool, allow_expire_today: bool) -> dict:
+def _check_entry(entry: object, today: date, *, form_time: bool) -> dict:
     if not isinstance(entry, dict):
         raise OwnerExceptionError("each owner_exceptions entry must be an object")
     extra = set(entry) - set(REQUIRED_KEYS)
@@ -125,7 +130,10 @@ def _check_entry(entry: object, today: date, *, form_time: bool, allow_expire_to
         "kernel_db": KERNEL_DB_PATH,
     }
     for key, value in expected.items():
-        if entry[key] is not value and entry[key] != value:
+        if isinstance(value, bool):
+            if entry[key] is not value:
+                raise OwnerExceptionError(f"{key} must be {value!r}")
+        elif entry[key] != value:
             raise OwnerExceptionError(f"{key} must be {value!r}")
     _check_words(entry["owner_words"])
     recorded = _date(entry["recorded_on"], "recorded_on")
@@ -133,26 +141,25 @@ def _check_entry(entry: object, today: date, *, form_time: bool, allow_expire_to
     expires = _date(entry["expires_on"], "expires_on")
     if expires != trial_end:
         raise OwnerExceptionError("expires_on must equal trial_end")
-    if expires < recorded or (expires == recorded and not allow_expire_today):
+    if expires <= recorded:
         raise OwnerExceptionError("expires_on must be after recorded_on")
     if (expires - recorded).days > HARD_CAP_DAYS:
         raise OwnerExceptionError(f"expires_on is more than {HARD_CAP_DAYS} days after recorded_on")
-    if form_time:
-        if recorded > today:
-            raise OwnerExceptionError("recorded_on must not be in the future")
-        if (today - recorded).days > 1:
-            raise OwnerExceptionError("recorded_on must be within one day of today (America/Chicago)")
+    if recorded > today:
+        raise OwnerExceptionError("recorded_on must not be later than today (America/Chicago)")
+    if form_time and (today - recorded).days > 1:
+        raise OwnerExceptionError("recorded_on must be within one day of today (America/Chicago)")
     if today > expires:
         raise OwnerExceptionError("owner exception has expired; CI fails after expires_on")
     return entry
 
 
-def validate_gate(gate: dict, today: date, *, form_time: bool = False,
-                  allow_expire_today: bool = False) -> None:
+def validate_gate(gate: dict, today: date, *, form_time: bool = False) -> None:
     """Raise OwnerExceptionError if an entry is present and invalid, or expired.
 
-    No entry (missing or empty array) is valid.  `gate_may_close` is not consulted:
-    an exception never counts toward closing the gate, whatever fields it has.
+    No entry (missing or empty array) is valid.  A present entry requires
+    ``status`` to be ``"open"``.  `gate_may_close` is not consulted: an
+    exception never counts toward closing the gate, whatever fields it has.
     """
     if not isinstance(gate, dict):
         raise OwnerExceptionError("gate file must be a JSON object")
@@ -161,26 +168,9 @@ def validate_gate(gate: dict, today: date, *, form_time: bool = False,
         return
     if len(entries) != 1:
         raise OwnerExceptionError("exactly one owner_exceptions entry is allowed")
-    _check_entry(entries[0], today, form_time=form_time, allow_expire_today=allow_expire_today)
-
-
-def r0_may_register(gate: dict, today: date) -> bool:
-    """True only when a valid, unexpired entry exists and today is before expires_on.
-
-    Setting expires_on to today therefore stops registration the same day.  CI
-    still passes that day (spec: CI fails after expiry) and fails the next day.
-    Missing, empty, invalid, or expired entries all return False.
-    """
-    try:
-        validate_gate(gate, today, allow_expire_today=True)
-    except OwnerExceptionError:
-        return False
-    entries = _entries(gate)
-    if not entries:
-        return False
-    expires = _date(entries[0]["expires_on"], "expires_on")
-    recorded = _date(entries[0]["recorded_on"], "recorded_on")
-    return recorded <= today < expires
+    if gate.get("status") != "open":
+        raise OwnerExceptionError('an owner_exceptions entry requires status "open"')
+    _check_entry(entries[0], today, form_time=form_time)
 
 
 def build_entry(*, owner_words: str, recorded_on: str, trial_end: str) -> dict:
@@ -215,29 +205,6 @@ def render_gate(gate_path: Path, *, owner_words: str, recorded_on: str, trial_en
     return json.dumps(gate, indent=2) + "\n"
 
 
-def apply_gate(gate_path: Path, *, owner_words: str, recorded_on: str, trial_end: str,
-               today: date | None = None) -> str:
-    """Write the rendered file and return its text."""
-    text = render_gate(gate_path, owner_words=owner_words, recorded_on=recorded_on,
-                       trial_end=trial_end, today=today)
-    Path(gate_path).write_text(text)
-    return text
-
-
-def rollback_expire_on(gate: dict, today: date) -> dict:
-    """Return a copy whose exception expires on ``today`` (trial_end stays equal).
-
-    Registration stops the same day.  This is a helper for tests and docs; the
-    owner-facing undo is still Revert, or setting the expiry in a one-line edit.
-    """
-    out = json.loads(json.dumps(gate))
-    entries = _entries(out)
-    if not entries:
-        raise OwnerExceptionError("no owner_exceptions entry to roll back")
-    iso = today.isoformat()
-    entries[0]["expires_on"] = iso
-    entries[0]["trial_end"] = iso
-    return out
 
 
 def load_and_validate_repo(repo: Path, today: date | None = None) -> None:
@@ -252,14 +219,12 @@ def _cli(argv: list[str] | None = None) -> int:
     p_val.add_argument("--gate", type=Path, required=True)
     p_val.add_argument("--today", default=None)
     p_val.add_argument("--form-time", action="store_true")
-    p_ren = sub.add_parser("render", help="print the exact file the form would write (no write)")
-    p_app = sub.add_parser("apply", help="write the entry into --gate")
-    for p in (p_ren, p_app):
-        p.add_argument("--gate", type=Path, required=True)
-        p.add_argument("--owner-words", required=True)
-        p.add_argument("--recorded-on", required=True)
-        p.add_argument("--trial-end", required=True)
-        p.add_argument("--today", default=None)
+    p_ren = sub.add_parser("render", help="print the exact file a dry run would write (no write)")
+    p_ren.add_argument("--gate", type=Path, required=True)
+    p_ren.add_argument("--owner-words", required=True)
+    p_ren.add_argument("--recorded-on", required=True)
+    p_ren.add_argument("--trial-end", required=True)
+    p_ren.add_argument("--today", default=None)
     args = parser.parse_args(argv)
     day = date.fromisoformat(args.today) if getattr(args, "today", None) else today_chicago()
     try:
@@ -267,9 +232,8 @@ def _cli(argv: list[str] | None = None) -> int:
             validate_gate(json.loads(args.gate.read_text()), day, form_time=args.form_time)
             sys.stdout.write("owner_exceptions: ok\n")
             return 0
-        kwargs = dict(owner_words=args.owner_words, recorded_on=args.recorded_on,
-                      trial_end=args.trial_end, today=day)
-        text = apply_gate(args.gate, **kwargs) if args.cmd == "apply" else render_gate(args.gate, **kwargs)
+        text = render_gate(args.gate, owner_words=args.owner_words, recorded_on=args.recorded_on,
+                           trial_end=args.trial_end, today=day)
         sys.stdout.write(text)
         return 0
     except (OwnerExceptionError, json.JSONDecodeError, ValueError) as exc:
