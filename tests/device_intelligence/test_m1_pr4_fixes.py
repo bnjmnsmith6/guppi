@@ -233,7 +233,7 @@ def test_mf5_an_agreeing_draw_at_answer_level_makes_no_crosscheck(tmp_path):
 
 def test_mf6_the_frozen_oracle_is_hash_pinned():
     raw = a.FROZEN.read_bytes()
-    assert hashlib.sha256(raw).hexdigest() == (a.FROZEN.parent / "TEMPLATES.sha256").read_text().split()[0]
+    assert hashlib.sha256(raw).hexdigest() == a.FROZEN_SHA256           # edited (Bedrock #24 re-check): the hash is pinned in code
     assert json.loads(raw)["templates"]
 
 

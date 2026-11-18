@@ -55,9 +55,11 @@ import re  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 FROZEN = Path(__file__).parent / "fixtures" / "m1" / "TEMPLATES.json"
+# Pinned here, not in a file beside the JSON (Bedrock #24 re-check ADV-79b): changing the wording means editing this line too.
+FROZEN_SHA256 = "b50195e004368075aef735518dda5f8d340cc61b82576f1f6e2f90d9206d9fe4"
 _RAW = FROZEN.read_bytes()
-if hashlib.sha256(_RAW).hexdigest() != (FROZEN.parent / "TEMPLATES.sha256").read_text().split()[0]:
-    raise AssertionError("TEMPLATES.json does not match TEMPLATES.sha256")
+if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
+    raise AssertionError("TEMPLATES.json does not match the sha256 pinned in m1_answers.py")
 _DOC = json.loads(_RAW)
 FROZEN_TEMPLATES = {tid: (kind, text) for tid, (kind, text) in _DOC["templates"].items()}
 FROZEN_VOCAB = {slot: tuple(words) for slot, words in _DOC["vocab"].items()}
@@ -77,7 +79,12 @@ BANNED = [r"\bconfirm", r"\bverif", r"\bindependent", r"\bis on\b", r"\bis off\b
           r"\bbecause\b", r"\bcaused?\b", r"\bturned (?:on|off)\b", r"\bswitched\b", r"\bpowered (?:on|off)\b", r"\blikely\b",
           r"\bcertain(?:ly)?\b", r"\bdefinitely\b"]
 ALLOWED = {"INF_MEDIA_ON": [r"nothing has confirmed"], "INF_MEDIA_MAYBE": [r"nothing has confirmed"],
-           "INF_DRAW_ON": [r"not confirmed"], "INF_DRAW_OFF": [r"not confirmed"]}
+           "INF_DRAW_ON": [r"not confirmed"], "INF_DRAW_OFF": [r"not confirmed"],
+           "INF_DRAW_MAYBE_ON": [r"not confirmed"], "INF_DRAW_MAYBE_OFF": [r"not confirmed"]}
+DRAW_LINES = {"INF_DRAW_ON": "on", "INF_DRAW_MAYBE_ON": "on", "INF_DRAW_OFF": "off", "INF_DRAW_MAYBE_OFF": "off"}
+STRONG = ("INF_MEDIA_ON", "INF_DRAW_ON", "INF_DRAW_OFF")          # "probably": never with anything carried
+WEAK_ONLY_WHEN_CARRIED = ("INF_DRAW_MAYBE_ON", "INF_DRAW_MAYBE_OFF")
+SUGGESTIONS = ("INF_MEDIA_ON", "INF_MEDIA_MAYBE", *DRAW_LINES)
 
 
 def template_regex(tid: str) -> re.Pattern:
@@ -108,20 +115,41 @@ def _check_values(tid: str, m: re.Match) -> None:
         assert g["value"] == '"playing"', m.string
     if tid == "INF_MEDIA_MAYBE":
         assert g["value"] in ('"playing"', '"paused"', '"buffering"'), m.string
-    if tid in ("INF_DRAW_ON", "INF_DRAW_OFF", "NOTE_DRAW_UNCLEAR"):
+    if tid == "DISPUTED":                                         # Bedrock #24 re-check ADV-80: a dispute needs two reports
+        assert int(g["n"]) >= 2, m.string
+    if tid in (*DRAW_LINES, "NOTE_DRAW_UNCLEAR"):
         w, t = Fraction(g["watts"]), Fraction(g["threshold"])
-        assert t > 0 and w >= 0, m.string
-        assert {"INF_DRAW_ON": w >= 2 * t, "INF_DRAW_OFF": 2 * w <= t, "NOTE_DRAW_UNCLEAR": t / 2 < w < 2 * t}[tid], m.string
+        assert t >= 1 and w >= 0, m.string                           # ADV-72: the threshold floor is 1 W
+        ok = t / 2 < w < 2 * t if tid == "NOTE_DRAW_UNCLEAR" else (w >= 2 * t if DRAW_LINES[tid] == "on" else 2 * w <= t)
+        assert ok, m.string
 
 
 def conforms(expl) -> None:
-    """Every line matches its FROZEN template exactly, with sane slot values; no other line text is possible."""
-    for line in expl.lines:
+    """Every line matches its FROZEN template exactly, with sane slot values; no other line text is possible.  Structure too
+    (Bedrock #24 re-check): the hub-export note directly follows every agreement line and nowhere else; a "probably" line never
+    carries anything; a weak draw line, and a "may be on" from "playing", always do; the uncalibrated note appears exactly once
+    when any suggestion is shown, and never otherwise."""
+    tids = [line.template for line in expl.lines]
+    values = {}
+    for i, line in enumerate(expl.lines):
         kind, _ = FROZEN_TEMPLATES[line.template]
         assert line.kind == kind, line
         m = template_regex(line.template).fullmatch(line.text)
         assert m, line.text
         _check_values(line.template, m)
+        values[i] = m.groupdict()
+    nxt = tids[1:] + [None]
+    prev = [None] + tids[:-1]
+    for i, tid in enumerate(tids):
+        if tid == "OBS_AGREE":
+            assert nxt[i] == "NOTE_ONE_EXPORT", tids
+        if tid == "NOTE_ONE_EXPORT":
+            assert prev[i] == "OBS_AGREE", tids
+        if tid in STRONG:
+            assert nxt[i] != "INF_CARRIED", tids
+        if tid in WEAK_ONLY_WHEN_CARRIED or (tid == "INF_MEDIA_MAYBE" and values[i].get("value") == '"playing"'):
+            assert nxt[i] == "INF_CARRIED", tids
+    assert tids.count("NOTE_RULE_OF_THUMB") == (1 if any(t in SUGGESTIONS for t in tids) else 0), tids
 
 
 _answer = answer
