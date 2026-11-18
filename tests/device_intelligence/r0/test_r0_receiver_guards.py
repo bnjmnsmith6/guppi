@@ -98,6 +98,6 @@ def test_r0_tv_16_socket_is_used_only_to_listen():
 
 def test_r0_tv_16_scanner_catches_a_planted_connect():
     tree = ast.parse("import socket\nsocket.create_connection(('127.0.0.1', 1))\n")
-    found = [n.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+    found = [n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
              and n.func.attr in FORBIDDEN_ATTR]
     assert "create_connection" in found

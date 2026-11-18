@@ -63,7 +63,7 @@ def make_trial(tmp_path: Path, *, key: bytes | None = THROWAWAY_KEY, key_mode: i
                trial_end: str = TRIAL_END, config_mode: int = 0o600, trial_mode: int = 0o700) -> dict:
     """A trial directory, key and config under pytest's tmp_path.  Returns paths and the config dict."""
     trial = tmp_path / "trial-2026-11-18"
-    trial.mkdir()
+    trial.mkdir(parents=True)
     os.chmod(trial, trial_mode)
     key_path = tmp_path / "receiver.key"
     if key is not None:

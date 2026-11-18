@@ -121,7 +121,7 @@ def test_r0_tv_20_receiver_and_erase_logs_are_counts_only(tmp_path):
     # Force an erase record: age a copy out.
     clock = Clock(T0 + D.INBOX_RETENTION + timedelta(seconds=1))
     rec.clock = clock
-    rec.handle(*signed(seq=4, sent_at="2026-11-18T19:29:59.000000Z"), received_at=clock())
+    rec.handle(*signed(seq=4, sent_at=clock.t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")), received_at=clock())
     log_text = paths["log"].read_text() if paths["log"].exists() else ""
     erase_text = paths["erasures"].read_text() if paths["erasures"].exists() else ""
     assert log_text, "the receiver log must have a counts line"

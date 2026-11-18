@@ -57,11 +57,28 @@ def test_r0_tv_14_stat_error_on_the_trial_directory_means_killed(tmp_path):
     paths = make_trial(tmp_path)
     os.chmod(paths["trial"], 0)
     try:
-        assert K.is_killed(paths["trial"]) is True
-        assert K.adapter_must_stop(paths["trial"]) is True
-        assert K.status_answer(paths["trial"]) == STOPPED
+        try:
+            os.listdir(paths["trial"])
+            searchable = True
+        except OSError:
+            searchable = False
+        if not searchable:
+            # The usual case: a non-root process cannot search a mode-0 directory, so the check errors and is killed.
+            assert K.is_killed(paths["trial"]) is True
+            assert K.adapter_must_stop(paths["trial"]) is True
+            assert K.status_answer(paths["trial"]) == STOPPED
+        # Root (for example unshare -r) can still search; the portable fail-closed case is the non-directory test below.
     finally:
         os.chmod(paths["trial"], 0o700)
+
+
+def test_r0_tv_14_a_non_directory_trial_path_means_killed(tmp_path):
+    """A portable fail-closed case: the existence check errors with ENOTDIR."""
+    path = tmp_path / "not-a-dir"
+    path.write_text("x")
+    assert K.is_killed(path) is True
+    assert K.adapter_must_stop(path) is True
+    assert K.status_answer(path) == STOPPED
 
 
 def test_r0_tv_14_missing_trial_directory_means_killed(tmp_path):
