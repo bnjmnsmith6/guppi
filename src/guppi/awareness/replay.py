@@ -2,7 +2,8 @@
 
 The ONLY kernel writer in ``guppi.awareness``.  It ingests through the kernel's public ``ingest`` and nothing else: it never
 registers, proposes, approves or revokes.  The simulated receipt clock is set by the caller-supplied ``set_clock`` and never
-moves backwards.  An entity recognition quarantined (DEVICE_CONFLICT, ORPHAN, UNLISTED, IDENTITY_SHARED, IDENTITY_CHANGED) is
+moves backwards.  An entity recognition quarantined (DEVICE_CONFLICT, ORPHAN, UNLISTED, NO_STRONG_IDENTITY,
+IDENTITY_SHARED, IDENTITY_CHANGED) is
 skipped, so its reports never reach any projection.  So is an entity with no route, or whose route was declared for a different
 device than recognition found (the manifest cannot split or swap devices unnoticed)."""
 from __future__ import annotations

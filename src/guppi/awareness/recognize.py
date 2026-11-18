@@ -141,7 +141,9 @@ def recognize(snap: Snapshot, *, approved_targets: Mapping[str, tuple] | None = 
             else:
                 baseline.update({k: v for k, v in current.items() if k not in baseline})
         shared = did is not None and any(other.startswith("dev:") and link in SHARED_IDENTITY_LINKS for other, link in devices[did].links)
-        reasons = tuple(r for r in (status if status in QUARANTINE_STATUSES else None, "IDENTITY_SHARED" if shared else None,
+        bare = did is not None and not current                        # no strong identifier: a swap could never be seen
+        reasons = tuple(r for r in (status if status in QUARANTINE_STATUSES else None, "NO_STRONG_IDENTITY" if bare else None,
+                                    "IDENTITY_SHARED" if shared else None,
                                     "IDENTITY_CHANGED" if flags else None) if r)
         entities[eid] = EntityView(eid, did, status, role_for(targets.get(eid)), frozenset(flags), bool(reasons), reasons, baseline)
 

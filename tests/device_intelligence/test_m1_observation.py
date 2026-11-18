@@ -187,3 +187,11 @@ def test_points_record_the_query_horizon(tmp_path):
     _, steps, t = run(tmp_path, [(T0, snap([st("light.lamp_c", "on", FRESH)]))])
     p = last(t, LAMP)
     assert (p.now, p.upto_seq) == (T0, steps[0].last_seq)
+
+
+def test_a_device_with_no_strong_identifier_quarantines_its_entities(tmp_path):
+    """Found by the PR 3 checker pass (written after the code): with an empty identity baseline a swap could never be detected."""
+    bare = {"id": "dev_lamp_c", "config_entry": "ce_lamp", "domain": "lamp_x", "name": "Lamp C"}
+    devs = [DEVICES["dev_tv_a"], DEVICES["dev_plug_b"], bare]
+    _, steps, t = run(tmp_path, [(T0, snap([st("light.lamp_c", "on", FRESH)], devices=devs))])
+    assert steps[0].skipped == (("light.lamp_c", "QUARANTINED:NO_STRONG_IDENTITY"),) and last(t, LAMP).status is Status.UNKNOWN

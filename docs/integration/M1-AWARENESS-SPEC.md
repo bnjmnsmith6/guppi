@@ -326,10 +326,10 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
     - entities with no route for their entity and assumed flag
     - entities whose manifest device differs from the device recognition found (`DEVICE_MISMATCH`, the PR 2 gap)
   - Attributes are re-encoded as annotations only. Floats become JSON numbers, and the adapter reports them as unmapped.
-- **D2 and the W08 follow-up.** A registry device whose strong identity is shared with another registry device (DI `CONFLICT`, `SAME_ROOT_ONLY` or `CORROBORATED` between two `dev:` records) quarantines its entities with `IDENTITY_SHARED`, on both devices. Name-only `AMBIGUOUS` links quarantine nothing. The full quarantine set is `DEVICE_CONFLICT`, `ORPHAN`, `UNLISTED`, `IDENTITY_SHARED` and `IDENTITY_CHANGED`.
+- **D2 and the W08 follow-up.** A registry device whose strong identity is shared with another registry device (DI `CONFLICT`, `SAME_ROOT_ONLY` or `CORROBORATED` between two `dev:` records) quarantines its entities with `IDENTITY_SHARED`, on both devices. Name-only `AMBIGUOUS` links quarantine nothing. The full quarantine set is `DEVICE_CONFLICT`, `ORPHAN`, `UNLISTED`, `NO_STRONG_IDENTITY`, `IDENTITY_SHARED` and `IDENTITY_CHANGED`.
 - **`awareness/timeline.py`** computes points at each step's receipt time and ledger horizon. Changes are `VALUE_CHANGED`, `RECOVERED` and `BECAME_STALE`/`DISPUTED`/`UNKNOWN`/`INVALID`, each citing the observations it rests on. Flags are `GAP`, `DROPPED` (present but dropped by a snapshot rule, so not a false GAP; ADV-39) and `REPORT_REPEATED_UNCHANGED`. `observe` takes an explicit timezone-aware `now`.
 - **D1.** Each point lists the provenance roots behind its supporting sources (the manifest's declared device per source). With more than one agreeing source and only one root, `same_root_only` is set and `actionable` is False. The kernel's own value is kept as `kernel_actionable`. Measured and assumed reports of one entity share a root.
 - **Snapshot:** `Snapshot.dropped` lists the entity ids whose state entries a rule dropped.
+- **Checker finding, fixed:** a registry device with no strong identifier gave an empty identity baseline, so an identity swap could not be detected. Its entities are now quarantined with `NO_STRONG_IDENTITY`.
 - **Known gaps:**
-  - A registry device with no strong identifier gives an empty identity baseline, so an identity swap on such a device is not detectable. It is not quarantined.
   - The wording parts of the ADV cases, the explanations and inference rules, and the withheld run are PR 4.
