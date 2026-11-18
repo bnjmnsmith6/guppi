@@ -239,3 +239,22 @@ def test_mut2_each_forbidden_key_is_named(key):
 def test_mut2_forbidden_keys_are_pinned():
     assert L.FORBIDDEN_KEYS == {"data", "data_template", "variables", "response_variable", "target", "service_data",
                                 "continue_on_error"}
+
+
+# ---- Bedrock PR1 re-check 2, must-fix 4: pin the entity-equality basis ------------------------------------------------------
+
+def test_rc2_mf4_render_model_refuses_mismatched_entities():
+    template = P + "{{ states('media_player.other_tv') }}"
+    assert L.COMMAND_RE.fullmatch(template) is not None              # both entities are well-formed; only equality refuses
+    with pytest.raises(ValueError):
+        L.render_model(template, "playing")
+
+
+@pytest.mark.parametrize("argv_entity, template_entity", [
+    ("media_player." + "a" * 65, "media_player." + "a" * 64),        # argv group longer than 64
+    ("media_player.a.b", "media_player.ab"),                         # a dot in the argv group
+    ("media_playerxab", "media_player.ab"),                          # unescaped dot in the argv group
+])
+def test_rc2_mf4_command_regex_argv_group_alone_is_strict(argv_entity, template_entity):
+    template = f"python3 -I -S /config/guppi_r0/push.py change {argv_entity} {{{{ states('{template_entity}') }}}}"
+    assert L.COMMAND_RE.fullmatch(template) is None
