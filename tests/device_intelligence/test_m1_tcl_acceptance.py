@@ -33,19 +33,25 @@ def by_template(expl, tid):
     return [l for l in expl.lines if l.template == tid]
 
 
-@pytest.mark.parametrize("state", ["playing", "paused"])          # TCL-1, TCL-3
-def test_tcl1_tcl3_an_active_cast_session_leaves_power_unknown_and_only_suggests_on(tmp_path, state):
+# Edited for Bedrock PR #23 Q1.2: TCL-3 ("paused") now only "may be on" (the spec said "same as TCL-1"; deviation recorded in
+# spec section 16), and the inferred line names the reported state.
+@pytest.mark.parametrize("state,tid,rule,text", [
+    ("playing", "INF_MEDIA_ON", "R-MEDIA-POWER", 'The media app reports "playing"; a playing session usually means the screen is showing '
+                                                 'something, which suggests "TV A" is probably on, but nothing has confirmed its power state.'),
+    ("paused", "INF_MEDIA_MAYBE", "R-MEDIA-POWER-WEAK", 'The media app reports "paused"; that suggests "TV A" may be on, but nothing has '
+                                                        "confirmed its power state.")])                                   # TCL-1, TCL-3
+def test_tcl1_tcl3_an_active_cast_session_leaves_power_unknown_and_only_suggests_on(tmp_path, state, tid, rule, text):
     expl, sc, _ = tcl(tmp_path, [(T0, snap([st("media_player.tv_a", state, FRESH)]))])
     media, = by_template(expl, "OBS_MEDIA")
     assert media.text == f'"TV A" media app reports "{state}" (5 s ago, 2026-11-01T20:09:25Z). This is the media session, not the power state.'
-    infer_line, = by_template(expl, "INF_MEDIA_ON")
-    assert infer_line.text == 'That suggests "TV A" is probably on, but nothing has confirmed its power state.'
+    infer_line, = by_template(expl, tid)
+    assert infer_line.text == text
     assert infer_line.kind == "INFERRED"
     unknown, = by_template(expl, "UNK_NO_SOURCE")
     assert unknown.text == 'GUPPI has no source that reports "TV A" power.'
     (i,) = expl.inferences
-    assert (i.subject, i.proposition, i.rule_id, i.observed, i.actionable) == (POWER, "on", "R-MEDIA-POWER", False, False)
-    assert expl.headline.template == "INF_MEDIA_ON"
+    assert (i.subject, i.proposition, i.rule_id, i.observed, i.actionable) == (POWER, "on", rule, False, False)
+    assert expl.headline.template == tid
     assert expl.status[MEDIA] is Status.KNOWN and expl.status[POWER] is Status.UNKNOWN
     no_is_on_off(expl)
 
@@ -69,7 +75,7 @@ def test_tcl4_idle_says_nothing_about_power(tmp_path):
     expl, _, _ = tcl(tmp_path, [(T0, snap([st("media_player.tv_a", "idle", FRESH)]))])
     assert expl.inferences == () and "INF_MEDIA_ON" not in a.templates(expl)
     silent, = by_template(expl, "NOTE_MEDIA_SILENT")
-    assert silent.text == 'Note: an idle or missing media session says nothing reliable about "TV A" power.'
+    assert silent.text == 'Note: the media session says nothing reliable about "TV A" power right now.'   # edited: new wording
     assert expl.headline.template == "UNK_NO_SOURCE"
 
 

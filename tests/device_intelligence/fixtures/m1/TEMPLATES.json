@@ -35,7 +35,7 @@
   ],
   "INF_MEDIA_ON": [
    "INFERRED",
-   "The media app reports {value}; a playing session usually means the screen is on, which suggests {name} is probably on, but nothing has confirmed its power state."
+   "The media app reports {value}; a playing session usually means the screen is showing something, which suggests {name} is probably on, but nothing has confirmed its power state."
   ],
   "NOTE_CLOCK": [
    "NOTE",

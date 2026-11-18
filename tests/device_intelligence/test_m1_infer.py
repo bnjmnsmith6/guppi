@@ -18,17 +18,18 @@ LINKS = (inf.Link("R-MEDIA-POWER", MEDIA, POWER), inf.Link("R-DRAW", DRAW, POWER
 
 def pt(target, status=Status.UNKNOWN, estimate=None, *, uncertainties=(), last=None, same_root=False):
     return Point(target, w.T0, 1, status, estimate, last, (), tuple(uncertainties), (), (), (), None, 1 if estimate is not None else 0,
-                 (), (), 1, same_root, status is Status.KNOWN, status is Status.KNOWN)
+                 (), (), 1, same_root, status is Status.KNOWN, False)   # edited (Bedrock PR #23): a single root is never actionable
 
 
 def run(*points, links=LINKS):
     return inf.infer({p.target: p for p in points}, links)
 
 
-@pytest.mark.parametrize("state", ["playing", "paused", "buffering"])
-def test_an_active_media_session_suggests_power_on_and_is_never_observed(state):
+@pytest.mark.parametrize("state,rule", [("playing", "R-MEDIA-POWER"), ("paused", "R-MEDIA-POWER-WEAK"), ("buffering", "R-MEDIA-POWER-WEAK")])
+def test_an_active_media_session_suggests_power_on_and_is_never_observed(state, rule):
+    # Edited for Bedrock PR #23 Q1.2: only "playing" with nothing carried is the strong rule.
     (i,), notes = run(pt(MEDIA, Status.KNOWN, state), pt(POWER))
-    assert (i.subject, i.proposition, i.strength, i.rule_id) == (POWER, "on", inf.Strength.SUGGESTS, "R-MEDIA-POWER")
+    assert (i.subject, i.proposition, i.strength, i.rule_id) == (POWER, "on", inf.Strength.SUGGESTS, rule)
     assert i.observed is False and i.actionable is False and notes == ()
 
 

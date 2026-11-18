@@ -35,9 +35,10 @@ def unquoted(expl):
 
 def test_adv22_two_sources_on_two_devices_agree_and_only_then_independent(tmp_path):
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.tv_a_power", "on", FRESH), st("binary_sensor.plug_b_load", "on", FRESH)]))])
-    line = only(expl, "OBS_IS")
-    assert line.text == '"TV A" power is "on": reported by 2 independent sources on 2 different devices (5 s ago, 2026-11-01T20:09:25Z).'
-    assert expl.headline.template == "OBS_IS" and "confirm" not in line.text
+    # Edited for Bedrock PR #23 must-fix 1: the agreement line no longer says "is" or "independent".
+    line = only(expl, "OBS_AGREE")
+    assert line.text == '"TV A" power reported "on" by 2 sources on 2 different devices (5 s ago, 2026-11-01T20:09:25Z).'
+    assert expl.headline.template == "OBS_AGREE" and "confirm" not in line.text
 
 
 def test_a_single_source_is_reported_never_is(tmp_path):
@@ -191,7 +192,7 @@ def test_adv30_a_gap_is_noted_and_nothing_says_currently(tmp_path):
 def test_adv31_stale_off_against_fresh_high_draw_is_a_crosscheck_and_the_headline_never_says_off(tmp_path):
     old = after(T0, -3 * 3600)
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.plug_b_load", "off", old), st("sensor.plug_b_power", "61", FRESH)]))])
-    assert {"STALE", "INF_DRAW", "CROSSCHECK"} <= set(tids(expl))
+    assert {"STALE", "INF_DRAW_ON", "CROSSCHECK"} <= set(tids(expl))          # edited: INF_DRAW split into ON/OFF
     assert expl.headline.template == "CROSSCHECK" and not re.search(r"\boff\b", QUOTED.sub('""', expl.headline.text))
     assert any(i.strength is inf.Strength.CONTRADICTS for i in expl.inferences)
 
@@ -201,23 +202,24 @@ def test_adv32_media_and_draw_stay_two_separate_suggestions(tmp_path):
                           manifest=a.no_power_sources())
     assert sorted(i.rule_id for i in expl.inferences) == ["R-DRAW-POWER", "R-MEDIA-POWER"]
     assert all(i.strength is inf.Strength.SUGGESTS for i in expl.inferences)
-    assert tids(expl).count("INF_MEDIA_ON") == 1 and tids(expl).count("INF_DRAW") == 1
-    assert only(expl, "INF_DRAW").text == ('A draw of 61 W against an assumed 15 W standby threshold suggests "TV A" power is probably on; '
-                                          "not confirmed.")
+    # Edited for Bedrock PR #23 must-fix 2 / Q1.2: new draw wording (twice the threshold).
+    assert tids(expl).count("INF_MEDIA_ON") == 1 and tids(expl).count("INF_DRAW_ON") == 1
+    assert only(expl, "INF_DRAW_ON").text == ('A draw of 61 W is at least twice an assumed 15 W standby threshold, which suggests "TV A" power '
+                                             "is probably on; not confirmed.")
     assert "confirmed." in unquoted(expl) and "both" not in unquoted(expl)
 
 
 def test_adv33_adv52_a_draw_inference_from_the_power_reports_own_plug_names_the_shared_root(tmp_path):
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.plug_b_load", "on", FRESH), st("sensor.plug_b_power", "61", FRESH)]))])
-    assert "INF_DRAW" in tids(expl)
-    assert only(expl, "INF_CARRIED").text == "Note: the inference above carries forward: it comes from the same device as the reading it is about."
+    assert "INF_DRAW_ON" in tids(expl)                                         # edited: new template ids and INF_CARRIED wording
+    assert only(expl, "INF_CARRIED").text == "Note: the line above carries forward: it comes from the same device as the reading it is about."
     assert "OBS_IS" not in tids(expl) and "independent" not in " ".join(a.texts(expl))
 
 
 def test_adv34_no_threshold_is_noted_and_never_defaulted(tmp_path):
     links = (inf.Link("R-MEDIA-POWER", MEDIA, POWER), inf.Link("R-DRAW", DRAW, POWER))
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("sensor.plug_b_power", "61", FRESH)]))], links=links)
-    assert "INF_DRAW" not in tids(expl)
+    assert not [t for t in tids(expl) if t.startswith("INF_DRAW")]          # edited: INF_DRAW split into ON/OFF
     assert only(expl, "NOTE_NO_THRESHOLD").text == 'Note: no standby threshold is set for "TV A", so its draw says nothing about power.'
 
 

@@ -3,7 +3,12 @@
 A closed rule table over projections only.  Nothing here writes, and nothing is ever observed or actionable: ``Inference.observed``
 and ``Inference.actionable`` are constants False.  Inputs' uncertainties are carried forward into every inference (D5: carried,
 not suppressed).  Strength never combines (D8): two rules agreeing stay two SUGGESTS.  The cross-check also compares against
-stale, estimated and disputed answers, not only known ones (D7).  A draw rule with no declared threshold never fires (D9).  An inference read from the subject's own device carries
+stale, estimated and disputed answers, not only known ones (D7).  A draw rule with no declared threshold never fires (D9).
+
+"Probably" rule (Bedrock PR #23 Q1.2), recorded in the spec: R-MEDIA-POWER (worded "probably on") needs a KNOWN "playing" session
+with nothing carried (no uncertainty, not same-root with the subject); "paused", "buffering", or "playing" with anything carried
+gives R-MEDIA-POWER-WEAK ("may be on").  R-DRAW suggests "on" only at draw >= 2 x threshold and "off" only at draw <= threshold / 2;
+anything between is DRAW_UNCLEAR (no inference), a negative draw is DRAW_INVALID, and a threshold must be above zero.  An inference read from the subject's own device carries
 ``shares_root_with_subject`` (Bedrock ADV-52): it is never separate support."""
 from __future__ import annotations
 
@@ -33,6 +38,33 @@ class Link:
     off: Any = "off"
     threshold: Fraction | None = None
 
+    def __post_init__(self):
+        if self.threshold is not None and not (isinstance(self.threshold, (int, Fraction)) and not isinstance(self.threshold, bool)
+                                               and Fraction(self.threshold) > 0):
+            raise ValueError("a draw threshold must be a number above zero")
+
+
+def check_links(links: Sequence[Link], specs: Mapping[tuple, Mapping]) -> None:
+    """Fail closed unless every link reads and speaks about declared properties of the right type, and its on/off labels are the
+    subject's own values (Bedrock PR #23 must-fix 5: a boolean True never meets a string 'on')."""
+    for link in links:
+        src, subj = specs.get(link.source), specs.get(link.subject)
+        if src is None or subj is None:
+            raise ValueError(f"{link.rule}: an undeclared property")
+        if link.rule == "R-MEDIA-POWER" and src.get("type") != "enum":
+            raise ValueError("R-MEDIA-POWER reads an enum media state")
+        if link.rule == "R-DRAW" and src.get("type") != "number":
+            raise ValueError("R-DRAW reads a number")
+        if subj.get("type") == "boolean":
+            ok = link.on is True and link.off is False
+        elif subj.get("type") == "enum":
+            vals = list(subj.get("values") or ())
+            ok = isinstance(link.on, str) and isinstance(link.off, str) and link.on in vals and link.off in vals and link.on != link.off
+        else:
+            ok = False
+        if not ok:
+            raise ValueError(f"{link.rule}: on/off labels do not match the subject's type")
+
 
 @dataclass(frozen=True)
 class Inference:
@@ -44,6 +76,7 @@ class Inference:
     uncertainties: tuple               # carried forward from those points (D5), as reason codes, sorted
     assumptions: tuple                 # fixed assumption codes
     value: Any = None                  # the input value the rule read (display only)
+    threshold: Any = None              # the ASSUMED threshold a draw rule used (display only)
 
     @property
     def observed(self) -> bool:
@@ -58,7 +91,9 @@ class Inference:
 class RuleNote:
     rule_id: str
     subject: tuple
-    code: str                          # MEDIA_SAYS_NOTHING | NO_THRESHOLD
+    code: str                          # MEDIA_SAYS_NOTHING | NO_THRESHOLD | DRAW_UNCLEAR | DRAW_INVALID
+    value: Any = None
+    threshold: Any = None
 
 
 def _carried(point) -> tuple:
@@ -71,8 +106,10 @@ def _carried(point) -> tuple:
 def _shared(point, subject_point) -> bool:
     """ADV-52: an inference read from a point whose device roots overlap the subject's own supporting roots ('?' counts as
     overlapping) is the same evidence seen twice, never separate support."""
-    if subject_point is None or not point.roots or not subject_point.roots:
+    if subject_point is None or not subject_point.roots:
         return False
+    if not point.roots:                                   # no root at all counts like an unknown one (Bedrock ADV-63)
+        return True
     return "?" in point.roots or "?" in subject_point.roots or bool(set(point.roots) & set(subject_point.roots))
 
 
@@ -99,21 +136,29 @@ def infer(points: Mapping[tuple, Any], links: Sequence[Link]) -> tuple[tuple, tu
         if p is None:
             continue
         if link.rule == "R-MEDIA-POWER":
-            if p.status is Status.KNOWN and p.estimate in MEDIA_ACTIVE:
-                inferences.append(Inference(link.subject, link.on, Strength.SUGGESTS, "R-MEDIA-POWER", (link.source,),
-                                            _carried_for(p, points.get(link.subject)),
-                                            ("MEDIA_SESSION_USUALLY_MEANS_SCREEN_ON",), p.estimate))
+            carried = _carried_for(p, points.get(link.subject))
+            if p.status is Status.KNOWN and p.estimate == "playing" and not carried:
+                inferences.append(Inference(link.subject, link.on, Strength.SUGGESTS, "R-MEDIA-POWER", (link.source,), carried,
+                                            ("PLAYING_SESSION_USUALLY_MEANS_SCREEN_ON",), p.estimate))
+            elif p.status is Status.KNOWN and p.estimate in MEDIA_ACTIVE:
+                inferences.append(Inference(link.subject, link.on, Strength.SUGGESTS, "R-MEDIA-POWER-WEAK", (link.source,), carried,
+                                            ("ACTIVE_SESSION_MAY_MEAN_SCREEN_ON",), p.estimate))
             else:
                 notes.append(RuleNote("R-MEDIA-SILENT", link.subject, "MEDIA_SAYS_NOTHING"))
         elif link.rule == "R-DRAW":
             if link.threshold is None:
                 notes.append(RuleNote("R-DRAW", link.subject, "NO_THRESHOLD"))
             elif p.status is Status.KNOWN and isinstance(p.estimate, (int, Fraction)) and not isinstance(p.estimate, bool):
-                high = Fraction(p.estimate) > link.threshold
-                inferences.append(Inference(link.subject, link.on if high else link.off, Strength.SUGGESTS,
-                                            "R-DRAW-POWER" if high else "R-DRAW-LOW", (link.source,),
-                                            _carried_for(p, points.get(link.subject)),
-                                            ("STANDBY_THRESHOLD_ASSUMED",), Fraction(p.estimate)))
+                draw, t = Fraction(p.estimate), Fraction(link.threshold)
+                if draw < 0:
+                    notes.append(RuleNote("R-DRAW", link.subject, "DRAW_INVALID", draw, t))
+                elif t / 2 < draw < 2 * t:
+                    notes.append(RuleNote("R-DRAW", link.subject, "DRAW_UNCLEAR", draw, t))
+                else:
+                    high = draw >= 2 * t
+                    inferences.append(Inference(link.subject, link.on if high else link.off, Strength.SUGGESTS,
+                                                "R-DRAW-POWER" if high else "R-DRAW-LOW", (link.source,),
+                                                _carried_for(p, points.get(link.subject)), ("STANDBY_THRESHOLD_ASSUMED",), draw, t))
         else:
             raise ValueError("unknown rule")
     crosscheck = []

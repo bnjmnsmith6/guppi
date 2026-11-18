@@ -186,6 +186,16 @@ def test_mf4_adv69_an_unknown_reason_is_noted_and_blocks_agreement_and_the_stron
     assert "NOTE_UNKNOWN_REASON" in tids(dirty) and "INF_MEDIA_ON" not in tids(dirty)
 
 
+def test_mf4_an_unknown_reason_on_the_source_is_carried_into_the_inference(tmp_path):
+    # added after the checker pass: a mutant that dropped the carry survived the test above (power was KNOWN there)
+    media = [st("media_player.tv_a", "playing", FRESH)]
+    clean = proxied(tmp_path / "a", [(T0, snap(media))])
+    dirty = proxied(tmp_path / "b", [(T0, snap(media))], extra_reasons=["mystery_code"])
+    assert "INF_MEDIA_ON" in tids(clean) and "INF_CARRIED" not in tids(clean)
+    assert "INF_MEDIA_ON" not in tids(dirty) and "INF_MEDIA_MAYBE" in tids(dirty)
+    assert "a reason GUPPI does not recognize" in only(dirty, "INF_CARRIED").text
+
+
 # --------------------------------------------------------------------------- must-fix 5: on/off labels match the property type
 
 def test_mf5_adv62_a_string_label_on_a_boolean_subject_is_refused(tmp_path):
@@ -243,7 +253,7 @@ def test_mf6_adv66_a_template_edited_in_the_code_fails_the_oracle(tmp_path, monk
     ("OBS_AGREE", '"TV A" power reported "on" by 1 sources on 1 different devices (5 s ago, 2026-11-01T20:09:25Z).'),     # ADV-57
     ("OBS_AGREE", '"TV A" power reported "on" by 2 sources on 3 different devices (5 s ago, 2026-11-01T20:09:25Z).'),
     ("INF_CARRIED", "Note: the line above carries forward: no report yet."),                                                # ADV-68
-    ("INF_MEDIA_ON", 'The media app reports "paused"; a playing session usually means the screen is on, which suggests "TV A" is '
+    ("INF_MEDIA_ON", 'The media app reports "paused"; a playing session usually means the screen is showing something, which suggests "TV A" is '
                      'probably on, but nothing has confirmed its power state.'),
     ("INF_DRAW_ON", 'A draw of 15 W is at least twice an assumed 15 W standby threshold, which suggests "TV A" power is probably on; '
                     'not confirmed.'),
@@ -274,7 +284,7 @@ def test_should_fix_adv65_slot_text_is_never_re_substituted(tmp_path):
 
 def test_q12_playing_with_no_uncertainty_is_probably_on_and_names_the_state_and_assumption(tmp_path):
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("media_player.tv_a", "playing", FRESH)]))], manifest=a.no_power_sources())
-    assert only(expl, "INF_MEDIA_ON").text == ('The media app reports "playing"; a playing session usually means the screen is on, which '
+    assert only(expl, "INF_MEDIA_ON").text == ('The media app reports "playing"; a playing session usually means the screen is showing something, which '
                                               'suggests "TV A" is probably on, but nothing has confirmed its power state.')
 
 
@@ -300,7 +310,8 @@ def test_should_fix_adv63_empty_roots_on_the_read_point_count_as_shared():
     assert "shares_root_with_subject" in infs[0].uncertainties
 
 
-def test_should_fix_adv67_a_crosscheck_renders_what_it_carries(tmp_path):
+def test_should_fix_adv67_a_crosscheck_renders_what_it_carries(tmp_path, monkeypatch):
+    _with_uncertainty(monkeypatch, DRAW, Reason.ORDER_UNCERTAIN)       # corrected after the first run: the stale point carries nothing
     old = after(T0, -3 * 3600)
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.plug_b_load", "off", old), st("sensor.plug_b_power", "61", FRESH)]))])
     assert after_line(expl, "CROSSCHECK").template == "INF_CARRIED"
