@@ -586,3 +586,16 @@ def test_rc2_mf5_fifo_at_the_temp_or_lock_path_does_not_block(tmp_path):
         rc, opener, err, elapsed = _fifo_run(base, name)
         assert (rc, opener.calls) == (push.EXIT_SEQ, []) and elapsed < 0.5, (name, rc, elapsed)
         assert json.loads((base / "seq.json").read_text())["seq"] == 4          # the old counter is intact
+
+
+def test_rc2_mf6_lock_mode_mask_includes_other_execute(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.lock").write_text("")
+    os.chmod(base / "seq.lock", 0o601)
+    rc, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == []
+
+
+def test_rc2_mf6_refused_carries_its_word():
+    e = push.Refused("seq", push.EXIT_SEQ)
+    assert (str(e), e.word, e.code) == ("seq", "seq", push.EXIT_SEQ)
