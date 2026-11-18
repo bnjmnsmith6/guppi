@@ -305,10 +305,10 @@ def test_owner_words_source_channel_length_edges():
     """Re-check 4 (PY:75): the channel or agent name is 2 to 80 characters, enforced, both edges."""
     assert (ox.SOURCE_NAME_MIN, ox.SOURCE_NAME_MAX) == (2, 80)
     for n in (2, 80):
-        ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {'a' * n}, 2026-11-18 13:45 CT")), today=TODAY)
+        ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {_filler(n)}, 2026-11-18 13:45 CT")), today=TODAY)
     for n in (1, 81, 108):
         with pytest.raises(ox.OwnerExceptionError):
-            ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {'a' * n}, 2026-11-18 13:45 CT")),
+            ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {_filler(n)}, 2026-11-18 13:45 CT")),
                              today=TODAY)
 
 

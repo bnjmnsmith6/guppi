@@ -39,12 +39,12 @@ The kernel database path recorded in the entry is exactly `~/guppi-r0/trial-<STA
 
 Order matters:
 
-1. No entry pull request opens until after CODEOWNERS is on main with the gate file listed, that is, after PR #32 merges. (`.github/CODEOWNERS` itself has been on `main` since `a616d01`, 2026-11-14; PR #32 adds the gate file, the checker, the spec and this guide to it.) Only then does the code-owner review cover the entry.
+1. No entry pull request opens until after CODEOWNERS is on main with the gate file listed, that is, after PR #32 merges. (`.github/CODEOWNERS` itself has been on `main` since 42ec07b (PR #16 merge, 2026-11-14 12:04 PM CT); PR #32 adds the gate file, the checker, the spec and this guide to it.) Only then does the code-owner review cover the entry.
 2. Tell GUPPI Lead your own words, the two dates (`recorded_on` and `trial_end`), and nothing else. The agent records where the words came from in `owner_words_source`.
 3. An agent opens a one-file pull request that changes only the gate file, quotes your words verbatim, and cites their source. It builds the file with `python3 tools/r0_gate_exception.py render --gate docs/integration/di-enrollment-gate.json --owner-words "…" --owner-words-source "…" --recorded-on YYYY-MM-DD --trial-end YYYY-MM-DD`, which prints the exact resulting file and writes nothing.
 4. You read the one-file diff, check the words are yours, wait for the `test` check, then approve and merge it.
 
-**Never push to the entry branch, and never open the entry pull request yourself.** A push from you would count as the latest push, so the ruleset would need someone else (`guppi-grokbot`) to approve it. An agent never merges. That is GUPPI Lead's standing rule, not a GitHub setting (see PR #32 for the honest merge rule).
+**Never push to the entry branch, and never open the entry pull request yourself.** On the GitHub phone app, never tap Update branch, Commit suggestion, Resolve conflicts or the pencil Edit on an entry or removal pull request: each one is a push from you, the same trap; ask the agent instead. ASSUMPTION: GitHub behaviour, not tested. A push from you would count as the latest push, so the ruleset would need someone else (`guppi-grokbot`) to approve it. An agent never merges. That is GUPPI Lead's standing rule, not a GitHub setting (see PR #32 for the honest merge rule).
 
 A read-only dry-run workflow lives at `docs/integration/r0-gate-exception-readonly.workflow.yml` as optional docs. This pull request does not install it under `.github/workflows/`. If you copy it there yourself, it only previews the exact file and writes nothing. It is a preview, not a way to open the entry. There is no write form in this repository, and this pull request does not change Actions settings.
 
