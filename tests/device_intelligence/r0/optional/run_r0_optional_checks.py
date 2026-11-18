@@ -76,7 +76,7 @@ def main(argv=None) -> int:
     python = sys.version.split()[0]
     with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
         pip = subprocess.run([a.pip_python, "-m", "pip", "install", "--no-index", "--require-hashes", "--find-links", a.wheels,
-                              "--target", site, "-r", str(REPO / REQUIREMENTS)], capture_output=True, text=True)
+                              "--target", site, "-r", REQUIREMENTS], cwd=REPO, capture_output=True, text=True)
         pip_output = f"exit {pip.returncode}\n{pip.stdout}{pip.stderr}"
         packages, summary = {}, "not run"
         if clean and pip.returncode == 0:
