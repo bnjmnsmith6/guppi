@@ -29,3 +29,13 @@ def _r0_loopback_window(request):
         yield
     finally:
         _state["active"] = previous
+
+
+import r0_db_guard
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _r0_db_connect_hook():
+    r0_db_guard.install()
+    yield
+    r0_db_guard.uninstall()
