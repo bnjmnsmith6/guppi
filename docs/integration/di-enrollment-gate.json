@@ -1,0 +1,12 @@
+{
+  "_note": "DI-1 / M1 deferral record (Bedrock PR #23 must-fix 8). While status is 'open', tests/device_intelligence/test_m1_blockers.py blocks DI enrollment in src/ and fails on any new raw kernel read. Closing needs the owner's decision (blocker 1) and all three blocking tests green with no xfail.",
+  "gate": "DI-ENROLL-GATE-1",
+  "status": "open",
+  "blockers": [
+    "1. Kernel-roots decision (owner): the kernel learns device roots, or every acting consumer reads only through timeline.observe / may_act.",
+    "2. Bedrock hole 8: m1_world.build() refuses manifests that are not reviewed, and world.kernel is not exported to callers.",
+    "3. The not-enrolled note is derived from source provenance (done in the PR 4 fixes) and stays derived after enrollment work starts.",
+    "4. Existing raw readers of kernel actionable / project outside M1 (eligibility, everyday, corroboration, expectations) are reviewed for DI-registered sources."
+  ],
+  "entry_criteria": "DI stage 4 may start only when the owner closes this gate, the strict-xfail same-device kernel test flips to a pass, and the repo-wide raw-read guard has an empty allow-list or every remaining entry is owner-approved."
+}
