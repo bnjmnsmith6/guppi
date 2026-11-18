@@ -4,7 +4,7 @@ The single record of what exists today. It is updated in the pull request that c
 own pull request. Historical reports keep their original status text and conclusions and are never rewritten. Where git
 and a document disagree about what is merged, git is right.
 
-**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14; the DI-1 / M1 rows and the R0 rows are as of `9dc17a8` (merge of PR #26), 2026-11-18.
+**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14; the DI-1 / M1 rows are as of `9dc17a8` (merge of PR #26), 2026-11-18; the R0 TV rows are as of `4b39b35` (merge of PR #27) and this runbook PR, 2026-11-18.
 
 **Adoption.** This record and `docs/VISION.md` become **Adopted** automatically upon the owner's explicit approval and
 merge of PR #8. Before those conditions are met, they remain proposed. No follow-up status edit is required to
@@ -31,7 +31,7 @@ establish adoption.
 | Device Intelligence proposal and adversarial test plan | merged as a proposal only (2026-10-13). Nothing in it is adopted. | PR #13 (`3dcce53`), PR #14 (`fa7ccae`) | `docs/integration/DEVICE-INTELLIGENCE-PROPOSAL.md`, `docs/integration/DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md` |
 | DI-0, offline Device Intelligence | merged, offline and simulated only. Independently re-verified on current `main` at `c21bf9c` (2026-11-14, network off): 2,654 repo tests passed, 462 Device Intelligence tests passed, 169 of 171 mutants killed, 2 equivalent (M38, M76). **DI-AC5 stays formally unmet as originally written.** R3 stays the flagged, conservative behavior. R4 and R7 remain deferred limitations and must be fixed before any real data is ingested. Passing DI-0 grants nothing live. | PR #15 (`c21bf9c`) | `docs/integration/DI-0-SPEC.md`, `docs/integration/DI-0-RESULTS.md` |
 | DI-1 / M1 (offline awareness) | **complete, offline and simulated only** (all four PRs merged by the owner). Synthetic snapshots and a simulated owner only: no Home Assistant, network, devices or household data. Cast "playing" leaves TV power `unknown`; "probably on" appears only as a labeled inference. Withheld set: 17 of 18 (W08 miss stands). Single-root answers are never actionable in M1. Bedrock's red-team of #23 found 8 must-fixes; the fixes merged in PR #24 (`2fb785f`); the wrap-up in PR #25 (`dfbf86c`); Bedrock's re-check fixes in PR #26 (`9dc17a8`). **M1 is closed.** Open items are in section 3. **Grants nothing live.** | PR #20 (`04e2cea`), PR #21 (`8935235`), PR #22 (`690c80e`), PR #23 (`760ac7a`); fixes PR #24 (`2fb785f`), PR #25 (`dfbf86c`), PR #26 (`9dc17a8`) | `docs/integration/M1-AWARENESS-SPEC.md`, `docs/integration/DI-1-M1-RESULTS.md` |
-| R0 TV read-only status (first R0 slice) | **spec in review, docs only.** The owner said yes (2026-11-18) to a read-only path for the TV's media state, built as PRs; Bedrock's red-team said build after spec fixes, and revision 2 addresses them. No code, connection, credential or household data. **Authorizes nothing live**; going live is a separate owner sign-off. | — (spec PR open) | `docs/integration/R0-TV-READONLY-SPEC.md` |
+| R0 TV read-only status (first R0 slice) | **spec merged, docs only; runbook in this PR.** The owner said yes (2026-11-18) to a read-only path for the TV's media state, built as PRs. The build spec (revision 2) merged as PR #27 (`4b39b35`). On 2026-11-18 the owner accepted the recommended defaults for setup choices C1 to C14; that covers those choices only, and the C14 gate exception still has to be written by the owner in the gate file. This PR adds the owner runbook and go-live checklist. R0-PR1..3 (code, still offline and fixture-only) are not yet on `main`. No connection, credential or household data. **Authorizes nothing live**; going live is a separate owner sign-off. | PR #27 (`4b39b35`); this runbook PR | `docs/integration/R0-TV-READONLY-SPEC.md`, `docs/integration/R0-TV-OWNER-RUNBOOK.md` |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
 | Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
@@ -155,6 +155,8 @@ Historical statements inside closed reports that stay as written, and are supers
 ## 6. Open owner decisions
 
 On 2026-10-12 the owner approved, and by merging PR #9 adopted, the simulation-only defaults O-1 to O-13 for Everyday 0.1 (`docs/everyday/EVERYDAY-0.1-DESIGN.md`, section 8). They decide nothing about the real world: decisions 1 to 4 below stay open for any live use, and so does everything that needs a credential, a device or a network call.
+
+On 2026-11-18 the owner accepted the recommended defaults for the R0 TV setup choices C1 to C14 (`docs/integration/R0-TV-READONLY-SPEC.md`, section 10). That records those choices for this slice only. It is not go-live approval. Decision 5 is partly recorded for this slice (Option B, plus a scoped gate exception the owner still has to write in the gate file). Decisions 6 and 7 have slice defaults (retention C5; host and network C1 and C2) and stay open beyond this trial.
 
 | # | Decision | Needed before | Where it arises in the vision |
 |---|---|---|---|
