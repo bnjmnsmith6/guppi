@@ -220,10 +220,70 @@ def test_owner_words_source_accepts_who_channel_date_time(source):
     "Ben, directly re media_player.example_tv, 2026-11-18 13:45 CT",
     "Ben, directly\nin chat, 2026-11-18 13:45 CT",               # two lines
     12345,
+    # N2 (Bedrock run4 cases that passed before): only the two exact anchored forms are accepted
+    "Ben, not directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Ben's words never relayed by Grok Bot, 2026-11-18 13:45 CT",
+    "Ben, directly in GUPPI Lead's chat relayed by Grok Bot, 2026-11-18 13:45 CT",
+    "Ben's words relayed by Grok Bot directly, 2026-11-18 13:45 CT",
+    "Grok Bot, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Someone's words relayed by Grok Bot, 2026-11-18 13:45 CT",
+    "In chat, Ben, directly, 2026-11-18 13:45 CT",
+    " Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT ",
+    "Ben, directly in GUPPI Lead's chat , 2026-11-18 13:45 CT",
+    "Ben,  directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Ben, directly in , 2026-11-18 13:45 CT",
+    "Ben, directly in GUPPI Lead's chat, 2020-01-01 13:45 CT",     # an old quote
+    "Ben, directly in GUPPI Lead's chat, 2026-11-16 23:59 CT",     # 2 days before recorded_on
 ])
 def test_owner_words_source_rejects_vague_or_unsafe_sources(source):
     with pytest.raises(ox.OwnerExceptionError):
         ox.validate_gate(_gate(_entry(owner_words_source=source)), today=TODAY)
+
+
+def test_owner_words_source_date_window_is_recorded_on_or_the_day_before():
+    """N2: the quote is from recorded_on or the day before; never older, never later."""
+    ox.validate_gate(_gate(_entry(owner_words_source="Ben, directly in GUPPI Lead's chat, 2026-11-17 00:00 CT")), today=TODAY)
+    ox.validate_gate(_gate(_entry(owner_words_source="Ben's words relayed by Grok Bot, 2026-11-18 23:59 CT")), today=TODAY)
+    for day in ("2026-11-16", "2026-11-19", "2025-11-18"):
+        with pytest.raises(ox.OwnerExceptionError):
+            ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in GUPPI Lead's chat, {day} 12:00 CT")),
+                             today=TODAY)
+
+
+# --------------------------------------------------------------------------- MF2 residual: the real id in any spelling
+
+_SYNTH = "exampletvx"  # a synthetic id used to exercise the guard; the real id is never written in this repo
+
+
+def _synthetic_denied(monkeypatch):
+    import hashlib
+    monkeypatch.setattr(ox, "DENIED_ID_HASHES",
+                        ox.DENIED_ID_HASHES + ((len(_SYNTH), hashlib.sha256(_SYNTH.encode()).hexdigest()[:12]),))
+
+
+@pytest.mark.parametrize("form", ["example_tv_x", "example-tv-x", "example tv x", "exampleTvX", "ExampleTVX", "exampletvx",
+                                  "EXAMPLE_TV_X", "example_tv-x", "example.tv.x", "Example TV-X"])
+def test_owner_words_refuse_a_denied_id_in_any_spelling(monkeypatch, form):
+    """MF2 residual: underscore, hyphen, spaced, camelCase, squashed and mixed forms all fold to one hash."""
+    _synthetic_denied(monkeypatch)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words=WORDS + " The box is " + form + ".")), today=TODAY)
+
+
+def test_owner_words_source_refuses_a_denied_id_too(monkeypatch):
+    _synthetic_denied(monkeypatch)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words_source="Ben, directly in Example TV X chat, 2026-11-18 13:45 CT")),
+                         today=TODAY)
+
+
+def test_denied_id_guard_keeps_plain_words_and_holds_the_real_id_hash():
+    """Without the synthetic entry the same words pass; the shipped list holds only the real id's hash, never the id."""
+    ox.validate_gate(_gate(_entry(owner_words=WORDS + " The box is exampleTvX.")), today=TODAY)
+    assert (10, "2d5cca4c6870") in ox.DENIED_ID_HASHES          # squashed real object id: length and sha256 prefix only
+    assert all(len(prefix) == 12 and re.fullmatch(r"[0-9a-f]{12}", prefix) for _, prefix in ox.DENIED_ID_HASHES)
 
 
 # --------------------------------------------------------------------------- G3: expiry equals trial end, typo-guard cap, recorded_on
@@ -435,11 +495,14 @@ def test_gate_exception_guide_has_no_owner_opened_path():
     """MF3 / MF4 / MF11: the phone guide offers Path A or nothing."""
     guide = (ROOT / "docs" / "integration" / "R0-TV-GATE-EXCEPTION.md").read_text()
     lowered = " ".join(guide.lower().split())
-    for bad in ("you open the one-file pull request yourself", "merge it yourself", "open a pull request, read the one-file diff"):
+    for bad in ("you open the one-file pull request yourself", "merge it yourself", "open a pull request, read the one-file diff",
+                "tap revert", "tap **revert**", "revert yourself", "merge the revert yourself"):
         assert bad not in lowered, bad
     for need in ("after codeowners is on main", "never push to the entry branch", "never open the entry pull request yourself",
                  "--owner-words-source", "owner_words_source", "goes red on main and on every pull request",
-                 "not the setup yes", "printable ascii"):
+                 "not the setup yes", "printable ascii",
+                 "ask an agent to open the removal or revert pull request", "you do not tap revert",
+                 "no owner-opened route, for the entry or for its removal"):
         assert need in lowered, need
 
 
