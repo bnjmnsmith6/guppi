@@ -298,3 +298,20 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
   - timestamp validity
   - duplicates judged before validity, so a malformed copy cannot leave its rival as the sole survivor
 - Limit: the withheld set was written by the same agent that implemented PR 1, from the spec and before any code, not by a separate author.
+
+## 13. PR 2 notes (governance manifest and harness)
+
+- **The adapter moved from PR 3 into PR 2.** `src/guppi/sources/sim_ha_snapshot.py` ships here because approving a kernel mapping needs an installed adapter and conformance cases. The static guard (C3) already covers it.
+- **C1:** `tests/device_intelligence/fixtures/m1/governance.json` is the whole simulated configuration. `m1_world.build` registers only what the manifest lists, and a test checks that the kernel's resources, sources and approved targets equal the manifest. Decoding tables (`codes`) are generated from the property's enum values, never hand-supplied.
+- **C2 invariants**, refused with fixed codes before any kernel is opened:
+  - A `media_player.*` entity maps only to `media_state` (TCL-9).
+  - Two sources from one device on one property must both be marked `same_root: true` with a reason.
+  - Every source must be `simulated_owner: true` and `di_enrolled: false`.
+  - Unknown keys, duplicates and undeclared targets are refused.
+- **C4:** every manifest mapping's provenance carries "simulated configuration; device not enrolled". The note also appears in the approval rationale and the source description.
+- **Spike finding (critique section 5), kernel unchanged.** Two sources from one device that both report `on` project `known`, with 2 agreeing sources and `actionable=True`. The kernel has no notion of device roots. M1 handles this above the kernel:
+  - the manifest refuses an unmarked same-root pair
+  - PR 3/4 must never present a marked pair as independent (D1)
+
+  The kernel's independence semantics are raised to the owner as an open item, not a patch.
+- **Known gap for PR 3:** the manifest's `device_id` is declared, not checked against snapshot recognition. PR 3 cross-checks it, so a manifest cannot split one device into two roots unnoticed.

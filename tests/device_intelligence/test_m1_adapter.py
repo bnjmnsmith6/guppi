@@ -93,3 +93,13 @@ def test_the_adapter_refuses_a_bad_declaration():
         SnapshotEntityAdapter(entity_id="x.y", emits={})
     with pytest.raises(ValueError):
         SnapshotEntityAdapter(entity_id="x.y", emits={("r", "p"): ("power", None)})
+
+
+@pytest.mark.parametrize("kind,unit", [("text", None), ("boolean", None), ("number", "W")])
+@pytest.mark.parametrize("state", [True, False, 61, None, ["on"], {"v": "on"}])
+def test_a_non_text_state_is_never_read_as_a_value(kind, unit, state):
+    """Found by the PR 2 checker pass (written after the code): JSON true reached a boolean target as True."""
+    a = SnapshotEntityAdapter(entity_id="x.y", emits={("r", "p"): (kind, unit)})
+    payload = json.dumps({"entity_id": "x.y", "state": state, "attributes": {}}).encode()
+    c, = a.parse(payload).claims
+    assert isinstance(c.value, str) and c.value.startswith("<non-text state")

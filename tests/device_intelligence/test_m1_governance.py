@@ -71,7 +71,7 @@ def test_two_unmarked_sources_from_one_device_on_one_property_are_refused():
     extra["target"].pop("requires_corroboration")
     m["sources"].append(extra)
     assert refused(m) == "SAME_ROOT_UNMARKED"
-    for s in m["sources"][-2:]:
+    for s in (m["sources"][1], m["sources"][-1]):                        # the two dev_tv_a power sources
         s["same_root"] = True
     refused_again = None
     try:
@@ -145,18 +145,40 @@ def _same_root_pair():
 
 
 def test_spike_the_kernel_alone_counts_a_same_device_pair_as_agreement(tmp_path):
-    """Recorded finding, kernel unchanged: two sources from one device agreeing project KNOWN with 2 agreeing sources.
-    The kernel cannot see device roots, so D1 must be enforced above it (manifest marking here; awareness wording in PR 3/4)."""
+    """Recorded finding (critique section 5 spike), kernel unchanged: two sources from one device that agree project KNOWN, with
+    2 agreeing sources, and actionable.  The kernel cannot see device roots.  So D1 is enforced above it: the manifest refuses an
+    unmarked same-root pair (above), and awareness (PR 3/4) must never present a marked pair as independent.  Assertion values were
+    filled in after observing the kernel."""
     world = w.build(tmp_path / "k.db", _same_root_pair())
     world.clock.at(AT)
     world.feed("binary_sensor.tv_a_power", "on", AT)
     world.feed("switch.tv_a_power", "on", AT)
     p = world.kernel.project("tv_a", "power", now=AT)
     assert (p.status, p.estimate, p.agreeing_sources) == (Status.KNOWN, "on", 2)
-    assert world.same_root_groups() == {("dev_tv_a", "tv_a", "power"): frozenset({"sim.binary_sensor.tv_a_power", "sim.switch.tv_a_power"})}
+    assert p.actionable is True                                        # the finding: the kernel alone would act on it
+    assert world.same_root_groups()[("dev_tv_a", "tv_a", "power")] == frozenset({"sim.binary_sensor.tv_a_power", "sim.switch.tv_a_power"})
 
 
 def test_the_manifest_file_is_strict_json():
     from guppi.sources._wire import strict_json_loads
     raw = w.MANIFEST.read_bytes()
     assert strict_json_loads(raw) == json.loads(raw)
+
+
+def test_checker_found_manifest_shapes_are_refused_with_a_code():
+    """Found by the PR 2 checker pass (written after the code)."""
+    m = manifest()
+    m["sources"][0]["entity_id"] = "MEDIA_PLAYER.tv_a"
+    m["sources"][0]["source_id"] = "sim.MEDIA_PLAYER.tv_a"
+    m["sources"][0]["target"]["property"] = "power"
+    assert refused(m) == "MEDIA_PLAYER_NOT_MEDIA_STATE"
+    for bad in ("x", None, ["a"]):
+        m = manifest()
+        m["sources"][0] = bad
+        assert refused(m) == "MISSING_FIELD"
+        m = manifest()
+        m["sources"][0]["target"] = bad
+        assert refused(m) == "MISSING_FIELD"
+    m = manifest()
+    m["grants"] = []
+    assert refused(m) == "UNKNOWN_KEY"
