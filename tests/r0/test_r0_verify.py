@@ -335,3 +335,21 @@ def test_verifier_is_pure_and_offline():
     assert mods <= {"__future__", "dataclasses", "datetime", "hashlib", "hmac", "json", "re", "typing"}, mods
     calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     assert not calls & {"open", "exec", "eval", "compile", "__import__", "getattr", "setattr", "print"}
+
+
+# ---- added after the mutation pass (each kills a surviving mutant; disclosed in the PR) -------------------------------------
+
+def test_rate_window_edges():
+    assert V.requests_in_last_minute([T0], T0) == 1                             # a request at the same instant counts
+    assert V.requests_in_last_minute([T0 + timedelta(hours=1)], T0) == 0       # a future timestamp never counts
+
+
+def test_sent_at_needs_six_fraction_digits():
+    assert check(body(sent_at="2026-11-18T19:29:59.5Z")).reason == "TYPES"
+
+
+def test_replay_hash_kept_for_exactly_the_window():
+    raw = body(seq=3)
+    s = check(raw).state
+    blank = V.ReplayState(epoch=None, seq=None, seen=s.seen, resets=0)
+    assert check(raw, state=blank, at=T0 + timedelta(hours=48)).reason == "REPLAY"

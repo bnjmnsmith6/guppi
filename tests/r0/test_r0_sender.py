@@ -263,3 +263,63 @@ def test_push_py_is_standalone_stdlib_only():
     attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
     assert not names & {"eval", "exec", "compile", "print", "open", "__import__", "getattr"}, names
     assert not attrs & {"system", "popen", "getenv", "environ", "spawn", "execv", "fork", "stdout"}, attrs
+
+
+# ---- added after the mutation pass (each kills a surviving mutant; disclosed in the PR) -------------------------------------
+
+def test_key_with_only_other_execute_bit_refused(tmp_path):
+    code, opener, _, _ = run(make_base(tmp_path, key_mode=0o601), ["change", "playing"])
+    assert code == push.EXIT_KEY and opener.calls == []
+
+
+def test_config_size_boundary(tmp_path):
+    cfg = json.dumps({"entity_id": ENTITY, "url": URL})
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    ok = make_base(tmp_path / "a", config=cfg + " " * (push.MAX_FILE - len(cfg)))
+    assert run(ok, ["change", "playing"])[0] == 0
+    big = make_base(tmp_path / "b", config=cfg + " " * (push.MAX_FILE + 1 - len(cfg)))
+    assert run(big, ["change", "playing"])[0] == push.EXIT_CONFIG
+
+
+@pytest.mark.parametrize("url,ok", [("http://999.1.1.1:8765/x", False), ("http://192.0.2.10:0/x", False),
+                                    ("http://192.0.2.10:1/x", True), ("http://192.0.2.10:65535/x", True),
+                                    ("http://192.0.2.10:65536/x", False), ("http://224.0.0.1:8765/x", False)])
+def test_config_url_bounds(tmp_path, url, ok):
+    code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": url}), ["change", "playing"])
+    assert (code == 0) is ok and (code in (0, push.EXIT_CONFIG))
+
+
+def test_symlinked_counter_refused(tmp_path):
+    base = make_base(tmp_path)
+    (tmp_path / "real.json").write_text('{"epoch": "0123456789abcdef", "seq": 1}')
+    (base / "seq.json").symlink_to(tmp_path / "real.json")
+    code, opener, _, err = run(base, ["change", "playing"])
+    assert code == push.EXIT_SEQ and opener.calls == [] and err == "seq\n"
+
+
+def test_counter_with_duplicate_keys_refused(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.json").write_text('{"epoch": "0123456789abcdef", "seq": 1, "seq": 9}')
+    assert run(base, ["change", "playing"])[0] == push.EXIT_SEQ
+
+
+def test_counter_at_zero_continues_at_one(tmp_path):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 0})
+    code, opener, _, _ = run(base, ["change", "playing"])
+    assert code == 0 and json.loads(opener.calls[0][0].data)["seq"] == 1
+
+
+def test_counter_file_is_rewritten_whole(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.json").write_text('{\n    "epoch":   "0123456789abcdef",\n    "seq":   5\n}\n\n\n')
+    assert run(base, ["change", "playing"])[0] == 0
+    assert json.loads((base / "seq.json").read_text()) == {"epoch": "0123456789abcdef", "seq": 6}
+    assert run(base, ["change", "playing"])[0] == 0
+
+
+def test_counter_is_fsynced(tmp_path, monkeypatch):
+    seen = []
+    real = push.os.fsync
+    monkeypatch.setattr(push.os, "fsync", lambda fd: seen.append(fd) or real(fd))
+    assert run(make_base(tmp_path), ["change", "playing"])[0] == 0 and len(seen) == 1
