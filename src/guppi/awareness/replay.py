@@ -90,3 +90,15 @@ def replay(kernel, set_clock: Callable[[datetime], None], schedule: Sequence[tup
         steps.append(Step(index, received_at, snap.snapshot_id, None, rec, tuple(ingested), tuple(skipped), kernel.last_seq, reported,
                           snap.dropped, snap.flags, snap.commands, snap.owner_records))
     return tuple(steps)
+
+
+def verified_roots(steps: Sequence) -> dict:
+    """source id -> the registry device recognition found for every entity ingested through it ('?' if that ever varied).
+    The only root map the choke point (``timeline.observe``) trusts; the manifest's device ids are claims, this is evidence."""
+    out: dict = {}
+    for step in steps:
+        for eid, sid, _ in step.ingested:
+            dev = step.recognition.entities[eid].device_id
+            out[sid] = dev if out.get(sid, dev) == dev else "?"
+    return out
+
