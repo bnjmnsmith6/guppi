@@ -286,6 +286,32 @@ def test_denied_id_guard_keeps_plain_words_and_holds_the_real_id_hash():
     assert all(len(prefix) == 12 and re.fullmatch(r"[0-9a-f]{12}", prefix) for _, prefix in ox.DENIED_ID_HASHES)
 
 
+def _filler(n):
+    """Plain words of exactly n characters (a long single-letter run would look secret-shaped)."""
+    return ("abcd " * 200)[:n - 1] + "z"
+
+
+def test_owner_words_length_edges():
+    """Re-check 4: the honest bounds, both edges (40 and 500 characters)."""
+    for n in (ox.OWNER_WORDS_MIN, ox.OWNER_WORDS_MAX):
+        assert len(_filler(n)) == n
+        ox.validate_gate(_gate(_entry(owner_words=_filler(n))), today=TODAY)
+    for n in (ox.OWNER_WORDS_MIN - 1, ox.OWNER_WORDS_MAX + 1):
+        with pytest.raises(ox.OwnerExceptionError):
+            ox.validate_gate(_gate(_entry(owner_words=_filler(n))), today=TODAY)
+
+
+def test_owner_words_source_channel_length_edges():
+    """Re-check 4 (PY:75): the channel or agent name is 2 to 80 characters, enforced, both edges."""
+    assert (ox.SOURCE_NAME_MIN, ox.SOURCE_NAME_MAX) == (2, 80)
+    for n in (2, 80):
+        ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {'a' * n}, 2026-11-18 13:45 CT")), today=TODAY)
+    for n in (1, 81, 108):
+        with pytest.raises(ox.OwnerExceptionError):
+            ox.validate_gate(_gate(_entry(owner_words_source=f"Ben, directly in {'a' * n}, 2026-11-18 13:45 CT")),
+                             today=TODAY)
+
+
 # --------------------------------------------------------------------------- G3: expiry equals trial end, typo-guard cap, recorded_on
 
 def test_expires_on_must_equal_trial_end():
@@ -491,18 +517,58 @@ def test_readonly_workflow_passes_the_source_and_never_tells_the_owner_to_open_o
     assert "do not open the pull request yourself" in lowered
 
 
+# A clause that forbids something ("never ...", "do not ...") is removed before the ban check, up to its clause end.
+_NEGATED_CLAUSE = re.compile(r"\b(?:do not|don't|never|not)\b[^.;:,!?\n]*", re.IGNORECASE)
+_OWNER_PUSH_INSTRUCTION = re.compile(r"""(?ix)
+    \b(?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
+        (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit\s+file)\b
+  | \bthe\s+[`"'*]*revert[`"'*]*\s+button\b
+  | \bgit\s+(?:push|revert|commit)\b
+  | \bpush\s+(?:a\s+commit|the\s+fix|to\s+(?:it|the\s+(?:entry|removal|revert)\s+branch))\b
+  | \b(?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
+  | \bopen\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
+  | \bopen\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
+""")
+
+
+def _owner_push_instructions(text: str) -> list[str]:
+    flat = " ".join(text.split())
+    return [m.group(0) for m in _OWNER_PUSH_INSTRUCTION.finditer(_NEGATED_CLAUSE.sub(" ", flat))]
+
+
+@pytest.mark.parametrize("line", [
+    "Tap Revert on the merged pull request.", "press **Revert**", "Click revert.", "hit `Revert`", 'select "Revert"',
+    "Then use the Revert button.", "On the PR, the Revert button undoes it.", "Run git push.", "git revert HEAD",
+    "push a commit to fix it", "push to the entry branch", "revert it yourself", "merge the revert yourself",
+    "open the removal pull request yourself", "Open the entry pull request yourself.", "tap Update branch",
+    "press Commit suggestion", "click Resolve conflicts", "tap the pencil to edit", "Undo: tap Revert, then merge it.",
+])
+def test_owner_push_instruction_regex_catches_paraphrases(line):
+    assert _owner_push_instructions(line), line
+
+
+@pytest.mark.parametrize("line", [
+    "You do not use the Revert button and you do not push to it.", "Never push to the entry branch.",
+    "never open the entry pull request yourself", "Never tap Update branch, Commit suggestion, Resolve conflicts or the pencil Edit.",
+    "Do not tap Revert.", "An agent opens the removal pull request; you approve and merge it.",
+])
+def test_owner_push_instruction_regex_allows_prohibitions(line):
+    assert _owner_push_instructions(line) == [], line
+
+
 def test_gate_exception_guide_has_no_owner_opened_path():
-    """MF3 / MF4 / MF11: the phone guide offers Path A or nothing."""
+    """MF3 / MF4 / MF11 / N1 / re-check 4: the phone guide offers Path A or nothing and never tells the owner to push."""
     guide = (ROOT / "docs" / "integration" / "R0-TV-GATE-EXCEPTION.md").read_text()
+    assert _owner_push_instructions(guide) == []
     lowered = " ".join(guide.lower().split())
-    for bad in ("you open the one-file pull request yourself", "merge it yourself", "open a pull request, read the one-file diff",
-                "tap revert", "tap **revert**", "revert yourself", "merge the revert yourself"):
-        assert bad not in lowered, bad
     for need in ("after codeowners is on main", "never push to the entry branch", "never open the entry pull request yourself",
                  "--owner-words-source", "owner_words_source", "goes red on main and on every pull request",
                  "not the setup yes", "printable ascii",
                  "ask an agent to open the removal or revert pull request", "you do not use the revert button",
-                 "no owner-opened route, for the entry or for its removal"):
+                 "no owner-opened route, for the entry or for its removal",
+                 "update branch, commit suggestion, resolve conflicts or the pencil edit",
+                 "assumption: github behaviour, not tested", "since 42ec07b (pr #16 merge, 2026-11-14 12:04 pm ct)"):
+        assert need in lowered, need
         assert need in lowered, need
 
 
