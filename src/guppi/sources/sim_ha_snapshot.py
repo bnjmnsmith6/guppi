@@ -46,7 +46,9 @@ class SnapshotEntityAdapter:
             raise ValueError("expected a JSON object")
         if doc.get("entity_id") != self.entity_id:
             raise ValueError("a report for a different entity reached this source")
-        attrs = doc.get("attributes") if isinstance(doc.get("attributes"), dict) else {}
+        if "attributes" in doc and not isinstance(doc["attributes"], dict):
+            raise ValueError("attributes must be an object when present")     # malformed is never read as 'not assumed'
+        attrs = doc.get("attributes", {})
         flag = attrs.get("assumed_state", False)
         if not isinstance(flag, bool) or flag is not self.assumed:
             raise ValueError("the report's assumed_state does not match this source")

@@ -139,7 +139,7 @@ def _same_root_pair():
     m["sources"] = [s for s in m["sources"] if s["target"]["property"] != "power" or s["target"]["resource"] != "tv_a"]
     for eid in ("binary_sensor.tv_a_power", "switch.tv_a_power"):
         m["sources"].append({"source_id": f"sim.{eid}", "entity_id": eid, "device_id": "dev_tv_a", "assumed": False,
-                             "target": {"resource": "tv_a", "property": "power", "ttl": 120}, "simulated_owner": True,
+                             "target": {"resource": "tv_a", "property": "power", "ttl": 120, "basis": "measured"}, "simulated_owner": True,
                              "di_enrolled": False, "same_root": True, "same_root_why": "spike: two entities of one device"})
     return m
 

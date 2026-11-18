@@ -315,6 +315,22 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
 
   The kernel's independence semantics are raised to the owner as an open item, not a patch.
 - **Known gap for PR 3:** the manifest's `device_id` is declared, not checked against snapshot recognition. PR 3 cross-checks it, so a manifest cannot split one device into two roots unnoticed.
+- **Bedrock red-team of PR 2** (verdict: merge after fixes; `/workspace/pbca/guppi-m1-pr2/RND/critique.md`). All six must-fix items are fixed in PR 2:
+  - **Basis required.** `assumed: true` needs `estimated`, refused otherwise. Nothing defaults to `measured`.
+  - **Malformed attributes** are refused by the adapter.
+  - **Resources and target fields are validated with fixed codes.** Unknown property types never fall through to boolean.
+  - **C4 is read back from the kernel ledger.**
+  - **The shipped lamp_c pair is recorded verbatim.** The kernel gives `known`, 2 agreeing, `actionable=True`, so an assumed report counts beside a measured one from the same entity.
+  - **C3 has an explicit import test and a test that the PR 1 guard covers the adapter.**
+  - **Also closed here:**
+    - strict entity ids
+    - the reserved `sim`/`unrouted` names
+    - stale same-root marks
+    - unreadable manifests (coded)
+    - a full target-option comparison
+  - The harness grew to 251 lines (278 with the manifest), past the 250-line budget, because of this validation.
+- **Risk window:** no consumer of M1 projections merges before PR 3. PR 3 adds D2 quarantine, the manifest device cross-check and the single projection choke point with root-based actionable.
+
 
 ## 14. PR 3 notes (replay, timeline, D1, D2, W08 follow-up)
 
