@@ -2,7 +2,7 @@
 
 **Status: proposed, 2026-11-18 America/Chicago.** This builds R0-PR2 as scoped in
 [`R0-TV-READONLY-SPEC.md`](R0-TV-READONLY-SPEC.md) section 9, table row R0-PR2. It is stacked on
-PR #29 (R0-PR1, merged into this branch most recently at `2f99542`, #29 head `8203c3c`; earlier merges `cf77a80` / `b217a9f` and `1404798` / `4503723`) and should be
+PR #29 (R0-PR1, merged into this branch most recently at `73e3cad`, #29 head `a93ba28`; earlier merges `2f99542` / `8203c3c`, `cf77a80` / `b217a9f`, and `1404798` / `4503723`) and should be
 reviewed after #29 merges. (An earlier draft of this file cited `2b69b45`, which was an intermediate #29 commit, not the merge-base recorded in the packed commit list.)
 
 **What was used:**
@@ -49,7 +49,7 @@ Follow-up tests in `test_r0_receiver_followup.py` also cover durable replay and 
 
 ## 3. Tests run
 
-- `tests/device_intelligence/r0`: 492 collected and passed under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests, after Bedrock's must-fixes, S2/S3, and the merge of PR #29 at `8203c3c`.
+- `tests/device_intelligence/r0`: 492 collected and passed under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests, after Bedrock's must-fixes, S2/S3, and the merge of PR #29 at `a93ba28`.
 - Product suite excluding `tests/agent_ops` was last recorded at **2952 passed, 1 skipped** on the earlier head; CI (Python 3.11) is the authority for `tests/agent_ops` and the product suite on this head. `tests/agent_ops` fails in this Python 3.13 / pytest 9.2 environment the same way it fails on a clean `main`.
 
 ## 4. Mutation pass
@@ -74,6 +74,6 @@ The 48-hour heartbeat test is excluded from each mutant's pytest run for time; i
 
 ## 6. What still needs the owner
 
-- Review and merge of PR #29, then of this stacked PR. #29 through Bedrock re-check 4 (POST pin for an absent `.method`, fresh pycache in the runner, shared `_leaks_paused` helper, S2/S3's receiver-side list and drop counts) is already merged into this branch at `2f99542` (#29 head `8203c3c`).
+- Review and merge of PR #29, then of this stacked PR. #29 through Bedrock re-check 4 (POST pin for an absent `.method`, fresh pycache in the runner, shared `_leaks_paused` helper, S2/S3's receiver-side list and drop counts) is already merged into this branch at `73e3cad` (#29 head `a93ba28`).
 - The C14 gate-file `owner_exceptions` entry, in the owner's own words, before R0-PR3 can start.
 - A separate go-live sign-off, including that the configured bind address is actually on a host-only interface. This PR authorizes nothing live.
