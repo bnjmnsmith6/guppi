@@ -117,3 +117,10 @@ def timeline(kernel, steps: Sequence, targets: Sequence[tuple], roots: Mapping[s
                     flags.append((step.index, eid, "REPORT_REPEATED_UNCHANGED"))
         prior = step
     return Timeline({t: tuple(v) for t, v in points.items()}, tuple(changes), tuple(flags))
+
+
+def may_act(point: Point) -> bool:
+    """The recomputed, root-based flag for display layers (explain).  Readers outside this module use this accessor, never the
+    attribute, so the choke-point guard stays simple."""
+    return point.actionable
+

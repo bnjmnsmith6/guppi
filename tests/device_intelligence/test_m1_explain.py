@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess  # noqa: F401  (not used: determinism across hash seeds is checked by re-running in CI, see below)
 
 import pytest
 

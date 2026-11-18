@@ -3,7 +3,8 @@
 A closed rule table over projections only.  Nothing here writes, and nothing is ever observed or actionable: ``Inference.observed``
 and ``Inference.actionable`` are constants False.  Inputs' uncertainties are carried forward into every inference (D5: carried,
 not suppressed).  Strength never combines (D8): two rules agreeing stay two SUGGESTS.  The cross-check also compares against
-stale, estimated and disputed answers, not only known ones (D7).  A draw rule with no declared threshold never fires (D9)."""
+stale, estimated and disputed answers, not only known ones (D7).  A draw rule with no declared threshold never fires (D9).  An inference read from the subject's own device carries
+``shares_root_with_subject`` (Bedrock ADV-52): it is never separate support."""
 from __future__ import annotations
 
 import enum
@@ -67,6 +68,21 @@ def _carried(point) -> tuple:
     return tuple(sorted(codes))
 
 
+def _shared(point, subject_point) -> bool:
+    """ADV-52: an inference read from a point whose device roots overlap the subject's own supporting roots ('?' counts as
+    overlapping) is the same evidence seen twice, never separate support."""
+    if subject_point is None or not point.roots or not subject_point.roots:
+        return False
+    return "?" in point.roots or "?" in subject_point.roots or bool(set(point.roots) & set(subject_point.roots))
+
+
+def _carried_for(point, subject_point) -> tuple:
+    codes = set(_carried(point))
+    if _shared(point, subject_point):
+        codes.add("shares_root_with_subject")
+    return tuple(sorted(codes))
+
+
 def _observed_value(point):
     if point.status in (Status.KNOWN, Status.ESTIMATED):
         return point.estimate, point.status
@@ -84,7 +100,8 @@ def infer(points: Mapping[tuple, Any], links: Sequence[Link]) -> tuple[tuple, tu
             continue
         if link.rule == "R-MEDIA-POWER":
             if p.status is Status.KNOWN and p.estimate in MEDIA_ACTIVE:
-                inferences.append(Inference(link.subject, link.on, Strength.SUGGESTS, "R-MEDIA-POWER", (link.source,), _carried(p),
+                inferences.append(Inference(link.subject, link.on, Strength.SUGGESTS, "R-MEDIA-POWER", (link.source,),
+                                            _carried_for(p, points.get(link.subject)),
                                             ("MEDIA_SESSION_USUALLY_MEANS_SCREEN_ON",), p.estimate))
             else:
                 notes.append(RuleNote("R-MEDIA-SILENT", link.subject, "MEDIA_SAYS_NOTHING"))
@@ -94,7 +111,8 @@ def infer(points: Mapping[tuple, Any], links: Sequence[Link]) -> tuple[tuple, tu
             elif p.status is Status.KNOWN and isinstance(p.estimate, (int, Fraction)) and not isinstance(p.estimate, bool):
                 high = Fraction(p.estimate) > link.threshold
                 inferences.append(Inference(link.subject, link.on if high else link.off, Strength.SUGGESTS,
-                                            "R-DRAW-POWER" if high else "R-DRAW-LOW", (link.source,), _carried(p),
+                                            "R-DRAW-POWER" if high else "R-DRAW-LOW", (link.source,),
+                                            _carried_for(p, points.get(link.subject)),
                                             ("STANDBY_THRESHOLD_ASSUMED",), Fraction(p.estimate)))
         else:
             raise ValueError("unknown rule")
