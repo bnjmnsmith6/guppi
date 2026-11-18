@@ -3,12 +3,13 @@
 **Status: proposed, 2026-11-18 America/Chicago.** This builds R0-PR1 as scoped in
 [`R0-TV-READONLY-SPEC.md`](R0-TV-READONLY-SPEC.md) section 9, on `main` at `4b39b35`.
 
-**Revised four times after Bedrock's red-team** (advice, not approval):
+**Revised five times after Bedrock's red-team** (advice, not approval):
 - Of head `04cd4d3` (verdict: merge after fixes, 9 must-fixes). Bedrock's re-check of `4d20572` found **7 closed and 2 partial**
   (must-fixes 8 and 9: the proof of the local-only checks was weak). Section 7.
 - Bedrock's re-check of `4d20572` (verdict: met after fixes, 7 must-fixes). Applied; section 8.
 - Bedrock's re-check 2 of `4503723` (verdict: met after fixes, 5 must-fixes plus a should-fix). Applied; section 9.
-- Bedrock's re-check 3 of `b217a9f` (verdict: merge after fixes, N1 and N2, plus should-fix S1). Applied here; section 10.
+- Bedrock's re-check 3 of `b217a9f` (verdict: merge after fixes, N1 and N2, plus should-fix S1). Applied; section 10.
+- Bedrock's spot-check 4 of `a93ba28` (verdict: merge, criteria met; two non-blocking items, NB1 and NB4). Applied here; section 11.
   Whether they close it is Bedrock's call on the next re-check.
 
 **What was used:**
@@ -60,7 +61,7 @@ not seen directly by GUPPI Lead. On that basis C1 to C14 are the spec's section 
 | Section 8.1 | `test_withheld_commitment_matches_the_spec` |
 
 **Test counts:**
-- 380 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`).
+- 385 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`, 380 at `a93ba28`).
 - 145 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). A previous
   recorded run at `9168a68` passed 144 (before the attribute-form negative control). The fresh PASS for 145 is recorded at
   `6e47f05` in [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values equal the files at the PR head.
@@ -210,13 +211,15 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      exit, never a skip (the earlier `importorskip` exited 0 with "5 passed, 1 skipped"; Bedrock re-check 2).
    - **Provable runs.** Run them only through `optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME`. It refuses unless
      the whole worktree is clean (`git status --porcelain` with no path filter), installs with `pip --no-index --require-hashes`,
-     and requires the summary to be exactly "145 passed". It also refuses when `git status --ignored` lists anything under
-     `src/` or `tests/` (a stale ignored `.pyc` can change results while the tree stays clean and the hashes match), and it
-     runs pytest with `PYTHONPYCACHEPREFIX` in a fresh temp dir. It appends a record to [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md):
-     the commit, whether the tree is clean, whether ignored files under `src/` or `tests/` were present, sha256 of both check
+     and requires the summary to be exactly "145 passed". It also refuses when `git status --porcelain -z --ignored` lists any
+     path except an empty allow-list (a stale ignored `.pyc`, including one at the repo root, can change results while the tree
+     stays clean and the hashes match). Dirty and ignored checks use `--porcelain -z` so unusual names are not misread as quoted
+     strings. Pytest is run with `python -P` (safe_path) and `PYTHONPYCACHEPREFIX` in a fresh temp dir. It appends a record to
+     [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md):
+     the commit, whether the tree is clean, whether any ignored path was present, sha256 of both check
      files, the requirements, the runner, the package, `push.py`, `ha_lint.py` and `defaults.py`, the pip output, the Python,
      pytest and package versions, the summary, and who ran it and when. A FAIL is recorded too. Pip and pytest are not started
-     when the tree is dirty or when an ignored file under `src/` or `tests/` is present.
+     when the tree is dirty or when a refused ignored path is present.
    - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
      (before the attribute-form negative control). A later PASS at `6e47f05` was 145 passed (before the shared `_leaks_paused`
      helper). The fresh PASS is at `42acb8d`, 2026-11-18 17:27 CST, guppi-grokbot, offline: **145 passed**,
@@ -409,3 +412,13 @@ This is Bedrock's re-check 3 of #29, applied as the fourth revision. Should-fixe
 | N1 | Share one helper so weakening the spec test fails the control | `_leaks_paused` is used by both the spec-payload test (must return `[]`) and the attribute-form control (must include the nested payload). Putting the old in-try `assert "paused" not in argv` back makes the helper return `[]` for the oracle, so the control fails. Proof is in the re-check 4 pack (`11-n1-proof.txt`) | `optional/check_r0_jinja_runtime.py` |
 | N2 | Fix three claims | (1) When `method=` is omitted, `.method` is absent, not `None`; the pin catches `AttributeError` and refuses with send (exit 6, 0 sends). (2) "What was used" names the public-PyPI wheel download as the only network use. (3) agentops `validate` and `ci-check` output is in the re-check 4 pack as `10-agentops.txt` | `test_rc4_send_refuses_when_the_method_attribute_is_absent`; this doc; the PR body; the pack |
 | S1 | A stale ignored `.pyc` must not change a clean-tree run | The runner uses a fresh `PYTHONPYCACHEPREFIX` temp dir for pytest, and refuses when `git status --ignored` lists anything under `src/` or `tests/` | `test_rc4_s1_*` |
+
+## 11. Bedrock spot-check 4 of `a93ba28` (verdict: merge, criteria met)
+
+N1, N2 and S1 (as scoped) are closed. NB2 (dropping the spec test's own `== []` assert) is left as is. Two non-blocking
+items applied here:
+
+| # | Item | What changed | Tests / evidence |
+|---|---|---|---|
+| NB1 | Root-level ignored files must be refused | Every ignored path is a refusal (empty allow-list), including a planted `yaml.pyc` at the repo root. Pytest is invoked with `python -P` (safe_path) so a planted module at the root is not imported | `test_rc5_nb1_*` |
+| NB4 | Parse `git status --porcelain -z` | Dirty and ignored checks use `-z` and split on NUL, so a quoted or unusual name is kept as the raw path | `test_rc5_nb4_*` |
