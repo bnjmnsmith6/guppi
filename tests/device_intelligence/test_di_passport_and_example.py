@@ -205,9 +205,26 @@ def _holds_squashed_hash(text: str, length: int, prefix: str) -> bool:
     return False
 
 
-def _holds_real_object_id(text: str) -> bool:
-    return (_holds_token_hash(text, _REAL_ID_LEN, _REAL_ID_SHA256_12)
-            or _holds_squashed_hash(text, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12))
+_JSON_ESCAPE = re.compile(rb"\\u([0-9a-fA-F]{4})")
+
+
+def _holds_squashed_text_hash(data, length: int, prefix: str) -> bool:
+    """Like the checker (PY): decode \\uXXXX escapes, lowercase, drop every non-[a-z0-9] byte from the WHOLE text,
+    then compare every window.  Works on raw bytes, so non-UTF-8 files are scanned too."""
+    raw = data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data
+    raw = _JSON_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)).encode("utf-8", "replace"), raw)
+    squashed = re.sub(rb"[^a-z0-9]", b"", raw.lower())
+    for i in range(len(squashed) - length + 1):
+        if hashlib.sha256(squashed[i:i + length]).hexdigest()[:12] == prefix:
+            return True
+    return False
+
+
+def _holds_real_object_id(data) -> bool:
+    if isinstance(data, str) and (_holds_token_hash(data, _REAL_ID_LEN, _REAL_ID_SHA256_12)
+                                  or _holds_squashed_hash(data, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12)):
+        return True
+    return _holds_squashed_text_hash(data, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12)
 
 
 def _git_index_path(root: Path) -> Path:
@@ -294,15 +311,11 @@ def test_ex10_scan_reads_the_whole_tracked_tree_from_the_git_index():
 
 
 def test_ex10_owner_real_object_id_stays_out_of_the_tracked_tree():
-    """No tracked file (git index; text files) holds the owner's real TV object id in folded or squashed form."""
+    """No tracked file (git index; all bytes, whole-text squash) holds the owner's real TV object id in any spelling."""
     root = Path(__file__).resolve().parents[2]
     hits = []
     for rel in _tracked_files():
-        try:
-            text = (root / rel).read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            continue
-        if _holds_real_object_id(text):
+        if _holds_real_object_id((root / rel).read_bytes()):      # raw bytes: non-UTF-8 files are scanned too
             hits.append(rel)
     assert hits == []
 
