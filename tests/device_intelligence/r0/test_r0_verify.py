@@ -411,3 +411,18 @@ def test_mf5_future_dated_body_cannot_replay_after_the_hash_window():
     raw = body(sent_at="2026-11-25T19:30:00.000000Z")
     assert check(raw).reason == "CLOCK_SKEW"
     assert check(raw, at=T0 + timedelta(hours=49)).reason == "CLOCK_SKEW"
+
+
+# ---- mutation pass 2 (module constants) -------------------------------------------------------------------------------------
+
+def test_mut2_reasons_are_the_spec_order_and_drop_refuses_unknown_reasons():
+    assert V.REASONS == ("KILLED", "RATE", "TOO_LARGE", "SIG_HEADER", "BAD_SIG", "NOT_JSON", "KEYS", "FORMAT", "TYPES",
+                         "ENTITY_NOT_ALLOWED", "STATE_SHAPE", "REPLAY", "CLOCK_SKEW")
+    with pytest.raises(ValueError):
+        V._drop("NOT_A_REASON", V.ReplayState())
+
+
+@pytest.mark.parametrize("entity", ["media_player." + "a" * 65, "media_player.a.b", "media_playerxexample_tv"])
+def test_mut2_config_refuses_bad_entity(entity):
+    with pytest.raises(ValueError):
+        V.Config(entity_id=entity, key=THROWAWAY_KEY)

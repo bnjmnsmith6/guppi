@@ -213,3 +213,29 @@ def test_mf9_bedrock_yaml_json_differential_inputs_all_refused():
         refused += 1
     assert any("tab" in p for p in L.check_text('{"x":\t1}'))
     assert refused == 3
+
+
+# ---- mutation pass 2 (module constants) -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("template", [
+    "python3 -I -S /config/guppi_r0/push.py toggle media_player.example_tv {{ states('media_player.example_tv') }}",
+    "python3 -I -S /config/guppi_r0/pushxpy change media_player.example_tv {{ states('media_player.example_tv') }}",
+    P.replace("example_tv", "a" * 65) + "{{ states('media_player." + "a" * 65 + "') }}",
+    P.replace("example_tv", "a.b") + "{{ states('media_player.a.b') }}",
+    P.replace("media_player.", "media_playerx") + "{{ states('media_playerxexample_tv') }}",
+])
+def test_mut2_render_model_refuses_near_misses(template):
+    with pytest.raises(ValueError):
+        L.render_model(template, "playing")
+    assert L.COMMAND_RE.fullmatch(template) is None
+
+
+@pytest.mark.parametrize("key", sorted(L.FORBIDDEN_KEYS))
+def test_mut2_each_forbidden_key_is_named(key):
+    assert f"automation: {key} is forbidden" in mutated(lambda d: auto(d).__setitem__(key, {}))
+    assert any(p.startswith(f"{key}: forbidden at actions") for p in mutated(lambda d: auto(d)["actions"][0].__setitem__(key, {})))
+
+
+def test_mut2_forbidden_keys_are_pinned():
+    assert L.FORBIDDEN_KEYS == {"data", "data_template", "variables", "response_variable", "target", "service_data",
+                                "continue_on_error"}

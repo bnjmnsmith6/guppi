@@ -447,3 +447,74 @@ def test_mf6_argv_entity_must_equal_config_entity(tmp_path):
 def test_should_fix_receiver_must_be_a_private_unicast_ipv4(tmp_path, host, ok):
     code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": f"http://{host}:8765/r0"}), ["change", ENTITY, "playing"])
     assert (code == 0) is ok and code in (0, push.EXIT_CONFIG)
+
+
+# ---- mutation pass 2 (Bedrock PR1 re-check, must-fix 4: module constants and the survivors they exposed) ---------------------
+
+def _grow_on_read(monkeypatch, name):
+    """Simulate `name` growing between fstat and read: os.read on that file returns n bytes of valid JSON padding."""
+    real = push.os.read
+
+    def read(fd, n):
+        data = real(fd, n)
+        if os.readlink(f"/proc/self/fd/{fd}").endswith("/" + name):
+            data = (data + b" " * n)[:n]
+        return data
+    monkeypatch.setattr(push.os, "read", read)
+
+
+@pytest.mark.parametrize("name, seq, code", [("config.json", None, push.EXIT_CONFIG),
+                                            ("seq.json", {"epoch": "0123456789abcdef", "seq": 4}, push.EXIT_SEQ)])
+def test_mut2_post_read_check_per_file(tmp_path, monkeypatch, name, seq, code):
+    base = make_base(tmp_path, seq=seq)
+    _grow_on_read(monkeypatch, name)
+    rc, opener, _, err = run(base, ["change", ENTITY, "playing"])
+    assert rc == code and opener.calls == []
+
+
+def test_mut2_new_counter_starts_at_one_and_lock_is_owner_only(tmp_path):
+    base = make_base(tmp_path)
+    rc, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_OK and json.loads(opener.calls[0][0].data)["seq"] == 1
+    assert json.loads((base / "seq.json").read_text())["seq"] == 1
+    assert stat.S_IMODE(os.stat(base / "seq.lock").st_mode) == 0o600
+
+
+def test_mut2_lock_file_symlink_is_refused(tmp_path):
+    base = make_base(tmp_path)
+    (tmp_path / "elsewhere").write_text("")
+    os.symlink(tmp_path / "elsewhere", base / "seq.lock")
+    rc, opener, _, err = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == [] and "seq" in err
+
+
+def test_mut2_uppercase_epoch_is_refused(tmp_path):
+    base = make_base(tmp_path, seq={"epoch": "0123456789ABCDEF", "seq": 4})
+    rc, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == []
+
+
+BAD_ENTITIES = ["media_player." + "a" * 65, "media_player.a.b", "media_playerxexample_tv"]
+
+
+@pytest.mark.parametrize("entity", BAD_ENTITIES)
+def test_mut2_bad_argv_entity_is_an_argv_error(tmp_path, entity):
+    rc, opener, _, _ = run(make_base(tmp_path), ["change", entity, "playing"])
+    assert rc == push.EXIT_ARGV and opener.calls == []
+
+
+@pytest.mark.parametrize("entity", BAD_ENTITIES)
+def test_mut2_bad_config_entity_is_refused(tmp_path, entity):
+    rc, opener, _, _ = run(make_base(tmp_path, config={"entity_id": entity, "url": URL}), ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_CONFIG and opener.calls == []
+
+
+def test_mut2_six_digit_port_is_refused(tmp_path):
+    rc, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": "http://192.0.2.10:000080/x"}),
+                           ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_CONFIG and opener.calls == []
+
+
+def test_mut2_base_dir_is_the_installed_path():
+    assert push.BASE_DIR == "/config/guppi_r0"
+    assert push.main.__kwdefaults__["base_dir"] == push.BASE_DIR
