@@ -54,6 +54,9 @@ def test_r0_templates_are_in_the_frozen_oracle():
     assert "OBS_R0_MEDIA" in templates
     assert "UNK_R0_NO_CURRENT" in templates
     assert "NOTE_R0_CLOCK_GAP" in templates
+    assert "NOTE_R0_SECOND_EPOCH" in templates
+    kind, text = templates["NOTE_R0_SECOND_EPOCH"]
+    assert kind == "NOTE" and "second new epoch" in text and "r0 erase-trial" in text
     assert "clock ahead" in frozen["vocab"]["carried"]
     assert "sequence reset" in frozen["vocab"]["carried"]
     assert "post-wake" in frozen["vocab"]["carried"]
@@ -392,3 +395,45 @@ def test_adapter_still_runs_the_day_after_trial_end_but_refuses_after_seven_days
     with pytest.raises(TrialExpired):
         adapter.start()
     assert not (trial / "r0-kernel.sqlite").exists()
+
+
+# --------------------------------------------------------------------------- R0-TV-8 / spec 221: second new epoch told separately
+
+def _write_counts(trial, dropped, *, accepted=1, requests=3):
+    """Write a counts-only receiver.log the way #31's write_counts_line does."""
+    line = {
+        "accepted": accepted,
+        "dropped": dropped,
+        "kind": "counts",
+        "requests": requests,
+        "ts": T0.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+    }
+    path = trial / "receiver.log"
+    path.write_text(json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n")
+    path.chmod(0o600)
+    return path
+
+
+def test_r0_tv_8_second_new_epoch_is_told_separately_and_names_erase_trial(tmp_path):
+    """Spec 221 / R0-TV-8: a second new epoch is dropped and the owner is told, with the recovery step named."""
+    adapter, _, trial = _session(tmp_path, [inbox_row("playing", T0)])
+    _write_counts(trial, {"REPLAY_SECOND_EPOCH": 1, "REPLAY": 2})
+    expl = adapter.answer(now=T0 + timedelta(minutes=1))
+    _assert_conforms(expl)
+    assert "NOTE_R0_SECOND_EPOCH" in _tids(expl)
+    # The notice is separate from the current reading: playing stays "probably on".
+    assert "OBS_R0_MEDIA" in _tids(expl)
+    assert "INF_MEDIA_ON" in _tids(expl)
+    texts = _texts(expl)
+    assert any("second new epoch" in line for line in texts)
+    assert any("r0 erase-trial" in line for line in texts)
+
+
+def test_a_plain_replay_drop_is_not_told_as_a_second_epoch(tmp_path):
+    adapter, _, trial = _session(tmp_path, [inbox_row("playing", T0)])
+    _write_counts(trial, {"REPLAY": 4, "CLOCK_SKEW": 1})
+    expl = adapter.answer(now=T0 + timedelta(minutes=1))
+    _assert_conforms(expl)
+    assert "NOTE_R0_SECOND_EPOCH" not in _tids(expl)
+    assert all("r0 erase-trial" not in line for line in _texts(expl))
+    assert "OBS_R0_MEDIA" in _tids(expl)

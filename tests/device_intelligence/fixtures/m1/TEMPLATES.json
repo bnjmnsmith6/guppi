@@ -172,6 +172,10 @@
   "NOTE_R0_CLOCK_GAP": [
    "NOTE",
    "readings arrived with a clock that disagrees"
+  ],
+  "NOTE_R0_SECOND_EPOCH": [
+   "NOTE",
+   "Note: a second new epoch was dropped; recovery is a manual r0 erase-trial, not a silent reset."
   ]
  },
  "vocab": {

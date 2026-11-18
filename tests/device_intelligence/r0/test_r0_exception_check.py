@@ -92,3 +92,28 @@ def test_hard_cap_and_expiry_against_today():
         ox.valid_entry(_gate(_entry(trial_end=far, expires_on=far)), TODAY)
     with pytest.raises(ox.OwnerExceptionError, match="expired"):
         ox.valid_entry(_gate(_entry()), TRIAL_END + timedelta(days=1))
+
+
+# --------------------------------------------------------------------------- #30 re-check 3 N2: exact owner_words_source forms
+
+@pytest.mark.parametrize("source", [
+    "Ben, directly in GUPPI Lead's chat, 2026-11-18 12:37 CT",
+    "Ben's words relayed by Grok Bot, 2026-11-18 12:37 CT",
+])
+def test_owner_words_source_accepts_the_two_exact_forms(source):
+    assert ox.valid_entry(_gate(_entry(owner_words_source=source)), TODAY) is not None
+
+
+@pytest.mark.parametrize("source", [
+    "Ben, not directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Ben's words never relayed by Grok Bot, 2026-11-18 13:45 CT",
+    "Ben, directly in GUPPI Lead's chat relayed by Grok Bot, 2026-11-18 13:45 CT",
+    "Ben's words relayed by Grok Bot directly, 2026-11-18 13:45 CT",
+    "Grok Bot, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Someone's words relayed by Grok Bot, 2026-11-18 13:45 CT",
+    " Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+    "Ben's words relayed by Grok Bot, 2026-11-16 12:37 CT",  # more than one day before recorded_on
+])
+def test_owner_words_source_refuses_near_miss_forms(source):
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.valid_entry(_gate(_entry(owner_words_source=source)), TODAY)

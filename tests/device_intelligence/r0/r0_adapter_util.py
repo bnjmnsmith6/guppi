@@ -70,6 +70,7 @@ def write_inbox(trial_dir: Path, rows) -> Path:
     trial_dir.mkdir(parents=True, exist_ok=True)
     path = trial_dir / "inbox.jsonl"
     path.write_text("".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in rows))
+    path.chmod(0o600)  # #31 read_rows / purge refuse a group- or other-readable file
     return path
 
 

@@ -56,7 +56,7 @@ from pathlib import Path  # noqa: E402
 
 FROZEN = Path(__file__).parent / "fixtures" / "m1" / "TEMPLATES.json"
 # Pinned here, not in a file beside the JSON (Bedrock #24 re-check ADV-79b): changing the wording means editing this line too.
-FROZEN_SHA256 = "e1cc0f8341973f4a95160bfdda9a8321decb7e88181e233507b87ca71c885406"
+FROZEN_SHA256 = "8a45671cf199080fb546cff5b60d31429d48aafcb495ffb21a0ab6cf1f90decb"
 _RAW = FROZEN.read_bytes()
 if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
     raise AssertionError("TEMPLATES.json does not match the sha256 pinned in m1_answers.py")
