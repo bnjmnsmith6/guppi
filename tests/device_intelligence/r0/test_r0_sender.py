@@ -633,3 +633,17 @@ def test_rc3_non_canonical_ipv4_is_refused_even_if_ipaddress_accepts(tmp_path, m
         make_base(tmp_path, config={"entity_id": ENTITY, "url": "http://010.010.010.010:8765/r0"}),
         ["change", ENTITY, "playing"])
     assert code == push.EXIT_CONFIG and opener.calls == [] and err == "config\n"
+
+
+def test_rc3_send_refuses_when_the_request_method_is_not_POST(tmp_path, monkeypatch):
+    """Kill if->False / raise->pass on the POST pin: the pin must fire if .method is not POST."""
+    real = urllib.request.Request
+
+    class NoMethod(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.method = None
+
+    monkeypatch.setattr(push.urllib.request, "Request", NoMethod)
+    code, opener, _, err = run(make_base(tmp_path), ["change", ENTITY, "playing"])
+    assert code == push.EXIT_SEND and opener.calls == [] and err == "send\n"
