@@ -288,3 +288,43 @@ analysis are in [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL
 * **Hosting (item 7):** a laptop-hosted VM produces gaps when the laptop sleeps or leaves home; if GUPPI shares that MacBook, the R0 boundary's
   independence from GUPPI is weaker (a host compromise reaches both), which is a factor in choosing Pattern P or X (section 5.3) and the host.
 * No credential, address, serial number, MAC or other household identifier is recorded here.
+
+## 12. What M1 changes for R0 (proposed, 2026-11-18)
+
+**Still a proposal. This section authorizes nothing.** Every decision above stays **Open**, every blocking condition in section 6 (L1 to L12)
+still holds, and no credential, connection or device is requested. DI-1 / M1 (offline awareness, PRs #20 to #23, results in
+[`DI-1-M1-RESULTS.md`](DI-1-M1-RESULTS.md)) ran on synthetic snapshots and a simulated owner only. It observed nothing in the real home.
+
+**What M1 showed offline that bears on this package:**
+* **The Cast source answers "media state", not "power".** Fed a synthetic Cast entity in `playing` with nothing mapped to power,
+  M1 reports media state `known` and power `unknown`. "Probably on, but nothing has confirmed it" appears only as a labeled inference that is never
+  actionable. This confirms section 11. With Cast alone, the honest answer to the section 1 scope ("observe the TV's power state")
+  is `unknown`, so a power reading needs a second, independent path.
+* **Two readings from one device are not two witnesses.** The frozen kernel has no device concept: two sources on one device that agree
+  project `known`, 2 agreeing, `actionable=True` (the PR 2 spike, and the lamp_c measured-plus-assumed pair). M1 contains this above the kernel. One
+  function is the only reader of projections, and it requires at least two distinct, recognition-verified devices before anything is actionable.
+  A smart plug that reports both "load on" and "watts" for the TV is **one** device (ADV-52). That matters for Pattern S (section 5.3).
+* **Freshness and clocks.** M1 handles reports that are stale, re-sent with an unchanged time (as seen in section 11's 23-minute
+  observation), missing a time, or timed ahead of receipt. None of them is ever treated as current or as "off".
+* **Device text is untrusted.** Names and app labels are never identity. They are shown only quoted, secret-shaped text is redacted,
+  and instruction-like text is flagged and ignored.
+
+**What M1 does not change:**
+* It is not a live integration. M1's snapshot reader **refuses any snapshot not marked synthetic**, by design. A live format, its validation and
+  its transport are R3/R10 work and need the owner's decisions above.
+* The threat boundary (section 5), credential custody, retention, consent, hosting and the entry gate are untouched.
+* DI-0's deferred limitations R4 and R7 still block real data. DI-AC5 stays formally unmet as originally written.
+* Nothing about the owner's actual instance, TV standby behavior or network has been verified.
+
+**Proposed adjustments for the owner to accept or reject (none is decided):**
+1. **Narrow the first live property to the TV's Cast media state** (`playing`, `paused`, `idle`, …), with power reported as `unknown` plus a
+   labeled inference, until an independent power path exists. This keeps section 1's "one source, one resource" and removes the need for
+   a standby mapping that has never been observed.
+2. **Buy nothing for the first step.** A smart plug with energy monitoring (Pattern S) would give an independent power reading. It is a
+   writable device that can cut the TV's power, so it would come only under Pattern P or X, after the threat model. Cameras and audio stay
+   out of scope: section 3.1 item 6 already requires a recording-law review first.
+3. **Record the kernel-roots decision before any acting consumer.** Read-only R0 has no consumer (section 3.2, item 4), so this does not block
+   the first source. Before live actions (D1 step 4) or DI enrollment, either the kernel learns device roots or every acting consumer goes
+   through M1's choke point.
+4. **Re-use M1's offline cases in R4 and R8.** These are stale, repeated, flapping, clock-skewed and injected-name snapshots, plus the withheld-set
+   discipline. Bring in recordings from the real set only after the owner approves a session.

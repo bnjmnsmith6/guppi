@@ -4,7 +4,7 @@ The single record of what exists today. It is updated in the pull request that c
 own pull request. Historical reports keep their original status text and conclusions and are never rewritten. Where git
 and a document disagree about what is merged, git is right.
 
-**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14.
+**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14; the DI-1 / M1 rows and the R0 row are as of `760ac7a` (merge of PR #23), 2026-11-18.
 
 **Adoption.** This record and `docs/VISION.md` become **Adopted** automatically upon the owner's explicit approval and
 merge of PR #8. Before those conditions are met, they remain proposed. No follow-up status edit is required to
@@ -27,10 +27,10 @@ establish adoption.
 | Grokbot phase 1 | still gated; see section 7 for the observed state as of 2026-11-14. A separate agent account (`guppi-grokbot`) is a Write collaborator, and a ruleset on `main` is active. CODEOWNERS is pending. Agent-branch and tag rulesets are not yet configured. A Phase 1 plan still needs the owner's approval before coding work. | — | `docs/agent-ops/handoff.md`; this record, section 7 |
 | Canonical vision | proposed (draft 5). Becomes adopted automatically upon the owner's explicit approval and merge of PR #8; before then it remains proposed. No follow-up status edit is required. | — | `docs/VISION.md` (PR #8) |
 | GUPPI Everyday 0.1 | **complete, for simulation only** (owner close-out after the merge of PR #10). Scope as given by the owner (2026-10-08): a simulated Home Assistant adapter, living-room TV power and input, living-room lamp on/off, front-door lock read-state only, and a typed current-information lookup seam with no live call. Design P2 and the simulation-only decisions O-1 to O-13 are adopted. **No live device, credential, network operation or door-lock command exists, there are no automatic retries, the evidence kernel is unchanged, and nothing here grants real-device authority.** **Recorded exceptions, unchanged:** AC1 is met for the 84 registered cases but not fully if the independent withheld set is included (13/15, then 14/15 after a simulator repair): an **accepted release exception**, not a passing result. The one remaining miss, W12, is accepted by the owner as a test-author oracle error (its frozen expectation stands). AC3 was falsified on an earlier head, corrected before merge, and is recorded as such. Details: `docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md`, sections 3a to 3c. **Every decision about live use stays open** (section 6, decisions 1 to 5 and 8). | design: PR #9 (`0d012c2`); implementation: PR #10 (`1238eb4`) | `docs/everyday/EVERYDAY-0.1-DESIGN.md`, `docs/everyday/EVERYDAY-0.1-ACCEPTANCE.md` |
-| R0, first read-only Home Assistant decision package | merged as a proposal only (2026-10-13). It decides nothing; every owner decision in it stays Open. Nothing in it implements an integration, acquires a credential, or connects a device. | PR #12 (`a2bdc54`); later updates in PR #13 (`3dcce53`) and PR #14 (`fa7ccae`) | `docs/integration/R0-READ-ONLY-HA-DECISION-PACKAGE.md` |
+| R0, first read-only Home Assistant decision package | merged as a proposal only (2026-10-13). It decides nothing; every owner decision in it stays Open. Nothing in it implements an integration, acquires a credential, or connects a device. Section 12 (2026-11-18) records what M1 changes for R0 and is still a proposal. | PR #12 (`a2bdc54`); later updates in PR #13 (`3dcce53`), PR #14 (`fa7ccae`) and the M1 wrap-up PR | `docs/integration/R0-READ-ONLY-HA-DECISION-PACKAGE.md` |
 | Device Intelligence proposal and adversarial test plan | merged as a proposal only (2026-10-13). Nothing in it is adopted. | PR #13 (`3dcce53`), PR #14 (`fa7ccae`) | `docs/integration/DEVICE-INTELLIGENCE-PROPOSAL.md`, `docs/integration/DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md` |
 | DI-0, offline Device Intelligence | merged, offline and simulated only. Independently re-verified on current `main` at `c21bf9c` (2026-11-14, network off): 2,654 repo tests passed, 462 Device Intelligence tests passed, 169 of 171 mutants killed, 2 equivalent (M38, M76). **DI-AC5 stays formally unmet as originally written.** R3 stays the flagged, conservative behavior. R4 and R7 remain deferred limitations and must be fixed before any real data is ingested. Passing DI-0 grants nothing live. | PR #15 (`c21bf9c`) | `docs/integration/DI-0-SPEC.md`, `docs/integration/DI-0-RESULTS.md` |
-| DI-1 / M1 (offline awareness) | PR 1 to 3 merged (#20, #21, #22). PR 4 (inference, template-checked explanations, TCL acceptance, withheld run) is under owner review. Offline and simulated only. Withheld set: 17 of 18 (W08 miss stands). Single-root answers are never actionable in M1. Grants nothing live. | PR #20, #21, #22 (`690c80e`) | `docs/integration/M1-AWARENESS-SPEC.md`, `docs/integration/DI-1-M1-RESULTS.md` |
+| DI-1 / M1 (offline awareness) | **complete, offline and simulated only** (all four PRs merged by the owner). Synthetic snapshots and a simulated owner only: no Home Assistant, network, devices or household data. Cast "playing" leaves TV power `unknown`; "probably on" appears only as a labeled inference. Withheld set: 17 of 18 (W08 miss stands). Single-root answers are never actionable in M1. Open items are in section 3. **Grants nothing live.** | PR #20 (`04e2cea`), PR #21 (`8935235`), PR #22 (`690c80e`), PR #23 (`760ac7a`) | `docs/integration/M1-AWARENESS-SPEC.md`, `docs/integration/DI-1-M1-RESULTS.md` |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
 | Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
@@ -83,6 +83,20 @@ B-F2-3 v1 (independent corroboration) is merged but not closed by the owner. Its
 - FW-9 validate the CW-3 delivery bound: not done.
 - The requirements for live consequential use remain all unmet.
 
+**DI-1 / M1 (offline awareness)**, details in `docs/integration/DI-1-M1-RESULTS.md`:
+- **W08 withheld miss:** two registry devices sharing a strong identity get DI-0 pair status `SAME_ROOT_ONLY` where the set wants
+  `CONFLICT`. M1 quarantines both devices' entities (`IDENTITY_SHARED`), which limits the effect. The miss is not repaired, and DI-0's pair rules are unchanged.
+- **Bedrock hole 8:** the harness `build()` accepts any dict and the kernel object is reachable from test and harness code. A source
+  registered outside the manifest cannot make an answer actionable (ADV-49), but nothing stops test code calling the kernel directly.
+  Also open: no manifest schema or version pin, and no review marker on the manifest.
+- **Kernel-roots decision (owner):** the frozen kernel has no device concept. A same-device pair projects `known`, 2 agreeing,
+  `actionable=True` (the PR 2 spike, and the shipped lamp_c measured-plus-assumed pair). M1 contains this above the kernel, through one choke point.
+  Before DI enrollment or any consumer that acts on DI-registered sources, the owner decides between two options: the kernel learns device roots, or every
+  acting consumer goes through the same choke point. The Authority and Everyday paths were not checked for this.
+- **M1-AC6 partly met:** PR 4's mutation pass covered `explain.py` and `infer.py` (16 mutations; 12 killed by pre-registered tests,
+  4 by tests written afterwards). The spec's mutation list for the earlier PRs was not re-run as one batch.
+- Bedrock's red-team of PR #23 was requested and had not reported when PR #23 merged.
+
 **Agent-ops**
 - No further hardening round (owner, 2026-10-06). S7 (actor impersonation) and R2 (pre-push log rewriting) remain
   residual trust limits.
@@ -111,6 +125,7 @@ supersedes them.
 
 | Location | What it says | What git or a recorded owner decision shows |
 |---|---|---|
+| PR #22 description ("Bedrock red-team follow-up", logged gaps) and `M1-AWARENESS-SPEC.md` section 14 | Calls the "kernel reachable from tests and harness code" exposure "ADV-50" | Mislabel. Bedrock's ADV-50 is a string `requires_corroboration` or a target ttl above the property ttl, refused with codes since PR #21's red-team fixes. The exposure is Bedrock **bypass hole 8**, still open (section 3). Corrected in PR #23's description, `DI-1-M1-RESULTS.md` section 3, and the spec line itself (this PR). |
 | `README.md:4` | "Status: Experiment 02 … (Milestone B; B-F2-5 complete)" | omits B-F2-3, merged in PR #5 (`0296ad9`). Agent-ops v1 is recorded at `README.md:16`. |
 | `README.md:12-13` | the B-F2-3 proposal "is a proposal only" | true of the proposal document; silent that B-F2-3 Part A was implemented and merged (PR #5) |
 | `docs/experiments/02-expectation-contract.md:4` | "is **not merged**" | merged in PR #2 (`49342f0`) |
