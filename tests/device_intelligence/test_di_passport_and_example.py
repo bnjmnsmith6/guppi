@@ -4,8 +4,11 @@ separation (PS).  Offline fixtures only."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import inspect
 import json
+import re
+from pathlib import Path
 
 from di_helpers import World, fixture
 from guppi.device_intelligence import identity, launch, netpolicy, pipeline, research, views
@@ -169,7 +172,55 @@ def test_ex10_fixtures_hold_only_placeholders():
     assert "02:00:00:00:00:01" in text                      # a locally administered placeholder MAC, not a device's
     assert "APP_A" in text and "YouTube" not in text
     assert "media_player.example_tv" in text
-    assert "smart_tv_pro" not in text.lower()
+    assert not _holds_real_object_id(text)
+
+
+# The owner's real TV object id is owner data and must stay out of the repo.  It is not written here: only its length
+# and the first 12 hex digits of its sha256 (lowercase, spaces and hyphens folded to "_") are kept.
+_REAL_ID_LEN = 12
+_REAL_ID_SHA256_12 = "3a2a77169a04"
+
+
+def _holds_token_hash(text: str, length: int, prefix: str) -> bool:
+    folded = re.sub(r"[ \t-]+", "_", text.lower())
+    for token in re.findall(r"[a-z0-9_]+", folded):
+        for i in range(len(token) - length + 1):
+            if hashlib.sha256(token[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
+def _holds_real_object_id(text: str) -> bool:
+    return _holds_token_hash(text, _REAL_ID_LEN, _REAL_ID_SHA256_12)
+
+
+def test_ex10_hashed_stay_out_check_detects_a_planted_id():
+    """The hashed check finds a planted id inside an entity id, in a spaced display name, and in mixed case."""
+    planted = "example_tv_x"
+    prefix = hashlib.sha256(planted.encode()).hexdigest()[:12]
+    for text in ("media_player.example_tv_x", "the Example TV-X box", "MEDIA_PLAYER.EXAMPLE_TV_X", "xxexample_tv_xyy"):
+        assert _holds_token_hash(text, len(planted), prefix), text
+    assert not _holds_token_hash("media_player.example_tv", len(planted), prefix)
+
+
+def test_ex10_owner_real_object_id_stays_out_of_the_repo():
+    """No tracked text in docs, src, tests, tools or .github holds the owner's real TV object id (hashed check)."""
+    root = Path(__file__).resolve().parents[2]
+    hits = []
+    for top in ("docs", "src", "tests", "tools", ".github"):
+        for path in sorted((root / top).rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or path.suffix in {".pyc", ".sqlite", ".db"}:
+                continue
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                continue
+            if _holds_real_object_id(text):
+                hits.append(str(path.relative_to(root)))
+    for path in sorted(root.glob("*.md")):
+        if _holds_real_object_id(path.read_text(encoding="utf-8")):
+            hits.append(path.name)
+    assert hits == []
 
 
 def test_cr6_passport_never_carries_secrets():
