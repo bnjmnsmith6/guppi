@@ -10,6 +10,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from di_helpers import World, fixture
 from guppi.device_intelligence import identity, launch, netpolicy, pipeline, research, views
 from guppi.device_intelligence import passport as pp
@@ -266,6 +268,18 @@ def test_ex10_squashed_check_detects_camel_case_and_squashed_forms():
     for text in ("exampleTvX", "ExampleTVX", "the exampletvx box", "media_player.exampletvx", "xxEXAMPLETVXyy"):
         assert _holds_squashed_hash(text, len(planted), prefix), text
     assert not _holds_squashed_hash("example tv", len(planted), prefix)
+
+
+@pytest.mark.parametrize("data", [
+    b"example.tv.x", b"example__tv__x", b"example/tv/x", b"exampletv_x", b"example_tvX", b"example _ tv _ x",
+    b'"example\\u005ftv\\u005fx"', b"\xff\xfe example_tv_x \x80", b"EXAMPLE-TV/X", b"xxexampletvxyy",
+])
+def test_ex10_whole_text_squash_catches_every_spelling_and_raw_bytes(data):
+    """Re-check 4: the whole text is squashed like the checker (PY), after JSON escapes are decoded, on raw bytes."""
+    planted = b"exampletvx"
+    prefix = hashlib.sha256(planted).hexdigest()[:12]
+    assert _holds_squashed_text_hash(data, len(planted), prefix), data
+    assert not _holds_squashed_text_hash(b"example tv y", len(planted), prefix)
 
 
 def test_ex10_scan_reads_the_whole_tracked_tree_from_the_git_index():
