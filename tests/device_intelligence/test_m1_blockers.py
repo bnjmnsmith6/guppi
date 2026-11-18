@@ -39,8 +39,9 @@ def test_the_gate_record_is_open_and_names_its_blockers():
     assert GATE["gate"] == GATE_ID and GATE["status"] in ("open", "closed") and len(GATE["blockers"]) >= 3
 
 
-@pytest.mark.xfail(strict=True, reason=f"{GATE_ID} blocker 1: the frozen kernel has no device roots; flips when roots land")
-def test_blocker1_the_kernel_never_calls_a_same_device_pair_actionable(tmp_path):
+# Blocker 1 pins today's known-bad kernel answer.  It was a strict xfail, but CI fails any xfailed test, so it now asserts the hole
+# itself: the day the kernel learns device roots this test fails, and the gate record must be updated in the same change.
+def test_blocker1_the_kernel_still_calls_a_same_device_pair_actionable(tmp_path):
     world = w.build(tmp_path / "k.db", w.load_manifest())
     T0 = w.T0
     rp.replay(world.kernel, world.clock.at, [(T0, snap([st("light.lamp_c", "on", after(T0, -5))])),
@@ -48,7 +49,8 @@ def test_blocker1_the_kernel_never_calls_a_same_device_pair_actionable(tmp_path)
               routes(world))
     p = world.kernel.project("lamp_c", "power", now=after(T0, 1))
     assert p.agreeing_sources == 2                                  # the pair really is there
-    assert p.actionable is False                                    # fails today: the kernel says True
+    assert p.actionable is True, (f"{GATE_ID} blocker 1 changed: the kernel no longer calls the same-device pair actionable. "
+                                  "Update docs/integration/di-enrollment-gate.json and this test together.")
 
 
 def test_blocker2_no_new_raw_kernel_read_anywhere_in_src():

@@ -90,7 +90,7 @@ separate author.
 DI enrollment (stage 4) or any consumer that acts on DI-registered sources. `tests/device_intelligence/test_m1_blockers.py` enforces it:
 
 1. Kernel-roots decision (owner): the kernel learns device roots, or every acting consumer reads only through `timeline.observe` /
-   `may_act`. A strict-xfail test (the lamp pair is not actionable in the raw kernel) flips to a pass when this is fixed.
+   `may_act`. A pinned test asserts the lamp pair is still actionable in the raw kernel; it fails the day this is fixed (a pin rather than Bedrock's strict xfail, because CI fails any xfailed test).
 2. Bedrock hole 8: `m1_world.build()` takes unreviewed manifests and `world.kernel` is reachable (below).
 3. The not-enrolled note stays derived from source provenance once enrollment work starts (derived since the PR 4 fixes).
 4. Existing raw readers of kernel `actionable` / `project` outside M1 are reviewed for DI-registered sources. The repo-wide guard

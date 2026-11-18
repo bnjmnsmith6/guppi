@@ -419,7 +419,7 @@ This section supersedes the wording rules in sections 7, 8.2 (M1-ADV-22) and 15 
   (`observation_reasons`, `source_descriptions`). The guard (`test_m1_choke_point_v2.py`) allows `.project`, `.explain`, `.events` and
   `.project_all` only there.
 - **Deferral record (must-fix 8).** `docs/integration/di-enrollment-gate.json` (gate `DI-ENROLL-GATE-1`, open) lists 4 blockers.
-  `test_m1_blockers.py` holds a strict-xfail same-device kernel test (flips when the kernel learns roots), a repo-wide guard on raw
+  `test_m1_blockers.py` holds a pinned same-device kernel test that asserts today's `actionable=True` and fails the day the kernel learns roots (Bedrock asked for a strict xfail; CI fails any xfailed test, so it is a pin instead), a repo-wide guard on raw
   `.actionable` / `.project(` reads with a per-file allow-list, and a test that fails if `src/` (outside the kernel) registers sources or
   marks anything DI-enrolled while the gate is open.
 - **Disclosed test edits:** existing M1 tests updated for the new wording and rules: `test_m1_explain.py` (no "independent"),

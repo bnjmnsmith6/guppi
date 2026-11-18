@@ -1,5 +1,5 @@
 {
-  "_note": "DI-1 / M1 deferral record (Bedrock PR #23 must-fix 8). While status is 'open', tests/device_intelligence/test_m1_blockers.py blocks DI enrollment in src/ and fails on any new raw kernel read. Closing needs the owner's decision (blocker 1) and all three blocking tests green with no xfail.",
+  "_note": "DI-1 / M1 deferral record (Bedrock PR #23 must-fix 8). While status is 'open', tests/device_intelligence/test_m1_blockers.py blocks DI enrollment in src/ and fails on any new raw kernel read. Closing needs the owner's decision (blocker 1) and all three blocking tests green, with the blocker-1 pin rewritten to assert the fix.",
   "gate": "DI-ENROLL-GATE-1",
   "status": "open",
   "blockers": [
@@ -8,5 +8,5 @@
     "3. The not-enrolled note is derived from source provenance (done in the PR 4 fixes) and stays derived after enrollment work starts.",
     "4. Existing raw readers of kernel actionable / project outside M1 (eligibility, everyday, corroboration, expectations) are reviewed for DI-registered sources."
   ],
-  "entry_criteria": "DI stage 4 may start only when the owner closes this gate, the strict-xfail same-device kernel test flips to a pass, and the repo-wide raw-read guard has an empty allow-list or every remaining entry is owner-approved."
+  "entry_criteria": "DI stage 4 may start only when the owner closes this gate, the pinned same-device kernel test (which asserts today's actionable=True) fails because the kernel learned roots, and is rewritten to assert actionable=False, and the repo-wide raw-read guard has an empty allow-list or every remaining entry is owner-approved."
 }
