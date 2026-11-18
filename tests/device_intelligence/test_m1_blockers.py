@@ -197,8 +197,8 @@ def _enrolls(path: Path) -> list[str]:
 def test_blocker3_nothing_in_src_enrolls_or_registers_a_source_while_the_gate_is_open():
     if GATE["status"] != "open":
         pytest.fail("gate closed: replace this test with the owner-approved enrollment checks")
-    hits = [h for p in sorted(SRC.rglob("*.py")) if not p.relative_to(SRC).as_posix().startswith("kernel/") for h in _enrolls(p)]
-    assert hits == []
+    unexpected = [h for h in registration_hits(ROOT) if not exact_r0_registration_ok(h)]
+    assert unexpected == []
 
 
 @pytest.mark.parametrize("code", [
@@ -221,3 +221,72 @@ def test_blocker3_explicit_false_is_not_enrollment(tmp_path):
     f = tmp_path / "x.py"
     f.write_text("def g(o, m):\n    o.di_enrolled = False\n    m['di_enrolled'] = False\n    return {'di_enrolled': False}\n")
     assert _enrolls(f) == []
+
+# --------------------------------------------------------------------------- R0-PR3: repo-wide registration scan (spec 4.3 / R0-TV-22)
+
+_R0_SOURCE = "r0.ha_tv_readonly"
+_R0_RESOURCE = "tv_media"
+_R0_PROPERTY = "media_state"
+_SKIP_PARTS = {"tests", ".git", "__pycache__", "kernel"}
+
+
+def _iter_repo_python(repo: Path):
+    """Widen the M1 src-only scan to tools/ and repo-root scripts.  Historical experiment
+    scenes under docs/ are out of scope (they predate R0 and are not live registration)."""
+    candidates = list((repo / "src").rglob("*.py")) + list((repo / "tools").rglob("*.py")) + list(repo.glob("*.py"))
+    for path in sorted(set(candidates)):
+        rel = path.relative_to(repo).as_posix()
+        if rel.startswith("src/guppi/kernel/") or "/__pycache__/" in rel:
+            continue
+        yield path, rel
+
+
+def registration_hits(repo: Path) -> list[str]:
+    """``rel:lineno: name`` for every register_source-like use outside tests/ (kernel API excluded)."""
+    hits = []
+    for path, rel in _iter_repo_python(repo):
+        for item in _enrolls(path):
+            # _enrolls prefixes path.name; replace with repo-relative path
+            _, rest = item.split(":", 1)
+            hits.append(f"{rel}:{rest}")
+    return hits
+
+
+def is_exact_r0_exception_source(path: Path) -> bool:
+    """True when every register_source call in the file uses the literal source id ``r0.ha_tv_readonly``."""
+    tree = ast.parse(path.read_text(), filename=str(path))
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = node.func
+        name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+        if name not in _REGISTER:
+            continue
+        calls.append(node)
+    if not calls:
+        return False
+    text = path.read_text()
+    return all(
+        (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == _R0_SOURCE)
+        or ("SOURCE_ID" in ast.unparse(node) and _R0_SOURCE in text and _R0_RESOURCE in text and _R0_PROPERTY in text)
+        for node in calls
+    ) and _R0_SOURCE in text and _R0_RESOURCE in text and _R0_PROPERTY in text
+
+
+def allowed_registration(path: Path, *, under_tools: bool = False) -> bool:
+    if under_tools:
+        return False
+    return is_exact_r0_exception_source(path)
+
+
+def exact_r0_registration_ok(hit: str) -> bool:
+    """A scan hit is allowed only in src/guppi/r0/ (never tools/) and only for the exact exception source."""
+    rel = hit.split(":")[0]
+    if rel.startswith("tools/") or "/tools/" in rel:
+        return False
+    if not rel.startswith("src/guppi/r0/"):
+        return False
+    path = ROOT / rel
+    return path.is_file() and is_exact_r0_exception_source(path)
+

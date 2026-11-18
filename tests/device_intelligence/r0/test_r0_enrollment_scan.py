@@ -6,10 +6,6 @@ live-gate checker (PR #30) fails CI.  This file never writes the live gate.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from r0_helpers import REPO
 from test_m1_blockers import registration_hits, exact_r0_registration_ok
 

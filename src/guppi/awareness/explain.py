@@ -56,6 +56,9 @@ TEMPLATES = {
     'NOTE_DRAW_UNCLEAR': ('NOTE', "Note: a draw of {watts} W is too close to the assumed {threshold} W standby threshold to suggest anything about {name} {prop}."),
     'NOTE_DRAW_NOT_USED': ('NOTE', "Note: the power draw reading for {name} was not used to suggest anything about {prop}: {unused}."),
     'NOTE_RULE_OF_THUMB': ('NOTE', "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."),
+    'OBS_R0_MEDIA': ('OBSERVED', "HA still reports {value} (last heard {age}; since {since})."),
+    'UNK_R0_NO_CURRENT': ('UNKNOWN', "no current reading since {time}."),
+    'NOTE_R0_CLOCK_GAP': ('NOTE', "readings arrived with a clock that disagrees"),
     'NOTE_DRAW_INVALID': ('NOTE', "Note: a draw reading for {name} below zero cannot be right and was not used."),
     'NOTE_INSTRUCTION': ('NOTE', "Note: text from a device looks like an instruction and was ignored."),
     'NOTE_GAP': ('NOTE', "Note: {entity} was missing from the latest snapshot."),
@@ -76,6 +79,9 @@ _UNUSED = {"ESTIMATED": "it is assumed by the hub, not measured", "STALE": "it i
 UNRECOGNIZED = "unrecognized_reason"
 _CARRIED = {"same_root_only": "its sources come from one device",
             "shares_root_with_subject": "it comes from the same device as the reading it is about",
+            "CLOCK_AHEAD": "clock ahead",
+            "SEQ_RESET": "sequence reset",
+            "POST_WAKE": "post-wake",
             UNRECOGNIZED: "a reason GUPPI does not recognize"}
 _TIME_REASONS = {Reason.MISSING_TIMESTAMP, Reason.TIMESTAMP_NAIVE}
 _UNREADABLE = (Reason.ENUM_NOT_ALLOWED, Reason.VALUE_TYPE_MISMATCH, Reason.VALUE_OUT_OF_RANGE, Reason.VALUE_NOT_FINITE,

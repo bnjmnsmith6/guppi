@@ -15,7 +15,7 @@ import m1_answers as answers
 from guppi.r0 import kill as K
 from guppi.r0.adapter import Adapter, AdapterRefused, TrialExpired
 from r0_adapter_util import (
-    DualClock, LIVE_GATE, T0, TODAY, TRIAL_END, fixture_gate, inbox_row, write_inbox,
+    DualClock, LIVE_GATE, T0, TODAY, fixture_gate, inbox_row, write_inbox,
 )
 from test_m1_blockers import gate_may_close
 
@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 def _session(tmp_path, rows, *, now=None, clock=None, entry=None, start=True, **gate_extra):
     trial = tmp_path / "trial"
-    trial.mkdir()
+    trial.mkdir(parents=True, exist_ok=True)
     write_inbox(trial, rows)
     gate = fixture_gate(tmp_path / "gate.json", entry=entry, **gate_extra)
     clock = clock or DualClock(now or T0)
@@ -83,8 +83,6 @@ def test_runtime_path_refuses_without_a_real_gate_entry(tmp_path):
 
 def test_a_fixture_exception_cannot_leak_into_the_runtime_path(tmp_path, monkeypatch):
     """A fixture file under tests/ is never opened when gate_path is left at the default."""
-    fixture = Path(__file__).resolve().parent / "fixtures" / "owner_exception.json"
-    # The helper file may or may not exist; we also plant a tempting copy and watch reads.
     read = []
     real = Path.read_text
 
@@ -313,7 +311,7 @@ def test_r0_tv_30_carried_flags_turn_playing_into_may_be_on(tmp_path):
 # --------------------------------------------------------------------------- R0-TV-31, 23, answers use the choke point
 
 def test_r0_tv_31_gate_stays_open_and_raw_readers_never_open_the_r0_db(tmp_path):
-    from test_m1_blockers import GATE, _scan_src, raw_reads
+    from test_m1_blockers import _scan_src
     adapter, _, trial = _session(tmp_path, [inbox_row("playing", T0)])
     adapter.answer(now=T0 + timedelta(minutes=1))
     gate = json.loads(LIVE_GATE.read_text())
