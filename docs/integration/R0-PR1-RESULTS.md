@@ -60,8 +60,8 @@ not seen directly by GUPPI Lead. On that basis C1 to C14 are the spec's section 
 **Test counts:**
 - 376 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`).
 - 145 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). A previous
-  recorded run at `9168a68` passed 144 (before the attribute-form negative control). A fresh PASS record for 145 is in
-  [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values must equal the files at the PR head.
+  recorded run at `9168a68` passed 144 (before the attribute-form negative control). The fresh PASS for 145 is recorded at
+  `6e47f05` in [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values equal the files at the PR head.
 - Red-first commits came before each implementation: `3f8cb0c` (first build), `408dc2b` (must-fixes), `48e165f` (mutation pass 2,
   before `29156dd`), `f2f53c5` (re-check 2, before `a4ee33c`), `6fd47ee` (re-check 3, before `abe878d`).
 
@@ -209,8 +209,9 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      `ha_lint.py` and `defaults.py`, the pip output, the Python, pytest and package versions, the summary, and who ran it and when.
      A FAIL is recorded too. Pip and pytest are not started when the tree is dirty.
    - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
-     (before the attribute-form negative control). The fresh PASS after re-check 3 must have sha256 values equal to the files at
-     the PR head. Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
+     (before the attribute-form negative control). The fresh PASS is at `6e47f05`, 2026-11-18 16:50 CST, guppi-grokbot, offline: **145 passed**,
+     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean.
+     The record's sha256 values equal the files at the PR head (the record commit and later docs do not change those files). Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
      `paused`; `{"x": 1}` renders the real state; the same check run on the attribute-form template is required to catch the leaked
      `paused` (negative control). The wheels came from public PyPI (the only network use) and are shipped in Bedrock's pack.
    - ASSUMPTION: the model of HA's environment. HA's real `states` is an `AllStates` object that the sandbox must treat as callable.
