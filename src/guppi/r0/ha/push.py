@@ -220,7 +220,11 @@ def sign(key: bytes, body: bytes) -> str:
 def send(opener, url: str, body: bytes, signature: str) -> None:
     request = urllib.request.Request(url, data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Guppi-R0-Sig": signature})
-    if request.method != "POST":
+    try:
+        method = request.method
+    except AttributeError:
+        raise Refused("send", EXIT_SEND) from None
+    if method != "POST":
         raise Refused("send", EXIT_SEND)
     try:
         response = opener(request, timeout=TIMEOUT_S)
