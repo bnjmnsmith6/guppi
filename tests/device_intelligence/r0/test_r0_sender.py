@@ -604,7 +604,7 @@ def test_rc2_mf6_refused_carries_its_word():
 # ---- Bedrock re-check 3 (must-fix 4 pin; should-fix: refuse non-canonical IPv4) ---------------------------------------------
 
 def test_rc3_send_pins_the_method_attribute_to_POST(tmp_path):
-    """Kill the drop-`method="POST"` mutant: urllib would still POST when `data` is set, but `request.method` would be None."""
+    """Kill the drop-`method="POST"` mutant: urllib would still POST when `data` is set, but `.method` is absent."""
     code, opener, _, _ = run(make_base(tmp_path), ["change", ENTITY, "playing"])
     assert code == 0 and opener.calls[0][0].method == "POST"
 
@@ -645,5 +645,20 @@ def test_rc3_send_refuses_when_the_request_method_is_not_POST(tmp_path, monkeypa
             self.method = None
 
     monkeypatch.setattr(push.urllib.request, "Request", NoMethod)
+    code, opener, _, err = run(make_base(tmp_path), ["change", ENTITY, "playing"])
+    assert code == push.EXIT_SEND and opener.calls == [] and err == "send\n"
+
+
+def test_rc4_send_refuses_when_the_method_attribute_is_absent(tmp_path, monkeypatch):
+    """When method= is omitted, urllib has no .method attribute (not None). The pin must still refuse with send."""
+    real = urllib.request.Request
+
+    class AbsentMethod(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if "method" in self.__dict__:
+                del self.method
+
+    monkeypatch.setattr(push.urllib.request, "Request", AbsentMethod)
     code, opener, _, err = run(make_base(tmp_path), ["change", ENTITY, "playing"])
     assert code == push.EXIT_SEND and opener.calls == [] and err == "send\n"
