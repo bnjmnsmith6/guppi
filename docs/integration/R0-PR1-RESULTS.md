@@ -218,11 +218,12 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      pytest and package versions, the summary, and who ran it and when. A FAIL is recorded too. Pip and pytest are not started
      when the tree is dirty or when an ignored file under `src/` or `tests/` is present.
    - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
-     (before the attribute-form negative control). The fresh PASS is at `6e47f05`, 2026-11-18 16:50 CST, guppi-grokbot, offline: **145 passed**,
-     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean.
+     (before the attribute-form negative control). A later PASS at `6e47f05` was 145 passed (before the shared `_leaks_paused`
+     helper). The fresh PASS is at `42acb8d`, 2026-11-18 17:27 CST, guppi-grokbot, offline: **145 passed**,
+     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored src/tests: none.
      The record's sha256 values equal the files at the PR head (the record commit and later docs do not change those files). Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
      `paused`; `{"x": 1}` renders the real state; the same check run on the attribute-form template is required to catch the leaked
-     `paused` (negative control). The wheels came from public PyPI (the only network use) and are shipped in Bedrock's pack.
+     `paused` (negative control, sharing `_leaks_paused` with the spec-payload test). The wheels came from public PyPI (the only network use) and are shipped in the re-check pack.
    - ASSUMPTION: the model of HA's environment. HA's real `states` is an `AllStates` object that the sandbox must treat as callable.
      The model overrides `is_safe_callable` for it. A first version without that override passed **vacuously** (the sandbox refused
      every render, so even the real state never rendered); positive controls now fail if that happens again.
