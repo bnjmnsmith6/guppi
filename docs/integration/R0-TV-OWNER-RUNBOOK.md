@@ -4,7 +4,7 @@
 
 **Who this is for.** The owner, on a phone or a Mac, without assuming developer habits. Commands you can paste are in boxes. Placeholders are in angle brackets. If a step is unclear, stop and ask; do not improvise around a security step.
 
-**Defaults already chosen.** On 2026-11-18 the owner said the recommended defaults are OK for setup choices C1 to C14 (spec section 10). Source, verbatim: "Ben's words relayed by Grok Bot, Nov 18 2026 1:45 PM CT; Ben confirms by approving this PR." That covers those 14 choices only. The C14 gate exception still has to be recorded by the owner, in his own words and dated, through the owner form (see the gate-exception phone guide; no agent writes that entry, and no pre-written sentence is provided to paste).
+**Defaults already chosen.** On 2026-11-18 the owner said the recommended defaults are OK for setup choices C1 to C14 (spec section 10). Source, verbatim: "Ben's words relayed by Grok Bot, Nov 18 2026 1:45 PM CT (relayed, not seen directly by GUPPI Lead)" That covers those 14 choices only. The C14 gate exception still has to be recorded by the owner, in his own words and dated, through the owner form (see the gate-exception phone guide; no agent writes that entry, and no pre-written sentence is provided to paste).
 
 Companion: [`R0-TV-READONLY-SPEC.md`](R0-TV-READONLY-SPEC.md). If this runbook and the spec disagree, the spec wins, and the mismatch should be fixed before go-live.
 
@@ -355,11 +355,11 @@ Run these only after the **setup yes**, after a first test reading has arrived (
 | **K2** | Create any entry named `KILL` in the trial folder (file, folder, symlink, even unreadable), or run `r0 stop` once that command ships | Within 5 seconds the receiver drops every body and exits; the adapter stops reading; answers say "R0 is stopped by the owner; no current reading" — never the last reading as if it were still current. An error just checking the folder also counts as killed. |
 | **K3** | Delete or move `/config/guppi_r0/r0.key` or `~/guppi-r0/receiver.key` (do not display the file) | The sender exits without sending, or every body fails the signature check; the receiver refuses to start without a key |
 
-Run **K1, then K2, then K3 once at the start** of the first live session, and **the same three once at the end**. Also run **kill-while-ingesting** once (K2 during a burst). At **trial end** (section 4.4), run them again. Restore after each drill unless you intend to stay stopped. If a drill fails, stay stopped (leave K1 off) and do not trust answers until it is fixed.
+Run **K1, then K2, then K3 once during the setup session** (after the setup yes, after a first test reading, and before the first live session yes), and **the same three once at the end of the first live session** (after that session has started; those end-of-session drills are not required before the first live session yes). Also run **kill-while-ingesting** once (K2 during a burst). At **trial end** (section 4.4), run them again. Restore after each drill unless you intend to stay stopped. If a drill fails, stay stopped (leave K1 off) and do not trust answers until it is fixed.
 
 The exact answer wording and the `r0 stop` / `r0 erase-trial` commands come from the merged receiver and adapter (R0-PR2, R0-PR3). Until those merge, treat this section as the script you will follow, not as a drill you can run today. "Ask GUPPI for the TV status" means whatever asking-path those merged docs name; there is no path to rehearse until then.
 
-### 4.1 Start of the first session
+### 4.1 Setup session
 
 Do these after the receiver is running, the automation is on, and you have already seen one genuine reading arrive (so you know the path works before you break it).
 
@@ -409,7 +409,11 @@ chmod 600 /config/guppi_r0/r0.key
 
 ### 4.2 End of the first session
 
+These drills happen after the first live session has started. They are not required before the first live session yes in section 6.8.
+
 Repeat 4.1 in the same order: K1, restore; K2, restore; K3, restore, including the `r0.key.aside` cleanup. If the first session is also the end of the trial, continue with section 4.4 instead of restarting the trial.
+
+- [ ] K1, K2, and K3 at the end of the first session, logged, pass (or, if this session is also trial end, section 4.4 is done instead).
 
 ### 4.3 Kill while ingesting
 
@@ -483,7 +487,7 @@ Each condition from the decision package (section 6) needs evidence in the repo,
 | Id | Condition | Evidence / what you still do |
 |---|---|---|
 | L1 | A Home Assistant instance exists and its inventory is known | Partly met by the owner report in the package, section 11. Still unreported: HA version, accounts and administrators, remote access, the install type (this runbook assumes Home Assistant OS in VirtualBox), and what else is on the instance. **You:** write those down in a private note (not in the repo if they are sensitive) and confirm the entity is the one Cast media player you intend. |
-| L2 | Scope, ownership, principals, sensitivity, external data, hosting, custody, and retention are decided and recorded in the repository | C1–C14 defaults were accepted as "Defaults OK" — source, verbatim: "Ben's words relayed by Grok Bot, Nov 18 2026 1:45 PM CT; Ben confirms by approving this PR." They are recorded in this runbook and in `docs/STATUS.md` once this PR merges. That is this slice only. |
+| L2 | Scope, ownership, principals, sensitivity, external data, hosting, custody, and retention are decided and recorded in the repository | C1–C14 defaults were accepted as "Defaults OK" — source, verbatim: "Ben's words relayed by Grok Bot, Nov 18 2026 1:45 PM CT (relayed, not seen directly by GUPPI Lead)" They are recorded in this runbook and in `docs/STATUS.md` once this PR merges. That is this slice only. |
 | L3 | An entry gate is chosen; if Option B, its deviations are accepted in writing | C14 default is Option B plus the scoped gate exception. Option B's recorded deviations (package section 4): FP-M2 deferred; formal FP-M3 security review replaced for this source by the threat model, the boundary tests, and an independent review; stakeholder acceptance narrowed to the owner plus household notice. **You:** the gate exception still has to be added by you, in your own words, dated, through the owner form. |
 | L4 | The threat model is reviewed, and the threat-boundary requirement is accepted with a chosen pattern | Spec section 7 is the threat model. The chosen pattern is a push from HA through the sender script, so GUPPI never holds an HA token (package Pattern P). **You:** read section 7 and record that you accept it for this trial. |
 | L5 | The integration design is approved | The build spec merged as PR #27 (`4b39b35`). **A merge is not approval of the design**, and who merged it does not change that. This runbook is the owner-facing half. **You:** still give a separate first-live-session yes; merging the spec was not that yes, and was not design approval. |
@@ -540,13 +544,12 @@ Each condition from the decision package (section 6) needs evidence in the repo,
 **Drills — each one is a checkbox, and each one needs a row in the section 4.5 log.**
 
 - [ ] First test reading arrived (path works) before any drill.
-- [ ] K1 at the start of the first session, logged, pass.
-- [ ] K2 at the start of the first session, logged, pass.
-- [ ] K3 at the start of the first session, logged, pass; `r0.key.aside` removed.
+- [ ] K1 at the setup session, logged, pass.
+- [ ] K2 at the setup session, logged, pass.
+- [ ] K3 at the setup session, logged, pass; `r0.key.aside` removed.
 - [ ] Kill-while-ingesting once, logged, pass.
 - [ ] `lsof` check (section 2.3 C.3), pass: listen address is `<HOST_ONLY_ADDRESS>` only.
 - [ ] Phone test against `<MAC_WIFI_ADDRESS>:<RECEIVER_PORT>` does not connect.
-- [ ] K1, K2, and K3 at the end of the first session, logged, pass (or, if this session is also trial end, section 4.4 is done instead).
 
 **Mutual TLS was not used (assumption: `rest_command` has no client-certificate option in its public docs; C3 is no TLS under C2).** This is a design choice, not a command to run. **Pass:** you still accept no TLS because the receiver is host-only, HMAC covers integrity, and no other VM is on that network. If you later attach another VM, bind to the LAN, or otherwise weaken C2, stop and revisit C3 before continuing.
 
@@ -561,4 +564,4 @@ When sections 6.2 and 6.3 are honestly ticked, the owner writes a dated, explici
 
 ### 6.8 First live session yes
 
-When every box above, including section 6.4, every drill checkbox in 6.5, the `lsof` check, and the drill log, is honestly ticked, the owner writes a dated, explicit yes that this first live session may start, and the owner starts it. Anything short of that (a merged PR, a passing test, this checklist left in the repo, the setup yes alone, or "defaults OK") is not go-live.
+When every box above, including section 6.4, every setup-session drill checkbox in 6.5, the `lsof` check, and the drill log, is honestly ticked (the end-of-session drills in section 4.2 are not required before this yes), the owner writes a dated, explicit yes that this first live session may start, and the owner starts it. Anything short of that (a merged PR, a passing test, this checklist left in the repo, the setup yes alone, or "defaults OK") is not go-live.

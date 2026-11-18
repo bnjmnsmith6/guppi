@@ -169,7 +169,7 @@ def test_ex10_fixtures_hold_only_placeholders():
     assert "02:00:00:00:00:01" in text                      # a locally administered placeholder MAC, not a device's
     assert "APP_A" in text and "YouTube" not in text
     assert "media_player.example_tv" in text
-    assert "smart_tv_pro" not in text
+    assert "smart_tv_pro" not in text.lower()
 
 
 def test_cr6_passport_never_carries_secrets():

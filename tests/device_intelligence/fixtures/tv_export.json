@@ -3,13 +3,13 @@
  "devices": [
   {"id": "dev_cast_1", "config_entry": "ce_cast", "domain": "cast",
    "identifiers": [["cast", "00000000-0000-4000-8000-00000000aaaa"]], "connections": [["mac", "02:00:00:00:00:01"]],
-   "manufacturer": "Vendor-A", "model": "TV-PRO-X", "sw_version": "1.5", "name": "Smart TV Pro"}
+   "manufacturer": "Vendor-A", "model": "TV-PRO-X", "sw_version": "1.5", "name": "Example TV"}
  ],
  "entities": [{"entity_id": "media_player.example_tv", "device_id": "dev_cast_1", "platform": "cast"}],
  "states": [{"entity_id": "media_player.example_tv", "state": "playing", "attributes": {"app_name": "APP_A"}, "last_reported": 1791860940}],
  "discovered": [
   {"flow_id": "flow_atvr_1", "domain": "androidtv_remote", "source": "zeroconf", "paired": false,
-   "properties": {"name": "Smart TV Pro", "mac": "02:00:00:00:00:01", "model": "TV-PRO-X", "manufacturer": "Vendor-A"}}
+   "properties": {"name": "Example TV", "mac": "02:00:00:00:00:01", "model": "TV-PRO-X", "manufacturer": "Vendor-A"}}
  ],
  "owner_records": [
   {"kind": "owner_observation", "entity_id": "media_player.example_tv", "observed": "same content still playing", "observed_at": 1791862320}

@@ -12,7 +12,7 @@ controls nothing. Nothing in it touches Home Assistant, the household network, o
 interfaces and behavior, builds a versioned evidence-backed **Device Passport**, detects changes, and *proposes* new observation or control capabilities.
 
 **Honest limits of this document**
-* The TCL Smart TV Pro / Google Cast facts in section 9 are **owner-reported** (supplied in the review of this proposal). The agent did not acquire, observe or
+* The TCL Example TV / Google Cast facts in section 9 are **owner-reported** (supplied in the review of this proposal). The agent did not acquire, observe or
   verify any of them, and they are recorded as the owner's statements, not as evidence GUPPI holds. The first experiment's fixtures are synthetic files
   *shaped like* those reports (section 9.3); they carry no credentials and no household identifier beyond what the example needs.
 * Statements about Home Assistant (HA) come from HA's published developer documentation, fetched for this document, or from general knowledge. Each is
@@ -252,7 +252,7 @@ announcement URLs, redirects, DNS rebinding, IP spellings · prompt injection th
 passwords, logs, query strings) · poisoned or substituted documentation (mirror/typosquat, same URL changed later) · identity confusion and replay of an old
 identity · firmware change and silent drift · stage skipping and confused-deputy approvals · resource exhaustion (crawl depth, decompression bombs, huge pages).
 
-## 9. Initial example: TCL Smart TV Pro through Google Cast (owner-reported; offline fixtures only)
+## 9. Initial example: TCL Example TV through Google Cast (owner-reported; offline fixtures only)
 
 ### 9.1 Owner-reported inventory (2026-10-13)
 Supplied by the owner in the review of this proposal. **The agent did not observe, acquire or verify any of it.**
@@ -260,7 +260,7 @@ Supplied by the owner in the review of this proposal. **The agent did not observ
 | Item | Owner's report |
 |---|---|
 | HA host | Home Assistant OS running locally under VirtualBox on an Apple Silicon MacBook Pro |
-| TV integration | TCL Smart TV Pro configured through **Google Cast** |
+| TV integration | TCL Example TV configured through **Google Cast** |
 | Entity | placeholder `media_player.example_tv` (the real entity id never enters this repo) |
 | Observed state | `playing`; app YouTube TV |
 | Time of the HA report | about 8:09 PM, 2026-10-12 (the owner's reading; which HA timestamp field was read is not recorded) |

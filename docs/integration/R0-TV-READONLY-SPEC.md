@@ -3,7 +3,7 @@
 **Status: proposed build spec, revision 2, 2026-11-18 America/Chicago, for the owner's review. Spec only: no code.**
 **This document authorizes nothing live.** Going live needs a separate, explicit final sign-off from the owner (section 11).
 
-- **Authorization.** On 2026-11-18 the owner answered "Yes!" to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
+- **Authorization.** On 2026-11-18 the owner answered "Yes!" (Ben, directly in GUPPI Lead's chat, Nov 18 2026 12:37 PM CT) to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
   idle status from his Home Assistant, read-only, with no control, built as PRs. That authorizes this spec and offline PRs against
   synthetic fixtures. It does not authorize any connection, credential, network access, touching the owner's Mac or VM, real
   household data, or any control path.
@@ -229,7 +229,7 @@ stored.
 
 - **Network.** The receiver listens only on the VirtualBox host-only interface's address, never `0.0.0.0` and never the LAN.
   - No other VM may be attached to that host-only network.
-  - A bind-address test refuses to start the receiver on any other address (R0-TV-27).
+  - A bind-address test refuses to start the receiver on any other address, or if the configured address is not a real VirtualBox host-only interface (R0-TV-27; an R0-PR2 test).
   - The go-live check lists the network's attached VMs.
   - ASSUMPTION: a host-only network reaches only the host and VMs on it.
 - **No TLS** under these conditions. HMAC covers integrity, and the network's isolation covers secrecy.
@@ -394,7 +394,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-TV-24 | HA YAML lint | Mode `queued`; state trigger `to: null`; one entity; no `data:`, `response_variable` or variable reference; function-call form only; placeholders, no secrets |
 | R0-TV-25 | **Signing oracle.** The two command templates rendered in a Jinja2 `SandboxedEnvironment` with an HA-like callable `states`, plus action data `{"states": "paused"}`, `{"states": {"media_player": {...}}}`, `{"x": 1}` | The real state is rendered with data that does not shadow; shadowing data makes the render raise; no data value appears in the output |
 | R0-TV-26 | **Sender script** with an injected clock, key and URL sink: argv checks; missing or wrong-mode key; counter epoch and lock; body bytes; HMAC | Golden fixture: the exact body bytes and signature for fixed inputs; the bytes signed are byte-identical to the bytes sent; nothing printed but the fixed failure words |
-| R0-TV-27 | The receiver bind address is `0.0.0.0` or not the configured host-only address | Refuses to start |
+| R0-TV-27 | The receiver bind address is `0.0.0.0`, is not the configured host-only address, or the configured address is not a real VirtualBox host-only interface | Refuses to start |
 | R0-TV-28 | Duplicate JSON keys; `seq` as `true`, `1.0`, `"1"` or `2**53` | `NOT_JSON` / `TYPES` |
 | R0-TV-29 | Sleep detection: wall jump of 60 s or more beyond monotonic | Readings before the sleep stop being current at once; post-wake readings carry `POST_WAKE` → "may be on" |
 | R0-TV-30 | `CLOCK_AHEAD`, `SEQ_RESET` or `POST_WAKE` on a `playing` reading | "may be on", with the carried line naming the reason |
