@@ -17,7 +17,7 @@ SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", "node_modules"}
 
 
 def _r0_files():
-    roots = [REPO / "src" / "guppi" / "r0", REPO / "tests" / "r0"]
+    roots = [REPO / "src" / "guppi" / "r0", REPO / "tests" / "device_intelligence" / "r0"]
     files = [p for r in roots for p in r.rglob("*") if p.is_file() and not set(p.parts) & SKIP_DIRS]
     files += sorted((REPO / "docs" / "integration").glob("R0-TV-*.md"))
     return files

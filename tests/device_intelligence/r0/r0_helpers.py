@@ -1,5 +1,8 @@
 """Shared helpers for the R0-PR1 tests (docs/integration/R0-TV-READONLY-SPEC.md, sections 3 and 8).  Synthetic data only.  Keys are
-throwaway values made here (or the golden fixture's bytes 0x00..0x1f), never real secrets.  Nothing here opens a socket."""
+throwaway values made here (or the golden fixture's bytes 0x00..0x1f), never real secrets.  Nothing here opens a socket.
+
+They live under tests/device_intelligence/ because tests/everyday/test_cases_integrity.py (F8) lets a later milestone add test files
+only there; that directory's conftest also puts every R0 test under the DI-0 offline audit hook (no socket, process or URL open)."""
 from __future__ import annotations
 
 import io
@@ -10,7 +13,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
-REPO = HERE.parents[1]
+REPO = HERE.parents[2]
 GOLDEN = json.loads((FIXTURES / "sender_golden.json").read_text())
 THROWAWAY_KEY = bytes(range(32))
 ENTITY = "media_player.example_tv"

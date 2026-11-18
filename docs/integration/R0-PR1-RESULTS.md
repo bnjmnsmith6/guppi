@@ -29,8 +29,8 @@ the spec's section 10 defaults.
 | `src/guppi/r0/verify.py` | The receiver-side verifier as pure functions, following spec 3.3's order. Nothing is parsed before the signature check. |
 | `src/guppi/r0/ha_lint.py` | The package lint (R0-TV-24, and the static half of R0-TV-25) and the render model used by the chain fixture |
 | `src/guppi/r0/defaults.py` | The owner-choice defaults, in one place |
-| `tests/r0/fixtures/sender_golden.json` | The golden template → rendered command → argv → exact body bytes and signature. The body was written by hand and the signature computed outside `push.py` before `push.py` existed. Throwaway key: bytes 0x00..0x1f |
-| `tests/r0/fixtures/withheld_commitment.json` | Bedrock's withheld set WH-01..WH-15, sha256 `9cd49487…1bcd9`. Not read; it runs in R0-PR3 |
+| `tests/device_intelligence/r0/fixtures/sender_golden.json` | The golden template → rendered command → argv → exact body bytes and signature. The body was written by hand and the signature computed outside `push.py` before `push.py` existed. Throwaway key: bytes 0x00..0x1f |
+| `tests/device_intelligence/r0/fixtures/withheld_commitment.json` | Bedrock's withheld set WH-01..WH-15, sha256 `9cd49487…1bcd9`. Not read; it runs in R0-PR3 |
 
 ## 2. Spec test map
 
@@ -68,7 +68,7 @@ functions of `push.py` and `verify.py`:
 - dropped keyword arguments
 - dropped call statements
 
-Each mutant ran `tests/r0` under `unshare -rn`.
+Each mutant ran the R0 tests under `unshare -rn`.
 
 **First run:**
 - 269 mutants: 233 killed (1 by timeout), 36 survived.
@@ -125,9 +125,13 @@ Each mutant ran `tests/r0` under `unshare -rn`.
    - The sender uses no proxy and follows no redirects.
    - A damaged counter file fails closed instead of minting a new epoch.
    - Failure words: `argv`, `key`, `config`, `seq`, `send`, `error`, each with its own exit code.
-5. **Header case.** urllib sends `X-guppi-r0-sig`. HTTP header names are case-insensitive, so the receiver (R0-PR2) must collect
+5. **Test location.** The tests live in `tests/device_intelligence/r0/`, not `tests/r0/`. The existing test
+   `tests/everyday/test_cases_integrity.py` (F8) allows a later milestone to add test files only under `tests/device_intelligence/`,
+   and it was not edited. A side effect is that every R0 test also runs under the DI-0 offline audit hook (no socket, process or URL
+   open).
+6. **Header case.** urllib sends `X-guppi-r0-sig`. HTTP header names are case-insensitive, so the receiver (R0-PR2) must collect
    that header case-insensitively.
-6. **RATE is computed by the receiver.** The verifier takes the trailing-minute count as an input
+7. **RATE is computed by the receiver.** The verifier takes the trailing-minute count as an input
    (`requests_in_last_minute` helper). The receiver keeps the request times (R0-PR2).
 
 ## 5. Assumptions still needing go-live checks (spec section 11)
