@@ -16,7 +16,7 @@
     choke point, and gate `DI-ENROLL-GATE-1`
 - **Review.**
   - Revision 1 (`a6b3c80`) was red-teamed by Bedrock (advisory): BUILD AFTER SPEC FIXES, critique sha256 `3cfc837c…621a`.
-  - Revision 2 addresses all 9 must-fixes and the should-fixes (section 13).
+  - Revision 2 is GUPPI Lead's attempt to address all 9 must-fixes and the should-fixes (section 13). Bedrock red-teamed revision 1 only; the "all 9 fixed" claim is GUPPI Lead's, pending Bedrock's re-check of revision 2.
   - Bedrock's withheld set is pre-registered in section 8.1.
 - **Name:** "R0 TV read-only" (R0-TV). Case ids below are `R0-TV-*`.
 
