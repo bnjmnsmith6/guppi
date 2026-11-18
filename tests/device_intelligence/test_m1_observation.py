@@ -9,7 +9,6 @@ import pytest
 
 import m1_world as w
 from guppi.awareness import recognize as rz
-from guppi.awareness import replay as rp
 from guppi.awareness import timeline as tl
 from guppi.kernel import Status
 from m1_scenes import DEVICES, ENTITY_DEVICE, UUID_TV, after, run, snap, st
