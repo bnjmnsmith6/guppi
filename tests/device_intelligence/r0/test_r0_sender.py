@@ -599,3 +599,37 @@ def test_rc2_mf6_lock_mode_mask_includes_other_execute(tmp_path):
 def test_rc2_mf6_refused_carries_its_word():
     e = push.Refused("seq", push.EXIT_SEQ)
     assert (str(e), e.word, e.code) == ("seq", "seq", push.EXIT_SEQ)
+
+
+# ---- Bedrock re-check 3 (must-fix 4 pin; should-fix: refuse non-canonical IPv4) ---------------------------------------------
+
+def test_rc3_send_pins_the_method_attribute_to_POST(tmp_path):
+    """Kill the drop-`method="POST"` mutant: urllib would still POST when `data` is set, but `request.method` would be None."""
+    code, opener, _, _ = run(make_base(tmp_path), ["change", ENTITY, "playing"])
+    assert code == 0 and opener.calls[0][0].method == "POST"
+
+
+@pytest.mark.parametrize("host", ["010.010.010.010", "10.10.10.010", "10.010.10.10", "10.0.0.01"])
+def test_rc3_non_canonical_ipv4_is_refused(tmp_path, host):
+    """Leading-zero (octal-looking) hosts must be config, even when they match URL_RE's 15-character bound."""
+    code, opener, _, err = run(
+        make_base(tmp_path, config={"entity_id": ENTITY, "url": f"http://{host}:8765/r0"}),
+        ["change", ENTITY, "playing"])
+    assert code == push.EXIT_CONFIG and opener.calls == [] and err == "config\n"
+
+
+def test_rc3_non_canonical_ipv4_is_refused_even_if_ipaddress_accepts(tmp_path, monkeypatch):
+    """The should-fix: if HA's Python accepted leading zeros, str(addr) must still equal the URL host or it is config."""
+    real = push.ipaddress.IPv4Address
+
+    class Permissive:
+        def __new__(cls, addr):
+            if isinstance(addr, str) and addr == "010.010.010.010":
+                return real("10.10.10.10")          # decimal interpretation of the same digits
+            return real(addr)
+
+    monkeypatch.setattr(push.ipaddress, "IPv4Address", Permissive)
+    code, opener, _, err = run(
+        make_base(tmp_path, config={"entity_id": ENTITY, "url": "http://010.010.010.010:8765/r0"}),
+        ["change", ENTITY, "playing"])
+    assert code == push.EXIT_CONFIG and opener.calls == [] and err == "config\n"

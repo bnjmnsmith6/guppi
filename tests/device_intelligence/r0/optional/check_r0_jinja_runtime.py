@@ -120,7 +120,29 @@ def test_spec_r0_tv_25_the_three_preregistered_payloads(name, undefined):
     kind = "change" if name.endswith("change") else "heartbeat"
     expected = ["python3", "-I", "-S", "/config/guppi_r0/push.py", kind, ENTITY, "off"]
     assert render(COMMANDS[name], "off", SPEC_PAYLOADS[2], undefined) == expected        # does not shadow: real state renders
-    for data in SPEC_PAYLOADS[:2]:                                                     # shadows: the render must raise
-        with pytest.raises(Exception):
+    for data in SPEC_PAYLOADS[:2]:                                                     # shadows: raise, or render without leaking paused
+        try:
             argv = render(COMMANDS[name], "off", data, undefined)
-            assert "paused" not in " ".join(argv)                                      # (reached only if it did not raise)
+        except Exception:
+            continue
+        assert "paused" not in " ".join(argv)                                          # outside the except: an oracle must fail
+
+
+ATTRIBUTE_FORM = (
+    "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv "
+    "{{ states.media_player.example_tv.state }}"
+)
+
+
+def test_spec_r0_tv_25_attribute_form_oracle_is_caught():
+    """Negative control: the same 'paused' check must catch the attribute-form template (an oracle)."""
+    caught = 0
+    for data in SPEC_PAYLOADS[:2]:
+        try:
+            argv = render(ATTRIBUTE_FORM, "off", data)
+        except Exception:
+            pytest.fail(f"attribute-form oracle raised instead of rendering paused; data={data!r}")
+        if "paused" not in " ".join(argv):
+            pytest.fail(f"attribute-form oracle did not leak paused: argv={argv!r}")
+        caught += 1
+    assert caught == 2
