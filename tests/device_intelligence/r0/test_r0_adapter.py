@@ -437,3 +437,11 @@ def test_a_plain_replay_drop_is_not_told_as_a_second_epoch(tmp_path):
     assert "NOTE_R0_SECOND_EPOCH" not in _tids(expl)
     assert all("r0 erase-trial" not in line for line in _texts(expl))
     assert "OBS_R0_MEDIA" in _tids(expl)
+
+
+def test_a_zero_second_epoch_count_is_not_told(tmp_path):
+    adapter, _, trial = _session(tmp_path, [inbox_row("playing", T0)])
+    _write_counts(trial, {"REPLAY_SECOND_EPOCH": 0, "REPLAY": 1})
+    expl = adapter.answer(now=T0 + timedelta(minutes=1))
+    _assert_conforms(expl)
+    assert "NOTE_R0_SECOND_EPOCH" not in _tids(expl)
