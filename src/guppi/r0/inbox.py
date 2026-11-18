@@ -78,8 +78,6 @@ def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max
 
 def read_rows(path: Path) -> list:
     """Return parsed lines. Missing is empty. A FIFO, symlink or unreadable file raises Refuse."""
-    if not path.exists():
-        return []
     raw = read_bytes(path, "inbox", missing_ok=True)
     if not raw:
         return []

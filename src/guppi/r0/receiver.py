@@ -115,7 +115,9 @@ def _allowed_networks(cidrs) -> list[ipaddress.IPv4Network]:
         if net.version != 4 or not any(net.subnet_of(parent) for parent in allowed):
             raise ValueError("cidrs")
         extras.append(net)
-    return allowed + extras
+    if not extras:
+        raise ValueError("cidrs")
+    return extras
 
 
 def valid_bind(address: str, cidrs=None) -> bool:
