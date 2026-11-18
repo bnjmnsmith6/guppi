@@ -266,8 +266,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 
 - **No `tools/` command.** Revision 1's owner-run registration command under `tools/` is withdrawn: it would escape the guard by
   location.
-- **The owner records the exception, not this spec and no agent.** R0 can register its source only after the owner adds an
-  `owner_exceptions` entry to `docs/integration/di-enrollment-gate.json` **in his own words, dated**. The entry names:
+- **The owner records the exception, not this spec.** An agent may open a one-file PR containing the owner's verbatim words with their cited source; only the owner approves and merges it. R0 can register its source only after that entry is on `main` in `docs/integration/di-enrollment-gate.json`, **in the owner's own words, dated**. The entry names:
   - exactly one non-DI, read-only source
   - the exact source id, resource and property `media_state`
   - "no consumer, never actionable"
