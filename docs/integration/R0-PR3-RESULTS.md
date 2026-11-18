@@ -15,18 +15,18 @@
 
 | File | What |
 |---|---|
-| `src/guppi/r0/adapter.py` | Inbox to a separate `r0-kernel.sqlite` under the trial dir. Registers the exact exception source/resource/property. Answers only through `timeline.observe` / infer / explain. Default `gate_path` is the live gate; a missing or invalid entry raises `AdapterRefused`. After trial end plus 7 days: `TrialExpired`, inbox purge, DB delete, counts-only erase log. Kill returns `"R0 is stopped by the owner; no current reading"`. Answers use only *ingested* receipts, so a row arriving after kill cannot change the value. |
+| `src/guppi/r0/adapter.py` | Inbox to a separate `r0-kernel.sqlite` under the trial dir. Registers the exact exception source/resource/property. Answers only through `timeline.observe` / infer / explain. Default `gate_path` is the live gate; a missing or invalid entry raises `AdapterRefused`. After trial end plus 7 days: `TrialExpired`, inbox purge, DB delete, counts-only erase log. Kill returns `"R0 is stopped by the owner; no current reading"`. A `REPLAY_SECOND_EPOCH` count in `receiver.log` adds `NOTE_R0_SECOND_EPOCH`, naming `r0 erase-trial` as the recovery step (spec 221); a plain `REPLAY` count or a zero does not. Answers use only *ingested* receipts, so a row arriving after kill cannot change the value. |
 | `src/guppi/r0/currency.py` | Receipt-time currency (12 min after last receipt, and no host sleep since that receipt). Sleep: a wall jump of 60 s or more beyond monotonic. Post-wake window: 6 min. |
 | `src/guppi/r0/payload.py` | Stateless `InboxParser`. `observed_at` is receipt time, never `sent_at`. Reserved HA states `unavailable` / `unknown` / `none` and malformed states have no value; unlisted well-shaped states are stored as `other` with no raw value. |
-| `src/guppi/r0/exception_check.py` | Runtime validator in `src/` (must not import `tools/`). Rules match PR #30 re-check 2: exact scope, real booleans, printable ASCII, required `owner_words_source`, `recorded_on` not after today, expiry equals trial end, an entry requires status `"open"`. |
-| `src/guppi/awareness/explain.py` and `tests/device_intelligence/fixtures/m1/TEMPLATES.json` | New frozen templates `OBS_R0_MEDIA`, `UNK_R0_NO_CURRENT`, `NOTE_R0_CLOCK_GAP`, and carried phrases for `CLOCK_AHEAD`, `SEQ_RESET`, `POST_WAKE`. Hash `e1cc0f8341973f4a95160bfdda9a8321decb7e88181e233507b87ca71c885406`. This is an oracle change; only the owner's review stops it. |
+| `src/guppi/r0/exception_check.py` | Runtime validator in `src/` (must not import `tools/`). Rules match PR #30 re-check 3: exact scope, real booleans, printable ASCII, the two exact `owner_words_source` forms, a source date no more than one day before `recorded_on`, the hashed any-spelling id guard, `recorded_on` not after today, expiry equals trial end, an entry requires status `"open"`. |
+| `src/guppi/awareness/explain.py` and `tests/device_intelligence/fixtures/m1/TEMPLATES.json` | New frozen templates `OBS_R0_MEDIA`, `UNK_R0_NO_CURRENT`, `NOTE_R0_CLOCK_GAP`, `NOTE_R0_SECOND_EPOCH`, and carried phrases for `CLOCK_AHEAD`, `SEQ_RESET`, `POST_WAKE`. Hash `8a45671cf199080fb546cff5b60d31429d48aafcb495ffb21a0ab6cf1f90decb`. This is an oracle change; only the owner's review stops it. |
 | `tests/device_intelligence/m1_answers.py` | Frozen hash pin and a `since` slot (same pattern as `time`). |
 | `tests/device_intelligence/test_m1_blockers.py` | Repo-wide enrollment scan: `src/` except `kernel/`, plus `tools/`, plus repo-root `*.py`. Only the exact R0 registration under `src/guppi/r0/` is allowed, never under `tools/`. |
 | `tests/device_intelligence/r0_db_guard.py` | `sqlite3.connect` hook: `r0-kernel.sqlite` may be opened only from `guppi.r0`. Installed under `tests/device_intelligence/` (F8: `tests/conftest.py` was not edited). |
 | `tools/r0_pr3_mutation.py` | Offline mutation pass on the adapter, currency, payload, exception check and scan. |
 | `tools/r0_pr3_withheld_runner.py` | Documented runner for Bedrock. This tree never opens a withheld directory and has no default path. |
 
-Also on this stack, not originally in the R0-PR3 table row: after merging #31's FIFO red-first tests, `receiver.py` and `inbox.py` open with `O_NONBLOCK` and refuse a non-regular file at once, so the stacked suite stays green.
+Also on this stack, not originally in the R0-PR3 table row: #31's must-fixes 1-13 (`dfed150`) are merged in, so the stacked receiver suite stays green and the adapter can read a separate `REPLAY_SECOND_EPOCH` count.
 
 ## 2. Spec test map
 
@@ -36,6 +36,7 @@ Also on this stack, not originally in the R0-PR3 table row: after merging #31's 
 | R0-TV-2 | `test_r0_tv_2_paused_idle_buffering` — paused/buffering are "may be on"; idle is silent, never "off". |
 | R0-TV-3 | `test_r0_tv_3_unlisted_states_are_stored_as_other_with_no_raw_value` |
 | R0-TV-4 | `test_r0_tv_4_unavailable_unknown_and_malformed_have_no_value` |
+| R0-TV-8 / spec 221 | `test_r0_tv_8_second_new_epoch_is_told_separately_and_names_erase_trial` — a `REPLAY_SECOND_EPOCH` drop is told separately from the current reading and names `r0 erase-trial`. A plain `REPLAY` drop, or a zero count, is not that notice. |
 | R0-TV-10 | `test_r0_tv_10_a_13_minute_gap_is_not_current` |
 | R0-TV-11 | `test_r0_tv_11_resume_burst_old_then_fresh_post_wake` |
 | R0-TV-12 | `test_r0_tv_12_currency_follows_heartbeat_receipt_and_since_stays_the_change` |
@@ -52,8 +53,8 @@ Also on this stack, not originally in the R0-PR3 table row: after merging #31's 
 ## 3. Tests run
 
 - Focused R0 + related DI tests were green throughout the later pins.
-- `tests/device_intelligence/r0`: 499 collected (adapter, currency, payload, exception check, enrollment scan, plus the stacked sender and receiver tests).
-- Product suite under `unshare -rn` with loopback raised (`ip link set lo up`): **3718 passed, 1 skipped** (`tests/test_contract_stability.py`: the freeze tag is not available in this checkout). Local skip of the freeze-tag test is expected.
+- `tests/device_intelligence/r0`: 531 collected (adapter, currency, payload, exception check, enrollment scan, plus the stacked sender and receiver tests, including #31 must-fixes 1-13).
+- Product suite under `unshare -rn` with loopback raised (`ip link set lo up`): **3778 passed, 1 skipped** (`tests/test_contract_stability.py`: the freeze tag is not available in this checkout). Local skip of the freeze-tag test is expected; CI fails any skip and has the freeze tag.
 - `pyflakes src tests tools`: clean.
 - `python tools/agentops.py ci-check --repo . --base origin/main --head HEAD`: ok; kernel diff: none; oracle-change warning on the frozen templates and stacked R0 fixtures (owner review).
 - `python tools/agentops.py validate`: ok.
@@ -62,9 +63,9 @@ Also on this stack, not originally in the R0-PR3 table row: after merging #31's 
 
 `python tools/r0_pr3_mutation.py --repo .` against the adapter, currency, payload, src exception check, and enrollment-scan helpers.
 
-An earlier pass was 21 killed / 22 survived (missing pins). Those survivors were then pinned (6-minute post-wake window, sleep-jump arithmetic, receipt-time `since`, src exception rules, ingested-only answers, tools/ scan hits, `sent_at` ignored, trial-end vs trial-end-plus-7-days). A later pin covered a `src/guppi/r0/tools/` path.
+History: 21 killed / 22 survived (missing pins, then pinned: 6-minute post-wake window, sleep-jump arithmetic, receipt-time `since`, src exception rules, ingested-only answers, tools/ scan hits, `sent_at` ignored, trial-end vs trial-end-plus-7-days, and a `src/guppi/r0/tools/` path). Then 43/43. Then 48/49 with A20 (a zero `REPLAY_SECOND_EPOCH` count treated as a drop) surviving; that case is now pinned.
 
-Final run at this head's mutation script: **43 applied, 43 killed, 0 survived, 0 skipped.**
+Final run at this head's mutation script, over all 49 unique mutants (the original 43 plus 6 for the second-epoch notice and the exact source-form checks): **49 applied, 49 killed, 0 survived, 0 skipped.** The hashed id guard was not mutated: a killing test would have to hold the owner's real device id, which this tree must not contain.
 
 ## 5. Withheld set
 
@@ -91,20 +92,22 @@ or `import r0_db_guard; r0_db_guard.install()` with `PYTHONPATH=tests/device_int
 ## 7. Deviations
 
 1. **Enrollment scan scope.** The scan is `src/` except `kernel/`, plus `tools/`, plus repo-root `*.py`. It does not walk `docs/` (historical experiment scenes under `docs/experiments` call `register_source` and predate R0). A non-exact registration in the scanned set still fails CI.
-2. **Runtime validator is a src copy, not an import of `tools/`.** `src/` must not import `tools/`. After merging #30 re-check 2, the src copy requires `owner_words_source` and printable ASCII as well, so a CI-valid entry is not refused at runtime as an unexpected field.
-3. **Oracle change.** Three new R0 templates, three new carried phrases, and a `since` slot. Frozen hash `e1cc0f8341973f4a95160bfdda9a8321decb7e88181e233507b87ca71c885406`. Existing M1 TCL wording is unchanged (`OBS_MEDIA` was not rewritten).
+2. **Runtime validator is a src copy, not an import of `tools/`.** `src/` must not import `tools/`. After merging #30 re-check 3, the src copy requires the two exact `owner_words_source` forms, a source date of `recorded_on` or the day before, and the same hashed id guard, so a CI-valid entry is not refused at runtime as an unexpected field.
+3. **Oracle change.** Four new R0 templates (including `NOTE_R0_SECOND_EPOCH`), three new carried phrases, and a `since` slot. Frozen hash `8a45671cf199080fb546cff5b60d31429d48aafcb495ffb21a0ab6cf1f90decb`. Existing M1 TCL wording is unchanged (`OBS_MEDIA` was not rewritten).
 4. **M1 static-guard exception.** `guppi.r0` may import `guppi.awareness` so answers can go through `timeline.observe`. Everyday and eligibility stay barred. Awareness keeps its no-I/O surface; I/O stays in `r0/`.
 5. **Answers use ingested receipts only.** The displayed value and `since` come from rows the adapter actually ingested, not from a parallel read of whatever is sitting in the inbox file. Needed so a row that arrived after kill cannot change the answer once the kill file is gone.
-6. **Stacked #31 FIFO fix.** #31's head added red-first tests that a FIFO at key, config, replay, inbox, erase log or tmp is refused without blocking. This branch implements `O_NONBLOCK` plus a regular-file check on those opens so the stacked suite stays green.
+6. **Stacked #31 must-fixes 1-13.** This branch merged `origin/agent/r0-tv-receiver` at `dfed150`. Conflicts in `inbox.py` and `receiver.py` were resolved by taking #31's head (`O_NONBLOCK|O_NOFOLLOW`, unique `O_EXCL` tmp names, HMAC replay, `REPLAY_SECOND_EPOCH`, host-only bind, trial-dir lock, date-only erase lines). The adapter's earlier FIFO-only patch is superseded. The second-epoch notice reads `receiver.log` counts written by that receiver. Inbox and counts files must be regular owner-only files or `read_rows` refuses.
 7. **Withheld set not run**, by instruction. The runner command is in section 5.
 8. **No live entry.** Proved with a fixture exception in tests, plus a test that the fixture cannot leak into the default runtime path.
 
 ## 8. Stack
 
-- Branched off `agent/r0-tv-receiver` (PR #31).
-- Merged `origin/agent/r0-pr1-sender` at `4503723` (PR #29).
-- Merged `origin/agent/r0-tv-receiver` at `89152d4` (PR #31 FIFO red-first tests).
-- Merged `origin/agent/r0-gate-checker` at `70f73b5` (PR #30 re-check 2).
+- Branched off `agent/r0-tv-receiver` (PR #31). The pull request base should be `agent/r0-tv-receiver`.
+- Merged `origin/agent/r0-pr1-sender` at `4503723` (PR #29 re-check 2). #29 fix3 (`b217a9f`) is not in #31 yet and was not merged into this branch independently.
+- Merged `origin/agent/r0-tv-receiver` at `dfed150` (PR #31 Bedrock must-fixes 1-13).
+- Merged `origin/agent/r0-gate-checker` at `216064c` (PR #30 re-check 3).
 - Never rebased. No merge to main, no approval, no repo-settings change.
+
+**Open interface dependencies.** #31 may still move (replay.json sizing, KILL, bind and lock). The adapter depends on `inbox.read_rows` / `purge` / `append_erase`, date-only erase lines, owner-only regular files, and `receiver.log` counts that name `REPLAY_SECOND_EPOCH` separately from `REPLAY`. #30 may still tighten `owner_words_source`; the src validator is a copy and will need another sync if those rules change again. #29 fix3 is an upstream stack dependency via #31, not merged here.
 
 Facts about how this was built: offline; no Home Assistant, credentials, Mac, VM or household data; the live gate was not written; WITHHELD was not opened. This document authorizes nothing live.
