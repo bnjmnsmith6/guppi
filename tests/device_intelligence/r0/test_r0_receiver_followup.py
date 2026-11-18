@@ -239,3 +239,15 @@ def test_rate_window_is_60_seconds(tmp_path):
     finally:
         verify_mod.verify = real
     assert seen == [0]
+
+
+def test_erase_and_replay_files_are_owner_only(tmp_path):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    rec.handle(*signed(seq=1), received_at=T0)
+    rec.clock = Clock(T0 + D.INBOX_RETENTION + timedelta(seconds=1))
+    rec.handle(*signed(seq=2, sent_at=rec.clock().strftime("%Y-%m-%dT%H:%M:%S.%fZ")), received_at=rec.clock())
+    for path in (paths["erasures"], paths["trial"] / "replay.json", paths["inbox"], paths["log"] if paths["log"].exists() else paths["erasures"]):
+        if not path.exists():
+            continue
+        assert path.stat().st_mode & 0o077 == 0, path
