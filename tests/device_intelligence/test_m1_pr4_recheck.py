@@ -195,3 +195,9 @@ def test_basis_required_and_malformed_attribute_refusals_are_tested_elsewhere():
     here = Path(__file__).parent
     assert "ADV-42" in (here / "test_m1_governance_redteam.py").read_text()
     assert "ADV-43" in (here / "test_m1_adapter_redteam.py").read_text()
+
+
+def test_the_oracle_refuses_a_threshold_below_the_floor():   # added after the checker pass (the floor check survived a mutant)
+    with pytest.raises(AssertionError):
+        a.conforms(_expl(_l("INF_DRAW_ON", watts="2", threshold="0.5", name='"TV A"', prop="power"), _l("NOTE_RULE_OF_THUMB")))
+    a.conforms(_expl(_l("INF_DRAW_ON", watts="2", threshold="1", name='"TV A"', prop="power"), _l("NOTE_RULE_OF_THUMB")))

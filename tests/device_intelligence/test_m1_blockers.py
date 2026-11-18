@@ -90,11 +90,21 @@ def test_the_gate_record_names_its_blockers_and_its_entry_criteria():
 
 # Blocker 1 pins today's known-bad kernel answer.  It was a strict xfail, but CI fails any xfailed test, so it asserts the hole
 # itself, and (Bedrock #24 re-check) it is tied to the gate: while the hole holds, the gate must say "open".
-def test_blocker1_the_kernel_still_calls_a_same_device_pair_actionable_so_the_gate_stays_open(tmp_path):
-    holds = _kernel_pair_actionable(tmp_path)
+def check_pin(gate: dict, holds: bool) -> None:
     assert holds, (f"{GATE_ID} blocker 1 changed: the kernel no longer calls the same-device pair actionable. "
                    "Update docs/integration/di-enrollment-gate.json and this test together.")
-    assert GATE["status"] == "open", f"{GATE_ID} may not be closed while the kernel calls a same-device pair actionable"
+    assert gate["status"] == "open", f"{GATE_ID} may not be closed while the kernel calls a same-device pair actionable"
+
+
+def test_blocker1_the_kernel_still_calls_a_same_device_pair_actionable_so_the_gate_stays_open(tmp_path):
+    check_pin(GATE, _kernel_pair_actionable(tmp_path))
+
+
+def test_check_pin_self_test():                       # added after the checker pass: the open-gate assertion was vacuous today
+    check_pin({"status": "open"}, True)
+    for gate, holds in (({"status": "closed"}, True), ({"status": "open"}, False)):
+        with pytest.raises(AssertionError):
+            check_pin(gate, holds)
 
 
 def test_the_gate_may_be_closed_only_when_its_entry_criteria_hold(tmp_path):
