@@ -34,15 +34,39 @@ def _offences(path: Path) -> list[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr == "project" and id(node) not in inside:
             out.append(f"{path.name}:{node.lineno}: .project outside timeline.observe")
-        if isinstance(node, ast.Attribute) and node.attr in ("actionable", "project_all") and path.name != "timeline.py":
+        if path.name == "timeline.py":
+            continue
+        if isinstance(node, ast.Attribute) and node.attr in _RAW:
             out.append(f"{path.name}:{node.lineno}: .{node.attr} outside the choke-point module")
+        if isinstance(node, ast.Constant) and node.value in _RAW | {"project"}:      # getattr / attrgetter / __dict__ lookups
+            out.append(f"{path.name}:{node.lineno}: {node.value!r} named outside the choke-point module")
+        if isinstance(node, ast.Attribute) and node.attr == "__dict__" or isinstance(node, ast.Name) and node.id in _DUMP:
+            out.append(f"{path.name}:{node.lineno}: whole-object dump outside the choke-point module")
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("guppi.kernel"):
+            out.extend(f"{path.name}:{node.lineno}: imports {a.name} from the kernel" for a in node.names if a.name not in _KERNEL_OK)
     return out
+
+
+_RAW = {"actionable", "kernel_actionable", "project_all"}
+_DUMP = {"asdict", "astuple", "vars", "attrgetter"}
+_KERNEL_OK = {"Status", "Reason", "PropertyType", "ValueKind"}
 
 
 def test_adv51_only_the_choke_point_projects_or_reads_actionable():
     files = sorted(AWARENESS.glob("*.py"))
     assert any(p.name == "timeline.py" for p in files)
     assert [o for p in files for o in _offences(p)] == []
+
+
+def test_adv51_the_guard_catches_indirect_reads(tmp_path):
+    """Checker pass: the first guard missed all six of these (written after that pass)."""
+    bad = tmp_path / "explain.py"
+    for src in ("def f(p):\n    return getattr(p, 'actionable')\n", "def f(k):\n    return getattr(k, 'project')('a', 'b')\n",
+                "from operator import attrgetter\ndef f(p):\n    return attrgetter('x')(p)\n",
+                "def f(p):\n    return p.__dict__['x']\n", "from dataclasses import asdict\ndef f(p):\n    return asdict(p)\n",
+                "from guppi.kernel import EvidenceKernel\n"):
+        bad.write_text(src)
+        assert _offences(bad), src
 
 
 def test_adv51_the_guard_catches_a_violation(tmp_path):
