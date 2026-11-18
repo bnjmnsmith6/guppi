@@ -1,0 +1,109 @@
+"""Run the R0-PR1 local-only checks and append a provable record (Bedrock PR1 re-check 2, must-fixes 1 and 2).
+
+    python tests/device_intelligence/r0/optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME [--pip-python PY] [--out FILE]
+
+What it does, in order (run it offline, e.g. under `unshare -rn`):
+1. Refuses unless the hashed files below are unchanged from the checked-out commit (`git status --porcelain`).
+2. Installs the three pinned packages from local wheels only: `pip install --no-index --require-hashes --find-links DIR
+   --target <temp> -r requirements-r0-optional.txt`.  A hash mismatch or a missing wheel stops the run.
+3. Runs both check files with this interpreter's pytest and requires the summary to be exactly "144 passed" (no skip, xfail,
+   deselect, warning or error).  A missing package is a collection error, never a skip.
+4. Appends a record to docs/integration/R0-PR1-OPTIONAL-RUNS.md (or --out): commit, clean tree, sha256 of the hashed files, the pip
+   output, Python and package versions, the summary line, who ran it and when, and PASS or FAIL.  A FAIL is recorded too.
+Exit 0 only on PASS.  Not collected by pytest (the name does not start with test_)."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from importlib import metadata
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[4]
+OPTIONAL = "tests/device_intelligence/r0/optional"
+CHECKS = [f"{OPTIONAL}/check_r0_jinja_runtime.py", f"{OPTIONAL}/check_r0_yaml_parity.py"]
+REQUIREMENTS = f"{OPTIONAL}/requirements-r0-optional.txt"
+HASHED = CHECKS + [REQUIREMENTS, "src/guppi/r0/ha/guppi_r0_package.yaml", "src/guppi/r0/ha/push.py"]
+PACKAGES = ["jinja2", "markupsafe", "pyyaml"]
+EXPECTED_PASSED = 144
+SUMMARY_RE = re.compile(r"(\d+) passed in [0-9.]+s(?: \([0-9:]+\))?")
+
+
+def summary_ok(summary: str) -> bool:
+    """True only for exactly EXPECTED_PASSED passes and nothing else (no skip, xfail, deselect, warning or error)."""
+    m = SUMMARY_RE.fullmatch(summary.strip().strip("=").strip())
+    return bool(m) and int(m.group(1)) == EXPECTED_PASSED
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def format_record(*, commit, clean, hashes, pip_output, python, packages, summary, ran_by, when, ok) -> str:
+    lines = [f"## Run {when}: {'PASS' if ok else 'FAIL'}", "",
+             f"- Commit: `{commit}` (hashed files clean: {'yes' if clean else 'NO'})",
+             f"- Ran by: {ran_by}",
+             f"- Python: {python}",
+             f"- Packages: {', '.join(f'{k} {v}' for k, v in sorted(packages.items())) or 'none installed'}",
+             f"- Summary: `{summary}` (required: exactly `{EXPECTED_PASSED} passed`)",
+             "- sha256:"]
+    lines += [f"  - `{h}`  {name}" for name, h in sorted(hashes.items())]
+    lines += ["- `pip install --no-index --require-hashes` output:", "", "```", pip_output.strip(), "```", ""]
+    return "\n".join(lines) + "\n"
+
+
+def _git(*args) -> str:
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--wheels", required=True, help="directory holding the three pinned wheels")
+    ap.add_argument("--ran-by", required=True, help="who ran it (recorded)")
+    ap.add_argument("--pip-python", default=sys.executable, help="a Python with pip, same version as this one")
+    ap.add_argument("--out", default=str(REPO / "docs" / "integration" / "R0-PR1-OPTIONAL-RUNS.md"))
+    a = ap.parse_args(argv)
+
+    commit = _git("rev-parse", "HEAD")
+    clean = _git("status", "--porcelain", "--", *HASHED) == ""
+    hashes = {name: sha256(REPO / name) for name in HASHED}
+    when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
+    python = sys.version.split()[0]
+    with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
+        pip = subprocess.run([a.pip_python, "-m", "pip", "install", "--no-index", "--require-hashes", "--find-links", a.wheels,
+                              "--target", site, "-r", str(REPO / REQUIREMENTS)], capture_output=True, text=True)
+        pip_output = f"exit {pip.returncode}\n{pip.stdout}{pip.stderr}"
+        packages, summary = {}, "not run"
+        if clean and pip.returncode == 0:
+            for name in PACKAGES:
+                dist = next(metadata.distributions(name=name, path=[site]), None)
+                if dist is not None:
+                    packages[name] = dist.version
+            env = dict(os.environ, PYTHONPATH=site)
+            run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CHECKS], cwd=REPO, env=env,
+                                 capture_output=True, text=True)
+            tail = [ln for ln in run.stdout.splitlines() if ln.strip()]
+            summary = tail[-1].strip().strip("=").strip() if tail else f"no output (exit {run.returncode})"
+            if run.returncode != 0:
+                summary += f" [exit {run.returncode}]"
+    ok = clean and pip.returncode == 0 and summary_ok(summary)
+    record = format_record(commit=commit, clean=clean, hashes=hashes, pip_output=pip_output, python=python, packages=packages,
+                           summary=summary, ran_by=a.ran_by, when=when, ok=ok)
+    out = Path(a.out)
+    if not out.exists():
+        out.write_text("# R0-PR1 local-only check runs\n\nAppended by `tests/device_intelligence/r0/optional/run_r0_optional_checks.py`."
+                       " Each run names the commit it ran at; the sha256 values let anyone confirm the files are unchanged at a"
+                       " later commit.\n\n")
+    with out.open("a") as f:
+        f.write(record)
+    print(record)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

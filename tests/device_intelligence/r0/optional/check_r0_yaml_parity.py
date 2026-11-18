@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-yaml = pytest.importorskip("yaml")
+import yaml  # plain import: a missing package is a collection error, never a skip (Bedrock re-check 2, must-fix 1)
 
-from guppi.r0 import ha_lint as L  # noqa: E402
+from guppi.r0 import ha_lint as L
 
 PACKAGE = Path(__file__).resolve().parents[4] / "src" / "guppi" / "r0" / "ha" / "guppi_r0_package.yaml"
 

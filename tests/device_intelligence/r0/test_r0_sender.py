@@ -531,14 +531,22 @@ def _fifo_run(base, name):
     path = base / name
     path.unlink(missing_ok=True)
     os.mkfifo(path, 0o600)
-    writer = threading.Thread(target=lambda: (time.sleep(1.0), os.close(os.open(path, os.O_WRONLY))), daemon=True)
+    def open_writer():
+        time.sleep(1.0)
+        try:
+            os.close(os.open(path, os.O_WRONLY))
+        except OSError:                                             # push.py removed its own temp path: nothing to release
+            pass
+    writer = threading.Thread(target=open_writer, daemon=True)
     writer.start()
     start = time.monotonic()
     code, opener, out, err = run(base, ["change", ENTITY, "playing"])
     elapsed = time.monotonic() - start
-    release = os.open(path, os.O_RDONLY | os.O_NONBLOCK)          # let the helper finish if no reader ever opened
+    if path.exists():
+        release = os.open(path, os.O_RDONLY | os.O_NONBLOCK)      # let the helper finish if no reader ever opened
+        writer.join(5)
+        os.close(release)
     writer.join(5)
-    os.close(release)
     return code, opener, err, elapsed
 
 
@@ -552,9 +560,9 @@ def test_rc2_mf5_fifo_is_refused_without_blocking(tmp_path, name, code):
 
 def test_rc2_mf5_opens_are_non_blocking():
     tree = ast.parse(PUSH_PY.read_text())
-    reads = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "os.open"
-             and "O_RDONLY" in ast.unparse(n.args[1])]
-    assert len(reads) == 2 and all("O_NONBLOCK" in ast.unparse(n.args[1]) for n in reads)
+    opens = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "os.open"
+             and "O_DIRECTORY" not in ast.unparse(n.args[1])]
+    assert len(opens) == 4 and all("O_NONBLOCK" in ast.unparse(n.args[1]) for n in opens)      # key/config, lock, seq, temp
 
 
 def test_rc2_lock_file_must_be_a_regular_owner_only_file(tmp_path):
@@ -569,3 +577,12 @@ def test_rc2_lock_file_must_be_a_regular_owner_only_file(tmp_path):
     (base2 / "seq.lock").mkdir()
     rc, opener, _, _ = run(base2, ["change", ENTITY, "playing"])
     assert rc == push.EXIT_SEQ and opener.calls == []
+
+
+def test_rc2_mf5_fifo_at_the_temp_or_lock_path_does_not_block(tmp_path):
+    for name in ("seq.json.tmp", "seq.lock"):
+        (tmp_path / name).mkdir()
+        base = make_base(tmp_path / name, seq={"epoch": "0123456789abcdef", "seq": 4})
+        rc, opener, err, elapsed = _fifo_run(base, name)
+        assert (rc, opener.calls) == (push.EXIT_SEQ, []) and elapsed < 0.5, (name, rc, elapsed)
+        assert json.loads((base / "seq.json").read_text())["seq"] == 4          # the old counter is intact
