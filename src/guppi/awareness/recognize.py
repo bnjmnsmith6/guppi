@@ -21,6 +21,10 @@ NOT_ENROLLED_NOTE = "simulated configuration; device not enrolled"
 IDENTITY_KEYS = ("cast_uuid", "ha_identifier", "mac", "serial")
 DISPLAY_MAX = 64
 QUARANTINE_STATUSES = ("DEVICE_CONFLICT", "ORPHAN", "UNLISTED")
+# A registry device whose strong identity is shared with another registry device (DI CONFLICT, SAME_ROOT_ONLY or CORROBORATED
+# between two `dev:` records) cannot tell its entities' reports apart from the other's: both devices' entities are quarantined
+# (W08 follow-up).  Name-only AMBIGUOUS links quarantine nothing.
+SHARED_IDENTITY_LINKS = ("CONFLICT", "SAME_ROOT_ONLY", "CORROBORATED")
 
 
 class Role(str, enum.Enum):
@@ -136,7 +140,10 @@ def recognize(snap: Snapshot, *, approved_targets: Mapping[str, tuple] | None = 
                 flags.add("IDENTITY_CHANGED")
             else:
                 baseline.update({k: v for k, v in current.items() if k not in baseline})
-        reasons = tuple(r for r in (status if status in QUARANTINE_STATUSES else None,
+        shared = did is not None and any(other.startswith("dev:") and link in SHARED_IDENTITY_LINKS for other, link in devices[did].links)
+        bare = did is not None and not current                        # no strong identifier: a swap could never be seen
+        reasons = tuple(r for r in (status if status in QUARANTINE_STATUSES else None, "NO_STRONG_IDENTITY" if bare else None,
+                                    "IDENTITY_SHARED" if shared else None,
                                     "IDENTITY_CHANGED" if flags else None) if r)
         entities[eid] = EntityView(eid, did, status, role_for(targets.get(eid)), frozenset(flags), bool(reasons), reasons, baseline)
 

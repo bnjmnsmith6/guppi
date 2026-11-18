@@ -330,3 +330,31 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
     - a full target-option comparison
   - The harness grew to 251 lines (278 with the manifest), past the 250-line budget, because of this validation.
 - **Risk window:** no consumer of M1 projections merges before PR 3. PR 3 adds D2 quarantine, the manifest device cross-check and the single projection choke point with root-based actionable.
+
+
+## 14. PR 3 notes (replay, timeline, D1, D2, W08 follow-up)
+
+- **`awareness/replay.py`** is the only kernel writer in awareness, and it uses `ingest` only. For each step:
+  - The receipt time must be timezone-aware and never earlier than the last one. A backwards time is refused with `replay:RECEIPT_BACKWARDS`, and the clock does not move (ADV-38).
+  - A refused snapshot ingests nothing (ADV-36).
+  - These entities are skipped, never ingested:
+    - entities recognition quarantined (D2)
+    - entities with no route for their entity and assumed flag
+    - entities whose manifest device differs from the device recognition found (`DEVICE_MISMATCH`, the PR 2 gap)
+  - Attributes are re-encoded as annotations only. Floats become JSON numbers, and the adapter reports them as unmapped.
+- **D2 and the W08 follow-up.** A registry device whose strong identity is shared with another registry device (DI `CONFLICT`, `SAME_ROOT_ONLY` or `CORROBORATED` between two `dev:` records) quarantines its entities with `IDENTITY_SHARED`, on both devices. Name-only `AMBIGUOUS` links quarantine nothing. The full quarantine set is `DEVICE_CONFLICT`, `ORPHAN`, `UNLISTED`, `NO_STRONG_IDENTITY`, `IDENTITY_SHARED` and `IDENTITY_CHANGED`.
+- **`awareness/timeline.py`** computes points at each step's receipt time and ledger horizon. Changes are `VALUE_CHANGED`, `RECOVERED` and `BECAME_STALE`/`DISPUTED`/`UNKNOWN`/`INVALID`, each citing the observations it rests on. Flags are `GAP`, `DROPPED` (present but dropped by a snapshot rule, so not a false GAP; ADV-39) and `REPORT_REPEATED_UNCHANGED`. `observe` takes an explicit timezone-aware `now`.
+- **D1.** Each point lists the provenance roots behind its supporting sources (the manifest's declared device per source). With more than one agreeing source and only one root, `same_root_only` is set and `actionable` is False. The kernel's own value is kept as `kernel_actionable`. Measured and assumed reports of one entity share a root.
+- **Snapshot:** `Snapshot.dropped` lists the entity ids whose state entries a rule dropped.
+- **Checker finding, fixed:** a registry device with no strong identifier gave an empty identity baseline, so an identity swap could not be detected. Its entities are now quarantined with `NO_STRONG_IDENTITY`.
+- **Known gaps:**
+  - The wording parts of the ADV cases, the explanations and inference rules, and the withheld run are PR 4.
+- **Bedrock containment, from the PR #21 red-team.**
+  - `timeline.observe` is the single choke point. It is the only M1 caller of `kernel.project` and the only reader of the kernel's `actionable`, enforced by the AST guard in `test_m1_choke_point.py` (ADV-51).
+  - A supporting source's root counts only when recognition verified it during replay (`replay.verified_roots`). Otherwise it is `?`.
+  - `actionable` = the kernel's actionable AND at least two distinct known roots. Any `?` means not actionable, and so does a single root, even a fresh measured one. M1 never acts, so this costs nothing and closes the lamp_c pair (ADV-44).
+  - A source registered on the kernel outside the manifest has no verified root, so it cannot make an answer actionable (ADV-49).
+  - The manifest device cross-check already existed per entity (`DEVICE_MISMATCH`). ADV-41 now pins it for a manifest that invents a second device id for one TV, and IDENTITY_SHARED quarantine covers a snapshot that invents the twin too.
+  - Logged for PR 4 or later:
+    - ADV-52, one plug feeding both power and draw. Inference is never support and keeps the plug's root; covered in PR 4.
+    - The broader "kernel reachable from tests" exposure (ADV-50 class). Tests can always call the kernel directly; the guard covers src only.
