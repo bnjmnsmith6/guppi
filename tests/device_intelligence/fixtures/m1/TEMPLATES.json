@@ -1,0 +1,289 @@
+{
+ "_note": "FROZEN D3 oracle for DI-1 / M1 (offline awareness), written by hand from the Bedrock PR #23 fixes BEFORE explain.py was changed. m1_answers.py reads this file, never explain.py. Any wording change needs an edit here and in TEMPLATES.sha256 (an owner-reviewed oracle change).",
+ "templates": {
+  "COMMAND": [
+   "COMMAND_RECORDED",
+   "A command was recorded for {entity} ({age}, {time}); a command is not evidence of its result."
+  ],
+  "CROSSCHECK": [
+   "CONFLICT",
+   "{name} {prop}: these readings and suggestions point different ways, and none is chosen."
+  ],
+  "DISPUTED": [
+   "CONFLICT",
+   "{name} {prop}: sources disagree ({n} reports) and no value is chosen."
+  ],
+  "EST": [
+   "ESTIMATED",
+   "{name} {prop} assumed {value} by the hub, not measured ({age}, {time})."
+  ],
+  "INF_CARRIED": [
+   "NOTE",
+   "Note: the line above carries forward: {carried}."
+  ],
+  "INF_DRAW_OFF": [
+   "INFERRED",
+   "A draw of {watts} W is at most half an assumed {threshold} W standby threshold, which suggests {name} {prop} is probably off; not confirmed."
+  ],
+  "INF_DRAW_ON": [
+   "INFERRED",
+   "A draw of {watts} W is at least twice an assumed {threshold} W standby threshold, which suggests {name} {prop} is probably on; not confirmed."
+  ],
+  "INF_MEDIA_MAYBE": [
+   "INFERRED",
+   "The media app reports {value}; that suggests {name} may be on, but nothing has confirmed its power state."
+  ],
+  "INF_MEDIA_ON": [
+   "INFERRED",
+   "The media app reports {value}; a playing session usually means the screen is showing something, which suggests {name} is probably on, but nothing has confirmed its power state."
+  ],
+  "NOTE_CLOCK": [
+   "NOTE",
+   "Note: the device clock behind {name} {prop} looks wrong; its time was treated as the receipt time."
+  ],
+  "NOTE_DRAW_INVALID": [
+   "NOTE",
+   "Note: a draw reading for {name} below zero cannot be right and was not used."
+  ],
+  "NOTE_DRAW_UNCLEAR": [
+   "NOTE",
+   "Note: a draw of {watts} W is too close to the assumed {threshold} W standby threshold to suggest anything about {name} {prop}."
+  ],
+  "NOTE_DROPPED": [
+   "NOTE",
+   "Note: the latest state entry for {entity} could not be read and was dropped."
+  ],
+  "NOTE_EXPORTER_CLOCK": [
+   "NOTE",
+   "Note: the snapshot says it was captured after it was received; the exporter clock looks wrong."
+  ],
+  "NOTE_GAP": [
+   "NOTE",
+   "Note: {entity} was missing from the latest snapshot."
+  ],
+  "NOTE_INSTRUCTION": [
+   "NOTE",
+   "Note: text from a device looks like an instruction and was ignored."
+  ],
+  "NOTE_MEDIA_SILENT": [
+   "NOTE",
+   "Note: the media session says nothing reliable about {name} power right now."
+  ],
+  "NOTE_NOT_ENROLLED": [
+   "NOTE",
+   "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+  ],
+  "NOTE_NO_THRESHOLD": [
+   "NOTE",
+   "Note: no standby threshold is set for {name}, so its draw says nothing about {prop}."
+  ],
+  "NOTE_ONE_EXPORT": [
+   "NOTE",
+   "Note: all of these readings arrive through one hub export, so different devices are not different origins."
+  ],
+  "NOTE_PROVENANCE_UNKNOWN": [
+   "NOTE",
+   "Note: GUPPI cannot show that every source here is simulated and not enrolled, so nothing here may be taken as describing a real home."
+  ],
+  "NOTE_QUARANTINE": [
+   "NOTE",
+   "Note: reports from {entity} were set aside: {why}."
+  ],
+  "NOTE_REFUSED": [
+   "NOTE",
+   "Note: the latest snapshot was refused ({code}) and nothing in it was used."
+  ],
+  "NOTE_REPEATED": [
+   "NOTE",
+   "Note: {entity} re-sent a report with an unchanged time; a repeated old reading is still old."
+  ],
+  "NOTE_TIME_MISSING": [
+   "NOTE",
+   "Note: a report for {name} {prop} had no usable time ({reason}), so it is never treated as current."
+  ],
+  "NOTE_UNCERTAIN": [
+   "NOTE",
+   "Note: {name} {prop} carries an uncertainty: {reason}."
+  ],
+  "NOTE_UNKNOWN_REASON": [
+   "NOTE",
+   "Note: a report for {name} {prop} carries a reason GUPPI does not recognize, so it is treated as uncertain."
+  ],
+  "OBS_AGREE": [
+   "OBSERVED",
+   "{name} {prop} reported {value} by {n} sources on {roots} different devices ({age}, {time})."
+  ],
+  "OBS_MEDIA": [
+   "OBSERVED",
+   "{name} media app reports {value} ({age}, {time}). This is the media session, not the power state."
+  ],
+  "OBS_REPORTED": [
+   "OBSERVED",
+   "{name} {prop} reported {value} ({age}, {time})."
+  ],
+  "OBS_SAME_DEVICE": [
+   "OBSERVED",
+   "{name} {prop} reported {value} by {n} sources from the same device ({age}, {time})."
+  ],
+  "OWNER": [
+   "OWNER_REPORTED",
+   "The owner recorded {text} ({age}, {time}). An owner report is shown beside the readings and changes none of them."
+  ],
+  "STALE": [
+   "OBSERVED",
+   "{name} {prop} last reported {value} {age} ({time}); that reading is too old to describe now."
+  ],
+  "UNK_NO_DATA": [
+   "UNKNOWN",
+   "GUPPI has no current reading for {name} {prop} ({absent})."
+  ],
+  "UNK_NO_SOURCE": [
+   "UNKNOWN",
+   "GUPPI has no source that reports {name} {prop}."
+  ],
+  "UNK_UNREADABLE": [
+   "UNKNOWN",
+   "The latest report for {name} {prop} could not be read ({reason})."
+  ]
+ },
+ "vocab": {
+  "absent": [
+   "adapter code changed",
+   "adapter error",
+   "adapter unavailable",
+   "code not in table",
+   "derivation unverified",
+   "duplicate",
+   "enum not allowed",
+   "event time bounded",
+   "freshness uncertain",
+   "invalid",
+   "latest invalid",
+   "mapping revoked",
+   "meaning uncorroborated",
+   "missing timestamp",
+   "no approved mapping",
+   "no report yet",
+   "observed after now",
+   "order uncertain",
+   "outside mapping validity",
+   "quarantined payloads from mapped source",
+   "schema version unknown",
+   "superseded",
+   "superseded interpretation",
+   "target not authorized",
+   "timestamp ahead of receipt",
+   "timestamp naive",
+   "ttl expired",
+   "undeclared target",
+   "uninterpreted",
+   "unit not accepted",
+   "unregistered source",
+   "value not finite",
+   "value not validated",
+   "value out of range",
+   "value type mismatch"
+  ],
+  "carried": [
+   "a reason GUPPI does not recognize",
+   "adapter code changed",
+   "adapter error",
+   "adapter unavailable",
+   "code not in table",
+   "derivation unverified",
+   "duplicate",
+   "enum not allowed",
+   "event time bounded",
+   "freshness uncertain",
+   "invalid",
+   "it comes from the same device as the reading it is about",
+   "its sources come from one device",
+   "latest invalid",
+   "mapping revoked",
+   "meaning uncorroborated",
+   "missing timestamp",
+   "no approved mapping",
+   "observed after now",
+   "order uncertain",
+   "outside mapping validity",
+   "quarantined payloads from mapped source",
+   "schema version unknown",
+   "superseded",
+   "superseded interpretation",
+   "target not authorized",
+   "timestamp ahead of receipt",
+   "timestamp naive",
+   "ttl expired",
+   "undeclared target",
+   "uninterpreted",
+   "unit not accepted",
+   "unregistered source",
+   "value not finite",
+   "value not validated",
+   "value out of range",
+   "value type mismatch"
+  ],
+  "code": [
+   "replay:RECEIPT_BACKWARDS",
+   "snapshot:DECODE_FAILED",
+   "snapshot:FORMAT_UNKNOWN",
+   "snapshot:MISSING_FIELD",
+   "snapshot:NOT_AN_OBJECT",
+   "snapshot:NOT_JSON",
+   "snapshot:NOT_MARKED_SYNTHETIC",
+   "snapshot:TIME_INVALID",
+   "snapshot:TIME_NAIVE",
+   "snapshot:TOO_LARGE"
+  ],
+  "prop": [
+   "power",
+   "media state",
+   "power draw"
+  ],
+  "reason": [
+   "adapter code changed",
+   "adapter error",
+   "adapter unavailable",
+   "code not in table",
+   "derivation unverified",
+   "duplicate",
+   "enum not allowed",
+   "event time bounded",
+   "freshness uncertain",
+   "invalid",
+   "latest invalid",
+   "mapping revoked",
+   "meaning uncorroborated",
+   "missing timestamp",
+   "no approved mapping",
+   "observed after now",
+   "order uncertain",
+   "outside mapping validity",
+   "quarantined payloads from mapped source",
+   "schema version unknown",
+   "superseded",
+   "superseded interpretation",
+   "target not authorized",
+   "timestamp ahead of receipt",
+   "timestamp naive",
+   "ttl expired",
+   "undeclared target",
+   "uninterpreted",
+   "unit not accepted",
+   "unregistered source",
+   "value not finite",
+   "value not validated",
+   "value out of range",
+   "value type mismatch"
+  ],
+  "why": [
+   "its device is contested",
+   "its device is unknown",
+   "it has no registry entry",
+   "its device has no strong identifier",
+   "its device shares an identity with another device",
+   "its device identity changed",
+   "it was declared for a different device"
+  ]
+ }
+}

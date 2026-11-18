@@ -364,9 +364,12 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
 - **Merges.** PR 4 merged PR 3 at `f4a8e72` and then `origin/main` (`690c80e`, with #21 and #22) as merge commits. There was no rebase.
 - **Explanations (D3).** `explain.py` renders only registered templates (`TEMPLATES`) with typed slots.
   - Free text appears only JSON-quoted through `recognize.display` (redacted and capped). Vocabulary slots come from the closed `VOCAB`.
-  - The test oracle (`m1_answers.conforms`) is independent of the renderer and checks every answer in every test.
+  - ~~The test oracle (`m1_answers.conforms`) is independent of the renderer and checks every answer in every test.~~ Overstated
+    (Bedrock PR #23 review): in PR 4 the oracle built its regexes from `explain.TEMPLATES`, so it was not independent. Corrected in
+    section 16.
   - Projections come only through `timeline.observe`, and the root-based flag only through `timeline.may_act`.
-  - "independent" appears only in `OBS_IS`, which needs that flag and at least 2 roots.
+  - "independent" appears only in `OBS_IS`, which needs that flag and at least 2 roots. (Superseded by section 16: no template says
+    "independent".)
 - **Headline precedence:** known > disputed/crosscheck > stale > estimated > inference > unknown. The headline uses the `power` lines when the resource has power.
 - **Inference.** ADV-52 adds `shares_root_with_subject` when the read point's roots overlap the subject's own supporting roots. A `?` root counts as overlapping.
 - **Pre-registered choices:**
@@ -378,3 +381,51 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
   - `test_m1_explain_checker.py` was written after the code.
   - The W17/W18 translations were written after the code.
   - Results: `docs/integration/DI-1-M1-RESULTS.md`.
+
+## 16. PR 4 fixes (Bedrock red-team of #23, 2026-11-18)
+
+Bedrock's review of #23 (`/workspace/pbca/guppi-m1-pr4/RND/critique.md`, outside the repo) found 8 must-fixes. Each is covered by a
+red-first test in `tests/device_intelligence/test_m1_pr4_fixes.py`, `test_m1_choke_point_v2.py` or `test_m1_blockers.py`.
+This section supersedes the wording rules in sections 7, 8.2 (M1-ADV-22) and 15 where they conflict.
+
+- **Agreement wording (must-fix 1).** "independent" is gone. When several sources on different devices agree, the line reads
+  `"{name} {prop} reported {value} by {n} sources on {roots} different devices"`, always followed by: "all of these readings arrive
+  through one hub export, so different devices are not different origins." It means only that n reports from that many recognized
+  devices said the same thing. It does not mean they are independent, verified, or that the thing is true. The line needs the
+  root-based flag (`timeline.may_act`), at least 2 roots, n >= roots, **no uncertainties and no unrecognized reasons** (must-fix 3).
+  Otherwise the answer falls back to the plain single-report line, and uncertainty notes are rendered beside the headline
+  (`Explanation.headline_notes`).
+- **Numbers (must-fix 2).** Draw and threshold values render exactly (`exact_number`; a value that cannot be written exactly as a
+  decimal is refused). A negative draw gives `DRAW_INVALID`; a threshold of zero or below is refused when the link is built.
+- **Unknown reason codes (must-fix 4).** A reason string the M1 vocabulary does not know is never dropped: it gives
+  `NOTE_UNKNOWN_REASON`, blocks the agreement line, and is carried into any inference read from that point (so "probably" becomes
+  "may be").
+- **Link types (must-fix 5).** `infer.check_links` refuses a link whose on/off labels do not fit the subject's declared type (boolean
+  needs True/False; enum needs labels among its values), a media rule on a non-enum source, a draw rule on a non-number source, and
+  undeclared properties.
+- **Oracle (must-fix 6).** The oracle reads `tests/device_intelligence/fixtures/m1/TEMPLATES.json`, frozen by hand and checked
+  against `TEMPLATES.sha256`. A drift test requires `explain.TEMPLATES` and `explain.VOCAB` to equal the frozen copy, so a wording change
+  needs a visible change to a hashed test fixture. The oracle also checks values: agreement needs n >= roots >= 2; same-device needs
+  n >= 2; "probably on" from media needs "playing"; draw lines need the threshold relation they claim.
+- **"Probably" rule (Q1.2).** "probably" is used only when:
+  - R-MEDIA-POWER: the media session is `known` "playing" and nothing is carried. Paused, buffering, or playing with any carried
+    uncertainty gives R-MEDIA-POWER-WEAK, worded "may be on". (TCL-3 "paused" therefore no longer reads like TCL-1.)
+  - R-DRAW: draw >= 2 x threshold suggests on; draw <= threshold / 2 suggests off; anything in between is `DRAW_UNCLEAR` and says
+    nothing.
+  Every inferred line still says "nothing has confirmed" or "not confirmed".
+- **Provenance (PR 2 carryover, C4).** The "not enrolled" note is derived from each source's ledger description, not printed as a
+  constant. An unknown provenance gives `NOTE_PROVENANCE_UNKNOWN`.
+- **Choke point (PR 2 carryover).** `kernel.explain` and `kernel.events` reads moved into `timeline.py`
+  (`observation_reasons`, `source_descriptions`). The guard (`test_m1_choke_point_v2.py`) allows `.project`, `.explain`, `.events` and
+  `.project_all` only there.
+- **Deferral record (must-fix 8).** `docs/integration/di-enrollment-gate.json` (gate `DI-ENROLL-GATE-1`, open) lists 4 blockers.
+  `test_m1_blockers.py` holds a pinned same-device kernel test that asserts today's `actionable=True` and fails the day the kernel learns roots (Bedrock asked for a strict xfail; CI fails any xfailed test, so it is a pin instead), a repo-wide guard on raw
+  `.actionable` / `.project(` reads with a per-file allow-list, and a test that fails if `src/` (outside the kernel) registers sources or
+  marks anything DI-enrolled while the gate is open.
+- **Disclosed test edits:** existing M1 tests updated for the new wording and rules: `test_m1_explain.py` (no "independent"),
+  `test_m1_infer.py` (paused/buffering rule; the single-root fixture is no longer actionable), `test_m1_adversarial_explain.py`
+  (ADV-22/31/32/33 wording and template ids), `test_m1_tcl_acceptance.py` (TCL-1/3 texts, TCL-3 now "may be on", TCL-4 text).
+  `m1_answers.py` was rewritten to read the frozen templates. Two pre-code tests in `test_m1_pr4_fixes.py` were corrected after the
+  first run (ADV-67 scenario needed a carried uncertainty; the `INF_MEDIA_ON` text changed to avoid "the screen is on"), and one test was
+  added after the checker pass (unknown reason carried into an inference).
+

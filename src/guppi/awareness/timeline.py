@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Mapping, Sequence
 
 from guppi.awareness.replay import verified_roots
-from guppi.kernel import Status
+from guppi.kernel import Reason, Status
 
 _VALUED = (Status.KNOWN, Status.ESTIMATED)
 _BECAME = {Status.STALE: "BECAME_STALE", Status.DISPUTED: "BECAME_DISPUTED", Status.UNKNOWN: "BECAME_UNKNOWN",
@@ -124,3 +124,21 @@ def may_act(point: Point) -> bool:
     attribute, so the choke-point guard stays simple."""
     return point.actionable
 
+
+
+def observation_reasons(kernel, point: Point) -> tuple[frozenset, tuple]:
+    """Per-observation reasons for every observation ``point`` considered, read here so the choke point stays the only kernel reader
+    (Bedrock PR #23 carryover).  Returns (known Reason members, unrecognized reason strings): callers must fail closed on the second."""
+    known, unknown = set(), set()
+    for oid in (*point.supporting, *point.conflicting, *(i for i, _ in point.excluded)):
+        for r in kernel.explain(oid).observation.get("reasons") or ():
+            try:
+                known.add(Reason(r))
+            except ValueError:
+                unknown.add(str(r))
+    return frozenset(known), tuple(sorted(unknown))
+
+
+def source_descriptions(kernel) -> dict:
+    """source id -> the description the (simulated) owner registered it with, read from the kernel ledger."""
+    return {e["source_id"]: e["body"].get("description") for e in kernel.events("source_registered")}

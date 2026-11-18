@@ -47,7 +47,8 @@ def test_inferred_templates_say_suggests_or_probably_and_not_confirmed():
 
 
 def test_the_only_independent_template_is_the_multi_device_one():
-    assert [tid for tid, (_, text) in ex.TEMPLATES.items() if "independent" in text] == ["OBS_IS"]
+    # Edited for Bedrock PR #23 must-fix 1: no template says "independent" any more (was: only OBS_IS).
+    assert [tid for tid, (_, text) in ex.TEMPLATES.items() if "independent" in text] == []
 
 
 def test_vocabulary_slots_hold_no_banned_words():
