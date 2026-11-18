@@ -319,3 +319,9 @@ def test_rc2_mf6_each_lint_rule_reports_exactly(name):
 def test_rc2_mf6_load_package_itself_refuses_unicode_escapes():
     with pytest.raises(ValueError, match="u escapes"):
         L.load_package('{"a": "\\u0041"}')
+
+
+@pytest.mark.parametrize("text", ["[]", "1", '"x"', "null"])
+def test_rc2_mf6_load_package_itself_refuses_a_non_mapping(text):
+    with pytest.raises(ValueError, match="mapping"):
+        L.load_package(text)
