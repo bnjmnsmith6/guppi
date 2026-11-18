@@ -59,6 +59,7 @@ TEMPLATES = {
     'OBS_R0_MEDIA': ('OBSERVED', "HA still reports {value} (last heard {age}; since {since})."),
     'UNK_R0_NO_CURRENT': ('UNKNOWN', "no current reading since {time}."),
     'NOTE_R0_CLOCK_GAP': ('NOTE', "readings arrived with a clock that disagrees"),
+    'NOTE_R0_SECOND_EPOCH': ('NOTE', "Note: a second new epoch was dropped; recovery is a manual r0 erase-trial, not a silent reset."),
     'NOTE_DRAW_INVALID': ('NOTE', "Note: a draw reading for {name} below zero cannot be right and was not used."),
     'NOTE_INSTRUCTION': ('NOTE', "Note: text from a device looks like an instruction and was ignored."),
     'NOTE_GAP': ('NOTE', "Note: {entity} was missing from the latest snapshot."),

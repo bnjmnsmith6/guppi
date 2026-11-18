@@ -220,6 +220,31 @@ def _write_ingested(trial_dir: Path, seen: set[str]) -> None:
     path.write_text(json.dumps(sorted(seen), separators=(",", ":")))
 
 
+def _second_epoch_lines(adapter: "Adapter") -> list:
+    if _second_epoch_dropped(adapter.trial_dir):
+        return [ex._line("NOTE_R0_SECOND_EPOCH", (RESOURCE, PROPERTY))]
+    return []
+
+
+def _second_epoch_dropped(trial_dir: Path) -> bool:
+    """True when #31's counts log recorded a REPLAY_SECOND_EPOCH drop (spec 221)."""
+    path = trial_dir / "receiver.log"
+    try:
+        rows = I.read_rows(path)
+    except I.Refuse:
+        return False
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") != "counts":
+            continue
+        dropped = row.get("dropped")
+        if not isinstance(dropped, dict):
+            continue
+        raw = dropped.get("REPLAY_SECOND_EPOCH")
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+            return True
+    return False
+
+
 def _ensure_registered(kernel: EvidenceKernel) -> None:
     media = PropertySpec(ValueType.ENUM, enum_values=("playing", "paused", "idle", "buffering", "other"),
                          max_ttl_seconds=MEDIA_TTL, consequential_values=("playing", "paused", "idle", "buffering", "other"))
@@ -302,7 +327,7 @@ def _explain(adapter: Adapter, now: datetime):
         stamp = slept_at if slept_at is not None and last_receipt is not None and slept_at >= last_receipt else last_receipt
         lines.append(ex._line("UNK_R0_NO_CURRENT", (RESOURCE, PROPERTY), time=ex._time(stamp)))
         lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
-        # clock-skew gap? if any CLOCK_SKEW isn't in inbox (dropped). NOTE only if we have a marker; skip if none.
+        lines.extend(_second_epoch_lines(adapter))
         return ex.Explanation(tuple(lines), None)
 
     flags = _flags_for(adapter, rows, normalize_state(last["state"]))
@@ -319,6 +344,7 @@ def _explain(adapter: Adapter, now: datetime):
     lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
     # inferences
     lines.extend(_inference_lines(inferences, notes, name))
+    lines.extend(_second_epoch_lines(adapter))
     return ex.Explanation(tuple(lines), inferences)
 
 

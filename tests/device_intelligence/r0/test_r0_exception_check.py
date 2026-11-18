@@ -27,7 +27,7 @@ def _entry(**overrides):
         "gate": "DI-ENROLL-GATE-1",
         "recorded_on": TODAY.isoformat(),
         "owner_words": WORDS,
-        "owner_words_source": "Ben's words relayed by Grok Bot in GUPPI Lead chat, 2026-11-18 12:37 CT",
+        "owner_words_source": "Ben's words relayed by Grok Bot, 2026-11-18 12:37 CT",
         "source_id": "r0.ha_tv_readonly",
         "resource": "tv_media",
         "property": "media_state",

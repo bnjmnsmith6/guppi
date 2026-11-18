@@ -1,11 +1,13 @@
 """Runtime check of the live owner_exceptions entry.  Does not import tools/ (PS + #30 test).
 
 Rules match tools/r0_gate_exception.py: exact scope, real booleans, recorded_on not after
-today, expiry equals trial end, an entry requires status "open".  A missing entry is not
+today, expiry equals trial end, an entry requires status "open", exact owner_words_source
+forms, and the hashed any-spelling id guard.  A missing entry is not
 an error here: the adapter refuses to register.  Never writes the gate file.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date, datetime
@@ -36,7 +38,19 @@ _DOTTED_ID = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z0-9_]*_[a-z0-9_]*\b", re.IGNORE
 _SNAKE = re.compile(r"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")
 ALLOWED_SNAKE_TERMS = frozenset({"r0.ha_tv_readonly", "ha_tv_readonly", "media_state", "trial_end", "recorded_on",
                                  "expires_on", "owner_exceptions", "kernel_db", "di_enrolled", "never_actionable"})
-_SOURCE = re.compile(r"(?P<who>[A-Za-z0-9 '(),./-]{8,160}), (?P<day>\d{4}-\d{2}-\d{2}) (?P<hh>\d{2}):(?P<mm>\d{2}) CT")
+# owner_words_source: exactly one of two anchored forms (date and 24-hour time in America/Chicago):
+#   "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT"
+#   "Ben's words relayed by <agent>, YYYY-MM-DD HH:MM CT"
+_NAME = r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9'()./-]| (?! ))*[A-Za-z0-9')])"
+_STAMP = r"(?P<day>\d{4}-\d{2}-\d{2}) (?P<hh>\d{2}):(?P<mm>\d{2}) CT"
+_SOURCE_FORMS = (
+    re.compile(r"Ben, directly in " + _NAME + r", " + _STAMP),
+    re.compile(r"Ben's words relayed by " + _NAME + r", " + _STAMP),
+)
+_SOURCE_BANNED_WORDS = re.compile(r"\b(directly|relayed|not|never)\b", re.IGNORECASE)
+# The owner's real TV object id, as (length, first 12 hex digits of sha256) of its squashed form.
+# The id itself is never written in this repository.
+DENIED_ID_HASHES = ((10, "2d5cca4c6870"),)
 
 
 class OwnerExceptionError(ValueError):
@@ -75,6 +89,15 @@ def _check_plain_ascii(text: str, field: str) -> None:
         raise OwnerExceptionError(f"{field} must be printable ASCII (no look-alike, accented or control characters)")
 
 
+def _holds_denied_id(text: str) -> bool:
+    squashed = re.sub(r"[^a-z0-9]", "", text.lower())
+    for length, prefix in DENIED_ID_HASHES:
+        for i in range(len(squashed) - length + 1):
+            if hashlib.sha256(squashed[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
 def _check_words(words: object) -> str:
     if not isinstance(words, str) or words != words.strip() or "\n" in words or "\r" in words:
         raise OwnerExceptionError("owner_words must be a single line of plain text")
@@ -88,6 +111,8 @@ def _check_words(words: object) -> str:
     for token in _DOTTED_ID.findall(words) + _SNAKE.findall(words):
         if token.lower() not in ALLOWED_SNAKE_TERMS:
             raise OwnerExceptionError("owner_words must not contain an entity or object id")
+    if _holds_denied_id(words):
+        raise OwnerExceptionError("owner_words must not contain the owner's real device id in any spelling")
     if _IP.search(words):
         raise OwnerExceptionError("owner_words must not contain an IP address")
     if is_secret_shaped(words):
@@ -99,18 +124,21 @@ def _check_source(source: object, recorded: date) -> str:
     if not isinstance(source, str):
         raise OwnerExceptionError("owner_words_source must be text")
     _check_plain_ascii(source, "owner_words_source")
-    match = _SOURCE.fullmatch(source)
+    match = next((m for m in (form.fullmatch(source) for form in _SOURCE_FORMS) if m), None)
     if not match:
-        raise OwnerExceptionError('owner_words_source must read "<who and channel>, YYYY-MM-DD HH:MM CT"')
-    if not re.search(r"\b(directly|relayed)\b", match["who"]):
-        raise OwnerExceptionError('owner_words_source must say whether the words came "directly" or were "relayed"')
-    if _IP.search(source) or is_secret_shaped(source) or _ENTITY.search(source):
-        raise OwnerExceptionError("owner_words_source must not contain an IP address or a secret")
+        raise OwnerExceptionError('owner_words_source must read exactly "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT" '
+                                  'or "Ben\'s words relayed by <agent>, YYYY-MM-DD HH:MM CT"')
+    if _SOURCE_BANNED_WORDS.search(match["name"]):
+        raise OwnerExceptionError("owner_words_source channel or agent must not say directly, relayed, not or never")
+    if _IP.search(source) or is_secret_shaped(source) or _ENTITY.search(source) or _holds_denied_id(source):
+        raise OwnerExceptionError("owner_words_source must not contain an IP address, an entity id or a secret")
     said_on = _date(match["day"], "owner_words_source date")
     if not (int(match["hh"]) < 24 and int(match["mm"]) < 60):
         raise OwnerExceptionError("owner_words_source time is not a real HH:MM")
     if said_on > recorded:
         raise OwnerExceptionError("owner_words_source date must not be later than recorded_on")
+    if (recorded - said_on).days > 1:
+        raise OwnerExceptionError("owner_words_source date must be recorded_on or the day before (no reused old quote)")
     return source
 
 
