@@ -9,7 +9,12 @@ stale, estimated and disputed answers, not only known ones (D7).  A draw rule wi
 with nothing carried (no uncertainty, not same-root with the subject); "paused", "buffering", or "playing" with anything carried
 gives R-MEDIA-POWER-WEAK ("may be on").  R-DRAW suggests "on" only at draw >= 2 x threshold and "off" only at draw <= threshold / 2;
 anything between is DRAW_UNCLEAR (no inference), a negative draw is DRAW_INVALID, and a threshold must be above zero.  An inference read from the subject's own device carries
-``shares_root_with_subject`` (Bedrock ADV-52): it is never separate support."""
+``shares_root_with_subject`` (Bedrock ADV-52): it is never separate support.
+
+Bedrock's #24 re-check: a draw inference that carries anything (an uncertainty, a same-device source, an unrecognized reason) is
+R-DRAW-POWER-WEAK / R-DRAW-LOW-WEAK ("may be"), never "probably".  A threshold must be at least MIN_THRESHOLD_W and an exact
+decimal, checked when the link is built.  A draw that cannot be used (estimated, stale, disputed, not an exact number) gives a
+DRAW_NOT_USED note instead of silence.  Both factors (2x, 1/2) and the floor are fixed choices, not measured: the rule is uncalibrated."""
 from __future__ import annotations
 
 import enum
@@ -20,6 +25,18 @@ from typing import Any, Mapping, Sequence
 from guppi.kernel import Status
 
 MEDIA_ACTIVE = ("playing", "paused", "buffering")
+MIN_THRESHOLD_W = 1                    # ADV-72: below 1 W a "standby threshold" says nothing; a fixed choice, not measured
+
+
+def terminating(x) -> bool:
+    """True for an int or Fraction that is an exact (terminating) decimal."""
+    if isinstance(x, bool) or not isinstance(x, (int, Fraction)):
+        return False
+    d = Fraction(x).denominator
+    for p in (2, 5):
+        while d % p == 0:
+            d //= p
+    return d == 1
 
 
 class Strength(str, enum.Enum):
@@ -39,9 +56,8 @@ class Link:
     threshold: Fraction | None = None
 
     def __post_init__(self):
-        if self.threshold is not None and not (isinstance(self.threshold, (int, Fraction)) and not isinstance(self.threshold, bool)
-                                               and Fraction(self.threshold) > 0):
-            raise ValueError("a draw threshold must be a number above zero")
+        if self.threshold is not None and not (terminating(self.threshold) and Fraction(self.threshold) >= MIN_THRESHOLD_W):
+            raise ValueError(f"a draw threshold must be an exact decimal of at least {MIN_THRESHOLD_W} W")
 
 
 def check_links(links: Sequence[Link], specs: Mapping[tuple, Mapping]) -> None:
@@ -91,7 +107,7 @@ class Inference:
 class RuleNote:
     rule_id: str
     subject: tuple
-    code: str                          # MEDIA_SAYS_NOTHING | NO_THRESHOLD | DRAW_UNCLEAR | DRAW_INVALID
+    code: str                          # MEDIA_SAYS_NOTHING | NO_THRESHOLD | DRAW_UNCLEAR | DRAW_INVALID | DRAW_NOT_USED
     value: Any = None
     threshold: Any = None
 
@@ -148,7 +164,11 @@ def infer(points: Mapping[tuple, Any], links: Sequence[Link]) -> tuple[tuple, tu
         elif link.rule == "R-DRAW":
             if link.threshold is None:
                 notes.append(RuleNote("R-DRAW", link.subject, "NO_THRESHOLD"))
-            elif p.status is Status.KNOWN and isinstance(p.estimate, (int, Fraction)) and not isinstance(p.estimate, bool):
+            elif p.status in (Status.ESTIMATED, Status.STALE, Status.DISPUTED):
+                notes.append(RuleNote("R-DRAW", link.subject, "DRAW_NOT_USED", p.status.name))
+            elif p.status is Status.KNOWN and not terminating(p.estimate):
+                notes.append(RuleNote("R-DRAW", link.subject, "DRAW_NOT_USED", "NOT_EXACT"))
+            elif p.status is Status.KNOWN:
                 draw, t = Fraction(p.estimate), Fraction(link.threshold)
                 if draw < 0:
                     notes.append(RuleNote("R-DRAW", link.subject, "DRAW_INVALID", draw, t))
@@ -156,9 +176,10 @@ def infer(points: Mapping[tuple, Any], links: Sequence[Link]) -> tuple[tuple, tu
                     notes.append(RuleNote("R-DRAW", link.subject, "DRAW_UNCLEAR", draw, t))
                 else:
                     high = draw >= 2 * t
-                    inferences.append(Inference(link.subject, link.on if high else link.off, Strength.SUGGESTS,
-                                                "R-DRAW-POWER" if high else "R-DRAW-LOW", (link.source,),
-                                                _carried_for(p, points.get(link.subject)), ("STANDBY_THRESHOLD_ASSUMED",), draw, t))
+                    carried = _carried_for(p, points.get(link.subject))
+                    rule = ("R-DRAW-POWER" if high else "R-DRAW-LOW") + ("-WEAK" if carried else "")
+                    inferences.append(Inference(link.subject, link.on if high else link.off, Strength.SUGGESTS, rule, (link.source,),
+                                                carried, ("STANDBY_THRESHOLD_ASSUMED",), draw, t))
         else:
             raise ValueError("unknown rule")
     crosscheck = []

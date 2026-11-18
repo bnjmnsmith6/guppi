@@ -357,7 +357,7 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
   - The manifest device cross-check already existed per entity (`DEVICE_MISMATCH`). ADV-41 now pins it for a manifest that invents a second device id for one TV, and IDENTITY_SHARED quarantine covers a snapshot that invents the twin too.
   - Logged for PR 4 or later:
     - ADV-52, one plug feeding both power and draw. Inference is never support and keeps the plug's root; covered in PR 4.
-    - The broader "kernel reachable from tests" exposure (ADV-50 class). Tests can always call the kernel directly; the guard covers src only.
+    - The broader "kernel reachable from tests" exposure (Bedrock bypass hole 8; corrected 2026-11-18, previously mislabeled "ADV-50 class", which is the string `requires_corroboration` / ttl case, refused since PR 2). Tests can always call the kernel directly; the guard covers src only.
 
 ## 15. PR 4 notes (inference, explanations, acceptance)
 
@@ -428,4 +428,19 @@ This section supersedes the wording rules in sections 7, 8.2 (M1-ADV-22) and 15 
   `m1_answers.py` was rewritten to read the frozen templates. Two pre-code tests in `test_m1_pr4_fixes.py` were corrected after the
   first run (ADV-67 scenario needed a carried uncertainty; the `INF_MEDIA_ON` text changed to avoid "the screen is on"), and one test was
   added after the checker pass (unknown reason carried into an inference).
+
+## 17. Re-check polish (Bedrock re-check of #24, 2026-11-18)
+
+This section supersedes section 16 where they conflict. Details and limits: `DI-1-M1-RESULTS.md` section 6.
+
+- **"Probably" rule, final.** "probably" needs nothing carried for both rules: media needs a known "playing" session; a draw needs
+  draw >= 2x or <= 1/2 the threshold. Anything carried (an uncertainty, a same-device source, an unrecognized reason) makes it "may be"
+  (`R-MEDIA-POWER-WEAK`, `R-DRAW-POWER-WEAK`, `R-DRAW-LOW-WEAK`). Each answer with a suggestion says once, in user text, that the rule is
+  a fixed, uncalibrated rule of thumb (`NOTE_RULE_OF_THUMB`). The 2x and 1/2 factors are fixed choices, not data.
+- **Thresholds.** A threshold must be an exact decimal of at least 1 W (`MIN_THRESHOLD_W`), checked when the `Link` is built.
+- **Dropped draws** give `NOTE_DRAW_NOT_USED` (estimated, stale, disputed, not exact).
+- **Agreement** also needs zero per-observation reasons (ADV-84).
+- **Oracle.** It checks structure as well as wording and values (section 16), and pins its sha256 in `m1_answers.py`.
+- **Gate.** `di-enrollment-gate.json` carries `owner_decision`, the exact raw-read allow-list and the entry criteria.
+  `test_m1_blockers.py` enforces them.
 
