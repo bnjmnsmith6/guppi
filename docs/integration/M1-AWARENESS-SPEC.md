@@ -358,3 +358,23 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
   - Logged for PR 4 or later:
     - ADV-52, one plug feeding both power and draw. Inference is never support and keeps the plug's root; covered in PR 4.
     - The broader "kernel reachable from tests" exposure (ADV-50 class). Tests can always call the kernel directly; the guard covers src only.
+
+## 15. PR 4 notes (inference, explanations, acceptance)
+
+- **Merges.** PR 4 merged PR 3 at `f4a8e72` and then `origin/main` (`690c80e`, with #21 and #22) as merge commits. There was no rebase.
+- **Explanations (D3).** `explain.py` renders only registered templates (`TEMPLATES`) with typed slots.
+  - Free text appears only JSON-quoted through `recognize.display` (redacted and capped). Vocabulary slots come from the closed `VOCAB`.
+  - The test oracle (`m1_answers.conforms`) is independent of the renderer and checks every answer in every test.
+  - Projections come only through `timeline.observe`, and the root-based flag only through `timeline.may_act`.
+  - "independent" appears only in `OBS_IS`, which needs that flag and at least 2 roots.
+- **Headline precedence:** known > disputed/crosscheck > stale > estimated > inference > unknown. The headline uses the `power` lines when the resource has power.
+- **Inference.** ADV-52 adds `shares_root_with_subject` when the read point's roots overlap the subject's own supporting roots. A `?` root counts as overlapping.
+- **Pre-registered choices:**
+  - ADV-33: the inference line names each carried uncertainty (`INF_CARRIED`) rather than being suppressed.
+  - ADV-14 and ADV-1: an unreadable or clock-ahead report is worded "could not be read", with the per-observation reason from `kernel.explain`.
+- **Owner records** are displayed only with `about` (resource id), `text` and `at`. Others are ignored.
+- **Disclosures:**
+  - `infer.py` was drafted before its tests.
+  - `test_m1_explain_checker.py` was written after the code.
+  - The W17/W18 translations were written after the code.
+  - Results: `docs/integration/DI-1-M1-RESULTS.md`.
