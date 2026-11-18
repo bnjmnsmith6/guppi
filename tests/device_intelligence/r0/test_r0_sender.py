@@ -443,7 +443,8 @@ def test_mf6_argv_entity_must_equal_config_entity(tmp_path):
 
 
 @pytest.mark.parametrize("host,ok", [("127.0.0.1", False), ("255.255.255.255", False), ("8.8.8.8", False),
-                                     ("192.168.56.1", True), ("10.0.0.2", True)])
+                                     ("192.168.56.1", True), ("10.0.0.2", True),
+                                     ("169.254.1.1", False), ("224.0.0.1", False), ("172.16.0.5", True)])
 def test_should_fix_receiver_must_be_a_private_unicast_ipv4(tmp_path, host, ok):
     code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": f"http://{host}:8765/r0"}), ["change", ENTITY, "playing"])
     assert (code == 0) is ok and code in (0, push.EXIT_CONFIG)

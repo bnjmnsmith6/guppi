@@ -108,3 +108,19 @@ def test_control_the_attribute_form_would_be_an_oracle():
     cmd = "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states.media_player.example_tv.state }}"
     argv = render(cmd, "off", {"states": {"media_player": {"example_tv": {"state": "playing"}}}})
     assert argv[-1] == "playing"
+
+
+SPEC_PAYLOADS = [{"states": "paused"}, {"states": {"media_player": {"example_tv": {"state": "paused"}}}}, {"x": 1}]
+
+
+@pytest.mark.parametrize("undefined", UNDEFINEDS, ids=["lenient", "strict"])
+@pytest.mark.parametrize("name", sorted(COMMANDS))
+def test_spec_r0_tv_25_the_three_preregistered_payloads(name, undefined):
+    """Spec 8.2 R0-TV-25, verbatim payloads.  The real state is `off`, so a rendered `paused` could only come from the data."""
+    kind = "change" if name.endswith("change") else "heartbeat"
+    expected = ["python3", "-I", "-S", "/config/guppi_r0/push.py", kind, ENTITY, "off"]
+    assert render(COMMANDS[name], "off", SPEC_PAYLOADS[2], undefined) == expected        # does not shadow: real state renders
+    for data in SPEC_PAYLOADS[:2]:                                                     # shadows: the render must raise
+        with pytest.raises(Exception):
+            argv = render(COMMANDS[name], "off", data, undefined)
+            assert "paused" not in " ".join(argv)                                      # (reached only if it did not raise)
