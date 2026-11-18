@@ -328,7 +328,10 @@ def test_verifier_is_pure_and_offline():
         if isinstance(node, ast.Import):
             mods |= {a.name.split(".")[0] for a in node.names}
         elif isinstance(node, ast.ImportFrom):
-            mods.add((node.module or "").split(".")[0])
+            if node.level:                     # the only relative import allowed: the owner-choice defaults
+                assert node.module is None and [a.name for a in node.names] == ["defaults"]
+            else:
+                mods.add(node.module.split(".")[0])
     assert mods <= {"__future__", "dataclasses", "datetime", "hashlib", "hmac", "json", "re", "typing"}, mods
     calls = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     assert not calls & {"open", "exec", "eval", "compile", "__import__", "getattr", "setattr", "print"}

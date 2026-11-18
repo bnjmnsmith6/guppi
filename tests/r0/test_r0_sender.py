@@ -209,7 +209,9 @@ def test_default_opener_ignores_proxy_env_and_refuses_redirects(monkeypatch):
     opener = push.make_opener()
     kinds = {type(h) for h in opener.handlers}
     proxies = [h for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
-    assert proxies and all(p.proxies == {} for p in proxies)
+    # build_opener keeps no handler for ProxyHandler({}) (it has no *_open methods) and adds no default, environment-reading one
+    assert all(p.proxies == {} for p in proxies)
+    assert not any(isinstance(h, urllib.request.ProxyHandler) and h.proxies for h in opener.handlers)
     redirects = [h for h in opener.handlers if isinstance(h, urllib.request.HTTPRedirectHandler)]
     assert redirects and all(type(h) is push.NoRedirect for h in redirects), kinds
     req = urllib.request.Request(URL, data=b"{}", method="POST")
@@ -257,5 +259,7 @@ def test_push_py_is_standalone_stdlib_only():
             mods.add(node.module.split(".")[0])
     assert mods <= {"__future__", "fcntl", "hashlib", "hmac", "json", "os", "re", "secrets", "stat", "sys", "urllib", "datetime",
                     "ipaddress"}, mods
-    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-    assert not names & {"eval", "exec", "compile", "system", "popen", "subprocess", "getenv", "environ", "print"}
+    names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+    attrs = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    assert not names & {"eval", "exec", "compile", "print", "open", "__import__", "getattr"}, names
+    assert not attrs & {"system", "popen", "getenv", "environ", "spawn", "execv", "fork", "stdout"}, attrs

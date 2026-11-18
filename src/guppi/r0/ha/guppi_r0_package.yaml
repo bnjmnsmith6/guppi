@@ -1,0 +1,31 @@
+{
+  "shell_command": {
+    "guppi_r0_change": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}",
+    "guppi_r0_heartbeat": "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}"
+  },
+  "automation": [
+    {
+      "id": "guppi_r0_tv_push",
+      "alias": "GUPPI R0: push TV media state (read-only)",
+      "description": "Sends only the TV's media state to GUPPI, signed by push.py. No call variables, no control. Spec: docs/integration/R0-TV-READONLY-SPEC.md section 3.2.",
+      "mode": "queued",
+      "max": 10,
+      "triggers": [
+        {"trigger": "state", "entity_id": "media_player.example_tv", "to": null, "id": "change"},
+        {"trigger": "time_pattern", "minutes": "/5", "id": "heartbeat"}
+      ],
+      "conditions": [],
+      "actions": [
+        {
+          "choose": [
+            {
+              "conditions": [{"condition": "trigger", "id": "change"}],
+              "sequence": [{"action": "shell_command.guppi_r0_change"}]
+            }
+          ],
+          "default": [{"action": "shell_command.guppi_r0_heartbeat"}]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""GUPPI R0 sender: push the TV's media state from Home Assistant to GUPPI, signed (docs/integration/R0-TV-READONLY-SPEC.md, 3.2).
+
+Run only by HA's fixed shell_command:  python3 /config/guppi_r0/push.py <change|heartbeat> <state rendered by states('<entity>')>
+
+- argv must be exactly [kind, state]; anything else sends nothing.
+- The key (32 bytes) and the config (receiver URL, entity id) are read from owner-only files beside this script, never from argv,
+  templates, the environment or secrets.yaml.
+- kind, seq, epoch and sent_at come from this script; the body bytes are built once, signed with HMAC-SHA256, and those same bytes
+  are sent: one POST, 5 s timeout, no retry, no proxy, no redirects.
+- It prints nothing except one fixed word on failure.  It never prints the key, the body, the signature, the URL or the entity.
+
+Standard library only; copied to HA as a single file.
+"""
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import stat
+import sys
+import urllib.request
+from datetime import datetime, timezone
+
+FORMAT = "guppi.ha-tv-push/2"
+BASE_DIR = "/config/guppi_r0"
+KINDS = ("change", "heartbeat")
+STATE_RE = re.compile(r"[a-z_]{1,32}")
+EPOCH_RE = re.compile(r"[0-9a-f]{16}")
+ENTITY_RE = re.compile(r"media_player\.[a-z0-9_]{1,64}")
+URL_RE = re.compile(r"http://([0-9.]{7,15}):([0-9]{1,5})(/[A-Za-z0-9_/-]*)")
+KEY_BYTES = 32
+TIMEOUT_S = 5
+SEQ_MAX = 2 ** 53 - 1
+MAX_FILE = 4096
+
+EXIT_OK, EXIT_ERROR, EXIT_ARGV, EXIT_KEY, EXIT_CONFIG, EXIT_SEQ, EXIT_SEND = 0, 1, 2, 3, 4, 5, 6
+
+
+class Refused(Exception):
+    def __init__(self, word: str, code: int):
+        super().__init__(word)
+        self.word, self.code = word, code
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect could send the signed body somewhere else: refuse every one."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+def make_opener():
+    """An opener that ignores proxy environment variables and follows no redirects."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+
+def check_argv(argv) -> tuple[str, str]:
+    if len(argv) != 2:
+        raise Refused("argv", EXIT_ARGV)
+    kind, state = argv
+    if not isinstance(kind, str) or not isinstance(state, str) or kind not in KINDS or not STATE_RE.fullmatch(state):
+        raise Refused("argv", EXIT_ARGV)
+    return kind, state
+
+
+def _no_duplicates(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def read_owner_only(path: str, word: str, code: int) -> bytes:
+    """Read a regular, owner-only file without following symlinks."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise Refused(word, code) from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > MAX_FILE:
+            raise Refused(word, code)
+        data = os.read(fd, MAX_FILE + 1)
+    finally:
+        os.close(fd)
+    return data
+
+
+def load_key(base_dir: str) -> bytes:
+    key = read_owner_only(os.path.join(base_dir, "r0.key"), "key", EXIT_KEY)
+    if len(key) != KEY_BYTES:
+        raise Refused("key", EXIT_KEY)
+    return key
+
+
+def load_config(base_dir: str) -> tuple[str, str]:
+    raw = read_owner_only(os.path.join(base_dir, "config.json"), "config", EXIT_CONFIG)
+    try:
+        cfg = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
+    except ValueError:
+        raise Refused("config", EXIT_CONFIG) from None
+    if not isinstance(cfg, dict) or set(cfg) != {"entity_id", "url"}:
+        raise Refused("config", EXIT_CONFIG)
+    entity, url = cfg["entity_id"], cfg["url"]
+    if not isinstance(entity, str) or not ENTITY_RE.fullmatch(entity) or not isinstance(url, str):
+        raise Refused("config", EXIT_CONFIG)
+    m = URL_RE.fullmatch(url)
+    if not m:
+        raise Refused("config", EXIT_CONFIG)
+    try:
+        addr = ipaddress.IPv4Address(m.group(1))
+    except ValueError:
+        raise Refused("config", EXIT_CONFIG) from None
+    if addr.is_unspecified or addr.is_multicast or not 1 <= int(m.group(2)) <= 65535:
+        raise Refused("config", EXIT_CONFIG)
+    return entity, url
+
+
+def next_seq(base_dir: str) -> tuple[str, int]:
+    """Take the next (epoch, seq) from the script's own counter file, under an exclusive lock.  A new epoch is minted only when the
+    file does not exist yet; a damaged file fails closed (a silent new epoch would hide a reset)."""
+    path = os.path.join(base_dir, "seq.json")
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError:
+        raise Refused("seq", EXIT_SEQ) from None
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        raw = os.read(fd, MAX_FILE + 1)
+        if raw == b"":
+            epoch, seq = secrets.token_hex(8), 1
+        else:
+            try:
+                cur = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
+            except ValueError:
+                raise Refused("seq", EXIT_SEQ) from None
+            if (not isinstance(cur, dict) or set(cur) != {"epoch", "seq"} or not isinstance(cur["epoch"], str)
+                    or not EPOCH_RE.fullmatch(cur["epoch"]) or type(cur["seq"]) is not int or not 0 <= cur["seq"] < SEQ_MAX):
+                raise Refused("seq", EXIT_SEQ)
+            epoch, seq = cur["epoch"], cur["seq"] + 1
+        data = json.dumps({"epoch": epoch, "seq": seq}, sort_keys=True).encode()
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return epoch, seq
+
+
+def utc_iso(now: datetime) -> str:
+    return now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def build_body(entity: str, state: str, kind: str, epoch: str, seq: int, sent_at: str) -> bytes:
+    """The canonical body bytes: built once, then signed and sent unchanged."""
+    return json.dumps({"format": FORMAT, "entity_id": entity, "state": state, "kind": kind, "epoch": epoch, "seq": seq,
+                       "sent_at": sent_at}, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def sign(key: bytes, body: bytes) -> str:
+    return "v1=" + hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def send(opener, url: str, body: bytes, signature: str) -> None:
+    request = urllib.request.Request(url, data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "X-Guppi-R0-Sig": signature})
+    try:
+        response = opener(request, timeout=TIMEOUT_S)
+        response.close()
+    except Exception:
+        raise Refused("send", EXIT_SEND) from None
+
+
+def main(argv, *, base_dir=BASE_DIR, clock=None, opener=None, out=None, err=None) -> int:
+    # `out` is accepted so tests can prove nothing is ever written to stdout; this function never writes to it.
+    err = sys.stderr if err is None else err
+    try:
+        kind, state = check_argv(list(argv))
+        key = load_key(str(base_dir))
+        entity, url = load_config(str(base_dir))
+        epoch, seq = next_seq(str(base_dir))
+        now = clock() if clock is not None else datetime.now(timezone.utc)
+        body = build_body(entity, state, kind, epoch, seq, utc_iso(now))
+        send(make_opener().open if opener is None else opener, url, body, sign(key, body))
+    except Refused as r:
+        err.write(r.word + "\n")
+        return r.code
+    except Exception:
+        err.write("error\n")
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+def entry() -> int:
+    return main(sys.argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(entry())
