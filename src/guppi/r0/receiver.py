@@ -128,7 +128,7 @@ def _no_duplicates(pairs):
 def read_owner_only(path: Path, word: str) -> bytes:
     """Read a regular, owner-only file without following symlinks."""
     try:
-        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         raise RefuseToStart(word) from None
     try:
@@ -212,7 +212,10 @@ class Receiver:
         erasures_log = Path(doc["erasures_log"])
         rec = cls(entity_id=entity, bind_address=bind, port=port, trial_dir=trial_dir, trial_end=trial_end,
                   key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock)
-        rec.purge()
+        try:
+            rec.purge()
+        except I.Refuse as exc:
+            raise RefuseToStart(exc.word) from None
         rec._state = load_replay(trial_dir / REPLAY_NAME)
         if rec._expired(clock()):
             raise RefuseToStart("expired")
@@ -242,8 +245,11 @@ class Receiver:
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(self.log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        fd = os.open(str(self.log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NONBLOCK, 0o600)
         try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise RefuseToStart("log")
             os.write(fd, text.encode())
             os.fsync(fd)
         finally:

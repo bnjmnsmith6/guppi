@@ -9,10 +9,41 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import defaults as D
+
+
+class Refuse(Exception):
+    """A receiver path was not a regular file (a FIFO, a device, or an open that failed closed)."""
+
+    def __init__(self, word: str):
+        super().__init__(word)
+        self.word = word
+
+
+def _open(path: Path, flags: int, word: str, mode: int = 0o600) -> int:
+    try:
+        if flags & os.O_CREAT:
+            fd = os.open(str(path), flags | os.O_NONBLOCK, mode)
+        else:
+            fd = os.open(str(path), flags | os.O_NONBLOCK)
+    except OSError:
+        raise Refuse(word) from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            os.close(fd)
+            raise Refuse(word)
+    except Refuse:
+        raise
+    except OSError:
+        os.close(fd)
+        raise Refuse(word) from None
+    return fd
+
 
 
 def fmt_utc(when: datetime) -> str:
@@ -24,10 +55,16 @@ def parse_utc(text: str) -> datetime:
 
 
 def read_rows(path: Path) -> list[dict]:
-    if not path.is_file():
+    if not path.exists():
         return []
+    fd = _open(path, os.O_RDONLY | os.O_NOFOLLOW, "inbox")
+    try:
+        st = os.fstat(fd)
+        data = os.read(fd, st.st_size + 1) if st.st_size else b""
+    finally:
+        os.close(fd)
     rows = []
-    for line in path.read_text().splitlines():
+    for line in data.decode("utf-8").splitlines():
         if not line:
             continue
         try:
@@ -40,7 +77,7 @@ def read_rows(path: Path) -> list[dict]:
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
-    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    fd = _open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, "inbox", 0o600)
     try:
         os.write(fd, text.encode())
         os.fsync(fd)
@@ -69,7 +106,7 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
     }
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
     erasures_log.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(erasures_log), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    fd = _open(erasures_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, "log", 0o600)
     try:
         os.write(fd, line.encode())
         os.fsync(fd)
