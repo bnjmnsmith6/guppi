@@ -3,7 +3,8 @@ of R0-TV-25).
 
 The package is JSON, which is also valid YAML, so it is parsed here exactly, with the standard library.  The lint enforces:
 - top level is exactly `shell_command` and `automation`; exactly two shell commands and one automation
-- each command is literally `python3 /config/guppi_r0/push.py <kind> {{ states('<entity>') }}`: the function-call form only (a
+- each command is literally `python3 -I -S /config/guppi_r0/push.py <kind> <entity> {{ states('<entity>') }}` (isolated Python;
+  the same entity literal in argv and in the template): the function-call form only (a
   data value cannot shadow a callable; the attribute form could be shadowed by nested data), no variable, filter, statement or
   comment, and the same single media_player entity everywhere
 - mode `queued` with max 10 (single would drop a change during a heartbeat; restart would kill a send in flight)
@@ -18,7 +19,8 @@ import re
 
 from . import defaults as D
 
-COMMAND_RE = re.compile(r"python3 /config/guppi_r0/push\.py (change|heartbeat) \{\{ states\('(media_player\.[a-z0-9_]{1,64})'\) \}\}")
+COMMAND_RE = re.compile(r"python3 -I -S /config/guppi_r0/push\.py (change|heartbeat) (media_player\.[a-z0-9_]{1,64}) "
+                        r"\{\{ states\('(media_player\.[a-z0-9_]{1,64})'\) \}\}")
 EXPRESSION_RE = re.compile(r"\{\{ states\('media_player\.[a-z0-9_]{1,64}'\) \}\}")
 COMMANDS = {"guppi_r0_change": "change", "guppi_r0_heartbeat": "heartbeat"}
 FORBIDDEN_KEYS = {"data", "data_template", "variables", "response_variable", "target", "service_data", "continue_on_error"}
@@ -33,9 +35,16 @@ def _no_duplicates(pairs):
     return dict(pairs)
 
 
+def _no_floats(text):
+    raise ValueError("floats are not allowed (YAML and JSON read them differently)")
+
+
 def load_package(text: str) -> dict:
-    """Parse the package strictly (JSON, duplicate keys rejected).  Raises ValueError otherwise."""
-    doc = json.loads(text, object_pairs_hook=_no_duplicates)
+    """Parse the package strictly: JSON, duplicate keys, floats and `\\u` escapes rejected (YAML reads the last two differently
+    from JSON).  Raises ValueError otherwise."""
+    if "\\u" in text:
+        raise ValueError("\\u escapes are not allowed (YAML and JSON read surrogate pairs differently)")
+    doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_float=_no_floats)
     if not isinstance(doc, dict):
         raise ValueError("the package must be a mapping")
     return doc
@@ -61,7 +70,8 @@ def check_text(text: str) -> list[str]:
 def render_model(template: str, state: str) -> str:
     """What HA renders for an exact-form command, given the entity's state.  A model, not HA: valid only because the lint
     guarantees the command is the exact form with one `states('<entity>')` call.  Anything else raises ValueError."""
-    if not COMMAND_RE.fullmatch(template):
+    m = COMMAND_RE.fullmatch(template)
+    if not m or m.group(2) != m.group(3):
         raise ValueError("not the exact command form")
     return EXPRESSION_RE.sub(lambda m: state, template, count=1)
 
@@ -91,12 +101,15 @@ def lint(doc: dict, *, heartbeat_minutes: int = D.HEARTBEAT_MINUTES) -> list[str
     for name, value in commands.items():
         m = COMMAND_RE.fullmatch(value) if isinstance(value, str) else None
         if m is None:
-            out.append(f"command {name}: not the exact form python3 /config/guppi_r0/push.py <kind> {{{{ states('<entity>') }}}}")
+            out.append(f"command {name}: not the exact form python3 -I -S /config/guppi_r0/push.py <kind> <entity> "
+                       f"{{{{ states('<entity>') }}}}")
             continue
         if m.group(1) != COMMANDS[name]:
             out.append(f"command {name}: kind {m.group(1)} does not match the command name")
-        entities.add(m.group(2))
-        command_entities[name] = m.group(2)
+        if m.group(2) != m.group(3):
+            out.append(f"command {name}: argv entity {m.group(2)} differs from the template entity {m.group(3)}")
+        entities.add(m.group(3))
+        command_entities[name] = m.group(3)
 
     # -- the automation
     autos = doc["automation"]

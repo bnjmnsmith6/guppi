@@ -1,7 +1,7 @@
 {
   "shell_command": {
-    "guppi_r0_change": "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}",
-    "guppi_r0_heartbeat": "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}"
+    "guppi_r0_change": "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states('media_player.example_tv') }}",
+    "guppi_r0_heartbeat": "python3 -I -S /config/guppi_r0/push.py heartbeat media_player.example_tv {{ states('media_player.example_tv') }}"
   },
   "automation": [
     {
