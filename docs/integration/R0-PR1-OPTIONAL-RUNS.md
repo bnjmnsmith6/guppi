@@ -59,3 +59,35 @@ Successfully installed jinja2-3.1.6 markupsafe-3.0.2 pyyaml-6.0.2
 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
 ```
 
+## Run 2026-11-18 17:27 CST: PASS
+
+- Commit: `42acb8d2c2457c249cf5adaf77f962101f3eab82` (tree clean: yes; ignored src/tests: none)
+- Ran by: guppi-grokbot (Grok Bot, the R0-PR1 builder agent for GUPPI Lead), on the build box, offline under unshare -rn
+- Python: 3.11.17
+- pytest: 9.1.1
+- Packages: jinja2 3.1.6, markupsafe 3.0.2, pyyaml 6.0.2
+- Summary: `145 passed in 0.30s` (required: exactly `145 passed`)
+- sha256:
+  - `f01e4851903dae60c462b21fe4584d39e53032ac828d08349a38cbbb09dbc700`  src/guppi/r0/defaults.py
+  - `2650dac7eb53618cc384d07302a486051f871332ee7bc976c33cd1c37d754e9e`  src/guppi/r0/ha/guppi_r0_package.yaml
+  - `fae2e44c21f90ec74803d2e9228c929464566f209b563057b529c57b590b6c8b`  src/guppi/r0/ha/push.py
+  - `0b1ccf08e704413ee54ba93eef169babb2e743d704bfbe5abcd3bed43f1d3220`  src/guppi/r0/ha_lint.py
+  - `9306221f68348f3b4f6f90cfdc16fe32593a99c0c5ca37af501d2b83c14c965a`  tests/device_intelligence/r0/optional/check_r0_jinja_runtime.py
+  - `edd57b948253345999b28224864ae0d710da6fa2e53ea231aed414d877648f22`  tests/device_intelligence/r0/optional/check_r0_yaml_parity.py
+  - `cd0e164b27b63967c60146b2f9ba42d4c56be13eafb9246225c96ef3fa873227`  tests/device_intelligence/r0/optional/requirements-r0-optional.txt
+  - `195f77c6180d35d876762c54239ebb80cddb36e2078e0ad357cd3417531c1852`  tests/device_intelligence/r0/optional/run_r0_optional_checks.py
+- `pip install --no-index --require-hashes` output:
+
+```
+exit 0
+Looking in links: /workspace/pbca/guppi-r0-pr1-fix2/INPUT/wheels
+Processing /workspace/pbca/guppi-r0-pr1-fix2/INPUT/wheels/jinja2-3.1.6-py3-none-any.whl (from -r tests/device_intelligence/r0/optional/requirements-r0-optional.txt (line 1))
+Processing /workspace/pbca/guppi-r0-pr1-fix2/INPUT/wheels/MarkupSafe-3.0.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (from -r tests/device_intelligence/r0/optional/requirements-r0-optional.txt (line 2))
+Processing /workspace/pbca/guppi-r0-pr1-fix2/INPUT/wheels/PyYAML-6.0.2-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (from -r tests/device_intelligence/r0/optional/requirements-r0-optional.txt (line 3))
+Installing collected packages: pyyaml, markupsafe, jinja2
+
+
+Successfully installed jinja2-3.1.6 markupsafe-3.0.2 pyyaml-6.0.2
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+```
+

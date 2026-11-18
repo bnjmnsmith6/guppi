@@ -3,16 +3,18 @@
 **Status: proposed, 2026-11-18 America/Chicago.** This builds R0-PR1 as scoped in
 [`R0-TV-READONLY-SPEC.md`](R0-TV-READONLY-SPEC.md) section 9, on `main` at `4b39b35`.
 
-**Revised three times after Bedrock's red-team** (advice, not approval):
+**Revised four times after Bedrock's red-team** (advice, not approval):
 - Of head `04cd4d3` (verdict: merge after fixes, 9 must-fixes). Bedrock's re-check of `4d20572` found **7 closed and 2 partial**
   (must-fixes 8 and 9: the proof of the local-only checks was weak). Section 7.
 - Bedrock's re-check of `4d20572` (verdict: met after fixes, 7 must-fixes). Applied; section 8.
-- Bedrock's re-check 2 of `4503723` (verdict: met after fixes, 5 must-fixes plus a should-fix). Applied here; section 9.
+- Bedrock's re-check 2 of `4503723` (verdict: met after fixes, 5 must-fixes plus a should-fix). Applied; section 9.
+- Bedrock's re-check 3 of `b217a9f` (verdict: merge after fixes, N1 and N2, plus should-fix S1). Applied here; section 10.
   Whether they close it is Bedrock's call on the next re-check.
 
 **What was used:**
 - Offline only: synthetic fixtures and throwaway test keys.
-- No Home Assistant, network, Mac, VM or household data.
+- No Home Assistant, Mac, VM or household data. No network except the disclosed public-PyPI download of the three
+  optional-check wheels (jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2), which are also shipped in the re-check pack.
 
 **Not wired into GUPPI:**
 - no receiver
@@ -58,7 +60,7 @@ not seen directly by GUPPI Lead. On that basis C1 to C14 are the spec's section 
 | Section 8.1 | `test_withheld_commitment_matches_the_spec` |
 
 **Test counts:**
-- 376 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`).
+- 380 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`).
 - 145 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). A previous
   recorded run at `9168a68` passed 144 (before the attribute-form negative control). The fresh PASS for 145 is recorded at
   `6e47f05` in [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values equal the files at the PR head.
@@ -163,12 +165,16 @@ member drops, and attribute bindings replaced by `lambda a, b: a == b`.
   "some problem"), plus `load_package`'s own non-mapping check, the lock file's mode mask, and `Refused.__init__`.
 - Kill tests: `test_rc2_mf6_*`. Each lint rule's exact problem list is now pinned (16 cases), and `load_package` is tested on its own.
 - **Final pass 3 run at `4503723`: 723 mutants, 711 killed (1 by timeout), 12 survived.** Bedrock reproduced this exactly.
-- **Rerun after re-check 3 (at `ec0c2ef`, which adds the POST-pin kill test; later doc and record commits do not change mutated files): 733 mutants, 722 killed (1 by timeout), 11 survived.** All 11 are equivalent. The previous `method="POST"` drop is now killed, as are the two tautological mutants of the pin itself (`if->False` and `raise->pass`). The URL row's basis is the 15-character limit.
+- **Rerun after re-check 3 (at `ec0c2ef`, which adds the POST-pin kill test): 733 mutants, 722 killed (1 by timeout), 11 survived.** All 11 are equivalent. The previous `method="POST"` drop is now killed, as are the two tautological mutants of the pin itself (`if->False` and `raise->pass`). The URL row's basis is the 15-character limit.
+- **Rerun after re-check 4 (at `8203c3c`, which adds the absent-`.method` pin; later doc and record commits do not change mutated files): 734 mutants, 722 killed (1 by timeout), 11 survived.** All 11 are the same equivalent set as at `ec0c2ef`. The extra mutant is in the new pin and was killed.
 
-The `method="POST"` drop, which previously survived because urllib still POSTs when `data` is set, is now killed by
-`if request.method != "POST"` in `send` (`test_rc3_send_pins_the_method_attribute_to_POST`). Direct attribute access is used
-because `getattr` is banned in `push.py` (`test_push_py_is_standalone_stdlib_only`); on `urllib.request.Request`, `.method` is
-`None` when the keyword is omitted, so the pin is the same check Bedrock asked for.
+The `method="POST"` drop, which previously survived because urllib still POSTs when `data` is set, is now killed by a pin
+in `send` that reads `request.method` and refuses with send (exit 6, 0 sends) unless it is exactly `"POST"`
+(`test_rc3_send_pins_the_method_attribute_to_POST`, `test_rc3_send_refuses_when_the_request_method_is_not_POST`,
+`test_rc4_send_refuses_when_the_method_attribute_is_absent`). Direct attribute access is used because `getattr` is banned in
+`push.py` (`test_push_py_is_standalone_stdlib_only`). When `method=` is omitted, `urllib.request.Request` has no `.method`
+attribute (it is absent, not `None`) on CPython 3.11 and 3.13; `get_method()` still returns POST if `data` is set. The pin
+catches `AttributeError` and refuses with send, so dropping the keyword and deleting the attribute are both exit 6.
 
 The URL-host `{7,15}` → `{7,16}` survivor does not rest on an ASSUMPTION about leading zeros. A 16-character dotted string with
 exactly 4 octets has 13 digit characters; 4 octets of at most 3 characters hold only 12, so at least one octet has 4+ characters
@@ -204,16 +210,20 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      exit, never a skip (the earlier `importorskip` exited 0 with "5 passed, 1 skipped"; Bedrock re-check 2).
    - **Provable runs.** Run them only through `optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME`. It refuses unless
      the whole worktree is clean (`git status --porcelain` with no path filter), installs with `pip --no-index --require-hashes`,
-     and requires the summary to be exactly "145 passed". It appends a record to [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md):
-     the commit, whether the tree is clean, sha256 of both check files, the requirements, the runner, the package, `push.py`,
-     `ha_lint.py` and `defaults.py`, the pip output, the Python, pytest and package versions, the summary, and who ran it and when.
-     A FAIL is recorded too. Pip and pytest are not started when the tree is dirty.
+     and requires the summary to be exactly "145 passed". It also refuses when `git status --ignored` lists anything under
+     `src/` or `tests/` (a stale ignored `.pyc` can change results while the tree stays clean and the hashes match), and it
+     runs pytest with `PYTHONPYCACHEPREFIX` in a fresh temp dir. It appends a record to [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md):
+     the commit, whether the tree is clean, whether ignored files under `src/` or `tests/` were present, sha256 of both check
+     files, the requirements, the runner, the package, `push.py`, `ha_lint.py` and `defaults.py`, the pip output, the Python,
+     pytest and package versions, the summary, and who ran it and when. A FAIL is recorded too. Pip and pytest are not started
+     when the tree is dirty or when an ignored file under `src/` or `tests/` is present.
    - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
-     (before the attribute-form negative control). The fresh PASS is at `6e47f05`, 2026-11-18 16:50 CST, guppi-grokbot, offline: **145 passed**,
-     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean.
+     (before the attribute-form negative control). A later PASS at `6e47f05` was 145 passed (before the shared `_leaks_paused`
+     helper). The fresh PASS is at `42acb8d`, 2026-11-18 17:27 CST, guppi-grokbot, offline: **145 passed**,
+     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored src/tests: none.
      The record's sha256 values equal the files at the PR head (the record commit and later docs do not change those files). Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
      `paused`; `{"x": 1}` renders the real state; the same check run on the attribute-form template is required to catch the leaked
-     `paused` (negative control). The wheels came from public PyPI (the only network use) and are shipped in Bedrock's pack.
+     `paused` (negative control, sharing `_leaks_paused` with the spec-payload test). The wheels came from public PyPI (the only network use) and are shipped in the re-check pack.
    - ASSUMPTION: the model of HA's environment. HA's real `states` is an `AllStates` object that the sandbox must treat as callable.
      The model overrides `is_safe_callable` for it. A first version without that override passed **vacuously** (the sandbox refused
      every render, so even the real state never rendered); positive controls now fail if that happens again.
@@ -388,3 +398,14 @@ fails closed. Recommendation (GUPPI Lead and Bedrock): merge this PR without tha
 | 4 | Correct the survivor wording; pin POST | `request.method != "POST"` in `send` (direct access: `getattr` is banned in `push.py`); URL survivor basis is the 15-character limit | `test_rc3_send_pins_the_method_attribute_to_POST`; section 3 |
 | 5 | Who decides, and who said what | Merge without CI change is GUPPI Lead's and Bedrock's recommendation; Ben decides by merging. "Defaults OK for all 14 GUPPI setup choices": Ben's words relayed by Grok Bot on Nov 18, 2026 at 1:45 PM CT, not seen directly by GUPPI Lead | This doc and the PR body |
 | should | Refuse non-canonical IPv4 | `str(addr) !=` the URL host is `config`; covers leading zeros / octal forms even if `ipaddress` were to accept them | `test_rc3_non_canonical_ipv4_*` |
+
+## 10. Bedrock re-check 4 must-fixes (head `b217a9f`, verdict: merge after fixes)
+
+This is Bedrock's re-check 3 of #29, applied as the fourth revision. Should-fixes S2 and S3 were not applied here
+(S2 is owner-facing drop-count display in R0-PR2/PR3; S3 is a PR2 spec change).
+
+| # | Must-fix | What changed | Tests / evidence |
+|---|---|---|---|
+| N1 | Share one helper so weakening the spec test fails the control | `_leaks_paused` is used by both the spec-payload test (must return `[]`) and the attribute-form control (must include the nested payload). Putting the old in-try `assert "paused" not in argv` back makes the helper return `[]` for the oracle, so the control fails. Proof is in the re-check 4 pack (`11-n1-proof.txt`) | `optional/check_r0_jinja_runtime.py` |
+| N2 | Fix three claims | (1) When `method=` is omitted, `.method` is absent, not `None`; the pin catches `AttributeError` and refuses with send (exit 6, 0 sends). (2) "What was used" names the public-PyPI wheel download as the only network use. (3) agentops `validate` and `ci-check` output is in the re-check 4 pack as `10-agentops.txt` | `test_rc4_send_refuses_when_the_method_attribute_is_absent`; this doc; the PR body; the pack |
+| S1 | A stale ignored `.pyc` must not change a clean-tree run | The runner uses a fresh `PYTHONPYCACHEPREFIX` temp dir for pytest, and refuses when `git status --ignored` lists anything under `src/` or `tests/` | `test_rc4_s1_*` |
