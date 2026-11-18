@@ -57,7 +57,7 @@ def test_rc2_mf2_record_carries_every_required_field():
     rec = R.format_record(commit="c" * 40, clean=True, hashes={"src/guppi/r0/ha/push.py": "ab" * 32}, pip_output="Successfully installed x",
                           python="3.11.17", pytest_version="9.1.1", packages={"jinja2": "3.1.6"}, summary="145 passed in 0.2s",
                           ran_by="tester", when="2026-11-18 16:00 CST", ok=True)
-    for needle in ["c" * 40, "ab" * 32, "Successfully installed x", "3.11.17", "pytest 9.1.1", "jinja2 3.1.6",
+    for needle in ["c" * 40, "ab" * 32, "Successfully installed x", "3.11.17", "pytest: 9.1.1", "jinja2 3.1.6",
                    "145 passed in 0.2s", "tester", "2026-11-18 16:00 CST", "PASS", "--require-hashes", "tree clean: yes"]:
         assert needle in rec, needle
     bad = R.format_record(commit="c" * 40, clean=False, hashes={}, pip_output="", python="3.11.17", pytest_version="9.1.1",
