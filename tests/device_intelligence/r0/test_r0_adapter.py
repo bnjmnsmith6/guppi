@@ -6,7 +6,7 @@ A proposal or a passing test is not authorization, and nothing here is live.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -189,6 +189,7 @@ def test_r0_tv_10_a_13_minute_gap_is_not_current(tmp_path):
     expl = adapter.answer(now=T0 + timedelta(minutes=13))
     _assert_conforms(expl)
     assert "UNK_R0_NO_CURRENT" in _tids(expl)
+    assert "UNK_NO_SOURCE" in _tids(expl)
     assert any("no current reading since" in t for t in _texts(expl))
     joined = " ".join(_texts(expl)).lower()
     assert "off" not in joined
@@ -228,7 +229,9 @@ def test_r0_tv_12_currency_follows_heartbeat_receipt_and_since_stays_the_change(
     _assert_conforms(mid)
     assert "OBS_R0_MEDIA" in _tids(mid)
     # "since" is the first change's receipt, not the last heartbeat
-    assert "20:09" in mid.lines[0].text or "since" in mid.lines[0].text
+    assert "2026-11-18T20:09:00Z" in mid.lines[0].text
+    assert "20:39" not in mid.lines[0].text
+    assert "UNK_NO_SOURCE" in _tids(mid)
     # current ends 12 min after the last heartbeat
     late = adapter.answer(now=last + timedelta(minutes=12, seconds=1))
     _assert_conforms(late)
@@ -360,3 +363,32 @@ def test_r0_db_hook_refuses_a_connect_from_outside_r0(tmp_path):
     path = tmp_path / "r0-kernel.sqlite"
     with pytest.raises(AssertionError, match="outside guppi.r0"):
         sqlite3.connect(path)
+
+
+# --------------------------------------------------------------------------- pins for mutation survivors
+
+def test_ingest_does_not_run_after_kill(tmp_path):
+    adapter, clock, trial = _session(tmp_path, [inbox_row("playing", T0)], now=T0)
+    (trial / "KILL").touch()
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(seconds=13), seq=2)])
+    adapter._ingest()
+    (trial / "KILL").unlink()
+    expl = adapter.answer(now=T0 + timedelta(seconds=14))
+    _assert_conforms(expl)
+    assert "playing" in expl.lines[0].text
+    assert "paused" not in expl.lines[0].text
+
+
+def test_adapter_still_runs_the_day_after_trial_end_but_refuses_after_seven_days(tmp_path):
+    adapter, clock, trial = _session(tmp_path, [inbox_row("playing", T0)], now=T0)
+    # Trial end is 2026-12-02; the DB-delete window is 7 days after that.
+    still_ok = datetime(2026, 12, 3, 0, 0, 1, tzinfo=timezone.utc)
+    clock.set(still_ok)
+    expl = adapter.answer(now=still_ok)
+    _assert_conforms(expl)
+    assert "OBS_R0_MEDIA" in _tids(expl) or "UNK_R0_NO_CURRENT" in _tids(expl)
+    assert (trial / "r0-kernel.sqlite").exists()
+    clock.set(datetime_after_expiry())
+    with pytest.raises(TrialExpired):
+        adapter.start()
+    assert not (trial / "r0-kernel.sqlite").exists()

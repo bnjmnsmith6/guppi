@@ -152,6 +152,9 @@ MUTANTS: list[tuple[str, str, str, str]] = [
 TESTS = [
     "tests/device_intelligence/r0/test_r0_adapter.py",
     "tests/device_intelligence/r0/test_r0_enrollment_scan.py",
+    "tests/device_intelligence/r0/test_r0_currency_unit.py",
+    "tests/device_intelligence/r0/test_r0_payload.py",
+    "tests/device_intelligence/r0/test_r0_exception_check.py",
     "tests/device_intelligence/test_r0_owner_exceptions.py",
     "tests/device_intelligence/test_m1_blockers.py::test_blocker3_nothing_in_src_enrolls_or_registers_a_source_while_the_gate_is_open",
 ]

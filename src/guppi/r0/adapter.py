@@ -258,10 +258,17 @@ def _flags_for(adapter: Adapter, rows: list[dict], current_state: str | None) ->
     return frozenset(flags)
 
 
-def _current_run(rows: list[dict]) -> tuple[dict | None, datetime | None, datetime | None]:
-    """Latest ingestible row, the receipt of the first row of its current state run, and last receipt."""
+def _current_run(rows: list[dict], seen: set[str] | None = None) -> tuple[dict | None, datetime | None, datetime | None]:
+    """Latest ingested ingestible row, the receipt of the first row of its current state run, and last receipt.
+
+    Rows that were never ingested (kill mid-inbox, reserved HA states, or a missed receipt)
+    must not drive the answer; the kernel is the source of the value, the inbox only of receipts.
+    """
     usable = []
     for row in rows:
+        receipt = row.get("received_at")
+        if seen is not None and receipt not in seen:
+            continue
         if normalize_state(row.get("state")) is None:
             continue
         try:
@@ -286,7 +293,7 @@ def _explain(adapter: Adapter, now: datetime):
     inf.check_links(LINKS, SPECS)
     kernel = adapter._kernel
     rows = I.read_rows(adapter.inbox_path)
-    last, since, last_receipt = _current_run(rows)
+    last, since, last_receipt = _current_run(rows, _ingested_receipts(adapter.trial_dir))
     slept_at = adapter._woke_at
     current = C.is_current(last_receipt, now, slept_at)
     name = '"TV"'
