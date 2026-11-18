@@ -124,7 +124,7 @@ Updated in the pull request that changes any row.
 | Live integration or hardware | none |
 | Runtime credentials | none |
 | Household data sent outside the home | none |
-| Agent merge authority | none granted (the owner merges). As of 2026-11-14: `guppi-grokbot` is a Write collaborator with no admin rights, and an active ruleset on `main` requires a pull request, one approval, code-owner review, dismissal of stale approvals, approval of the latest push, and the status check `test`; deletions and force pushes are blocked, and the bypass list is empty. CODEOWNERS is on `main` since `a616d01` (2026-11-14; see section 7). Agent-branch and tag rulesets are not yet configured. See section 7. The v1 close-out (2026-10-06) recorded that these controls were not in place (`procedures.md`, "The owner's GitHub settings"; `handoff.md`, Grokbot gate). |
+| Agent merge authority | none granted (the owner merges). That is policy, not a GitHub control (spec 4.3): `guppi-grokbot` has Write and could technically press merge after the owner's approval; GUPPI Lead's standing rule is never to merge. As of 2026-11-14: `guppi-grokbot` is a Write collaborator with no admin rights, and an active ruleset on `main` requires a pull request, one approval, code-owner review, dismissal of stale approvals, approval of the latest push, and the status check `test`; deletions and force pushes are blocked, and the bypass list is empty. CODEOWNERS is on `main` since `a616d01` (2026-11-14; see section 7). Agent-branch and tag rulesets are not yet configured. See section 7. The v1 close-out (2026-10-06) recorded that these controls were not in place (`procedures.md`, "The owner's GitHub settings"; `handoff.md`, Grokbot gate). |
 
 ## 5. Superseded status lines
 

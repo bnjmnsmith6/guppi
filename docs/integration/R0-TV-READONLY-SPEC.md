@@ -428,7 +428,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | C10 | Key custody | A random key in `/config/guppi_r0/r0.key` and on the Mac (mode 600). It also sits in HA backups and is readable by add-ons that map `/config`. Never in `secrets.yaml`, templates, the repo or chat. Rotate at trial end and after sharing any backup, trace or log |
 | C11 | Household notice and consent | Required: what is read, why, for how long, who sees it; disclose that HA keeps automation traces and the sender keeps a counter file |
 | C12 | When the Mac sleeps or leaves | Nothing is queued; GUPPI shows the gap |
-| C13 | Drills | K1, K2 and K3 at the start and end, plus kill-while-ingesting |
+| C13 | Drills | K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus kill-while-ingesting |
 | C14 | Entry gate | Option B (package section 4), plus the scoped owner exception in the gate file (4.3), recorded by the owner |
 
 ## 11. Before go-live (a separate final sign-off; not part of any PR)

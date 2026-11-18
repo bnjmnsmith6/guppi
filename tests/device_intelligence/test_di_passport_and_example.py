@@ -175,7 +175,7 @@ def test_ex10_fixtures_hold_only_placeholders():
     assert not _holds_real_object_id(text)
 
 
-# The owner's real TV object id is owner data and must stay out of the repo.  It is not written here: only its length
+# The owner's real TV object id is owner data and must stay out of the tracked tree.  It is not written here: only its length
 # and the first 12 hex digits of its sha256 (lowercase, spaces and hyphens folded to "_") are kept.
 _REAL_ID_LEN = 12
 _REAL_ID_SHA256_12 = "3a2a77169a04"
@@ -190,8 +190,64 @@ def _holds_token_hash(text: str, length: int, prefix: str) -> bool:
     return False
 
 
+# The same id squashed (lowercase letters and digits only, separators removed): catches camelCase and squashed spellings.
+_REAL_ID_SQUASHED_LEN = 10
+_REAL_ID_SQUASHED_SHA256_12 = "2d5cca4c6870"
+
+
+def _holds_squashed_hash(text: str, length: int, prefix: str) -> bool:
+    for token in re.findall(r"[a-z0-9]+", text.lower()):
+        for i in range(len(token) - length + 1):
+            if hashlib.sha256(token[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
 def _holds_real_object_id(text: str) -> bool:
-    return _holds_token_hash(text, _REAL_ID_LEN, _REAL_ID_SHA256_12)
+    return (_holds_token_hash(text, _REAL_ID_LEN, _REAL_ID_SHA256_12)
+            or _holds_squashed_hash(text, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12))
+
+
+def _git_index_path(root: Path) -> Path:
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git / "index"
+    line = dot_git.read_text().strip()               # a worktree: "gitdir: <path>"
+    assert line.startswith("gitdir: "), line
+    gitdir = Path(line[len("gitdir: "):])
+    return (gitdir if gitdir.is_absolute() else root / gitdir) / "index"
+
+
+def _tracked_files() -> list[str]:
+    """Regular files in the git index (what `git ls-files` lists), read directly: the DI guard forbids subprocesses."""
+    root = Path(__file__).resolve().parents[2]
+    data = _git_index_path(root).read_bytes()
+    assert data[:4] == b"DIRC", "not a git index"
+    version, count = int.from_bytes(data[4:8], "big"), int.from_bytes(data[8:12], "big")
+    assert version in (2, 3, 4), version
+    pos, prev, out = 12, b"", []
+    for _ in range(count):
+        start = pos
+        mode = int.from_bytes(data[pos + 24:pos + 28], "big")
+        flags = int.from_bytes(data[pos + 60:pos + 62], "big")
+        pos += 62
+        if version >= 3 and flags & 0x4000:
+            pos += 2
+        if version == 4:
+            c = data[pos]; pos += 1; strip = c & 0x7F
+            while c & 0x80:
+                c = data[pos]; pos += 1; strip = ((strip + 1) << 7) | (c & 0x7F)
+            end = data.index(b"\0", pos)
+            name = prev[:len(prev) - strip] + data[pos:end]
+            pos = end + 1
+        else:
+            end = data.index(b"\0", pos)
+            name = data[pos:end]
+            pos = start + ((end - start) // 8 + 1) * 8
+        prev = name
+        if mode & 0o170000 == 0o100000 and (flags >> 12) & 0x3 == 0:   # regular file, stage 0
+            out.append(name.decode("utf-8"))
+    return out
 
 
 def test_ex10_hashed_stay_out_check_detects_a_planted_id():
