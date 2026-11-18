@@ -323,7 +323,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 
 - Kill and erase stay separate.
 - If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
-- **Drills** (C13): K1, K2 and K3 once at the start and once at the end of the first session, plus a **kill while ingesting** drill
+- **Drills** (C13): K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
 
 ## 7. Threat model (R2, for this source)
