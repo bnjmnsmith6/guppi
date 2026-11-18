@@ -203,23 +203,37 @@ def test_ex10_hashed_stay_out_check_detects_a_planted_id():
     assert not _holds_token_hash("media_player.example_tv", len(planted), prefix)
 
 
-def test_ex10_owner_real_object_id_stays_out_of_the_repo():
-    """No tracked text in docs, src, tests, tools or .github holds the owner's real TV object id (hashed check)."""
+def test_ex10_squashed_check_detects_camel_case_and_squashed_forms():
+    """Re-check 3: camelCase and squashed spellings (no separators) are caught by the squashed-form hash."""
+    planted = "exampletvx"
+    prefix = hashlib.sha256(planted.encode()).hexdigest()[:12]
+    for text in ("exampleTvX", "ExampleTVX", "the exampletvx box", "media_player.exampletvx", "xxEXAMPLETVXyy"):
+        assert _holds_squashed_hash(text, len(planted), prefix), text
+    assert not _holds_squashed_hash("example tv", len(planted), prefix)
+
+
+def test_ex10_scan_reads_the_whole_tracked_tree_from_the_git_index():
+    """Re-check 3: the scan covers every tracked file (git index), including dev-records/ and pyproject.toml."""
+    files = _tracked_files()
+    assert "pyproject.toml" in files and ".github/CODEOWNERS" in files
+    assert any(f.startswith("dev-records/") for f in files)
+    assert "tests/device_intelligence/test_di_passport_and_example.py" in files
+    assert len(files) > 300 and len(files) == len(set(files))
+    root = Path(__file__).resolve().parents[2]
+    assert all((root / f).exists() for f in files)
+
+
+def test_ex10_owner_real_object_id_stays_out_of_the_tracked_tree():
+    """No tracked file (git index; text files) holds the owner's real TV object id in folded or squashed form."""
     root = Path(__file__).resolve().parents[2]
     hits = []
-    for top in ("docs", "src", "tests", "tools", ".github"):
-        for path in sorted((root / top).rglob("*")):
-            if not path.is_file() or "__pycache__" in path.parts or path.suffix in {".pyc", ".sqlite", ".db"}:
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except UnicodeDecodeError:
-                continue
-            if _holds_real_object_id(text):
-                hits.append(str(path.relative_to(root)))
-    for path in sorted(root.glob("*.md")):
-        if _holds_real_object_id(path.read_text(encoding="utf-8")):
-            hits.append(path.name)
+    for rel in _tracked_files():
+        try:
+            text = (root / rel).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if _holds_real_object_id(text):
+            hits.append(rel)
     assert hits == []
 
 
