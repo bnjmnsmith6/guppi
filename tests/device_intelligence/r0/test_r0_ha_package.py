@@ -239,3 +239,89 @@ def test_mut2_each_forbidden_key_is_named(key):
 def test_mut2_forbidden_keys_are_pinned():
     assert L.FORBIDDEN_KEYS == {"data", "data_template", "variables", "response_variable", "target", "service_data",
                                 "continue_on_error"}
+
+
+# ---- Bedrock PR1 re-check 2, must-fix 4: pin the entity-equality basis ------------------------------------------------------
+
+def test_rc2_mf4_render_model_refuses_mismatched_entities():
+    template = P + "{{ states('media_player.other_tv') }}"
+    assert L.COMMAND_RE.fullmatch(template) is not None              # both entities are well-formed; only equality refuses
+    with pytest.raises(ValueError):
+        L.render_model(template, "playing")
+
+
+@pytest.mark.parametrize("argv_entity, template_entity", [
+    ("media_player." + "a" * 65, "media_player." + "a" * 64),        # argv group longer than 64
+    ("media_player.a.b", "media_player.ab"),                         # a dot in the argv group
+    ("media_playerxab", "media_player.ab"),                          # unescaped dot in the argv group
+])
+def test_rc2_mf4_command_regex_argv_group_alone_is_strict(argv_entity, template_entity):
+    template = f"python3 -I -S /config/guppi_r0/push.py change {argv_entity} {{{{ states('{template_entity}') }}}}"
+    assert L.COMMAND_RE.fullmatch(template) is None
+
+
+# ---- Bedrock PR1 re-check 2, must-fix 6: lint bodies are now mutated; pin each rule's exact problem list ---------------------
+
+E = "media_player.example_tv"
+NOT_EXACT = "not the exact form python3 -I -S /config/guppi_r0/push.py <kind> <entity> {{ states('<entity>') }}"
+ACTIONS_EXACT = "actions: must be exactly: on trigger id change run guppi_r0_change, otherwise guppi_r0_heartbeat"
+
+
+def _set_commands_invalid_and_trigger_light(d):
+    d["shell_command"] = {"guppi_r0_change": 1, "guppi_r0_heartbeat": 1}
+    auto(d)["triggers"][0]["entity_id"] = "light.x"
+
+
+EXACT_PROBLEMS = {
+    "extra_command": (lambda d: d["shell_command"].__setitem__("guppi_r0_extra", P + "{{ states('" + E + "') }}"),
+                      ["shell_command: must be exactly guppi_r0_change and guppi_r0_heartbeat"]),
+    "kind_mismatch": (lambda d: d["shell_command"].__setitem__("guppi_r0_change", GOOD.replace(" change ", " heartbeat ")),
+                      ["command guppi_r0_change: kind heartbeat does not match the command name"]),
+    "argv_template_mismatch": (lambda d: d["shell_command"].__setitem__(
+        "guppi_r0_change", "python3 -I -S /config/guppi_r0/push.py change media_player.other_tv {{ states('" + E + "') }}"),
+        ["command guppi_r0_change: argv entity media_player.other_tv differs from the template entity " + E]),
+    "unexpected_key": (lambda d: auto(d).__setitem__("foo", 1), ["automation: unexpected keys ['foo']"]),
+    "max_bool": (lambda d: auto(d).__setitem__("max", True), ["max: must be 10"]),
+    "conditions": (lambda d: auto(d).__setitem__("conditions", [{"condition": "state"}]), ["conditions: must be empty"]),
+    "triggers_not_list": (lambda d: auto(d).__setitem__("triggers", {}),
+                          ["trigger: exactly one state trigger and one heartbeat", "trigger: exactly one state trigger",
+                           "heartbeat: exactly one time_pattern trigger every /5 minutes with id heartbeat"]),
+    "second_state_trigger": (lambda d: auto(d)["triggers"].append({"trigger": "state", "entity_id": E, "to": "x", "id": "change"}),
+                             ["trigger: exactly one state trigger and one heartbeat", "trigger: exactly one state trigger"]),
+    "trigger_entity_list": (lambda d: auto(d)["triggers"][0].__setitem__("entity_id", [E]),
+                            ["entity: the state trigger must name exactly one entity"]),
+    "trigger_entity_other": (lambda d: auto(d)["triggers"][0].__setitem__("entity_id", "media_player.other_tv"),
+                             [f"command guppi_r0_change: entity {E} differs from the trigger entity",
+                              f"command guppi_r0_heartbeat: entity {E} differs from the trigger entity",
+                              f"entity: one media_player entity everywhere, found ['{E}', 'media_player.other_tv']"]),
+    "only_trigger_entity_invalid": (_set_commands_invalid_and_trigger_light,
+                                    ["command guppi_r0_change: " + NOT_EXACT, "command guppi_r0_heartbeat: " + NOT_EXACT,
+                                     "entity: one media_player entity everywhere, found ['light.x']"]),
+    "heartbeat_minutes": (lambda d: auto(d)["triggers"][1].__setitem__("minutes", "/7"),
+                          ["heartbeat: exactly one time_pattern trigger every /5 minutes with id heartbeat"]),
+    "other_action": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("action", "light.turn_on"),
+                     ["action: 'light.turn_on' is not one of the two R0 shell commands", ACTIONS_EXACT]),
+    "template_in_actions": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("alias", "{{ 1 }}"),
+                            ["template: no template allowed in the automation (actions[0].default[0].alias)", ACTIONS_EXACT]),
+    "template_outside_actions": (lambda d: auto(d).__setitem__("alias", "{{ 1 }}"),
+                                 ["template: no template allowed in the automation ($.alias)"]),
+    "forbidden_in_actions": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("variables", {}),
+                             ["variables: forbidden at actions[0].default[0]", ACTIONS_EXACT]),
+}
+
+
+@pytest.mark.parametrize("name", sorted(EXACT_PROBLEMS))
+def test_rc2_mf6_each_lint_rule_reports_exactly(name):
+    edit, want = EXACT_PROBLEMS[name]
+    assert mutated(edit) == want
+
+
+def test_rc2_mf6_load_package_itself_refuses_unicode_escapes():
+    with pytest.raises(ValueError, match="u escapes"):
+        L.load_package('{"a": "\\u0041"}')
+
+
+@pytest.mark.parametrize("text", ["[]", "1", '"x"', "null"])
+def test_rc2_mf6_load_package_itself_refuses_a_non_mapping(text):
+    with pytest.raises(ValueError, match="mapping"):
+        L.load_package(text)

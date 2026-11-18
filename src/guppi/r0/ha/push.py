@@ -82,7 +82,7 @@ def _no_duplicates(pairs):
 def read_owner_only(path: str, word: str, code: int) -> bytes:
     """Read a regular, owner-only file without following symlinks."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         raise Refused(word, code) from None
     try:
@@ -134,17 +134,21 @@ def next_seq(base_dir: str) -> tuple[str, int]:
     Under an exclusive lock on `seq.lock`: read `seq.json` (regular, owner-written, at most MAX_FILE bytes, never empty), then write
     the new value to `seq.json.tmp`, fsync it, rename it over `seq.json`, and fsync the directory, so a crash leaves the old or the
     new counter, never a torn one.  A new epoch is minted only when `seq.json` does not exist; an empty or damaged file fails closed
-    (a silent new epoch would hide a reset)."""
+    (a silent new epoch would hide a reset).  Every open is O_NONBLOCK, so a FIFO is refused by the type check instead of blocking
+while the lock is held."""
     path = os.path.join(base_dir, "seq.json")
     tmp = path + ".tmp"
     try:
-        lock = os.open(os.path.join(base_dir, "seq.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        lock = os.open(os.path.join(base_dir, "seq.lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     except OSError:
         raise Refused("seq", EXIT_SEQ) from None
     try:
+        st = os.fstat(lock)
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077:
+            raise Refused("seq", EXIT_SEQ)
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
             fd = None
         except OSError:
@@ -177,7 +181,7 @@ def next_seq(base_dir: str) -> tuple[str, int]:
 
 def _write_atomically(base_dir: str, path: str, tmp: str, data: bytes) -> None:
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
             os.write(fd, data)
             os.fsync(fd)
