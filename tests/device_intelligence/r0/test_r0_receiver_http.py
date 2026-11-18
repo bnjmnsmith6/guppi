@@ -5,6 +5,7 @@ receiver's serve loop.
 """
 from __future__ import annotations
 
+import socket
 import threading
 import time
 
@@ -200,3 +201,57 @@ def test_header_name_is_collected_case_insensitively(tmp_path):
         assert rec.inbox_count() == 1
     finally:
         _stop(rec, thread)
+
+
+@pytest.mark.r0_loopback
+def test_bind_oserror_refuses_and_closes_the_socket(tmp_path, monkeypatch):
+    """A failed bind is RefuseToStart('bind'), not an uncaught OSError. The socket is closed."""
+    ensure_loopback()
+    port = free_loopback_port()
+    paths = make_trial(tmp_path, bind="127.0.0.1", port=port)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    closed = {"n": 0}
+    orig_close = socket.socket.close
+
+    def boom(self, _addr):
+        raise OSError("planned bind failure")
+
+    def close(self):
+        closed["n"] += 1
+        orig_close(self)
+
+    monkeypatch.setattr(socket.socket, "bind", boom)
+    monkeypatch.setattr(socket.socket, "close", close)
+    with pytest.raises(R.RefuseToStart) as raised:
+        rec.bind_listen("127.0.0.1", port)
+    assert raised.value.word == "bind"
+    assert rec._listen is None
+    assert closed["n"] >= 1
+
+
+@pytest.mark.r0_loopback
+def test_getsockname_mismatch_refuses_and_does_not_listen(tmp_path, monkeypatch):
+    """If the kernel reports a different address than the config after bind, refuse and close; do not listen."""
+    ensure_loopback()
+    port = free_loopback_port()
+    paths = make_trial(tmp_path, bind="127.0.0.1", port=port)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    closed = {"n": 0}
+    orig_getsockname = socket.socket.getsockname
+    orig_close = socket.socket.close
+
+    def lie(self):
+        _host, port_ = orig_getsockname(self)
+        return ("0.0.0.0", port_)
+
+    def close(self):
+        closed["n"] += 1
+        orig_close(self)
+
+    monkeypatch.setattr(socket.socket, "getsockname", lie)
+    monkeypatch.setattr(socket.socket, "close", close)
+    with pytest.raises(R.RefuseToStart) as raised:
+        rec.bind_listen("127.0.0.1", port)
+    assert raised.value.word == "bind"
+    assert rec._listen is None
+    assert closed["n"] >= 1
