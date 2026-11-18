@@ -54,7 +54,7 @@ the spec's section 10 defaults.
 | Section 8.1 | `test_withheld_commitment_matches_the_spec` |
 
 **Test counts:**
-- 326 R0 tests collected in CI (253 before the re-check fixes).
+- 329 R0 tests collected in CI (253 before the re-check fixes).
 - 144 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1).
 - Red-first commits came before each implementation: `3f8cb0c` (first build), `408dc2b` (must-fixes), and the mutation pass 2
   kill tests before `_drop`'s reason check.
