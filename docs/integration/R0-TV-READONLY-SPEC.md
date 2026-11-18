@@ -1,16 +1,23 @@
 # R0: read-only TV media status from Home Assistant (build spec, step 1)
 
-**Status: proposed build spec, 2026-11-18 America/Chicago, for Bedrock's critique and the owner's review. Spec only: no code.**
-**Not authorization for any live use.** Going live needs a separate, explicit final sign-off from the owner (section 11).
+**Status: proposed build spec, revision 2, 2026-11-18 America/Chicago, for the owner's review. Spec only: no code.**
+**This document authorizes nothing live.** Going live needs a separate, explicit final sign-off from the owner (section 11).
 
 - **Authorization.** On 2026-11-18 the owner answered "Yes!" to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
   idle status from his Home Assistant, read-only, with no control, built as PRs. That authorizes this spec and offline PRs against
-  synthetic fixtures. It does not authorize any connection, credential, network access, touching the owner's Mac or VM, real household
-  data, or any control path.
-- **Base:** `main` at `2fb785f` (DI-1 / M1 merged through #24; the M1 polish PR #26 is open).
+  synthetic fixtures. It does not authorize any connection, credential, network access, touching the owner's Mac or VM, real
+  household data, or any control path.
+- **Base.** `main` at `9dc17a8`. DI-1 / M1 is closed: #24 merged as `2fb785f`, #25 as `dfbf86c`, and #26 as `9dc17a8` (2026-11-18
+  12:57 PM CT). R0 builds on post-#26 main, including #26's widened gate guards (section 4).
 - **Builds on:**
-  - `R0-READ-ONLY-HA-DECISION-PACKAGE.md`, called "the package" below: sections 3 to 6, and section 12 "What M1 changes for R0"
-  - `M1-AWARENESS-SPEC.md` and `DI-1-M1-RESULTS.md`: observation vs inference, gaps, wording, the choke point, and gate `DI-ENROLL-GATE-1`
+  - [`R0-READ-ONLY-HA-DECISION-PACKAGE.md`](R0-READ-ONLY-HA-DECISION-PACKAGE.md), called "the package" below: sections 3 to 6, and
+    section 12 "What M1 changes for R0", which PR #25 added (`dfbf86c`)
+  - `M1-AWARENESS-SPEC.md` (sections 16 and 17) and `DI-1-M1-RESULTS.md` (section 6): observation vs inference, gaps, wording, the
+    choke point, and gate `DI-ENROLL-GATE-1`
+- **Review.**
+  - Revision 1 (`a6b3c80`) was red-teamed by Bedrock (advisory): BUILD AFTER SPEC FIXES, critique sha256 `3cfc837c…621a`.
+  - Revision 2 addresses all 9 must-fixes and the should-fixes (section 13).
+  - Bedrock's withheld set is pre-registered in section 8.1.
 - **Name:** "R0 TV read-only" (R0-TV). Case ids below are `R0-TV-*`.
 
 ## 0. Principles (each one is tested)
@@ -19,258 +26,451 @@
    - The entity is the TV's Cast media player, owner-reported as `media_player.smart_tv_pro`.
    - The property is its media state.
    - Nothing else is accepted.
-2. **GUPPI never holds a Home Assistant credential.** Home Assistant pushes out to GUPPI (the package's Pattern P). GUPPI makes no
-   outbound connection for R0, so no GUPPI bug or compromise can, on its own, make Home Assistant do anything.
-3. **Media state is not power.**
+2. **GUPPI never holds a Home Assistant credential.** HA pushes out (the package's Pattern P). GUPPI makes no outbound connection for
+   R0, so no GUPPI bug or compromise can, on its own, make HA do anything.
+3. **The sender cannot be made to sign arbitrary content.** It signs only the entity's *current* state as HA's state machine holds it
+   (section 3.2).
+4. **Media state is not power.**
    - `idle` or `off` from Cast never becomes "TV off". Power stays `unknown`, with M1's labeled, uncalibrated inference.
-   - "Probably on" appears only for `playing` with nothing uncertain.
-4. **A gap is a gap.** When the Mac sleeps, leaves home, or the VM pauses, GUPPI says "no current reading since T". It never says
-   "off" or "idle".
-5. **Retention is declared before the first live byte.** The default is a time-boxed trial whose evidence store is deleted as a
-   whole at the end.
-6. **Three independent kill switches.** Any one of them stops ingestion.
-7. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
+   - "Probably on" appears only for a current `playing` with nothing carried (section 4.2).
+5. **Currency comes from GUPPI's own receipt clock, never HA's timestamps.** A gap is a gap: when the Mac sleeps or the VM pauses,
+   GUPPI says "no current reading since T". It never says "off" or "idle".
+6. **Retention is declared before the first live byte, and enforced without a scheduler.**
+7. **Kill means stop everywhere.**
+   - There are two switches outside GUPPI code and one inside it.
+   - The one inside stops the receiver, the adapter and live answers.
+   - Any KILL entry means stop.
+8. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
 
 ## 1. Scope
 
 | In | Out (not proposed, not authorized) |
 |---|---|
-| The media state of one entity: `playing`, `paused`, `idle` (plus the states in 1.1, which are recorded as "not one of the three") | TV power as a fact; volume, input, app, title, artist, artwork or any other attribute; any command to the TV or to HA |
-| Pushed by the owner's own HA automation to a receiver on the GUPPI host, on the same machine or the home LAN | Any cloud path, Nabu Casa, remote access, or vendor cloud; GUPPI calling HA in any way |
-| Evidence and plain-language answers to the owner only | Any action, any action consumer, kernel actionability for this source, sharing with anyone else |
+| The media state of one entity: `playing`, `paused`, `idle` (plus `buffering`; every other state is stored as `other`) | TV power as a fact; any attribute (title, app, artwork, volume, input); any command to the TV or to HA |
+| Pushed by the owner's HA automation, through a tiny sender script, to a receiver on the Mac's host OS over the VirtualBox host-only network | Any cloud path, Nabu Casa, remote access, or vendor cloud; GUPPI calling HA in any way |
+| Evidence and plain-language answers to the owner only | Any action, any action consumer, kernel actionability for this source, sharing |
 | Synthetic fixtures until the owner's go-live sign-off | Recordings of the real home before sign-off |
 
-### 1.1 State vocabulary (closed)
+### 1.1 State vocabulary (closed; owner choice C8)
 
-| HA state of the entity | Recorded as | Shown as |
+| HA state of the entity | Stored as | Shown as |
 |---|---|---|
-| `playing`, `paused`, `idle` | that value | e.g. `"TV" media app reports "paused"` (M1 `OBS_MEDIA`), with power still unknown |
+| `playing`, `paused`, `idle` | that value | e.g. `"TV" media app reports "paused"` (M1 `OBS_MEDIA`), with power unknown |
 | `buffering` | `buffering` | as above. M1's rule says only "may be on" |
-| `off`, `standby`, `on` | `other:<state>` | "the media app reports a state outside playing/paused/idle"; **never "TV off"** (Cast `off` usually means no app session; the power mapping is unobserved, package section 11) |
-| `unavailable`, `unknown` | no value | "no current reading" with the reason |
-| anything else | refused (`STATE_NOT_IN_TABLE`) | the "could not be read" note |
+| `unavailable`, `unknown` | no value | "no current reading", with the reason |
+| anything else (`off`, `standby`, `on`, or any unlisted string) | `other` (the raw string is **not** stored unless the owner opts in, C8) | "the media app reports a state other than playing, paused or idle"; **never "TV off"** |
 
-**Attributes are dropped at both ends.** The HA template sends none, and the receiver refuses a body that has any. Media titles,
-app names and artwork reveal what the household watches; R0 does not need them.
+**No attributes, anywhere.** The sender reads only the state string, and the receiver refuses any body that carries more.
 
 ## 2. The single-entity allow-list (three layers)
 
-1. **HA side (owner config).** The automation triggers only on the one entity, and its payload template names the entity literally.
-   Nothing in it iterates over entities.
-2. **Receiver.** It accepts only `entity_id == <configured id>`, a closed key set (section 3.2), and a body of at most 1024 bytes.
+1. **HA side.**
+   - The automation triggers only on the one entity.
+   - The sender command names the entity literally in its single template function call (section 3.2).
+   - Nothing iterates over entities.
+2. **Receiver.** It accepts only `entity_id ==` the configured id, a closed key set with strict types (3.3), and at most 1024 bytes.
    Anything else is dropped and counted, never stored.
-3. **Kernel governance.** One source, one resource, one property, mapped through the normal propose, conformance and approve path,
-   with conformance cases for every row of 1.1. A second entity has no route and is set aside.
+3. **Kernel.** One source, one resource, one property, admitted only under the owner's gate exception (section 4.3). A second entity
+   has no route and is set aside.
 
-The configured entity id is owner data. It lives in an owner config file outside the repo (section 10), never in code. Tests use a
-synthetic id.
+The real entity id is owner data. It lives in owner config files on the Mac and in HA, never in the repo. Tests use
+`media_player.example_tv`.
 
-## 3. Shape: push, so GUPPI never holds an HA credential
+## 3. Shape: push through a sender script, so GUPPI never holds an HA credential
 
-### 3.1 Flow
+### 3.1 Why a script: HA templates cannot compute an HMAC
 
+**FACTS** (public HA docs, opened 2026-11-18):
+- HA's template functions include `sha256` (one input, no key) and `to_json`, but no HMAC.
+- `rest_command` payloads and headers are templates, and any action data passed to the command becomes template variables.
+- `shell_command`:
+  - only text after the first space may be templated, and a templated command runs without shell helpers (no pipes or redirection)
+  - action data passed to the command becomes template variables
+  - stdout and stderr are logged only at debug level
+  - the process is killed after 60 s
+  - on HA OS it runs in the `homeassistant` container as that container's root, with working directory `/config` and host networking
+- Traces can contain real `secrets.yaml` values and survive restarts.
+- The default automation mode `single` drops a run that starts while another is running. `queued` runs them in order.
+- A state trigger with `to: null` matches any new state while ignoring attribute-only changes.
+
+So the revision-1 design (a `rest_command` carrying `HMAC-SHA256(secret, body)`) cannot be built. A keyed `sha256(secret ~ body)` in
+a template would put the secret into the rendered template, and so into traces, and is not an HMAC.
+
+**Options evaluated:**
+
+| Option | Verdict |
+|---|---|
+| (a) `shell_command` runs a small sender script that computes a real HMAC-SHA256 with a key file it reads itself | **Chosen** |
+| (b) Template-keyed hash in `rest_command` | Rejected: the secret enters templates and traces, and it is not an HMAC |
+| (c) No body signature; trust the host-only network alone | Rejected: any process or VM that reaches the network could forge states, and nothing would show it |
+| (d) Mutual TLS from HA | Rejected: `rest_command` has no client-certificate option in its public docs (ASSUMPTION: not verified in source), and TLS adds no protection against a lying HA anyway |
+| (e) Pull through a gateway | Rejected: an HA token is user-wide, never entity-scoped (package 5.2; Bedrock Q1) |
+
+### 3.2 The chosen sender (pre-registered; built and tested in R0-PR1)
+
+**HA configuration.** Placeholders only: the real entity id, address and key never enter the repo.
+
+```yaml
+shell_command:
+  guppi_r0_change:    "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}"
+  guppi_r0_heartbeat: "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}"
+
+automation:
+  - id: guppi_r0_tv_push
+    alias: "GUPPI R0: push TV media state (read-only)"
+    mode: queued            # a change that lands during a heartbeat run waits; it is never dropped (single mode would drop it)
+    max: 10
+    triggers:
+      - trigger: state
+        entity_id: media_player.example_tv
+        to: null            # state changes only; attribute-only changes never fire
+        id: change
+      - trigger: time_pattern
+        minutes: "/5"
+        id: heartbeat
+    actions:
+      - choose:
+          - conditions: "{{ trigger.id == 'change' }}"
+            sequence: [{action: shell_command.guppi_r0_change}]
+        default: [{action: shell_command.guppi_r0_heartbeat}]
 ```
-HA automation (state change of the one entity, plus a heartbeat every 5 min)
-   -> rest_command: HTTP POST, JSON body, HMAC header        [HA's own outbound call; its response is ignored]
-   -> GUPPI R0 receiver (listens on one local interface, accepts only POST /r0/tv)
-   -> verify (allow-list, HMAC, freshness, replay) -> append to the R0 inbox (JSONL, in the trial directory)
-   -> adapter -> kernel observation (one source) -> M1 timeline/explain -> owner-facing answer
-```
 
-- **What GUPPI holds:** a receive-only HMAC secret. The secret can only make the receiver *believe* a body. It grants nothing in HA.
-- **What the receiver can do:** append to the inbox, or drop. It has no HA client, no outbound socket and no DNS. It answers
-  `204 No Content` to everything, accepted or not, so its responses carry no information and no instruction. The HA automation must
-  not use the response (no `response_variable`).
-- **Why not pull (Pattern X, the gateway):** it needs an HA token somewhere, and HA tokens carry their user's full permissions
-  (package 5.2). Pull is kept only as a fallback design if the owner rejects any HA-side change. It is not built in R0.
+**Template rules** (linted in R0-PR1, test R0-TV-24):
+- Exactly one template expression per command: the function call `states('<entity id>')`.
+- No variable reference, no attribute-style access (`states.media_player.x…`), no filter that reads attributes.
+- No `data:` on either action call, and no `response_variable`.
 
-### 3.2 Push body `guppi.ha-tv-push/1` (closed key set)
+**Why this kills the signing oracle:**
+- The template uses no variables, so data an HA user passes to the action has nothing to fill in.
+- ASSUMPTION, from Jinja2 semantics rather than HA source: passed data can *shadow* a global name such as `states`, but action data
+  is plain JSON, never a callable. A shadowed `states(...)` therefore raises, and the command fails without sending. This is why the
+  template must use the function-call form only: the attribute form (`states.media_player.x.state`) could be shadowed by a nested
+  dict. R0-PR1 tests this against Jinja2's `SandboxedEnvironment` with HA-like globals (R0-TV-25). The owner's go-live check
+  repeats it once on the real instance (section 11).
+- Everything else in the body is produced by the script itself: kind, seq, the counter epoch, and sent_at.
 
-```json
-{"format": "guppi.ha-tv-push/1", "entity_id": "media_player.example_tv", "state": "playing",
- "last_changed": "2026-11-18T20:09:25.123456+00:00", "last_updated": "2026-11-18T20:09:25.123456+00:00",
- "sent_at": "2026-11-18T20:09:26.004000+00:00", "kind": "change", "seq": 1042}
-```
+The result: the most any HA principal who can call actions can do is make the sender push the entity's **real current state** an
+extra time. Extra pushes are rate-limited and harmless.
 
-- **`kind`:** `change` or `heartbeat`.
-- **`seq`:** a counter kept in an HA `counter` helper and incremented per send. It is used for replay and loss detection, not ordering
-  truth.
-- **Signature header:** `X-Guppi-R0-Sig: v1=<hex HMAC-SHA256(secret, raw body)>`, compared in constant time.
-- **Exactly these keys,** with no extra or missing ones, and no attributes.
+**Residual risk, accepted:** an HA admin can forge the entity's state in HA itself (`POST /api/states`). That falls under "HA is a
+trusted sender" (section 7).
 
-### 3.3 Verification (in order; the first failure drops the body, counts the reason, and stores nothing)
+**The script (`push.py`)** uses the Python 3 standard library only, about 80 lines, and is shipped in R0-PR1 with its tests.
+1. **Check argv.** It must be exactly `[kind, state]`: `kind` is `change` or `heartbeat`, and `state` matches `^[a-z_]{1,32}$`.
+   Otherwise exit 2, sending nothing. A state with spaces or odd characters is refused at the source.
+2. **Read config and key from files:**
+   - `/config/guppi_r0/config.json`: receiver URL, entity id, mode 600
+   - `/config/guppi_r0/r0.key`: 32 random bytes, mode 600
+   - A missing, empty or wrong-mode key file means exit 3, sending nothing.
+3. **Counter.** It keeps its own counter file, `/config/guppi_r0/seq.json` (`{"epoch": <random 64-bit hex>, "seq": <int>}`), under
+   an exclusive file lock, with fsync. A new epoch is minted only if the file is missing. No HA `counter` helper is used, so there is
+   no counter history in HA's recorder.
+4. **Build the body once.**
+   ```
+   json.dumps({"format": "guppi.ha-tv-push/2", "entity_id": cfg.entity, "state": state, "kind": kind, "epoch": epoch, "seq": seq,
+   "sent_at": utc_now_iso_Z}, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+   ```
+5. **Sign those exact bytes:** `sig = hmac.new(key, body, hashlib.sha256).hexdigest()`.
+6. **Send the same bytes:** a POST with headers `Content-Type: application/json` and `X-Guppi-R0-Sig: v1=<sig>`, timeout 5 s, no
+   retry. A failure is a gap.
+7. **Stay quiet.** It prints nothing on stdout or stderr except one fixed word on failure (`argv`, `key`, `send`). It never prints
+   the key, the body, the signature or the URL.
 
-`KILLED` (section 6) → `TOO_LARGE` → `NOT_JSON` → `BAD_SIG` → `KEYS` → `FORMAT` → `ENTITY_NOT_ALLOWED` → `STATE_NOT_IN_TABLE` →
-`TIME_UNPARSEABLE` → `REPLAY` → `STALE_SEND` → `RATE`.
+**What HA can see, and where the key lives** (owner choice C10):
 
-- **`REPLAY`:** a `seq` at or below the last accepted one, or an identical body hash within 24 h. One exception: if `seq` drops to a
-  low value after HA restarts, the receiver accepts it, flagged `SEQ_RESET`, and notes it.
-- **`STALE_SEND`:** `sent_at` more than 10 min before receipt. A `sent_at` more than 60 s *after* receipt is accepted but flagged
-  `CLOCK_AHEAD`, as M1 does: the receipt time is used and the reading is never treated as fresher than receipt.
-- **`RATE`:** more than 30 bodies a minute.
-- **Drop counters** are kept in memory and in a daily summary line in the inbox. Dropped bodies are never stored.
+| Place | Holds | Not there |
+|---|---|---|
+| Automation traces | The action name and the step config (literal command names), timing | The key, the body, the signature (no `response_variable`; the key is never in a template) |
+| HA logs | A fixed failure word at debug level only | The key, the body |
+| `/config/guppi_r0/r0.key` | **The key** | — |
+| HA backups | **The key** (ASSUMPTION: full backups include `/config`), the script, the counter file | — |
+| Add-ons that map `/config` (File Editor, Samba, SSH) | **Read access to the key** | — |
+| Receiver key file on the Mac (`~/guppi-r0/receiver.key`, mode 600) | **The key** | — |
+| `secrets.yaml`, templates, the repo, chat, PRs | Nothing | The key must never be put there |
 
-### 3.4 Transport
+- **Rotation:** at trial end, after any backup is shared or restored elsewhere, and after any trace or log is shared.
+- **Assumption, checked at go-live:** `python3` is on the `homeassistant` container's PATH (HA core is Python; the public docs list
+  only "ssh, curl, and sh" as examples). The go-live check runs `python3 --version` once through a temporary `shell_command` with a
+  response, which is then deleted.
 
-- **Default:** the receiver runs on the MacBook's host OS and listens only on the VirtualBox host-only interface. HA runs in a VM
-  on that Mac, so the traffic never leaves the machine.
-- **HMAC gives integrity, not secrecy.** On host-only networking no other device sees the traffic. If the owner picks bridged LAN
-  instead, TLS with a pinned self-signed certificate is required (section 10, choices C2 and C3).
-- **Accepted for the trial:** the Mac is a shared fate. A compromise of the Mac reaches both HA and GUPPI (package section 11).
+### 3.3 Receiver: body `guppi.ha-tv-push/2` and verification order
 
-## 4. Into GUPPI: observation, explanation, and the open gate
+**Closed keys, exactly:** `format`, `entity_id`, `state`, `kind`, `epoch`, `seq`, `sent_at`. HA's `last_changed` and `last_updated`
+are **not sent**: HA does not move `last_updated` when nothing changed, so it cannot show currency.
 
-- **New source module** (`sources/ha_tv_push.py`). It verifies, maps and appends. Pure functions where possible.
-- **Adapter.** It feeds accepted inbox records to the kernel through a replay-style step, reusing M1's `observe` choke point,
-  timeline, gap flags and `explain`. A new, non-synthetic format means M1's synthetic-only snapshot reader stays unchanged. R0 gets its
-  own format with the same refusals.
-- **Kernel timestamps.**
-  - `observed_at` is HA's `last_updated`. A heartbeat refreshes it.
-  - `received_at` is the receiver clock.
-  - TTL is 12 min, two heartbeats plus slack. A reading older than that is stale, and an unchanged `last_changed` alone never makes
-    a reading current (the package's 23-minute observation).
-- **Answers** use the M1 templates and the frozen oracle.
-  - Media state appears as `OBS_MEDIA`.
-  - Power appears as unknown plus the labeled inference and the uncalibrated note.
-  - Gaps appear as `NOTE_GAP` and "no current reading".
-  - New lines (`other:<state>`, `SEQ_RESET`, trial notes) are added to the frozen template set first, red-first.
-- **Registration and the open gate (needs Bedrock's view).** `DI-ENROLL-GATE-1` is open, and `test_m1_blockers.py` fails if `src/`
-  registers a source. Proposal:
-  - The single R0 source is registered by an owner-run command under `tools/`, using the kernel's normal governance with the owner's
-    approval. It is not DI enrollment and gets no DI identity.
-  - With one device root, M1 never calls it actionable, and R0 has no consumer.
-  - The gate's raw-read list is unchanged. R0 code reads projections only through `timeline.observe`.
-  - If Bedrock or the owner reads this as entering the gate by the back door, the alternative is to record an owner decision in the
-    gate file allowing exactly one non-DI, read-only source.
+**Types:**
+- `seq` is a strict JSON integer: `type(x) is int`, not bool, not float, `0 <= seq < 2**53`.
+- `epoch` is 16 lowercase hex characters.
+- `sent_at` is `YYYY-MM-DDTHH:MM:SS.ffffffZ`.
+- The other fields are strings.
 
-## 5. Retention and erasure (declared before the first live byte)
+**Order** (the first failure drops the body, counts the reason, and stores nothing; a constant `204` is sent for every outcome):
+1. `KILLED`: any KILL entry exists (section 6).
+2. `RATE`: more than 30 requests a minute, checked before any cryptography.
+3. `TOO_LARGE`: more than 1024 bytes.
+4. `SIG_HEADER`: not exactly one `X-Guppi-R0-Sig` header matching `^v1=[0-9a-f]{64}$`.
+5. `BAD_SIG`: HMAC-SHA256 over the **raw bytes**, compared in constant time. **Nothing is parsed before this.**
+6. `NOT_JSON`: strict UTF-8 JSON with duplicate keys rejected (`object_pairs_hook`) and NaN or Infinity rejected.
+7. `KEYS`, `FORMAT`, `TYPES`.
+8. `ENTITY_NOT_ALLOWED`.
+9. `STATE_SHAPE`: does not match `^[a-z_]{1,32}$`. A well-shaped state outside the table is stored as `other`.
+10. `REPLAY`:
+    - Same epoch with `seq` at or below the last accepted one.
+    - An identical body hash within 48 h.
+    - A new epoch is accepted with the flag `SEQ_RESET`, at most once per receiver run. A second new epoch in the same run is
+      dropped and the owner is told.
+11. `CLOCK_SKEW`: `sent_at` more than 10 min before receipt. A `sent_at` more than 60 s **after** receipt is accepted and flagged
+    `CLOCK_AHEAD`; receipt time is used.
 
-- **The trial directory** holds everything R0 stores: the inbox JSONL, the R0 kernel database (a separate file, not shared with
-  anything else), and the receiver log. The log has counts only; no bodies, no secrets, no entity ids.
-- **Retention defaults** (owner choice C5):
-  - inbox records: 7 days, purged daily
-  - trial kernel database: kept for the trial (default 14 days) plus 16 days, so 30 days at most, then deleted whole
-  - no backups: the trial directory is excluded from Time Machine and any cloud sync
-- **Erasure means deleting the file.** The kernel ledger is append-only by design, so erasure works at file level. Forgetting one
-  reading is not supported, and this is disclosed to the household.
-- **Purge is code with tests.** `r0 purge --older-than` and `r0 erase-trial`.
-- **Nothing leaves the Mac.** No telemetry, no cloud model sees the data, and no copy goes into the repo, issues, PRs or chat.
-  Fixtures are synthetic.
+Drops are counted by reason, including `CLOCK_SKEW` separately, in memory and in counts-only daily lines. Dropped bodies are never
+stored.
 
-## 6. Kill switch (three independent layers, plus erase)
+### 3.4 Transport (owner choices C2, C3)
 
-| Layer | Who and how | Effect | Independent of GUPPI code? |
+- **Network.** The receiver listens only on the VirtualBox host-only interface's address, never `0.0.0.0` and never the LAN.
+  - No other VM may be attached to that host-only network.
+  - A bind-address test refuses to start the receiver on any other address (R0-TV-27).
+  - The go-live check lists the network's attached VMs.
+  - ASSUMPTION: a host-only network reaches only the host and VMs on it.
+- **No TLS** under these conditions. HMAC covers integrity, and the network's isolation covers secrecy.
+- **Shared fate (accepted for the trial):** a compromise of the Mac reaches both HA and GUPPI.
+
+## 4. Into GUPPI: currency, wording, and the gate
+
+### 4.1 Currency (must-fix 3)
+
+- **Currency is receipt time.** `current_at` is the receiver's receipt time of the latest verified push, change or heartbeat. A
+  reading is current while `now - current_at <= 12 min` (two heartbeats plus slack) **and** no host sleep has been detected since
+  `current_at`.
+- **"Since" is the receipt time of the change push** that set the current value.
+- **Wording** names GUPPI's own clock: "HA still reports "playing" (last heard 2 min ago; since 8:09 PM)".
+- **Host sleep and wake.**
+  - The receiver records wall and monotonic clocks every 30 s. A wall-clock jump of 60 s or more beyond the monotonic clock means
+    the host slept. ASSUMPTION: Python's monotonic clock does not advance during macOS sleep; tested with an injected clock.
+  - On a detected sleep, every reading taken before it is **not current**. The answer is "no current reading since <sleep time>"
+    until a verified push arrives after the wake.
+  - Pushes received in the first 6 min after a wake carry `POST_WAKE`.
+- **VM and host clocks.** `sent_at` comes from the HA VM's clock and receipt time from the host's. A lagging VM after resume shows as
+  `CLOCK_SKEW` drops, counted separately and shown as a gap ("readings arrived with a clock that disagrees"), never as a state.
+  Currency never uses `sent_at`.
+- **Lost changes.** In `queued` mode a change during a heartbeat run waits and is not lost. Every heartbeat also carries the current
+  state, so any lost push is corrected within 5 min.
+
+### 4.2 Carried uncertainty (must-fix 8)
+
+`CLOCK_AHEAD`, `SEQ_RESET` and `POST_WAKE` attach to the reading as carried uncertainties. Under M1's rules a carried uncertainty
+turns "probably on" into "may be on" (M1 spec 17) and is named in the `INF_CARRIED` line. New vocabulary phrases are added to the
+frozen `TEMPLATES.json`, red-first, in R0-PR3.
+
+### 4.3 Registration: an owner exception in the gate file (must-fix 4)
+
+- **No `tools/` command.** Revision 1's owner-run registration command under `tools/` is withdrawn: it would escape the guard by
+  location.
+- **The owner records the exception, not this spec and no agent.** R0 can register its source only after the owner adds an
+  `owner_exceptions` entry to `docs/integration/di-enrollment-gate.json` **in his own words, dated**. The entry names:
+  - exactly one non-DI, read-only source
+  - the exact source id, resource and property `media_state`
+  - "no consumer, never actionable"
+  - a separate kernel database file
+  - an expiry date equal to the trial end (C6)
+- **Conditions R0-PR3 implements and tests:**
+  1. **Exact scope.** The registration must match the entry exactly: source id, resource, property, kernel DB path, not DI. Any
+     other registration fails CI.
+  2. **The gate stays open.** `status` stays `"open"`, and the exception never counts toward `gate_may_close` (a test asserts
+     `gate_may_close` ignores `owner_exceptions`).
+  3. **Repo-wide scan.** The enrollment scan of `test_m1_blockers.py` widens from `src/` to every Python file outside `tests/`
+     (which includes `tools/` and any script). Any registration that is not the exact exception fails.
+  4. **Expiry.** CI fails on any date after the exception's expiry. A second trial needs a new owner entry.
+  5. **The 7 raw readers never open the R0 DB.** Those are the non-choke-point modules in `raw_read_allow`.
+     - Static check: none of them imports the R0 modules or the R0 config.
+     - Runtime check: `sqlite3.connect` is hooked during the R0 tests and the readers' own tests, and the R0 DB path is opened only
+       from the R0 adapter.
+  6. **Base.** R0-PR3 is built on current `main` (post-#26, `9dc17a8` or later).
+- **Known limit.** The guards are AST scans. Computed attribute names, `exec`, and dynamic imports are not caught (DI-1-M1-RESULTS
+  section 6). Owner review remains the backstop. R0 modules additionally may not use `getattr`, `setattr`, `exec`, `eval` or
+  `importlib` (static test).
+- **How M1 treats the source.** With one device root, M1 never calls it actionable, and R0 has no consumer.
+
+## 5. Retention and erasure (must-fix 7, part 2; owner choice C5)
+
+- **The trial directory** (`~/guppi-r0/trial-<start date>/`, mode 700) holds:
+  - the inbox JSONL
+  - the R0 kernel database (a separate file)
+  - the counts-only receiver log
+- **Limits:**
+  - inbox records: **48 hours**
+  - trial kernel DB: deleted whole **7 days after trial end**
+  - no backups: excluded from Time Machine and cloud sync
+- **No scheduler.** Purge runs at receiver start, on every append, and at adapter start. After trial end plus 7 days, the receiver
+  and adapter refuse to run and purge. A sleeping laptop therefore never keeps data past its limit by more than the time until GUPPI
+  next starts.
+- **Erase record.** Every purge or erase appends one counts-only line to `~/guppi-r0/erasures.log`: date, files removed, records
+  removed, bytes. No content and no ids.
+- **Erasure is file-level.** The kernel ledger is append-only, so forgetting one reading is not supported. This is disclosed to the
+  household (C11).
+- **Go-live checks:** Time Machine exclusion, Spotlight exclusion (`.metadata_never_index`), and that APFS local snapshots do not
+  cover the trial directory (ASSUMPTION: snapshots can hold copies).
+- **Nothing leaves the Mac.** No telemetry, cloud, repo, issue, PR or chat copies.
+
+## 6. Kill switch (must-fix 7)
+
+| Layer | How | Effect | Outside GUPPI code? |
 |---|---|---|---|
-| K1. HA side | The owner turns off the automation in HA (one toggle), or removes the `rest_command` | Nothing is sent | **Yes** |
-| K2. Receiver | The owner creates the kill file (`<trial dir>/KILL`), or runs `r0 stop` | Every body is dropped `KILLED` before parsing. The listener exits within 5 s | Partly (receiver code), but trivial and tested |
-| K3. Secret | The owner deletes the receiver's secret file, or rotates the HA secret | Every body fails `BAD_SIG`. A receiver started without a secret refuses to start | **Yes** for rotation on the HA side |
-| Erase | `r0 erase-trial` | Deletes the trial directory after K2 | — |
+| K1. HA | The owner turns off the automation (one toggle) | Nothing is sent | **Yes** |
+| K3. Key | The owner deletes or rotates `/config/guppi_r0/r0.key` or the receiver key | The sender exits, or every body fails `BAD_SIG`; the receiver refuses to start without a key | **Yes** on the HA side |
+| K2. GUPPI | Any entry named `KILL` in the trial directory (file, directory, symlink, unreadable or empty), or `r0 stop` | Receiver: drops every body `KILLED` and exits within 5 s. Adapter: stops reading the inbox. Answers: "R0 is stopped by the owner; no current reading", never the last reading as current | No (GUPPI code), and tested |
+| Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record | — |
 
-- **Drills.** K1, K2 and K3 are each rehearsed once at the start of the first live session and once at its end, the revocation
-  drill (package B8).
-- **Fail-safe.** A missing config, a missing secret, or more than one configured entity means the receiver refuses to start.
+- Kill and erase stay separate.
+- If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
+- **Drills** (C13): K1, K2 and K3 once at the start and once at the end of the first session, plus a **kill while ingesting** drill
+  (K2 during a burst; the answers must stop within 5 s).
 
 ## 7. Threat model (R2, for this source)
 
 **Assets:**
-- the household's viewing pattern, which reveals presence and routine (sensitive, package item 2)
-- the HA control surface (lock, other devices)
+- the household's viewing pattern, which reveals presence and routine (sensitive)
+- the HA control surface
 - GUPPI's evidence integrity
 
-| Threat | Path | Mitigation | Residual risk |
-|---|---|---|---|
-| GUPPI is used to control HA | A GUPPI bug or compromise | No HA credential exists on the GUPPI side. No outbound network in R0 code (static guard plus runtime test). The receiver's responses are constant and ignored by HA | None through R0. A Mac compromise reaches HA directly anyway (shared host) |
-| A spoofed push from a LAN device | A POST to the receiver | Host-only interface by default; HMAC; allow-list; freshness; replay; rate | A stolen secret allows lies about one TV's media state until rotated (K3) |
-| Replay or reorder | A captured body | `seq` plus body hash plus `sent_at` window | A reordering within one heartbeat is shown as a change, not hidden |
-| HA itself is wrong or compromised | The trusted sender lies | Accepted. R0 reports "HA said X", never "X is true". Power is never inferred as fact | An HA compromise is out of R0's reach |
-| Over-collection | The owner's template sends more (attributes, other entities) | The receiver refuses extra keys, other entities and oversize bodies, and stores nothing | None stored. The HA config is the owner's |
-| Injection via device text | A friendly name or title | No free text is accepted (closed keys; states from a closed table). Names come from GUPPI's own manifest | None |
-| Leak at rest | The trial directory on the Mac | Mode 700; no backups or sync; short retention; erase | Disk access on the Mac = access to the data (accepted for the trial) |
-| Leak in transit | Bridged LAN | Host-only by default; TLS required if bridged | Same machine: none beyond host compromise |
-| Flood or DoS | Many POSTs | 1 KB cap, rate limit, constant reply, no amplification | The receiver can be starved, which shows as a gap, never as a wrong state |
-| Misread sleep as "off" | Mac sleep or VM pause | Heartbeat plus TTL; gap wording; tests | None in wording. Long gaps limit usefulness |
-| Secret leaks into the repo or chat | Operator error | The secret is generated on the Mac and never shown in output. A repo secret scan in CI; the owner runbook says never paste it | Human error |
-| Scope creep | Later PRs widen R0 | Allow-list tests, the frozen vocabulary, and the gate | Each further source or any action reopens the gate (package section 4) |
+| Threat | Mitigation | Residual risk |
+|---|---|---|
+| GUPPI is used to control HA | No HA credential on the GUPPI side; no outbound network in R0 code (static plus runtime tests); constant 204 replies; no `response_variable` | None through R0 (shared host aside) |
+| A false push signed by HA's sender (signing oracle) | No call variables; a function-call-only template; script-owned body fields; argv check | An HA principal can trigger an extra push of the **real** state; an HA admin can forge the entity's state inside HA |
+| Key leak via traces or logs | The key is never in a template, argv, stdout, `secrets.yaml` or a response | — |
+| Key leak via HA backups or `/config` add-ons | Named in C10; rotation rules | Anyone with a backup or `/config` access can sign until rotation |
+| A spoofed push from the network | Host-only bind; no other VM; HMAC; rate limit before HMAC | Without the key: drops and gaps only |
+| Parser tricks | Verify before parse; duplicate keys rejected; strict types; 1 KB cap; closed keys | — |
+| Replay or reorder | epoch plus seq, a 48 h body hash, receipt-time currency | A reorder within a heartbeat shows as a change |
+| HA is wrong or compromised | R0 says "HA reports X", never "X is true"; power is never a fact | Out of R0's reach |
+| Over-collection | No attributes sent or accepted; `other` without the raw value | — |
+| Host sleep misread as current | Wall/monotonic jump detection; receipt-time TTL; `POST_WAKE` | Long gaps limit usefulness |
+| Leak at rest on the Mac | Mode 700; 48 h and trial plus 7 d limits; exclusions; erase | Disk access on the Mac = the data |
+| Gate bypass by location | Owner exception plus repo-wide scan plus expiry | AST-scan limits (4.3) |
+| Scope creep | Allow-list tests, the frozen vocabulary, the gate | Each further source reopens the gate |
 
 ## 8. Acceptance tests (pre-registered; offline; synthetic fixtures)
 
-Bedrock writes a withheld set of 10 to 15 cases from this spec alone. Its hash is committed before the receiver code, and it is run
-once in R0-PR3, with misses recorded and never repaired into passes. The cases below are written red-first in the PRs that build them.
+### 8.1 Withheld set (pre-registered)
+
+- **Bedrock's withheld set:** **WH-01 to WH-15 (15 cases)**, at `/workspace/pbca/guppi-r0/WITHHELD/` (outside the repo).
+- **Hash commitment:** sha256 `9cd4948783f90384facb4826555291cae086b9f660723c4cf63117535c71bcd9`.
+- **Categories** (from the critique): parsing ambiguity, allow-list exactness, signature header edge cases, verification order,
+  heartbeat currency, host sleep gap, carried-flag wording, reordering, fail-closed kill, kill reaching stored data, retention without
+  a scheduler, gate registration scope, HA-side YAML lint, log and failure hygiene.
+- **Discipline:**
+  - The implementer does not read it.
+  - It is run once, in R0-PR3, on the PR head.
+  - Every result is reported, and misses are recorded, never repaired into passes.
+  - The hash is committed to the repo in R0-PR1 before any receiver code.
+
+### 8.2 Cases written red-first in the PRs that build them
 
 | Id | Case | Expected |
 |---|---|---|
-| R0-TV-1 | A valid `playing` push | One observation; answer `OBS_MEDIA` "playing" plus "probably on" inference plus uncalibrated note; power `unknown` |
-| R0-TV-2 | `paused`, `idle`, `buffering` | Exact values; `idle` never yields "off"; paused/buffering only "may be on" |
-| R0-TV-3 | `off`, `standby`, `on` | `other:<state>`; no "TV off"; power `unknown` |
-| R0-TV-4 | `unavailable`, `unknown`, an unlisted state | No value / no value / refused, each with its own wording |
-| R0-TV-5 | A different `entity_id` | `ENTITY_NOT_ALLOWED`; nothing stored |
-| R0-TV-6 | An extra key (`attributes`, `media_title`) or a missing key | `KEYS`; nothing stored |
-| R0-TV-7 | A bad, missing or wrong-version signature; a signature over a different body | `BAD_SIG`; constant-time compare checked by a test seam |
-| R0-TV-8 | A replayed body; a lower `seq`; `SEQ_RESET` after an HA restart | Dropped / dropped / accepted and flagged |
-| R0-TV-9 | `sent_at` 11 min old; 2 min ahead of receipt | `STALE_SEND`; accepted with `CLOCK_AHEAD`, never fresher than receipt |
-| R0-TV-10 | Heartbeats stop for 13 min (the Mac sleeps) | Stale, then "no current reading since T"; never "off" or "idle" |
-| R0-TV-11 | Resume burst: stale queued sends, then a fresh change | Ordered by receipt; old sends dropped `STALE_SEND`; the gap is noted |
-| R0-TV-12 | Unchanged `last_changed` with heartbeats for 30 min | Current while heartbeats arrive (from `last_updated`); stale when they stop |
-| R0-TV-13 | A 2 KB body; 40 bodies in a minute; non-JSON | `TOO_LARGE` / `RATE` / `NOT_JSON` |
-| R0-TV-14 | The kill file present; `r0 stop` | Every body `KILLED`; the listener exits within 5 s |
-| R0-TV-15 | No secret, or two entities configured | The receiver refuses to start |
-| R0-TV-16 | Static guard: the R0 modules import no HTTP client, socket connect, DNS, websocket or HA library | Passes. A mutation adding `urllib.request` fails it |
-| R0-TV-17 | Runtime: the receiver under `unshare -rn` with a loopback-only test socket | Works; any outbound attempt raises |
-| R0-TV-18 | The receiver response is constant | The same status and empty body for accept, drop and kill |
-| R0-TV-19 | Retention: `purge --older-than 7d`; `erase-trial` | Exact files removed; the kernel database is deleted whole; nothing else touched |
-| R0-TV-20 | The receiver log | Contains counts only; no body, secret or entity id (scanned) |
-| R0-TV-21 | A secret-shaped string anywhere in the repo or fixtures | The CI secret scan fails |
-| R0-TV-22 | A second resource or entity in the R0 manifest | The governance check refuses it |
-| R0-TV-23 | Every R0 answer | Passes the frozen M1 oracle (`conforms`), including the hub-export and "probably" structure rules |
-| R0-TV-24 | The HA-side YAML templates in the runbook | Parse; name exactly one entity; no `response_variable`; no attribute fields; placeholders only, no secrets |
+| R0-TV-1 | A valid `playing` push, fresh, nothing carried | `OBS_MEDIA` "playing", "probably on" inference and the uncalibrated note; power `unknown` |
+| R0-TV-2 | `paused`, `idle`, `buffering` | Exact values; `idle` never yields "off"; paused and buffering only "may be on" |
+| R0-TV-3 | `off`, `standby`, `on`, an unlisted state | Stored as `other`, with no raw value; no "TV off" |
+| R0-TV-4 | `unavailable`, `unknown`, a malformed state | No value / no value / `STATE_SHAPE` |
+| R0-TV-5 | Another `entity_id` | `ENTITY_NOT_ALLOWED`; nothing stored |
+| R0-TV-6 | An extra key (`attributes`, `last_updated`) or a missing key | `KEYS` |
+| R0-TV-7 | Bad signature; wrong version; signature over other bytes; **two signature headers**; uppercase hex | `SIG_HEADER` or `BAD_SIG`; constant-time compare via a test seam |
+| R0-TV-8 | A replay; a lower `seq`; a new epoch once; a second new epoch | Dropped / dropped / accepted with `SEQ_RESET` / dropped and owner told |
+| R0-TV-9 | `sent_at` 11 min old; 2 min ahead | `CLOCK_SKEW` (counted separately, shown as a gap); accepted with `CLOCK_AHEAD` |
+| R0-TV-10 | Heartbeats stop for 13 min | Not current: "no current reading since T"; never "off" or "idle" |
+| R0-TV-11 | Resume burst: old sends, then a fresh change | Old ones `CLOCK_SKEW`; the fresh one accepted with `POST_WAKE`; the gap noted |
+| **R0-TV-12** (rewritten) | Steady `playing` for 30 min: the state never changes; heartbeats arrive every 5 min | **Current throughout, because currency is heartbeat receipt time**; "since" stays the first change's receipt; current ends 12 min after the last heartbeat |
+| R0-TV-13 | 2 KB; 40 requests a minute; non-JSON after a valid signature | `TOO_LARGE` / `RATE` (before HMAC) / `NOT_JSON` |
+| R0-TV-14 | A KILL file, a KILL directory, an unreadable KILL, `r0 stop` | Every case: receiver drops and exits within 5 s, adapter stops, answers say stopped |
+| R0-TV-15 | No key, an empty key, a wrong-mode key, two entities configured | The receiver refuses to start; the sender exits without sending |
+| R0-TV-16 | Static: R0 receiver and adapter modules import no HTTP client, socket connect, DNS, websocket, HA library, `getattr`, `exec` or `importlib` | Passes; a mutation adding one fails |
+| R0-TV-17 | Runtime: the receiver under `unshare -rn` with a loopback test socket | Works; any outbound attempt raises |
+| R0-TV-18 | The response is the same for accept, drop and kill | Same status, empty body |
+| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d | Exact files removed; refuse to run; counts-only erase record written |
+| R0-TV-20 | The receiver log and erase log | Counts only; no body, key, signature, entity id or state (scanned) |
+| R0-TV-21 | A secret-shaped string in the repo or fixtures | The CI secret scan fails |
+| R0-TV-22 | Registration that does not match the owner exception exactly; a registration from `tools/`; after expiry | Each fails CI |
+| R0-TV-23 | Every R0 answer | Passes the frozen M1 oracle (`conforms`) |
+| R0-TV-24 | HA YAML lint | Mode `queued`; state trigger `to: null`; one entity; no `data:`, `response_variable` or variable reference; function-call form only; placeholders, no secrets |
+| R0-TV-25 | **Signing oracle.** The two command templates rendered in a Jinja2 `SandboxedEnvironment` with an HA-like callable `states`, plus action data `{"states": "paused"}`, `{"states": {"media_player": {...}}}`, `{"x": 1}` | The real state is rendered with data that does not shadow; shadowing data makes the render raise; no data value appears in the output |
+| R0-TV-26 | **Sender script** with an injected clock, key and URL sink: argv checks; missing or wrong-mode key; counter epoch and lock; body bytes; HMAC | Golden fixture: the exact body bytes and signature for fixed inputs; the bytes signed are byte-identical to the bytes sent; nothing printed but the fixed failure words |
+| R0-TV-27 | The receiver bind address is `0.0.0.0` or not the configured host-only address | Refuses to start |
+| R0-TV-28 | Duplicate JSON keys; `seq` as `true`, `1.0`, `"1"` or `2**53` | `NOT_JSON` / `TYPES` |
+| R0-TV-29 | Sleep detection: wall jump of 60 s or more beyond monotonic | Readings before the sleep stop being current at once; post-wake readings carry `POST_WAKE` → "may be on" |
+| R0-TV-30 | `CLOCK_AHEAD`, `SEQ_RESET` or `POST_WAKE` on a `playing` reading | "may be on", with the carried line naming the reason |
+| R0-TV-31 | Owner exception | `gate_may_close` ignores it; the gate stays open; the 7 raw readers never open the R0 DB (static plus `sqlite3.connect` hook) |
+| R0-TV-32 | Kill while ingesting | Answers stop within 5 s; no inbox record is written after the KILL entry appears |
 
-**Mutation run (AC):** at least 30 mutations across the verifier, receiver, adapter and purge, reported with survivors.
+**Mutation run:** at least 40 mutations across the sender, verifier, receiver, adapter, purge and gate checks, reported with survivors.
 
-## 9. PR split (each reviewable in under 15 minutes; each gets red tests first, a Bedrock red-team, the full offline suite and CI)
+## 9. PR split (riskiest first; each reviewable in under 15 minutes; red tests first, a Bedrock red-team, the full offline suite and CI)
 
 | PR | Branch | Contents | Not in it |
 |---|---|---|---|
-| R0-PR1 | `agent/r0-tv-format` | `guppi.ha-tv-push/1`: closed keys, the state table (1.1), the verifier (3.3) as pure functions with an injected clock and secret; synthetic fixtures; R0-TV-1..9, 13, 21 at verifier level; the Bedrock withheld-set hash | No sockets, no kernel |
-| R0-PR2 | `agent/r0-tv-receiver` | Local receiver: one route, constant reply, kill file, secret and config loading, refuse-to-start rules, counts-only log, inbox append; the static and runtime no-outbound guards; R0-TV-14..18, 20 | No kernel |
-| R0-PR3 | `agent/r0-tv-adapter` | Inbox to kernel through the M1 choke point; the TTL and heartbeat rules; gap wording; new frozen templates; the `tools/` owner registration command; purge and erase; R0-TV-10..12, 19, 22, 23; the withheld-set run; results doc | No live config |
-| R0-PR4 | `agent/r0-tv-runbook` | Docs only: HA automation and `rest_command` YAML with placeholders; the owner setup runbook (secret generation on the Mac, host-only interface, kill drills, household notice text); the go-live checklist (section 11); R0-TV-24 | No secrets, ids or addresses |
+| R0-PR1 | `agent/r0-tv-sender` | **The HA side and the signing scheme:** the YAML (3.2) with placeholders; `push.py`; the body format and the receiver-side verifier (3.3) as pure functions; the golden body and signature fixture generated by the sender with fixed inputs; the withheld-set hash committed; R0-TV-5..9, 13, 21, 24, 25, 26, 28 | No sockets, no kernel |
+| R0-PR2 | `agent/r0-tv-receiver` | The local receiver: bind rules, kill (all forms), key and config loading, refuse-to-start, counts-only logs, inbox append, purge on start and append; no-outbound guards; R0-TV-14, 15, 16, 17, 18, 19 (inbox part), 20, 27, 32 (receiver part) | No kernel |
+| R0-PR3 | `agent/r0-tv-adapter` | **Requires the owner's gate exception to be recorded first.** On post-#26 main: inbox to kernel through the M1 choke point; receipt-time currency; sleep detection; carried flags; new frozen templates; the repo-wide enrollment scan and exception checks; DB purge and refuse-after-expiry; the withheld-set run; R0-TV-1..4, 10, 11, 12, 19, 22, 23, 29..32; results doc | No live config |
+| R0-PR4 | `agent/r0-tv-runbook` | Docs only: the owner runbook (key generation on the Mac and in HA, host-only network setup and checks, exclusions, drills, household notice text including what the counter file and traces hold) and the go-live checklist (section 11) | No secrets, ids or addresses |
 
 ## 10. Owner setup choices before go-live (each with a recommended default)
 
-| # | Choice | Recommended default | Why |
-|---|---|---|---|
-| C1 | Where the receiver runs | The MacBook's host OS (not the HA VM), from a trial directory | No new hardware; traffic stays on-machine |
-| C2 | Network path HA VM → receiver | VirtualBox **host-only** adapter only | No other device can reach or see it |
-| C3 | TLS | None on host-only; required if bridged | HMAC covers integrity; host-only covers secrecy |
-| C4 | Heartbeat interval | 5 min (TTL 12 min) | Gaps show within about 12 min; negligible load |
-| C5 | Retention | Inbox 7 days; trial database 30 days max, then deleted whole; no backups or sync | Short, simple, and erasure is honest |
-| C6 | Trial length | 14 days, then stop, run the drill, and decide | Time-boxed learning (package B8) |
-| C7 | Who can read answers | The owner only | Sensitive data (package item 1, 2) |
-| C8 | States accepted | `playing`, `paused`, `idle` (+ `buffering`; others recorded as "other", section 1.1) | Matches the yes; nothing more |
-| C9 | Attributes | None | Titles and apps reveal viewing |
-| C10 | Secret custody | Generated on the Mac; stored only in HA `secrets.yaml` and a mode-600 receiver file; never in the repo or chat; rotated at trial end | Receive-only, revocable |
-| C11 | Household notice and consent | **Required, not optional**: the owner tells the household what is read, why, for how long, and who sees it, and records that they know | Package 3.3 / B7 |
-| C12 | When the Mac leaves home or sleeps | Nothing is queued; GUPPI shows the gap | Simplest; no hidden buffer of presence data |
-| C13 | Kill drills | K1 to K3 at the start and end of the first session | Proves revocation (package B8) |
-| C14 | Entry gate | Option B with B1 to B9 as in the package, B5 narrowed to the media-state table in 1.1 | The package's recommendation, narrowed by M1 |
+| # | Choice | Recommended default |
+|---|---|---|
+| C1 | Where the receiver runs | The MacBook's host OS, from a trial directory |
+| C2 | Network | VirtualBox host-only network only; no other VM attached; the receiver bound to its address (tested) |
+| C3 | TLS | None, under C2's conditions |
+| C4 | Heartbeat and currency | Every 5 min; a reading is current for 12 min after the last verified push **arrives** (GUPPI's clock, not HA's) |
+| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced whenever GUPPI starts; no backups or sync |
+| C6 | Trial length | 14 days, then stop, run the drills, and decide |
+| C7 | Who can read answers | The owner only |
+| C8 | States | Store playing, paused, idle and buffering; anything else as "other"; the raw value only if the owner opts in |
+| C9 | Attributes | None |
+| C10 | Key custody | A random key in `/config/guppi_r0/r0.key` and on the Mac (mode 600). It also sits in HA backups and is readable by add-ons that map `/config`. Never in `secrets.yaml`, templates, the repo or chat. Rotate at trial end and after sharing any backup, trace or log |
+| C11 | Household notice and consent | Required: what is read, why, for how long, who sees it; disclose that HA keeps automation traces and the sender keeps a counter file |
+| C12 | When the Mac sleeps or leaves | Nothing is queued; GUPPI shows the gap |
+| C13 | Drills | K1, K2 and K3 at the start and end, plus kill-while-ingesting |
+| C14 | Entry gate | Option B (package section 4), plus the scoped owner exception in the gate file (4.3), recorded by the owner |
 
-## 11. Before go-live (separate final sign-off; not part of any PR)
+## 11. Before go-live (a separate final sign-off; not part of any PR)
 
-1. **Package conditions.** Every package L1 to L12 condition has evidence in the repo. For R0-TV, L5 is this spec plus the approved
-   PRs, L7 is the state table (1.1), and L8 is choices C1, C2 and C10.
-2. **Merged and reviewed.** R0-PR1..4 are merged by the owner, the withheld set has been run, and Bedrock's red-team findings are
-   closed or recorded.
-3. **Choices recorded.** The owner records C1 to C14 in the repo (a PR comment or a docs PR), not only in chat.
+1. **Package conditions.** Every package L1 to L12 condition has evidence in the repo.
+2. **Merged and reviewed.** R0-PR1..4 are merged by the owner, the withheld set has been run, and Bedrock's findings are closed or
+   recorded.
+3. **Choices and exception.** The owner records C1 to C14 and the gate exception (4.3) in his own words, dated.
 4. **Household consent** (C11) is recorded.
-5. **Explicit approval.** The owner gives written approval for the first session, which the owner runs: secret generation, HA
-   config, and the K1 to K3 drills at start and end.
-6. **No recording yet.** Real recordings become fixtures only after the owner approves it, and only with the entity id and times
-   anonymized.
+5. **Live checks on the owner's instance, run by the owner.** Explicit approval first, then:
+   - `python3` exists in the container
+   - shadowing data makes the sender fail (R0-TV-25 repeated once)
+   - only one VM is on the host-only network
+   - exclusions are in place
+   - drills K1 to K3 and kill-while-ingesting
+6. **No recording yet.** Real recordings become fixtures only after the owner approves it, anonymized.
 
-## 12. Open questions for Bedrock
+## 12. Disagreements with the critique, recorded
 
-- Is the `tools/` registration path (section 4) consistent with gate `DI-ENROLL-GATE-1`, or does it need an owner decision in the
-  gate file first?
-- Is the 10-min `STALE_SEND` window right for VM pause and resume, or should a resume burst be accepted and flagged?
-- Should `other:off` be recorded at all, or dropped like an attribute? It is closer to a power hint than the three agreed states.
-- Is host-only plus HMAC without TLS acceptable for a same-machine trial?
+- **Must-fix 9 (citation of package section 12).** Bedrock's input copy of the package predated PR #25. On `main` the package does
+  have section 12 ("What M1 changes for R0", added by #25, `dfbf86c`). The citation is kept, made precise, and linked.
+- **STALE_SEND window.** The 10-min window is kept, as Bedrock also recommends, renamed `CLOCK_SKEW` and counted separately.
+
+## 13. How the critique was addressed
+
+| Bedrock item | Where |
+|---|---|
+| MF1: name a real signing mechanism | 3.1, 3.2 (`shell_command` sender script, true HMAC-SHA256), R0-TV-26 |
+| MF2: no call variables; render once, sign the same bytes; kill the oracle | 3.2, R0-TV-24, 25, 26 |
+| MF3: currency from heartbeat receipt; rewrite R0-TV-12; post-sleep, VM clock, single mode | 4.1, R0-TV-9, 11, 12, 29; mode `queued` |
+| MF4: drop `tools/`; owner exception with 6 conditions | 4.3, R0-TV-22, 31 |
+| MF5: R0-PR3 after #26 | Header and 4.3 (#26 merged as `9dc17a8`); the computed-name limit is recorded |
+| MF6: HA YAML and signing fixture in R0-PR1 | 9 |
+| MF7: kill stops adapter and answers; any KILL means stop; purge without a scheduler | 5, 6, R0-TV-14, 19, 32 |
+| MF8: CLOCK_AHEAD, SEQ_RESET, post-wake are carried | 4.2, R0-TV-30 |
+| MF9: section 12 citation | Header, 12 |
+| Should-fixes: verify before parse, rate before HMAC, duplicate keys, strict `seq`, SEQ_RESET bounds, switch wording, erase record, snapshots and Spotlight, queued mode with `to: null`, skew counts | 3.3, 5, 6, 3.2, R0-TV-28 |
+| Q5 owner choices C2, C4, C5, C8, C10, C14 changed; C11 and C13 extended | 10 |
+
+**Sources** (public HA docs only; no household information was sent):
+- https://www.home-assistant.io/integrations/shell_command/
+- https://www.home-assistant.io/docs/automation/modes/
+- https://www.home-assistant.io/triggers/state/
+- https://www.home-assistant.io/docs/automation/testing/
+- plus Bedrock's list in its critique
