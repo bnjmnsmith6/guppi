@@ -17,3 +17,9 @@ SKEW_PAST = timedelta(minutes=10)
 AHEAD_FLAG = timedelta(seconds=60)
 AHEAD_MAX = timedelta(minutes=10)          # spec deviation (Bedrock PR1 re-check must-fix 5): sent_at further ahead is CLOCK_SKEW
 REPLAY_WINDOW = timedelta(hours=48)
+REPLAY_DIGEST_BYTES = 16              # compact HMAC-SHA256 truncated digest stored in replay.json
+REPLAY_MAX_BYTES = 256 * 1024         # hard cap after pruning; sized for 48 h of heartbeats plus margin
+# Offline bind allow-list (C2 / spec 230): loopback, plus VirtualBox's default host-only network.
+# That the configured address is actually on a VirtualBox host-only *interface* remains a go-live check.
+HOST_ONLY_CIDRS = ("127.0.0.0/8", "192.168.56.0/24")
+CONNECTION_DEADLINE_S = 1.0

@@ -54,6 +54,7 @@ def test_r0_tv_19_purge_on_start_removes_records_older_than_48h(tmp_path):
     rec.handle(*signed(seq=2, sent_at=I.fmt_utc(clock())), received_at=clock())
     assert rec.inbox_count() == 2
     # A new receiver at T0 must purge the 49 h record and keep the 47 h one.
+    rec.close()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert rec2.inbox_count() == 1
     rows = inbox_rows(paths["inbox"])
@@ -85,6 +86,7 @@ def test_r0_tv_19_purge_at_exactly_48h_keeps_the_record(tmp_path):
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     rec.handle(*signed(seq=1, sent_at=I.fmt_utc(T0 - D.INBOX_RETENTION)), received_at=T0 - D.INBOX_RETENTION)
+    rec.close()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert rec2.inbox_count() == 1
 
@@ -94,6 +96,7 @@ def test_r0_tv_19_purge_just_over_48h_removes_the_record(tmp_path):
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     rec.handle(*signed(seq=1, sent_at=I.fmt_utc(T0 - D.INBOX_RETENTION - timedelta(microseconds=1))),
                received_at=T0 - D.INBOX_RETENTION - timedelta(microseconds=1))
+    rec.close()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert rec2.inbox_count() == 0
 

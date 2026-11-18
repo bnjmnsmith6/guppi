@@ -84,7 +84,19 @@ def test_r0_tv_18_response_is_the_same_for_accept_drop_and_kill(tmp_path, kind):
     paths = make_trial(tmp_path, port=port)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     if kind == "kill":
+        # KILL set after from_config and before serve: no 5s grace. The process must exit
+        # without accepting. Connection refused is the stop, not a different HTTP body.
         K.request_stop(paths["trial"])
+        rec.listening = threading.Event()
+        thread = threading.Thread(target=rec.serve_forever, name="r0-receiver", daemon=True)
+        thread.start()
+        rec.listening.wait(1.0)
+        with pytest.raises(OSError):
+            http_post(BIND, port, *signed(), timeout=1.0)
+        thread.join(5.0)
+        assert not thread.is_alive()
+        assert rec.inbox_count() == 0
+        return
     thread = _start(paths, rec)
     try:
         if kind == "drop":
@@ -96,12 +108,7 @@ def test_r0_tv_18_response_is_the_same_for_accept_drop_and_kill(tmp_path, kind):
         assert status == 204
         assert body_out == b""
     finally:
-        if kind == "kill":
-            # The server should already be exiting; don't require a graceful shutdown path.
-            rec.shutdown()
-            thread.join(5.0)
-        else:
-            _stop(rec, thread)
+        _stop(rec, thread)
 
 
 @pytest.mark.r0_loopback

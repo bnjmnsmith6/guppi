@@ -23,6 +23,7 @@ def test_epoch_reset_and_replay_state_survive_a_restart(tmp_path):
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     first = rec.handle(*signed(seq=1), received_at=T0)
     assert first.accepted
+    rec.close()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     replay = rec2.handle(*signed(seq=1), received_at=T0)
     assert replay.reason == "REPLAY"
@@ -36,9 +37,10 @@ def test_second_new_epoch_is_refused_after_a_restart(tmp_path):
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     rec.handle(*signed(epoch="0123456789abcdef", seq=1), received_at=T0)
     rec.handle(*signed(epoch="fedcba9876543210", seq=1, sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0)
+    rec.close()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     third = rec2.handle(*signed(epoch="aaaaaaaaaaaaaaaa", seq=1, sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0)
-    assert third.reason == "REPLAY"
+    assert third.reason == "REPLAY_SECOND_EPOCH"
     assert rec2.inbox_count() == 2  # first + one reset, not the third epoch
 
 
@@ -46,6 +48,7 @@ def test_damaged_replay_file_refuses_to_start(tmp_path):
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     rec.handle(*signed(), received_at=T0)
+    rec.close()
     replay_path = paths["trial"] / "replay.json"
     assert replay_path.is_file()
     write_owner(replay_path, "{")  # truncated
