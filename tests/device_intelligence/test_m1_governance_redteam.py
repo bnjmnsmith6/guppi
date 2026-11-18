@@ -199,7 +199,10 @@ def test_adv44_the_shipped_lamp_pair_through_the_real_kernel(tmp_path):
     assert RECORDED_LAMP_PAIR == (p.status, p.estimate, p.agreeing_sources, p.actionable, tuple(r.value for r in p.uncertainties))
 
 
-RECORDED_LAMP_PAIR = None      # filled in from the observed kernel result
+# Observed 2026-11-18 (kernel unchanged), verbatim from StateProjection: status=KNOWN, estimate=True, agreeing_sources=2,
+# supporting=(1, 2), uncertainties=(), actionable=True.  The hub's assumed report counts as a second agreeing source beside the
+# measured one from the same entity.  Finding: the kernel alone would act on it.  PR 3's choke point recomputes it as one root.
+RECORDED_LAMP_PAIR = (Status.KNOWN, True, 2, True, ())
 
 
 # --------------------------------------------------------------------------- fix 6: C3 evidence
