@@ -94,7 +94,7 @@ Each mutant ran the R0 tests under `unshare -rn`.
 
 | Survivor | Why it is equivalent |
 |---|---|
-| `os.read` buffer sizes ±1 (3) | Files are size-checked first and are far smaller than the buffer |
+| `os.read` buffer sizes ±1 (4: `read_owner_only` and `next_seq`, each +1 and −1) | Files are size-checked first and are far smaller than the buffer |
 | `read_owner_only` drops `os.close` | A descriptor leak in a short-lived process, with no observable effect |
 | `ensure_ascii` dropped in `build_body` | Every field is regex-limited to ASCII, and `.encode("ascii")` follows |
 | `sort_keys` dropped in the counter file | The counter file's key order is never compared |
