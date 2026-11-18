@@ -280,13 +280,13 @@ def allowed_registration(path: Path, *, under_tools: bool = False) -> bool:
     return is_exact_r0_exception_source(path)
 
 
-def exact_r0_registration_ok(hit: str) -> bool:
+def exact_r0_registration_ok(hit: str, repo: Path = ROOT) -> bool:
     """A scan hit is allowed only in src/guppi/r0/ (never tools/) and only for the exact exception source."""
     rel = hit.split(":")[0]
     if rel.startswith("tools/") or "/tools/" in rel:
         return False
     if not rel.startswith("src/guppi/r0/"):
         return False
-    path = ROOT / rel
+    path = repo / rel
     return path.is_file() and is_exact_r0_exception_source(path)
 

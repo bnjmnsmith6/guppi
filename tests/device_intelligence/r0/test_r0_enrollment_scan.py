@@ -83,3 +83,18 @@ def test_registration_hits_includes_tools_on_a_tmp_tree(tmp_path):
     from test_m1_blockers import registration_hits
     hits = registration_hits(repo)
     assert any(h.startswith("tools/evil.py:") for h in hits), hits
+
+
+def test_a_tools_subdir_under_r0_is_never_ok(tmp_path):
+    path = tmp_path / "src" / "guppi" / "r0" / "tools" / "evil.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "SOURCE_ID = 'r0.ha_tv_readonly'\n"
+        "RESOURCE = 'tv_media'\n"
+        "PROPERTY = 'media_state'\n"
+        "def g(k):\n"
+        "    k.register_source(SOURCE_ID, 'd', actor='a')\n"
+    )
+    from test_m1_blockers import exact_r0_registration_ok, is_exact_r0_exception_source
+    assert is_exact_r0_exception_source(path)
+    assert exact_r0_registration_ok("src/guppi/r0/tools/evil.py:1: register_source", repo=tmp_path) is False
