@@ -151,7 +151,7 @@ def test_id7_link_withdrawn_is_noted_not_deleted():
 def test_ex6_ex7_ex8_ex9_media_state_view():
     export = fixture("tv_export.json")
     from guppi.device_intelligence import inventory
-    state = inventory.load_states(export)["media_player.smart_tv_pro"]
+    state = inventory.load_states(export)["media_player.example_tv"]
     owner = [o for o in export["owner_records"] if o["kind"] == "owner_observation"]
     v = views.media_state_view(state, owner, now=state["last_reported"] + 60, ttl_s=600)
     assert (v["media_state"], v["status"], v["power"]) == ("playing", "CURRENT", "UNKNOWN")         # EX-6: no power from "playing"
@@ -168,6 +168,8 @@ def test_ex10_fixtures_hold_only_placeholders():
     assert not is_secret_shaped(text.replace("00000000-0000-4000-8000-00000000aaaa", "UUID"))
     assert "02:00:00:00:00:01" in text                      # a locally administered placeholder MAC, not a device's
     assert "APP_A" in text and "YouTube" not in text
+    assert "media_player.example_tv" in text
+    assert "smart_tv_pro" not in text
 
 
 def test_cr6_passport_never_carries_secrets():

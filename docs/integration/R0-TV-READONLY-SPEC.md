@@ -23,7 +23,7 @@
 ## 0. Principles (each one is tested)
 
 1. **One entity, one property, read-only.**
-   - The entity is the TV's Cast media player, owner-reported as `media_player.smart_tv_pro`.
+   - The entity is the TV's Cast media player. The real entity id is owner data and never enters this repo; tests, fixtures, and example YAML use the placeholder `media_player.example_tv` only.
    - The property is its media state.
    - Nothing else is accepted.
 2. **GUPPI never holds a Home Assistant credential.** HA pushes out (the package's Pattern P). GUPPI makes no outbound connection for
