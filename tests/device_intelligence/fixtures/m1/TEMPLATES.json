@@ -1,5 +1,5 @@
 {
- "_note": "FROZEN D3 oracle for DI-1 / M1 (offline awareness), written by hand from the Bedrock PR #23 fixes BEFORE explain.py was changed. m1_answers.py reads this file, never explain.py. Any wording change needs an edit here and in TEMPLATES.sha256 (an owner-reviewed oracle change).",
+ "_note": "FROZEN D3 oracle for DI-1 / M1 (offline awareness). History: written by hand in the red-test commit 50ad73b, before explain.py was changed; INF_MEDIA_ON's text was then edited in the code commit 1dcbf53 (to avoid the banned 'the screen is on'); INF_DRAW_MAYBE_ON/OFF, NOTE_DRAW_NOT_USED, NOTE_RULE_OF_THUMB and the 'unused' vocabulary were added by hand in the Bedrock #24 re-check red-test commit, before explain.py was changed. m1_answers.py reads this file, never explain.py, and pins its sha256 in code (FROZEN_SHA256). Any wording change is an owner-reviewed oracle change to both.",
  "templates": {
   "COMMAND": [
    "COMMAND_RECORDED",
@@ -20,6 +20,14 @@
   "INF_CARRIED": [
    "NOTE",
    "Note: the line above carries forward: {carried}."
+  ],
+  "INF_DRAW_MAYBE_OFF": [
+   "INFERRED",
+   "A draw of {watts} W is at most half an assumed {threshold} W standby threshold, which suggests {name} {prop} may be off; not confirmed."
+  ],
+  "INF_DRAW_MAYBE_ON": [
+   "INFERRED",
+   "A draw of {watts} W is at least twice an assumed {threshold} W standby threshold, which suggests {name} {prop} may be on; not confirmed."
   ],
   "INF_DRAW_OFF": [
    "INFERRED",
@@ -44,6 +52,10 @@
   "NOTE_DRAW_INVALID": [
    "NOTE",
    "Note: a draw reading for {name} below zero cannot be right and was not used."
+  ],
+  "NOTE_DRAW_NOT_USED": [
+   "NOTE",
+   "Note: the power draw reading for {name} was not used to suggest anything about {prop}: {unused}."
   ],
   "NOTE_DRAW_UNCLEAR": [
    "NOTE",
@@ -96,6 +108,10 @@
   "NOTE_REPEATED": [
    "NOTE",
    "Note: {entity} re-sent a report with an unchanged time; a repeated old reading is still old."
+  ],
+  "NOTE_RULE_OF_THUMB": [
+   "NOTE",
+   "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
   ],
   "NOTE_TIME_MISSING": [
    "NOTE",
@@ -275,6 +291,12 @@
    "value not validated",
    "value out of range",
    "value type mismatch"
+  ],
+  "unused": [
+   "it is assumed by the hub, not measured",
+   "it is not an exact number",
+   "it is too old to describe now",
+   "its sources disagree"
   ],
   "why": [
    "its device is contested",

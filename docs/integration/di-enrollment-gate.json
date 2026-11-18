@@ -1,5 +1,5 @@
 {
-  "_note": "DI-1 / M1 deferral record (Bedrock PR #23 must-fix 8). While status is 'open', tests/device_intelligence/test_m1_blockers.py blocks DI enrollment in src/ and fails on any new raw kernel read. Closing needs the owner's decision (blocker 1) and all three blocking tests green, with the blocker-1 pin rewritten to assert the fix.",
+  "_note": "DI-1 / M1 deferral record (Bedrock PR #23 must-fix 8; tightened after Bedrock's #24 re-check). tests/device_intelligence/test_m1_blockers.py reads this file: while status is 'open' it blocks DI enrollment in src/, fails on any raw kernel read not listed below by exact fingerprint, and pins the kernel's same-device answer to this gate. The gate may be set to 'closed' only when the entry criteria test passes: an owner decision recorded here, the same-device pin no longer holding, and every raw read below owner-approved (or removed).",
   "gate": "DI-ENROLL-GATE-1",
   "status": "open",
   "blockers": [
@@ -8,5 +8,65 @@
     "3. The not-enrolled note is derived from source provenance (done in the PR 4 fixes) and stays derived after enrollment work starts.",
     "4. Existing raw readers of kernel actionable / project outside M1 (eligibility, everyday, corroboration, expectations) are reviewed for DI-registered sources."
   ],
-  "entry_criteria": "DI stage 4 may start only when the owner closes this gate, the pinned same-device kernel test (which asserts today's actionable=True) fails because the kernel learned roots, and is rewritten to assert actionable=False, and the repo-wide raw-read guard has an empty allow-list or every remaining entry is owner-approved."
+  "entry_criteria": "DI stage 4 may start only when (1) owner_decision records the owner's kernel-roots choice ('kernel_roots' or 'choke_point_only') with a date, (2) the pinned same-device kernel test no longer holds (the kernel no longer calls the pair actionable) and is rewritten to assert that, and (3) every raw_read_allow entry other than the M1 choke point is owner_approved or removed. test_m1_blockers.py::gate_may_close checks these; status 'closed' fails CI unless they hold.",
+  "owner_decision": null,
+  "raw_read_allow": {
+    "awareness/timeline.py": {
+      "choke_point": true,
+      "reads": [
+        "kernel.project",
+        "p.actionable",
+        "point.actionable"
+      ]
+    },
+    "corroboration/evidence.py": {
+      "reads": [
+        "self.kernel.project"
+      ],
+      "owner_approved": false
+    },
+    "eligibility/contract.py": {
+      "reads": [
+        "self.kernel_actionable",
+        "self.kernel_actionable"
+      ],
+      "owner_approved": false
+    },
+    "eligibility/core.py": {
+      "reads": [
+        "kernel.project",
+        "kernel.project_all",
+        "projection.actionable",
+        "projection.actionable"
+      ],
+      "owner_approved": false
+    },
+    "everyday/engine.py": {
+      "reads": [
+        "self._reader.project",
+        "self._reader.project"
+      ],
+      "owner_approved": false
+    },
+    "everyday/kernel_reader.py": {
+      "reads": [
+        "self._kernel.project"
+      ],
+      "owner_approved": false
+    },
+    "everyday/verify.py": {
+      "reads": [
+        "self._reader.project",
+        "self._reader.project",
+        "self._reader.project"
+      ],
+      "owner_approved": false
+    },
+    "expectations/evidence.py": {
+      "reads": [
+        "kernel.project"
+      ],
+      "owner_approved": false
+    }
+  }
 }

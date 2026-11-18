@@ -12,7 +12,8 @@ Spec: `docs/integration/M1-AWARENESS-SPEC.md` (sections 12 to 15 record every ad
 | PR 2 (#21) | governance manifest, `m1_world.py` harness, adapter, Bedrock red-team fixes | merged (`8935235`) |
 | PR 3 (#22) | replay, timeline, D1/D2, W08 follow-up, single projection choke point | merged (`690c80e`) |
 | PR 4 (#23) | inference, explanations (D3 templates), TCL acceptance, answer-level ADV cases, withheld run, this document | merged (`760ac7a`) |
-| PR 4 fixes | Bedrock's red-team of #23: 8 must-fixes, the "probably" rule, PR 2 carryover (section 5) | open, owner review |
+| PR 4 fixes (#24) | Bedrock's red-team of #23: 8 must-fixes, the "probably" rule, PR 2 carryover (section 5) | merged (`2fb785f`) |
+| Re-check polish | Bedrock's re-check of #24: 4 must-fixes and the cheap extras (section 6); the last M1 polish round | open, owner review |
 
 ## 1. Acceptance criteria (spec 8.3)
 
@@ -25,7 +26,7 @@ Spec: `docs/integration/M1-AWARENESS-SPEC.md` (sections 12 to 15 record every ad
 | **M1-AC3** withheld set, run once | **17 of 18 pass, 1 miss (W08).** Section 2. | `/workspace/guppi-m1-withheld/run_pr4.out` (outside the repo) |
 | **M1-AC4** offline | **Met.** Whole suite green under `unshare -rn`; the DI conftest's offline guard applies. | CI and local runs |
 | **M1-AC5** protected paths | **Met.** `git diff 70ecdd0 -- src/guppi/kernel src/guppi/everyday src/guppi/device_intelligence src/guppi/eligibility src/guppi/expectations src/guppi/domains src/guppi/corroboration tests/` shows only added files under `tests/device_intelligence/`; `src/guppi/sources` gains only `sim_ha_snapshot.py`. | `git diff --name-status` |
-| **M1-AC6** mutations | **Partly met.** (16 mutations in PR 4 and 18 more in the PR 4 fixes, against DI-0's 171.) The PR 4 checker applied 16 mutations to `explain.py` and `infer.py`, including: "independent" without the root check, ages from the wall clock, a dropped quarantine note, a dropped carried uncertainty, "is" for stale, a dropped clock note, a first-line headline, same-device wording off, a dropped instruction flag, `observed=True` and a dropped ADV-52 mark. The pre-registered tests killed 12. Four survived (uncertainty note suppressed, owner-record subject filter removed, old gaps reported, owner text unredacted); all four are killed by tests written afterwards (`test_m1_explain_checker.py`). The spec's AC6 items for earlier PRs (replay registering a source, unavailable as off, an owner record refreshing a reading, duplicate collapse, name-keyed recognition) were not re-run as one batch in PR 4. | PR 4 description |
+| **M1-AC6** mutations | **Partly met.** (16 mutations in PR 4, 18 in the PR 4 fixes and 20 in the re-check polish: 54 against DI-0's 171.) The PR 4 checker applied 16 mutations to `explain.py` and `infer.py`, including: "independent" without the root check, ages from the wall clock, a dropped quarantine note, a dropped carried uncertainty, "is" for stale, a dropped clock note, a first-line headline, same-device wording off, a dropped instruction flag, `observed=True` and a dropped ADV-52 mark. The pre-registered tests killed 12. Four survived (uncertainty note suppressed, owner-record subject filter removed, old gaps reported, owner text unredacted); all four are killed by tests written afterwards (`test_m1_explain_checker.py`). The spec's AC6 items for earlier PRs (replay registering a source, unavailable as off, an owner record refreshing a reading, duplicate collapse, name-keyed recognition) were not re-run as one batch in PR 4. | PR 4 description |
 
 ## 2. Withheld set (single scored run, PR 4)
 
@@ -90,16 +91,22 @@ separate author.
 DI enrollment (stage 4) or any consumer that acts on DI-registered sources. `tests/device_intelligence/test_m1_blockers.py` enforces it:
 
 1. Kernel-roots decision (owner): the kernel learns device roots, or every acting consumer reads only through `timeline.observe` /
-   `may_act`. A pinned test asserts the lamp pair is still actionable in the raw kernel; it fails the day this is fixed (a pin rather than Bedrock's strict xfail, because CI fails any xfailed test).
+   `may_act`. A pinned test asserts the lamp pair is still actionable in the raw kernel; it fails the day this is fixed (a pin rather than Bedrock's strict xfail, because CI fails any xfailed test). Since the re-check polish the pin also requires the gate record to say "open" while it holds.
 2. Bedrock hole 8: `m1_world.build()` takes unreviewed manifests and `world.kernel` is reachable (below).
 3. The not-enrolled note stays derived from source provenance once enrollment work starts (derived since the PR 4 fixes).
-4. Existing raw readers of kernel `actionable` / `project` outside M1 are reviewed for DI-registered sources. The repo-wide guard
-   allow-lists today's reads by count: `eligibility/core.py` 3 (including a direct `projection.actionable` read), `everyday/engine.py`
-   2, `everyday/kernel_reader.py` 1, `everyday/verify.py` 3, `corroboration/evidence.py` 1, `expectations/evidence.py` 1. A new
-   one fails the test. None of these paths sees DI sources today; whether they would treat a same-device pair as actionable is the open
-   question.
+4. Existing raw readers of kernel `actionable` / `kernel_actionable` / `project` / `project_all` outside M1 are reviewed for
+   DI-registered sources. Since the re-check polish, the gate record itself (`raw_read_allow`) lists every read by exact fingerprint,
+   none owner-approved: `eligibility/core.py` 4 (`kernel.project`, `kernel.project_all`, and two direct `projection.actionable` reads),
+   `eligibility/contract.py` 2 (`self.kernel_actionable`, found only by the widened guard), `everyday/engine.py` 2,
+   `everyday/kernel_reader.py` 1, `everyday/verify.py` 3, `corroboration/evidence.py` 1, `expectations/evidence.py` 1. A new or
+   swapped read fails the test, and so does a listed read that disappears. The guard also counts `getattr` / `attrgetter` / `hasattr`
+   with those names and aliased references. None of these paths sees DI sources today; whether they would treat a same-device pair as
+   actionable is the open question.
 
-While the gate is open, a test fails if `src/` (outside the kernel) registers a source or marks anything DI-enrolled.
+While the gate is open, a test fails if `src/` (outside the kernel) registers a source (`register_source` or `register_sources`,
+called or referenced) or marks anything DI-enrolled (dict key, keyword, attribute or subscript write, or `setattr`). The gate may be
+set to "closed" only when `gate_may_close` passes: an owner decision recorded in the gate file, the same-device pin no longer holding,
+and every listed raw read owner-approved or removed.
 
 - **Bedrock hole 8:** `build()` takes any dict and `world.kernel` is reachable by tests and harness code. The choke point makes a source
   registered outside the manifest non-actionable (ADV-49), but nothing stops test code from calling the kernel directly.
@@ -132,4 +139,56 @@ the not-enrolled note is derived from provenance (C4), and the `kernel.explain` 
 under an extended guard. Bedrock's ADV-56..70 are reproduced as tests where they apply. The checker pass applied 18 mutations to
 `explain.py` and `infer.py`: 16 killed by the pre-registered tests, 1 killed by a test added afterwards (unknown reason carried into an
 inference), and 1 equivalent (`draw > threshold` in place of `draw >= 2 x threshold` after the unclear band is removed).
+
+## 6. Re-check of #24 and the final polish
+
+Bedrock re-checked #24 ("MET AFTER FIXES": 7 of 8 closed, must-fix 8 partial, a new draw overclaim). The polish PR, the last M1
+round, fixes:
+
+1. **A draw that carries anything says "may be".** An uncertainty, a same-device source or an unrecognized reason now gives
+   `R-DRAW-POWER-WEAK` / `R-DRAW-LOW-WEAK` ("may be on/off"), never "probably" (ADV-73, ADV-73b as tests).
+2. **Wider raw-read guard.** It catches `kernel_actionable`, `getattr`-style reads, `project_all` and an aliased `project`, with exact
+   fingerprints kept in the gate record. The `kernel_actionable` field stays public; the guard and the choke-point guard cover it.
+3. **The pin is tied to the gate** (it must say "open" while the pin holds), the entry criteria are code (`gate_may_close`, with
+   self-tests), and the enrollment scan covers attribute, subscript and `setattr` writes and `register_sources`.
+4. **The oracle checks structure.** The hub-export note must follow every agreement line and appear nowhere else; a "probably" line
+   never carries anything; a "may be" draw line, or "may be on" from "playing", always does. The `TEMPLATES.json` note now matches its
+   history, and its sha256 is pinned in `m1_answers.py`, not in a file beside it.
+
+Cheap extras: a 1 W threshold floor and an exact-decimal check when a link is built (ADV-72, ADV-74); a note instead of silence when
+a draw is estimated, stale, disputed or not exact (ADV-75); oracle value checks for a dispute of fewer than 2 reports and "may be on"
+from "playing" with nothing carried (ADV-80); and a user-visible note, once per answer with any suggestion, that "probably" and "may
+be" come from a fixed, uncalibrated rule of thumb.
+
+**ADV-84 against the real kernel.** In six real-kernel scenarios (clean, clock ahead, missing time, naive time, backwards, repeated)
+no per-observation reason sat on an agreement without the agreement already falling back, so the stub finding did not reproduce.
+It is closed by construction anyway: the agreement line now also needs zero per-observation reasons on every observation the
+answer considered.
+
+**PR 2 carryover, basis and malformed attributes.** Both refusals already had tests: `test_m1_governance_redteam.py` (Bedrock fix 1,
+ADV-42, basis required) and `test_m1_adapter_redteam.py` (ADV-43, malformed attributes). A test in `test_m1_pr4_recheck.py` points to
+both.
+
+**Checker pass.** 20 mutations to `infer.py`, `explain.py`, the blocking tests and the oracle: 18 killed by the pre-registered tests,
+2 by tests added afterwards (the open-gate assertion was vacuous while the gate is open; the oracle's threshold floor had no case).
+
+**Disclosed test edits.** `test_m1_pr4_fixes.py` (hash pinned in code; two draw fixtures given separate roots so they carry nothing;
+the same-plug answer now expects "may be"), `test_m1_adv52.py` (the shared-root draw is the weak rule),
+`test_m1_adversarial_explain.py` (ADV-33 expects "may be"), `test_m1_choke_point_v2.py` (catches `getattr`-style kernel reads), and
+`test_m1_blockers.py` (rewritten as above). `m1_answers.py` gained the structure checks. The red tests were committed before the code.
+
+### Known limits (M1 ends here)
+
+- **The hub-export note is a constant.** It is true for M1's single simulated exporter, but it is not derived from routes. It lives in
+  `headline_notes`, not in the headline text, so a consumer that shows only the headline drops it (ADV-76). Nothing forces
+  consumers to render `headline_notes`.
+- **The "not enrolled" check is a substring.** C4 matches a phrase in a free-text ledger description; a structured
+  `di_enrolled: false` field would be stronger.
+- **The rules are uncalibrated.** The 2x and 1/2 factors and the 1 W floor are fixed choices, not measurements.
+- **Some draws stay silent.** An unknown, unavailable or invalid draw gives no draw note (its own observation line already says so).
+- **Code review can still bypass the guards.** They are AST scans: computed attribute names, `exec`, and imports from outside
+  `src/guppi` are not caught. Owner review stays the backstop.
+- **Still open from earlier rounds:** the W08 miss; Bedrock hole 8 and the missing manifest pin and review marker; the kernel-roots
+  decision (gate `DI-ENROLL-GATE-1`, open); review of the raw readers listed in section 4; AC6 only partly met (54 vs 171); in-process
+  determinism only.
 

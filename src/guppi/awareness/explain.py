@@ -43,6 +43,8 @@ TEMPLATES = {
     'INF_MEDIA_MAYBE': ('INFERRED', "The media app reports {value}; that suggests {name} may be on, but nothing has confirmed its power state."),
     'INF_DRAW_ON': ('INFERRED', "A draw of {watts} W is at least twice an assumed {threshold} W standby threshold, which suggests {name} {prop} is probably on; not confirmed."),
     'INF_DRAW_OFF': ('INFERRED', "A draw of {watts} W is at most half an assumed {threshold} W standby threshold, which suggests {name} {prop} is probably off; not confirmed."),
+    'INF_DRAW_MAYBE_ON': ('INFERRED', "A draw of {watts} W is at least twice an assumed {threshold} W standby threshold, which suggests {name} {prop} may be on; not confirmed."),
+    'INF_DRAW_MAYBE_OFF': ('INFERRED', "A draw of {watts} W is at most half an assumed {threshold} W standby threshold, which suggests {name} {prop} may be off; not confirmed."),
     'INF_CARRIED': ('NOTE', "Note: the line above carries forward: {carried}."),
     'NOTE_UNCERTAIN': ('NOTE', "Note: {name} {prop} carries an uncertainty: {reason}."),
     'NOTE_UNKNOWN_REASON': ('NOTE', "Note: a report for {name} {prop} carries a reason GUPPI does not recognize, so it is treated as uncertain."),
@@ -52,6 +54,8 @@ TEMPLATES = {
     'NOTE_MEDIA_SILENT': ('NOTE', "Note: the media session says nothing reliable about {name} power right now."),
     'NOTE_NO_THRESHOLD': ('NOTE', "Note: no standby threshold is set for {name}, so its draw says nothing about {prop}."),
     'NOTE_DRAW_UNCLEAR': ('NOTE', "Note: a draw of {watts} W is too close to the assumed {threshold} W standby threshold to suggest anything about {name} {prop}."),
+    'NOTE_DRAW_NOT_USED': ('NOTE', "Note: the power draw reading for {name} was not used to suggest anything about {prop}: {unused}."),
+    'NOTE_RULE_OF_THUMB': ('NOTE', "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."),
     'NOTE_DRAW_INVALID': ('NOTE', "Note: a draw reading for {name} below zero cannot be right and was not used."),
     'NOTE_INSTRUCTION': ('NOTE', "Note: text from a device looks like an instruction and was ignored."),
     'NOTE_GAP': ('NOTE', "Note: {entity} was missing from the latest snapshot."),
@@ -67,6 +71,8 @@ _PROP = {"power": "power", "media_state": "media state", "draw_w": "power draw"}
 _WHY = {"DEVICE_CONFLICT": "its device is contested", "ORPHAN": "its device is unknown", "UNLISTED": "it has no registry entry",
         "NO_STRONG_IDENTITY": "its device has no strong identifier", "IDENTITY_SHARED": "its device shares an identity with another device",
         "IDENTITY_CHANGED": "its device identity changed", "DEVICE_MISMATCH": "it was declared for a different device"}
+_UNUSED = {"ESTIMATED": "it is assumed by the hub, not measured", "STALE": "it is too old to describe now",
+           "DISPUTED": "its sources disagree", "NOT_EXACT": "it is not an exact number"}
 UNRECOGNIZED = "unrecognized_reason"
 _CARRIED = {"same_root_only": "its sources come from one device",
             "shares_root_with_subject": "it comes from the same device as the reading it is about",
@@ -88,9 +94,13 @@ VOCAB = {
     "absent": tuple(sorted(set(_REASONS) | {"no report yet"})),
     "why": tuple(_WHY.values()),
     "code": tuple(sorted(REFUSAL_CODES | {BACKWARDS})),
+    "unused": tuple(sorted(_UNUSED.values())),
 }
+_DRAW_TEMPLATES = {"R-DRAW-POWER": "INF_DRAW_ON", "R-DRAW-LOW": "INF_DRAW_OFF",
+                   "R-DRAW-POWER-WEAK": "INF_DRAW_MAYBE_ON", "R-DRAW-LOW-WEAK": "INF_DRAW_MAYBE_OFF"}
 _HEADLINE_RANK = {"OBS_AGREE": 0, "OBS_SAME_DEVICE": 0, "OBS_REPORTED": 0, "OBS_MEDIA": 0, "DISPUTED": 1, "CROSSCHECK": 1, "STALE": 2,
                   "EST": 3, "INF_MEDIA_ON": 4, "INF_MEDIA_MAYBE": 4, "INF_DRAW_ON": 4, "INF_DRAW_OFF": 4,
+                  "INF_DRAW_MAYBE_ON": 4, "INF_DRAW_MAYBE_OFF": 4,
                   "UNK_NO_SOURCE": 5, "UNK_NO_DATA": 5, "UNK_UNREADABLE": 5}
 
 
@@ -192,7 +202,7 @@ def _observation(name, prop, p, obs: frozenset, unknown: tuple, routed: bool, no
         if prop == "media_state":
             out = [_line("OBS_MEDIA", subj, name=name, value=_value(p.estimate), **when)]
         elif (tl.may_act(p) and p.independent_roots >= 2 and p.agreeing_sources >= p.independent_roots and not p.uncertainties
-              and not unknown):
+              and not unknown and not obs):                     # ADV-84: no per-observation reason either
             out = [_line("OBS_AGREE", subj, name=name, prop=ps, value=_value(p.estimate), n=str(p.agreeing_sources),
                          roots=str(p.independent_roots), **when),
                    _line("NOTE_ONE_EXPORT", subj)]
@@ -235,6 +245,7 @@ def _observation(name, prop, p, obs: frozenset, unknown: tuple, routed: bool, no
 
 def _inference_lines(name_of, infs, notes) -> list[Line]:
     out = []
+    rule_of_thumb = False
     for i in infs:
         name, ps = name_of(i.subject[0]), _PROP[i.subject[1]]
         if i.strength is inf.Strength.CONTRADICTS:
@@ -244,10 +255,13 @@ def _inference_lines(name_of, infs, notes) -> list[Line]:
         elif i.rule_id == "R-MEDIA-POWER-WEAK":
             out.append(_line("INF_MEDIA_MAYBE", i.subject, name=name, value=_value(i.value)))
         else:
-            out.append(_line("INF_DRAW_ON" if i.rule_id == "R-DRAW-POWER" else "INF_DRAW_OFF", i.subject, name=name, prop=ps,
+            out.append(_line(_DRAW_TEMPLATES[i.rule_id], i.subject, name=name, prop=ps,
                              watts=exact_number(i.value), threshold=exact_number(i.threshold)))
         for code in i.uncertainties:
             out.append(_line("INF_CARRIED", i.subject, carried=_phrase(code)))
+        if i.strength is inf.Strength.SUGGESTS and not rule_of_thumb:
+            out.append(_line("NOTE_RULE_OF_THUMB", i.subject))            # once, right after the first suggestion
+            rule_of_thumb = True
     for n in notes:
         name, ps = name_of(n.subject[0]), _PROP[n.subject[1]]
         if n.code == "MEDIA_SAYS_NOTHING":
@@ -259,6 +273,8 @@ def _inference_lines(name_of, infs, notes) -> list[Line]:
                              threshold=exact_number(n.threshold)))
         elif n.code == "DRAW_INVALID":
             out.append(_line("NOTE_DRAW_INVALID", n.subject, name=name))
+        elif n.code == "DRAW_NOT_USED":
+            out.append(_line("NOTE_DRAW_NOT_USED", n.subject, name=name, prop=ps, unused=_UNUSED[n.value]))
         else:
             raise ValueError(f"unknown rule note {n.code!r}")
     return out

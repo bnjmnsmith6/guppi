@@ -429,3 +429,18 @@ This section supersedes the wording rules in sections 7, 8.2 (M1-ADV-22) and 15 
   first run (ADV-67 scenario needed a carried uncertainty; the `INF_MEDIA_ON` text changed to avoid "the screen is on"), and one test was
   added after the checker pass (unknown reason carried into an inference).
 
+## 17. Re-check polish (Bedrock re-check of #24, 2026-11-18)
+
+This section supersedes section 16 where they conflict. Details and limits: `DI-1-M1-RESULTS.md` section 6.
+
+- **"Probably" rule, final.** "probably" needs nothing carried for both rules: media needs a known "playing" session; a draw needs
+  draw >= 2x or <= 1/2 the threshold. Anything carried (an uncertainty, a same-device source, an unrecognized reason) makes it "may be"
+  (`R-MEDIA-POWER-WEAK`, `R-DRAW-POWER-WEAK`, `R-DRAW-LOW-WEAK`). Each answer with a suggestion says once, in user text, that the rule is
+  a fixed, uncalibrated rule of thumb (`NOTE_RULE_OF_THUMB`). The 2x and 1/2 factors are fixed choices, not data.
+- **Thresholds.** A threshold must be an exact decimal of at least 1 W (`MIN_THRESHOLD_W`), checked when the `Link` is built.
+- **Dropped draws** give `NOTE_DRAW_NOT_USED` (estimated, stale, disputed, not exact).
+- **Agreement** also needs zero per-observation reasons (ADV-84).
+- **Oracle.** It checks structure as well as wording and values (section 16), and pins its sha256 in `m1_answers.py`.
+- **Gate.** `di-enrollment-gate.json` carries `owner_decision`, the exact raw-read allow-list and the entry criteria.
+  `test_m1_blockers.py` enforces them.
+
