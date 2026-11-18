@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import stat
 import hmac
 import io
 import json
@@ -49,7 +50,7 @@ def test_r0_tv_26_signed_bytes_are_the_sent_bytes(tmp_path):
     """Independent oracle: recompute the HMAC over exactly the bytes handed to the opener."""
     key = os.urandom(32)
     base = make_base(tmp_path, key=key)
-    for argv in (["change", "paused"], ["heartbeat", "idle"], ["change", "other_state"]):
+    for argv in (["change", ENTITY, "paused"], ["heartbeat", ENTITY, "idle"], ["change", ENTITY, "other_state"]):
         code, opener, _, _ = run(base, argv)
         assert code == 0
         req, _ = opener.calls[0]
@@ -58,7 +59,7 @@ def test_r0_tv_26_signed_bytes_are_the_sent_bytes(tmp_path):
         body = json.loads(req.data)
         assert req.data == json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
         assert set(body) == {"format", "entity_id", "state", "kind", "epoch", "seq", "sent_at"}
-        assert (body["kind"], body["state"], body["entity_id"]) == (argv[0], argv[1], ENTITY)
+        assert (body["kind"], body["state"], body["entity_id"]) == (argv[0], argv[2], argv[1])
 
 
 def test_r0_tv_26_the_body_is_built_once(tmp_path, monkeypatch):
@@ -66,15 +67,15 @@ def test_r0_tv_26_the_body_is_built_once(tmp_path, monkeypatch):
     calls = []
     real = push.build_body
     monkeypatch.setattr(push, "build_body", lambda *a, **k: calls.append(1) or real(*a, **k))
-    code, opener, _, _ = run(base, ["change", "playing"])
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
     assert code == 0 and calls == [1] and len(opener.calls) == 1
 
 
 def test_r0_tv_26_sent_at_and_seq_come_from_the_script(tmp_path):
     base = make_base(tmp_path)
     t1 = datetime(2026, 11, 18, 19, 0, 0, 5, tzinfo=timezone.utc)
-    _, o1, _, _ = run(base, ["change", "playing"], now=t1)
-    _, o2, _, _ = run(base, ["heartbeat", "playing"], now=t1)
+    _, o1, _, _ = run(base, ["change", ENTITY, "playing"], now=t1)
+    _, o2, _, _ = run(base, ["heartbeat", ENTITY, "playing"], now=t1)
     b1, b2 = (json.loads(o.calls[0][0].data) for o in (o1, o2))
     assert b1["sent_at"] == "2026-11-18T19:00:00.000005Z"
     assert (b1["seq"], b2["seq"]) == (1, 2) and b1["epoch"] == b2["epoch"]
@@ -85,10 +86,12 @@ def test_r0_tv_26_sent_at_and_seq_come_from_the_script(tmp_path):
 # ---- argv: exactly [kind, state] --------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("argv", [
-    [], ["change"], ["change", "playing", "extra"], ["toggle", "playing"], ["Change", "playing"], ["change", ""],
-    ["change", "Playing"], ["change", "play ing"], ["change", "playing\n"], ["change", "a" * 33], ["change", "x-y"],
-    ["change", "pläying"], ["change", "1"], ["heartbeat", "{{ x }}"], ["change", "playing;"],
-])
+    [], ["change"], ["change", "playing"], ["change", ENTITY, "playing", "extra"], ["toggle", ENTITY, "playing"],
+    ["Change", ENTITY, "playing"], ["change", ENTITY, ""], ["change", ENTITY, "Playing"], ["change", ENTITY, "play ing"],
+    ["change", ENTITY, "playing\n"], ["change", ENTITY, "a" * 33], ["change", ENTITY, "x-y"], ["change", ENTITY, "pläying"],
+    ["change", ENTITY, "1"], ["heartbeat", ENTITY, "{{ x }}"], ["change", ENTITY, "playing;"], ["change", "light.kitchen", "playing"],
+    ["change", "media_player.Example", "playing"], ["change", "playing", ENTITY], ["change", ENTITY + " ", "playing"],
+], ids=str)
 def test_bad_argv_refused_without_sending(tmp_path, argv):
     base = make_base(tmp_path)
     code, opener, out, err = run(base, argv)
@@ -99,7 +102,7 @@ def test_bad_argv_refused_without_sending(tmp_path, argv):
 @pytest.mark.parametrize("state", ["playing", "paused", "idle", "buffering", "off", "standby", "on", "unavailable", "unknown",
                                    "a" * 32, "_"])
 def test_well_shaped_states_are_sent_as_is(tmp_path, state):
-    code, opener, _, _ = run(make_base(tmp_path), ["change", state])
+    code, opener, _, _ = run(make_base(tmp_path), ["change", ENTITY, state])
     assert code == 0 and json.loads(opener.calls[0][0].data)["state"] == state
 
 
@@ -109,7 +112,7 @@ def test_well_shaped_states_are_sent_as_is(tmp_path, state):
                                 dict(key_mode=0o640), dict(key_mode=0o604), dict(key_mode=0o660)], ids=str)
 def test_bad_key_refused_without_sending(tmp_path, kw):
     base = make_base(tmp_path, **kw)
-    code, opener, out, err = run(base, ["change", "playing"])
+    code, opener, out, err = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_KEY and opener.calls == [] and (out, err) == ("", "key\n")
 
 
@@ -119,14 +122,14 @@ def test_symlinked_key_refused(tmp_path):
     real.write_bytes(THROWAWAY_KEY)
     os.chmod(real, 0o600)
     (base / "r0.key").symlink_to(real)
-    code, opener, _, err = run(base, ["change", "playing"])
+    code, opener, _, err = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_KEY and opener.calls == [] and err == "key\n"
 
 
 def test_key_directory_refused(tmp_path):
     base = make_base(tmp_path, key=None)
     (base / "r0.key").mkdir()
-    code, opener, _, _ = run(base, ["change", "playing"])
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_KEY and opener.calls == []
 
 
@@ -141,13 +144,13 @@ def test_key_directory_refused(tmp_path):
 ], ids=lambda c: "missing" if c is ... else str(c)[:40])
 def test_bad_config_refused_without_sending(tmp_path, cfg):
     base = make_base(tmp_path, config=cfg)
-    code, opener, out, err = run(base, ["change", "playing"])
+    code, opener, out, err = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_CONFIG and opener.calls == [] and (out, err) == ("", "config\n")
 
 
 def test_world_readable_config_refused(tmp_path):
     base = make_base(tmp_path, config_mode=0o644)
-    code, opener, _, _ = run(base, ["change", "playing"])
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_CONFIG and opener.calls == []
 
 
@@ -162,7 +165,7 @@ def test_corrupt_counter_fails_closed(tmp_path, seq):
     base = make_base(tmp_path)
     (base / "seq.json").write_text(seq if isinstance(seq, str) else json.dumps(seq))
     before = (base / "seq.json").read_bytes()
-    code, opener, _, err = run(base, ["change", "playing"])
+    code, opener, _, err = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_SEQ and opener.calls == [] and err == "seq\n"
     assert (base / "seq.json").read_bytes() == before
 
@@ -171,8 +174,8 @@ def test_new_counter_file_is_owner_only_and_epoch_is_fresh(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     b1, b2 = make_base(tmp_path / "a"), make_base(tmp_path / "b")
-    _, o1, _, _ = run(b1, ["change", "playing"])
-    _, o2, _, _ = run(b2, ["change", "playing"])
+    _, o1, _, _ = run(b1, ["change", ENTITY, "playing"])
+    _, o2, _, _ = run(b2, ["change", ENTITY, "playing"])
     assert (os.stat(b1 / "seq.json").st_mode & 0o777) == 0o600
     e1, e2 = (json.loads(o.calls[0][0].data)["epoch"] for o in (o1, o2))
     assert e1 != e2
@@ -180,7 +183,7 @@ def test_new_counter_file_is_owner_only_and_epoch_is_fresh(tmp_path):
 
 def test_counter_increments_even_when_send_fails(tmp_path):
     base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 7})
-    code, _, _, err = run(base, ["change", "playing"], opener=FakeOpener(fail=urllib.error.URLError("down")))
+    code, _, _, err = run(base, ["change", ENTITY, "playing"], opener=FakeOpener(fail=urllib.error.URLError("down")))
     assert code == push.EXIT_SEND and err == "send\n"
     assert json.loads((base / "seq.json").read_text())["seq"] == 8      # a used seq is never reused
 
@@ -190,7 +193,7 @@ def test_counter_takes_an_exclusive_lock(tmp_path, monkeypatch):
     seen = []
     real = push.fcntl.flock
     monkeypatch.setattr(push.fcntl, "flock", lambda fd, op: seen.append(op) or real(fd, op))
-    run(base, ["change", "playing"])
+    run(base, ["change", ENTITY, "playing"])
     assert push.fcntl.LOCK_EX in seen
 
 
@@ -199,7 +202,7 @@ def test_counter_takes_an_exclusive_lock(tmp_path, monkeypatch):
 @pytest.mark.parametrize("exc", [urllib.error.URLError("refused"), TimeoutError(), OSError("x"),
                                  urllib.error.HTTPError(URL, 500, "x", {}, None)])
 def test_send_failure_is_one_attempt_and_quiet(tmp_path, exc):
-    code, opener, out, err = run(make_base(tmp_path), ["change", "playing"], opener=FakeOpener(fail=exc))
+    code, opener, out, err = run(make_base(tmp_path), ["change", ENTITY, "playing"], opener=FakeOpener(fail=exc))
     assert code == push.EXIT_SEND and len(opener.calls) == 1 and (out, err) == ("", "send\n")
 
 
@@ -221,7 +224,7 @@ def test_default_opener_ignores_proxy_env_and_refuses_redirects(monkeypatch):
 
 def test_unexpected_error_is_one_quiet_word(tmp_path, monkeypatch):
     monkeypatch.setattr(push, "build_body", lambda *a, **k: 1 / 0)
-    code, opener, out, err = run(make_base(tmp_path), ["change", "playing"])
+    code, opener, out, err = run(make_base(tmp_path), ["change", ENTITY, "playing"])
     assert code == push.EXIT_ERROR and opener.calls == [] and (out, err) == ("", "error\n")
 
 
@@ -229,7 +232,7 @@ def test_nothing_secret_ever_reaches_stdout_or_stderr(tmp_path):
     key = os.urandom(32)
     base = make_base(tmp_path, key=key)
     outputs = []
-    for argv, opener in [(["change", "playing"], FakeOpener()), (["change", "playing"], FakeOpener(fail=OSError(URL))),
+    for argv, opener in [(["change", ENTITY, "playing"], FakeOpener()), (["change", ENTITY, "playing"], FakeOpener(fail=OSError(URL))),
                          (["bad"], FakeOpener())]:
         _, o, out, err = run(base, argv, opener=opener)
         outputs.append(out + err)
@@ -241,8 +244,8 @@ def test_nothing_secret_ever_reaches_stdout_or_stderr(tmp_path):
 
 
 def test_main_passes_argv_and_exit_code(tmp_path, monkeypatch):
-    monkeypatch.setattr(push, "main", lambda argv, **k: 42 if argv == ["change", "playing"] else 0)
-    monkeypatch.setattr(sys, "argv", ["push.py", "change", "playing"])
+    monkeypatch.setattr(push, "main", lambda argv, **k: 42 if argv == ["change", ENTITY, "playing"] else 0)
+    monkeypatch.setattr(sys, "argv", ["push.py", "change", ENTITY, "playing"])
     assert push.entry() == 42
 
 
@@ -268,7 +271,7 @@ def test_push_py_is_standalone_stdlib_only():
 # ---- added after the mutation pass (each kills a surviving mutant; disclosed in the PR) -------------------------------------
 
 def test_key_with_only_other_execute_bit_refused(tmp_path):
-    code, opener, _, _ = run(make_base(tmp_path, key_mode=0o601), ["change", "playing"])
+    code, opener, _, _ = run(make_base(tmp_path, key_mode=0o601), ["change", ENTITY, "playing"])
     assert code == push.EXIT_KEY and opener.calls == []
 
 
@@ -277,16 +280,16 @@ def test_config_size_boundary(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
     ok = make_base(tmp_path / "a", config=cfg + " " * (push.MAX_FILE - len(cfg)))
-    assert run(ok, ["change", "playing"])[0] == 0
+    assert run(ok, ["change", ENTITY, "playing"])[0] == 0
     big = make_base(tmp_path / "b", config=cfg + " " * (push.MAX_FILE + 1 - len(cfg)))
-    assert run(big, ["change", "playing"])[0] == push.EXIT_CONFIG
+    assert run(big, ["change", ENTITY, "playing"])[0] == push.EXIT_CONFIG
 
 
 @pytest.mark.parametrize("url,ok", [("http://999.1.1.1:8765/x", False), ("http://192.0.2.10:0/x", False),
                                     ("http://192.0.2.10:1/x", True), ("http://192.0.2.10:65535/x", True),
                                     ("http://192.0.2.10:65536/x", False), ("http://224.0.0.1:8765/x", False)])
 def test_config_url_bounds(tmp_path, url, ok):
-    code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": url}), ["change", "playing"])
+    code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": url}), ["change", ENTITY, "playing"])
     assert (code == 0) is ok and (code in (0, push.EXIT_CONFIG))
 
 
@@ -294,32 +297,153 @@ def test_symlinked_counter_refused(tmp_path):
     base = make_base(tmp_path)
     (tmp_path / "real.json").write_text('{"epoch": "0123456789abcdef", "seq": 1}')
     (base / "seq.json").symlink_to(tmp_path / "real.json")
-    code, opener, _, err = run(base, ["change", "playing"])
+    code, opener, _, err = run(base, ["change", ENTITY, "playing"])
     assert code == push.EXIT_SEQ and opener.calls == [] and err == "seq\n"
 
 
 def test_counter_with_duplicate_keys_refused(tmp_path):
     base = make_base(tmp_path)
     (base / "seq.json").write_text('{"epoch": "0123456789abcdef", "seq": 1, "seq": 9}')
-    assert run(base, ["change", "playing"])[0] == push.EXIT_SEQ
+    assert run(base, ["change", ENTITY, "playing"])[0] == push.EXIT_SEQ
 
 
 def test_counter_at_zero_continues_at_one(tmp_path):
     base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 0})
-    code, opener, _, _ = run(base, ["change", "playing"])
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
     assert code == 0 and json.loads(opener.calls[0][0].data)["seq"] == 1
 
 
 def test_counter_file_is_rewritten_whole(tmp_path):
     base = make_base(tmp_path)
     (base / "seq.json").write_text('{\n    "epoch":   "0123456789abcdef",\n    "seq":   5\n}\n\n\n')
-    assert run(base, ["change", "playing"])[0] == 0
+    assert run(base, ["change", ENTITY, "playing"])[0] == 0
     assert json.loads((base / "seq.json").read_text()) == {"epoch": "0123456789abcdef", "seq": 6}
-    assert run(base, ["change", "playing"])[0] == 0
+    assert run(base, ["change", ENTITY, "playing"])[0] == 0
 
 
-def test_counter_is_fsynced(tmp_path, monkeypatch):
+def test_counter_is_fsynced_file_and_directory(tmp_path, monkeypatch):
+    """Must-fix 1: write temp, fsync it, rename over seq.json, fsync the directory."""
     seen = []
     real = push.os.fsync
-    monkeypatch.setattr(push.os, "fsync", lambda fd: seen.append(fd) or real(fd))
-    assert run(make_base(tmp_path), ["change", "playing"])[0] == 0 and len(seen) == 1
+    monkeypatch.setattr(push.os, "fsync", lambda fd: seen.append(stat.S_ISDIR(os.fstat(fd).st_mode)) or real(fd))
+    assert run(make_base(tmp_path), ["change", ENTITY, "playing"])[0] == 0 and seen == [False, True]
+
+
+# ---- Bedrock PR1 re-check must-fixes (red first) ----------------------------------------------------------------------------
+
+def test_mf1_empty_counter_file_is_refused_not_a_new_epoch(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.json").write_bytes(b"")
+    code, opener, _, err = run(base, ["change", ENTITY, "playing"])
+    assert code == push.EXIT_SEQ and opener.calls == [] and err == "seq\n"
+    assert (base / "seq.json").read_bytes() == b""
+
+
+def test_mf1_counter_is_replaced_atomically(tmp_path, monkeypatch):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 7})
+    moves = []
+    real = push.os.replace
+    monkeypatch.setattr(push.os, "replace", lambda a, b: moves.append((os.path.basename(a), os.path.basename(b))) or real(a, b))
+    assert run(base, ["change", ENTITY, "playing"])[0] == 0
+    assert moves == [("seq.json.tmp", "seq.json")]
+    assert not (base / "seq.json.tmp").exists()
+
+
+def test_mf1_a_failed_rename_leaves_the_old_counter_intact(tmp_path, monkeypatch):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 7})
+    before = (base / "seq.json").read_bytes()
+
+    def boom(a, b):
+        raise OSError("disk full")
+    monkeypatch.setattr(push.os, "replace", boom)
+    code, opener, _, err = run(base, ["change", ENTITY, "playing"])
+    assert code == push.EXIT_SEQ and opener.calls == [] and err == "seq\n"
+    assert (base / "seq.json").read_bytes() == before and not (base / "seq.json.tmp").exists()
+
+
+def test_mf1_counter_must_be_a_regular_file(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.json").mkdir()
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert code == push.EXIT_SEQ and opener.calls == []
+
+
+def test_mf2_counter_size_boundary_4096_4097(tmp_path):
+    assert push.MAX_FILE == 4096
+    body = json.dumps({"epoch": "0123456789abcdef", "seq": 3})
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    ok, big = make_base(tmp_path / "a"), make_base(tmp_path / "b")
+    (ok / "seq.json").write_text(body + " " * (4096 - len(body)))
+    (big / "seq.json").write_text(body + " " * (4097 - len(body)))
+    assert run(ok, ["change", ENTITY, "playing"])[0] == 0
+    assert run(big, ["change", ENTITY, "playing"])[0] == push.EXIT_SEQ
+
+
+def test_mf2_key_and_config_pinned_to_4096(tmp_path):
+    cfg = json.dumps({"entity_id": ENTITY, "url": URL})
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    assert run(make_base(tmp_path / "a", config=cfg + " " * (4096 - len(cfg))), ["change", ENTITY, "playing"])[0] == 0
+    assert run(make_base(tmp_path / "b", config=cfg + " " * (4097 - len(cfg))), ["change", ENTITY, "playing"])[0] == push.EXIT_CONFIG
+
+
+def test_mf2_post_read_length_is_checked(tmp_path, monkeypatch):
+    """Even if fstat under-reports (a file growing between fstat and read), more than MAX_FILE bytes read is refused."""
+    base = make_base(tmp_path)
+    real = push.os.read
+    monkeypatch.setattr(push.os, "read", lambda fd, n: real(fd, n) + b" " * push.MAX_FILE)
+    code, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert code in (push.EXIT_KEY, push.EXIT_CONFIG, push.EXIT_SEQ) and opener.calls == []
+
+
+def _open_fds():
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_mf4_no_descriptor_leaks(tmp_path):
+    base = make_base(tmp_path)
+    run(base, ["change", ENTITY, "playing"])                     # warm-up
+    before = _open_fds()
+    for opener in (FakeOpener(), FakeOpener(fail=OSError("x")), FakeOpener()):
+        run(base, ["change", ENTITY, "playing"], opener=opener)
+    (tmp_path / "x").mkdir()
+    run(make_base(tmp_path / "x", key_mode=0o644), ["change", ENTITY, "playing"])
+    assert _open_fds() == before
+
+
+def test_mf4_response_is_closed(tmp_path):
+    held = []
+
+    class Resp(io.BytesIO):
+        pass
+
+    class Opener(FakeOpener):
+        def __call__(self, request, timeout=None):
+            self.calls.append((request, timeout))
+            r = Resp(b"")
+            held.append(r)
+            return r
+    assert run(make_base(tmp_path), ["change", ENTITY, "playing"], opener=Opener())[0] == 0
+    assert len(held) == 1 and held[0].closed
+
+
+def test_mf4_constants_pinned():
+    assert (push.MAX_FILE, push.KEY_BYTES, push.TIMEOUT_S, push.SEQ_MAX) == (4096, 32, 5, 2 ** 53 - 1)
+    assert push.FORMAT == "guppi.ha-tv-push/2" and push.KINDS == ("change", "heartbeat")
+    assert (push.EXIT_OK, push.EXIT_ERROR, push.EXIT_ARGV, push.EXIT_KEY, push.EXIT_CONFIG, push.EXIT_SEQ, push.EXIT_SEND,
+            push.EXIT_ENTITY) == (0, 1, 2, 3, 4, 5, 6, 7)
+
+
+def test_mf6_argv_entity_must_equal_config_entity(tmp_path):
+    base = make_base(tmp_path)
+    code, opener, out, err = run(base, ["change", "media_player.other_tv", "playing"])
+    assert code == push.EXIT_ENTITY and opener.calls == [] and (out, err) == ("", "entity\n")
+    assert not (base / "seq.json").exists()                        # no seq is burned by a mismatch
+
+
+@pytest.mark.parametrize("host,ok", [("127.0.0.1", False), ("255.255.255.255", False), ("8.8.8.8", False),
+                                     ("192.168.56.1", True), ("10.0.0.2", True)])
+def test_should_fix_receiver_must_be_a_private_unicast_ipv4(tmp_path, host, ok):
+    code, opener, _, _ = run(make_base(tmp_path, config={"entity_id": ENTITY, "url": f"http://{host}:8765/r0"}), ["change", ENTITY, "playing"])
+    assert (code == 0) is ok and code in (0, push.EXIT_CONFIG)
