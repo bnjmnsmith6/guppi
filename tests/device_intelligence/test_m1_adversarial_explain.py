@@ -211,7 +211,7 @@ def test_adv32_media_and_draw_stay_two_separate_suggestions(tmp_path):
 
 def test_adv33_adv52_a_draw_inference_from_the_power_reports_own_plug_names_the_shared_root(tmp_path):
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.plug_b_load", "on", FRESH), st("sensor.plug_b_power", "61", FRESH)]))])
-    assert "INF_DRAW_ON" in tids(expl)                                         # edited: new template ids and INF_CARRIED wording
+    assert "INF_DRAW_MAYBE_ON" in tids(expl)                                   # edited: new template ids; "may be" since the #24 re-check
     assert only(expl, "INF_CARRIED").text == "Note: the line above carries forward: it comes from the same device as the reading it is about."
     assert "OBS_IS" not in tids(expl) and "independent" not in " ".join(a.texts(expl))
 

@@ -17,7 +17,8 @@ def test_adv52_a_draw_inference_from_the_same_device_as_the_power_report_is_mark
     power = _rooted(pt(POWER, inf.Status.KNOWN, "on"), "dev_plug_b")
     draw = _rooted(pt(DRAW, inf.Status.KNOWN, Fraction(61)), "dev_plug_b")
     (i,), _ = inf.infer({POWER: power, DRAW: draw}, LINKS[1:])
-    assert i.rule_id == "R-DRAW-POWER" and "shares_root_with_subject" in i.uncertainties
+    # edited (Bedrock #24 re-check): a draw that carries the shared root is the weak rule ("may be")
+    assert i.rule_id == "R-DRAW-POWER-WEAK" and "shares_root_with_subject" in i.uncertainties
     assert i.observed is False and i.actionable is False
 
 

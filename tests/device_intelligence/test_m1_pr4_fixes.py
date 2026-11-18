@@ -139,7 +139,8 @@ def test_mf2_adv58_adv59_a_draw_near_the_threshold_suggests_nothing(draw):
 @pytest.mark.parametrize("draw,rule,prop", [(Fraction(30), "R-DRAW-POWER", "on"), (Fraction("7.5"), "R-DRAW-LOW", "off"),
                                             (Fraction(0), "R-DRAW-LOW", "off")])
 def test_mf2_the_draw_rule_fires_only_at_twice_or_half_the_threshold(draw, rule, prop):
-    (i,), _ = inf.infer({DRAW: pt(DRAW, Status.KNOWN, draw), POWER: pt(POWER)}, (a.LINKS[1],))
+    # edited (Bedrock #24 re-check): the subject point has no roots, so nothing is carried and the strong rule applies
+    (i,), _ = inf.infer({DRAW: pt(DRAW, Status.KNOWN, draw), POWER: pt(POWER, roots=())}, (a.LINKS[1],))
     assert (i.rule_id, i.proposition) == (rule, prop)
 
 
@@ -219,13 +220,14 @@ def test_mf5_check_links_accepts_matching_labels_and_refuses_the_rest():
 
 def test_mf5_adv62_boolean_power_and_a_high_draw_agree_without_a_crosscheck():
     link = inf.Link("R-DRAW", DRAW, POWER, on=True, off=False, threshold=Fraction(15))
-    infs, _ = inf.infer({DRAW: pt(DRAW, Status.KNOWN, Fraction(61)), POWER: pt(POWER, Status.KNOWN, True)}, (link,))
+    # edited (Bedrock #24 re-check): power on its own device, so the draw carries nothing and stays the strong rule
+    infs, _ = inf.infer({DRAW: pt(DRAW, Status.KNOWN, Fraction(61)), POWER: pt(POWER, Status.KNOWN, True, roots=("dev_tv",))}, (link,))
     assert [i.rule_id for i in infs] == ["R-DRAW-POWER"]
 
 
 def test_mf5_an_agreeing_draw_at_answer_level_makes_no_crosscheck(tmp_path):
     expl, _, _ = a.answer(tmp_path, [(T0, snap([st("binary_sensor.plug_b_load", "on", FRESH), st("sensor.plug_b_power", "61", FRESH)]))])
-    assert "INF_DRAW_ON" in tids(expl) and "CROSSCHECK" not in tids(expl)
+    assert "INF_DRAW_MAYBE_ON" in tids(expl) and "CROSSCHECK" not in tids(expl)   # edited: same plug, so "may be" (#24 re-check)
     assert all(i.strength is inf.Strength.SUGGESTS for i in expl.inferences)
 
 
