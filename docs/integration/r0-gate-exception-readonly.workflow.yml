@@ -1,5 +1,6 @@
-# Optional read-only dry-run form (docs only). Always a dry run: validates and
-# shows the exact resulting file, writes nothing, opens no PR. This pull request
+# Optional read-only preview (docs only). Always a dry run: validates and
+# shows the exact resulting file, writes nothing, opens no PR. The entry itself
+# is recorded only through Path A (an agent opens the one-file PR). This pull request
 # does not install it under .github/workflows/. If the owner copies it there,
 # it already follows the existing workflow safety rules (no write permissions,
 # no expressions in run: blocks, persist-credentials: false).
@@ -15,7 +16,14 @@ on:
           Your own words. Mention all of: one non-DI source, the exact id
           r0.ha_tv_readonly, media_state only, no consumer, a separate kernel
           DB, and that it ends on the trial end date. Do not paste a
-          pre-written sentence. No entity id, IP address, or secret.
+          pre-written sentence. Printable ASCII only. No entity id, IP
+          address, or secret.
+        required: true
+        type: string
+      owner_words_source:
+        description: >-
+          Where the words came from, "<who and channel>, YYYY-MM-DD HH:MM CT",
+          saying "directly" or "relayed".
         required: true
         type: string
       recorded_on:
@@ -25,7 +33,7 @@ on:
       trial_end:
         description: >-
           Trial end date, YYYY-MM-DD, America/Chicago. Expiry is set equal to
-          this date. The hard cap is 45 days after recorded_on.
+          this date. The typo-guard cap is 45 days after recorded_on.
         required: true
         type: string
       dry_run:
@@ -51,6 +59,7 @@ jobs:
       - name: Render the exact resulting file (no write)
         env:
           OWNER_WORDS: ${{ inputs.owner_words }}
+          OWNER_WORDS_SOURCE: ${{ inputs.owner_words_source }}
           RECORDED_ON: ${{ inputs.recorded_on }}
           TRIAL_END: ${{ inputs.trial_end }}
           DRY_RUN: ${{ inputs.dry_run }}
@@ -59,6 +68,7 @@ jobs:
           python tools/r0_gate_exception.py render \
             --gate docs/integration/di-enrollment-gate.json \
             --owner-words "$OWNER_WORDS" \
+            --owner-words-source "$OWNER_WORDS_SOURCE" \
             --recorded-on "$RECORDED_ON" \
             --trial-end "$TRIAL_END" > "$RUNNER_TEMP/gate.json"
           {
@@ -66,7 +76,7 @@ jobs:
             echo
             echo "This installable copy is always a dry run. It writes nothing and opens no pull request. dry_run=${DRY_RUN}."
             echo
-            echo "To open the one-file PR: copy the JSON below over docs/integration/di-enrollment-gate.json on a new branch, then open a pull request and merge it yourself."
+            echo "Preview only. Do not open the pull request yourself and do not push this file. The entry is recorded only through Path A: send your words to GUPPI Lead; an agent opens the one-file PR; you approve and merge it."
             echo
             echo '```json'
             cat "$RUNNER_TEMP/gate.json"
