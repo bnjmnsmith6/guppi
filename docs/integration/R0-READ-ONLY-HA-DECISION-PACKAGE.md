@@ -292,18 +292,21 @@ analysis are in [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL
 ## 12. What M1 changes for R0 (proposed, 2026-11-18)
 
 **Still a proposal. This section authorizes nothing.** Every decision above stays **Open**, every blocking condition in section 6 (L1 to L12)
-still holds, and no credential, connection or device is requested. DI-1 / M1 (offline awareness, PRs #20 to #23, results in
+still holds, and no credential, connection or device is requested. DI-1 / M1 (offline awareness, PRs #20 to #23, fixes in PR #24 (open), results in
 [`DI-1-M1-RESULTS.md`](DI-1-M1-RESULTS.md)) ran on synthetic snapshots and a simulated owner only. It observed nothing in the real home.
 
 **What M1 showed offline that bears on this package:**
 * **The Cast source answers "media state", not "power".** Fed a synthetic Cast entity in `playing` with nothing mapped to power,
   M1 reports media state `known` and power `unknown`. "Probably on, but nothing has confirmed it" appears only as a labeled inference that is never
-  actionable. This confirms section 11. With Cast alone, the honest answer to the section 1 scope ("observe the TV's power state")
-  is `unknown`, so a power reading needs a second, independent path.
+  actionable, and since PR #24 (open) only for `playing` with nothing uncertain; `paused` or `buffering` reads "may be on". "Probably" is a
+  fixed wording rule, not a measured probability. This confirms section 11. With Cast alone, the honest answer to the section 1 scope ("observe the TV's power state")
+  is `unknown`, so a power reading needs a second path on a different device.
 * **Two readings from one device are not two witnesses.** The frozen kernel has no device concept: two sources on one device that agree
   project `known`, 2 agreeing, `actionable=True` (the PR 2 spike, and the lamp_c measured-plus-assumed pair). M1 contains this above the kernel. One
   function is the only reader of projections, and it requires at least two distinct, recognition-verified devices before anything is actionable.
   A smart plug that reports both "load on" and "watts" for the TV is **one** device (ADV-52). That matters for Pattern S (section 5.3).
+  Even two devices are not two origins when both arrive through one Home Assistant export; Bedrock's review of #23 made M1 say
+  "N sources on M different devices" plus that caveat, never "independent" (PR #24).
 * **Freshness and clocks.** M1 handles reports that are stale, re-sent with an unchanged time (as seen in section 11's 23-minute
   observation), missing a time, or timed ahead of receipt. None of them is ever treated as current or as "off".
 * **Device text is untrusted.** Names and app labels are never identity. They are shown only quoted, secret-shaped text is redacted,
@@ -318,9 +321,9 @@ still holds, and no credential, connection or device is requested. DI-1 / M1 (of
 
 **Proposed adjustments for the owner to accept or reject (none is decided):**
 1. **Narrow the first live property to the TV's Cast media state** (`playing`, `paused`, `idle`, …), with power reported as `unknown` plus a
-   labeled inference, until an independent power path exists. This keeps section 1's "one source, one resource" and removes the need for
+   labeled inference, until a power path on a separate device exists. This keeps section 1's "one source, one resource" and removes the need for
    a standby mapping that has never been observed.
-2. **Buy nothing for the first step.** A smart plug with energy monitoring (Pattern S) would give an independent power reading. It is a
+2. **Buy nothing for the first step.** A smart plug with energy monitoring (Pattern S) would give a second power reading from a separate device (still through the same hub). It is a
    writable device that can cut the TV's power, so it would come only under Pattern P or X, after the threat model. Cameras and audio stay
    out of scope: section 3.1 item 6 already requires a recording-law review first.
 3. **Record the kernel-roots decision before any acting consumer.** Read-only R0 has no consumer (section 3.2, item 4), so this does not block

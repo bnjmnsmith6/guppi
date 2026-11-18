@@ -4,7 +4,7 @@ The single record of what exists today. It is updated in the pull request that c
 own pull request. Historical reports keep their original status text and conclusions and are never rewritten. Where git
 and a document disagree about what is merged, git is right.
 
-**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14; the DI-1 / M1 rows and the R0 row are as of `760ac7a` (merge of PR #23), 2026-11-18.
+**Status: proposed, 2026-10-09.** Facts below are as of `main` at `c21bf9c` (merge of PR #15), refreshed 2026-11-14; the DI-1 / M1 rows and the R0 row are as of `760ac7a` (merge of PR #23), 2026-11-18, with PR #24 (open) noted.
 
 **Adoption.** This record and `docs/VISION.md` become **Adopted** automatically upon the owner's explicit approval and
 merge of PR #8. Before those conditions are met, they remain proposed. No follow-up status edit is required to
@@ -30,7 +30,7 @@ establish adoption.
 | R0, first read-only Home Assistant decision package | merged as a proposal only (2026-10-13). It decides nothing; every owner decision in it stays Open. Nothing in it implements an integration, acquires a credential, or connects a device. Section 12 (2026-11-18) records what M1 changes for R0 and is still a proposal. | PR #12 (`a2bdc54`); later updates in PR #13 (`3dcce53`), PR #14 (`fa7ccae`) and the M1 wrap-up PR | `docs/integration/R0-READ-ONLY-HA-DECISION-PACKAGE.md` |
 | Device Intelligence proposal and adversarial test plan | merged as a proposal only (2026-10-13). Nothing in it is adopted. | PR #13 (`3dcce53`), PR #14 (`fa7ccae`) | `docs/integration/DEVICE-INTELLIGENCE-PROPOSAL.md`, `docs/integration/DEVICE-INTELLIGENCE-ADVERSARIAL-TEST-PLAN.md` |
 | DI-0, offline Device Intelligence | merged, offline and simulated only. Independently re-verified on current `main` at `c21bf9c` (2026-11-14, network off): 2,654 repo tests passed, 462 Device Intelligence tests passed, 169 of 171 mutants killed, 2 equivalent (M38, M76). **DI-AC5 stays formally unmet as originally written.** R3 stays the flagged, conservative behavior. R4 and R7 remain deferred limitations and must be fixed before any real data is ingested. Passing DI-0 grants nothing live. | PR #15 (`c21bf9c`) | `docs/integration/DI-0-SPEC.md`, `docs/integration/DI-0-RESULTS.md` |
-| DI-1 / M1 (offline awareness) | **complete, offline and simulated only** (all four PRs merged by the owner). Synthetic snapshots and a simulated owner only: no Home Assistant, network, devices or household data. Cast "playing" leaves TV power `unknown`; "probably on" appears only as a labeled inference. Withheld set: 17 of 18 (W08 miss stands). Single-root answers are never actionable in M1. Open items are in section 3. **Grants nothing live.** | PR #20 (`04e2cea`), PR #21 (`8935235`), PR #22 (`690c80e`), PR #23 (`760ac7a`) | `docs/integration/M1-AWARENESS-SPEC.md`, `docs/integration/DI-1-M1-RESULTS.md` |
+| DI-1 / M1 (offline awareness) | **complete, offline and simulated only** (all four PRs merged by the owner). Synthetic snapshots and a simulated owner only: no Home Assistant, network, devices or household data. Cast "playing" leaves TV power `unknown`; "probably on" appears only as a labeled inference. Withheld set: 17 of 18 (W08 miss stands). Single-root answers are never actionable in M1. Bedrock's red-team of #23 found 8 must-fixes; the fixes are in PR #24 (open, owner review). Open items are in section 3. **Grants nothing live.** | PR #20 (`04e2cea`), PR #21 (`8935235`), PR #22 (`690c80e`), PR #23 (`760ac7a`); fixes PR #24 (open) | `docs/integration/M1-AWARENESS-SPEC.md`, `docs/integration/DI-1-M1-RESULTS.md` |
 | Read-only live integration (D1 step 3) | not started | — | `docs/VISION.md`, section 14 |
 | Tightly scoped low-risk live actions (D1 step 4) | not started | — | `docs/VISION.md`, section 14 |
 | Parts of the vision with no place in the order yet | unplaced | — | `docs/VISION.md`, section 14 |
@@ -92,10 +92,18 @@ B-F2-3 v1 (independent corroboration) is merged but not closed by the owner. Its
 - **Kernel-roots decision (owner):** the frozen kernel has no device concept. A same-device pair projects `known`, 2 agreeing,
   `actionable=True` (the PR 2 spike, and the shipped lamp_c measured-plus-assumed pair). M1 contains this above the kernel, through one choke point.
   Before DI enrollment or any consumer that acts on DI-registered sources, the owner decides between two options: the kernel learns device roots, or every
-  acting consumer goes through the same choke point. The Authority and Everyday paths were not checked for this.
+  acting consumer goes through the same choke point. The Authority and Everyday paths were not checked for this. PR #24 records this as
+  enrollment gate `DI-ENROLL-GATE-1` (`docs/integration/di-enrollment-gate.json`, 4 blockers) with blocking tests: a strict-xfail
+  same-device kernel test, a repo-wide guard on raw kernel reads (today's reads in eligibility, everyday, corroboration and expectations
+  allow-listed by count; eligibility reads `projection.actionable` directly), and no DI enrollment in `src/` while the gate is open.
 - **M1-AC6 partly met:** PR 4's mutation pass covered `explain.py` and `infer.py` (16 mutations; 12 killed by pre-registered tests,
-  4 by tests written afterwards). The spec's mutation list for the earlier PRs was not re-run as one batch.
-- Bedrock's red-team of PR #23 was requested and had not reported when PR #23 merged.
+  4 by tests written afterwards). PR #24's checker added 18 more (16 killed by pre-registered tests, 1 by a test added afterwards, 1
+  equivalent). That is 34 in total against DI-0's 171, and the spec's mutation list for the earlier PRs was not re-run as one batch.
+- **Bedrock's red-team of PR #23** reported after the merge: the shape is right, with 8 must-fixes. The main ones: "independent" overstated
+  what two device ids mean; numbers were rounded; the agreement headline could hide uncertainty; unknown reason codes were dropped; the
+  test oracle was built from the renderer's own templates. PR #24 (open, owner review) fixes all 8, tightens when "probably" is used
+  ("playing" only; "paused" now reads "may be on"), and adds to the results doc the statistical bounds Bedrock computed: 17/18 is
+  Clopper-Pearson 95% 0.727 to 0.999; the truly withheld W01..W16 is 15/16; W08's result was known before the scored run.
 
 **Agent-ops**
 - No further hardening round (owner, 2026-10-06). S7 (actor impersonation) and R2 (pre-push log rewriting) remain
