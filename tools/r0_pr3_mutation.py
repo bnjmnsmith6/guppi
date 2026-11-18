@@ -9,10 +9,8 @@ Usage: python tools/r0_pr3_mutation.py [--repo PATH]
 from __future__ import annotations
 
 import argparse
-import shutil
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 MUTANTS: list[tuple[str, str, str, str]] = [
