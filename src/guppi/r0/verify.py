@@ -94,6 +94,8 @@ def requests_in_last_minute(times, now: datetime) -> int:
 
 
 def _drop(reason: str, state: ReplayState, detail: str | None = None) -> Verdict:
+    if reason not in REASONS:                       # one closed vocabulary (spec 3.3); a typo must not become a new reason
+        raise ValueError(f"unknown drop reason {reason!r}")
     return Verdict(False, reason, None, state, detail)
 
 

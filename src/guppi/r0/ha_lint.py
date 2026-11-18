@@ -21,7 +21,6 @@ from . import defaults as D
 
 COMMAND_RE = re.compile(r"python3 -I -S /config/guppi_r0/push\.py (change|heartbeat) (media_player\.[a-z0-9_]{1,64}) "
                         r"\{\{ states\('(media_player\.[a-z0-9_]{1,64})'\) \}\}")
-EXPRESSION_RE = re.compile(r"\{\{ states\('media_player\.[a-z0-9_]{1,64}'\) \}\}")
 COMMANDS = {"guppi_r0_change": "change", "guppi_r0_heartbeat": "heartbeat"}
 FORBIDDEN_KEYS = {"data", "data_template", "variables", "response_variable", "target", "service_data", "continue_on_error"}
 AUTOMATION_KEYS = {"id", "alias", "description", "mode", "max", "triggers", "conditions", "actions"}
@@ -73,7 +72,7 @@ def render_model(template: str, state: str) -> str:
     m = COMMAND_RE.fullmatch(template)
     if not m or m.group(2) != m.group(3):
         raise ValueError("not the exact command form")
-    return EXPRESSION_RE.sub(lambda m: state, template, count=1)
+    return f"python3 -I -S /config/guppi_r0/push.py {m.group(1)} {m.group(2)} {state}"
 
 
 def _walk(node, path="$"):
