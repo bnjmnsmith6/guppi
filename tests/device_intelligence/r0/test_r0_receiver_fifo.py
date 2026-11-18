@@ -70,6 +70,7 @@ def test_fifo_replay_is_refused_without_blocking(tmp_path):
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     rec.handle(*signed(seq=1), received_at=T0)
+    rec.close()
     replay = paths["trial"] / "replay.json"
     assert replay.is_file()
     result, elapsed = _with_fifo(replay, peer="writer",
@@ -110,11 +111,10 @@ def test_fifo_at_the_atomic_tmp_path_is_refused_without_blocking(tmp_path):
     result, elapsed = _with_fifo(tmp, peer="reader",
                                  fn=lambda: rec.handle(*signed(seq=1), received_at=T0))
     assert elapsed < 0.5, elapsed
-    # Must not store a reading without a durable replay write.
-    assert rec.inbox_count() == 0
-    assert isinstance(result, (R.RefuseToStart, I.Refuse, OSError, R.HandleResult))
-    if isinstance(result, R.HandleResult):
-        assert not result.accepted
+    # Unique O_EXCL tmp names mean a leftover FIFO at the fixed *.tmp name is not on the write path.
+    # The handle must still accept and persist, and must not block on the leftover.
+    assert isinstance(result, R.HandleResult) and result.accepted
+    assert rec.inbox_count() == 1
 
 
 def test_fifo_kill_is_detected_without_opening(tmp_path):
@@ -147,5 +147,11 @@ def test_receiver_and_inbox_opens_are_non_blocking():
                     continue
                 opens.append((path.name, flags))
     assert opens, "expected os.open calls in the receiver modules"
-    missing = [item for item in opens if "O_NONBLOCK" not in item[1]]
+    named = {"OPEN_READ", "OPEN_APPEND", "OPEN_NEW", "I.OPEN_READ", "I.OPEN_APPEND", "I.OPEN_NEW"}
+    missing = [item for item in opens if "O_NONBLOCK" not in item[1] and item[1] not in named]
     assert missing == [], missing
+    # Named flag constants must themselves include O_NONBLOCK.
+    inbox_src = (Path(__file__).resolve().parents[3] / "src/guppi/r0/inbox.py").read_text()
+    for name in ("OPEN_READ", "OPEN_APPEND", "OPEN_NEW"):
+        line = [ln for ln in inbox_src.splitlines() if ln.startswith(f"{name} =")]
+        assert line and "O_NONBLOCK" in line[0], line

@@ -1,22 +1,29 @@
 """R0 local receiver (docs/integration/R0-TV-READONLY-SPEC.md, sections 3.3, 3.4, 5 and 6).
 
-Listens only on the configured bind address (a host-only address in production; loopback in tests).  Never 0.0.0.0, never
-an address other than the one in the config.  GUPPI never holds an HA credential; this process only accepts pushed,
-signed bodies.
+Listens only on a loopback address or a configured address inside the documented host-only range.  Never 0.0.0.0, never
+a broadcast or network address, never a LAN address outside that range.  That the configured address is actually on a
+VirtualBox host-only *interface* remains a go-live check (it cannot be proven offline).  GUPPI never holds an HA
+credential; this process only accepts pushed, signed bodies.
 
 Every outcome is a constant 204 with an empty body.  Verification is `guppi.r0.verify`, in the spec's order.  Accepted
-readings go to the inbox JSONL; dropped bodies are counted, never stored.  Any KILL entry stops the receiver within 5 s.
+readings go to the inbox JSONL; dropped bodies are counted, never stored.  A KILL entry already present at start is a
+refuse-to-start.  A KILL entry that appears later stops the receiver independently of client I/O.
+
 This module imports no HTTP client and never connects out.
 
 Offline and synthetic until the owner's separate go-live sign-off.  Authorizes nothing live.
 """
 from __future__ import annotations
 
+import fcntl
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
 import socket
 import stat
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -27,67 +34,15 @@ from . import kill as K
 from . import verify as V
 
 CONFIG_KEYS = frozenset({"entity_id", "bind_address", "port", "trial_dir", "trial_end", "key_path", "erasures_log"})
+OPTIONAL_CONFIG_KEYS = frozenset({"host_only_cidrs"})
 WILDCARD = frozenset({"0.0.0.0", "255.255.255.255", "::", "::0"})
 KEY_BYTES = 32
 MAX_FILE = 4096
 ACCEPT_TIMEOUT_S = 0.25
-KILL_AT_START_GRACE_S = 5.0
 HEADER_LIMIT = 8192
-
-
+LOCK_NAME = "receiver.lock"
 REPLAY_NAME = "replay.json"
-REPLAY_KEYS = frozenset({"epoch", "seq", "resets", "seen"})
-
-
-def load_replay(path: Path) -> V.ReplayState:
-    """Restore the epoch-reset limit and replay window. Missing is a fresh start; a damaged file refuses."""
-    if not path.exists():
-        return V.ReplayState()
-    raw = read_owner_only(path, "replay")
-    try:
-        doc = json.loads(raw)
-    except ValueError:
-        raise RefuseToStart("replay") from None
-    if type(doc) is not dict or set(doc) != REPLAY_KEYS:
-        raise RefuseToStart("replay")
-    epoch = doc["epoch"]
-    if epoch is not None and (type(epoch) is not str or not V.EPOCH_RE.fullmatch(epoch)):
-        raise RefuseToStart("replay")
-    seq = doc["seq"]
-    if seq is not None and (type(seq) is not int or seq < 0):
-        raise RefuseToStart("replay")
-    resets = doc["resets"]
-    if type(resets) is not int or resets < 0:
-        raise RefuseToStart("replay")
-    seen_raw = doc["seen"]
-    if type(seen_raw) is not list:
-        raise RefuseToStart("replay")
-    seen = []
-    for item in seen_raw:
-        if type(item) is not list or len(item) != 2:
-            raise RefuseToStart("replay")
-        digest, when = item
-        if type(digest) is not str or len(digest) != 64:
-            raise RefuseToStart("replay")
-        try:
-            ts = I.parse_utc(when)
-        except (TypeError, ValueError):
-            raise RefuseToStart("replay") from None
-        seen.append((digest, ts))
-    return V.ReplayState(epoch=epoch, seq=seq, seen=tuple(seen), resets=resets)
-
-
-def save_replay(path: Path, state: V.ReplayState) -> None:
-    doc = {
-        "epoch": state.epoch,
-        "seq": state.seq,
-        "resets": state.resets,
-        "seen": [[digest, I.fmt_utc(when)] for digest, when in state.seen],
-    }
-    text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-    I._atomic_write(path, text)
-
-
+REPLAY_PAYLOAD_KEYS = frozenset({"e", "q", "r", "s"})
 
 
 class RefuseToStart(Exception):
@@ -125,32 +80,59 @@ def _no_duplicates(pairs):
     return dict(pairs)
 
 
-def read_owner_only(path: Path, word: str) -> bytes:
-    """Read a regular, owner-only file without following symlinks."""
+def read_owner_only(path: Path, word: str, *, max_bytes: int = MAX_FILE) -> bytes:
+    """Read a regular, owner-only file without following symlinks or blocking on a FIFO."""
     try:
-        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(str(path), I.OPEN_READ)
     except OSError:
         raise RefuseToStart(word) from None
     try:
         st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > MAX_FILE:
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > max_bytes:
             raise RefuseToStart(word)
-        data = os.read(fd, MAX_FILE + 1)
+        data = os.read(fd, max_bytes + 1)
     finally:
         os.close(fd)
     return data
 
 
-def valid_bind(address: str) -> bool:
+def _allowed_networks(cidrs) -> list[ipaddress.IPv4Network]:
+    allowed = []
+    for text in D.HOST_ONLY_CIDRS:
+        net = ipaddress.ip_network(text, strict=True)
+        if net.version != 4:
+            raise ValueError("cidrs")
+        allowed.append(net)
+    if cidrs is None:
+        return allowed
+    texts = [cidrs] if isinstance(cidrs, str) else list(cidrs)
+    extras = []
+    for text in texts:
+        try:
+            net = ipaddress.ip_network(text, strict=True)
+        except ValueError:
+            raise ValueError("cidrs") from None
+        if net.version != 4 or not any(net.subnet_of(parent) for parent in allowed):
+            raise ValueError("cidrs")
+        extras.append(net)
+    return allowed + extras
+
+
+def valid_bind(address: str, cidrs=None) -> bool:
+    """True only for IPv4 loopback or a unicast address in the documented host-only range, never a wildcard,
+    broadcast, network address, or anything outside that range."""
     if not isinstance(address, str) or address in WILDCARD:
         return False
     try:
         ip = ipaddress.ip_address(address)
+        nets = _allowed_networks(cidrs)
     except ValueError:
         return False
-    if ip.is_unspecified or ip.is_multicast:
+    if ip.version != 4 or ip.is_unspecified or ip.is_multicast or ip.is_reserved:
         return False
-    return True
+    if any(ip == net.network_address or ip == net.broadcast_address for net in nets):
+        return False
+    return any(ip in net for net in nets)
 
 
 def _load_config_doc(path: Path) -> dict:
@@ -159,14 +141,184 @@ def _load_config_doc(path: Path) -> dict:
         doc = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_duplicates)
     except ValueError:
         raise RefuseToStart("config") from None
-    if not isinstance(doc, dict) or set(doc) != CONFIG_KEYS:
+    if not isinstance(doc, dict):
+        raise RefuseToStart("config")
+    keys = set(doc)
+    if not CONFIG_KEYS <= keys or keys - CONFIG_KEYS - OPTIONAL_CONFIG_KEYS:
         raise RefuseToStart("config")
     return doc
 
 
+def _replay_mac(key: bytes, payload: dict) -> str:
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return hmac.new(key, body, hashlib.sha256).hexdigest()
+
+
+def _payload_from_state(state: V.ReplayState, now: datetime) -> dict:
+    cutoff = now - D.REPLAY_WINDOW
+    seen = []
+    for digest, when in state.seen:
+        if when >= cutoff:
+            seen.append([digest, int(when.timestamp())])
+    return {
+        "e": state.epoch or "",
+        "q": 0 if state.seq is None else state.seq,
+        "r": state.resets,
+        "s": seen,
+    }
+
+
+def _state_from_payload(payload: dict) -> V.ReplayState:
+    epoch = payload["e"]
+    if epoch == "":
+        epoch = None
+    elif type(epoch) is not str or not V.EPOCH_RE.fullmatch(epoch):
+        raise ValueError("shape")
+    seq = payload["q"]
+    if seq == 0:
+        seq = None
+    elif type(seq) is not int or isinstance(seq, bool) or seq < 0:
+        raise ValueError("shape")
+    resets = payload["r"]
+    if type(resets) is not int or isinstance(resets, bool) or resets < 0:
+        raise ValueError("shape")
+    seen_raw = payload["s"]
+    if type(seen_raw) is not list:
+        raise ValueError("shape")
+    seen = []
+    digest_len = D.REPLAY_DIGEST_BYTES * 2
+    for item in seen_raw:
+        if type(item) is not list or len(item) != 2:
+            raise ValueError("shape")
+        digest, stamp = item
+        if type(digest) is not str or len(digest) != digest_len:
+            raise ValueError("shape")
+        if type(stamp) is not int or isinstance(stamp, bool):
+            raise ValueError("shape")
+        try:
+            ts = datetime.fromtimestamp(stamp, tz=timezone.utc)
+        except (OSError, OverflowError, ValueError):
+            raise ValueError("shape") from None
+        seen.append((digest, ts))
+    return V.ReplayState(epoch=epoch, seq=seq, seen=tuple(seen), resets=resets)
+
+
+def _regular_nonempty(path: Path) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and st.st_size > 0
+
+
+def _history_present(trial_dir: Path, inbox_path: Path, log_path: Path, erasures_log: Path) -> bool:
+    return any(_regular_nonempty(p) for p in (inbox_path, log_path, erasures_log))
+
+
+def _inbox_max_seq(inbox_path: Path, epoch: str | None) -> int | None:
+    if epoch is None:
+        return None
+    try:
+        rows = I.read_rows(inbox_path)
+    except I.Refuse:
+        raise RefuseToStart("inbox") from None
+    found = None
+    for row in rows:
+        if not isinstance(row, dict) or row.get("epoch") != epoch:
+            continue
+        try:
+            seq = row["seq"]
+        except (KeyError, TypeError):
+            continue
+        if type(seq) is not int or isinstance(seq, bool):
+            continue
+        if found is None or seq > found:
+            found = seq
+    return found
+
+
+def load_replay(path: Path, key: bytes, trial_dir: Path, inbox_path: Path, log_path: Path,
+                erasures_log: Path) -> V.ReplayState:
+    """Restore the epoch-reset limit and replay window.
+
+    A missing or older file refuses to start when the trial already has history (inbox, counts log, or erasures).
+    Recovery is a documented manual erase-trial, not a silent reset.  The file carries an HMAC so a hand edit does not
+    load.  seq 0 in the compact form means "no sequence yet".
+    """
+    exists = path.exists() or path.is_symlink()
+    if not exists:
+        if _history_present(trial_dir, inbox_path, log_path, erasures_log):
+            raise RefuseToStart("replay")
+        return V.ReplayState()
+    raw = read_owner_only(path, "replay", max_bytes=D.REPLAY_MAX_BYTES)
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+        if type(doc) is not dict or "m" not in doc:
+            raise ValueError("shape")
+        mac = doc["m"]
+        payload = {k: doc[k] for k in REPLAY_PAYLOAD_KEYS}
+        if type(mac) is not str or not hmac.compare_digest(mac, _replay_mac(key, payload)):
+            raise ValueError("mac")
+        if set(payload) != REPLAY_PAYLOAD_KEYS:
+            raise ValueError("shape")
+        state = _state_from_payload(payload)
+    except (ValueError, TypeError, KeyError, UnicodeDecodeError):
+        raise RefuseToStart("replay") from None
+    max_seq = _inbox_max_seq(inbox_path, state.epoch)
+    if max_seq is not None and (state.seq is None or state.seq < max_seq):
+        raise RefuseToStart("replay")
+    return state
+
+
+def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime) -> None:
+    payload = _payload_from_state(state, now)
+    text = None
+    while True:
+        doc = dict(payload)
+        doc["m"] = _replay_mac(key, payload)
+        text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+        if len(text.encode()) <= D.REPLAY_MAX_BYTES:
+            break
+        if not payload["s"]:
+            raise I.Refuse("replay")
+        payload = dict(payload)
+        payload["s"] = payload["s"][1:]
+    I._atomic_write(path, text, "replay")
+
+
+def _acquire_lock(trial_dir: Path) -> int:
+    path = trial_dir / LOCK_NAME
+    try:
+        fd = os.open(str(path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    except OSError:
+        raise RefuseToStart("lock") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077:
+            raise OSError("lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise RefuseToStart("lock") from None
+    return fd
+
+
+def _release_lock(fd: int | None) -> None:
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 class Receiver:
     def __init__(self, *, entity_id: str, bind_address: str, port: int, trial_dir: Path, trial_end: datetime,
-                 key: bytes, key_path: Path, erasures_log: Path, clock):
+                 key: bytes, key_path: Path, erasures_log: Path, clock, host_only_cidrs=None):
         self.entity_id = entity_id
         self.bind_address = bind_address
         self.port = port
@@ -175,6 +327,7 @@ class Receiver:
         self.key = key
         self.key_path = key_path
         self.erasures_log = erasures_log
+        self.host_only_cidrs = host_only_cidrs
         self.clock = clock
         self.inbox_path = trial_dir / "inbox.jsonl"
         self.log_path = trial_dir / "receiver.log"
@@ -184,6 +337,7 @@ class Receiver:
         self._cfg = V.Config(entity_id=entity_id, key=key)
         self._shutdown = False
         self._listen = None
+        self._lock_fd = None
         self.listening = None
 
     @classmethod
@@ -197,7 +351,8 @@ class Receiver:
         port = doc["port"]
         if type(port) is not int or not 1 <= port <= 65535:
             raise RefuseToStart("bind" if type(port) is int else "config")
-        if not valid_bind(bind):
+        cidrs = doc.get("host_only_cidrs")
+        if not valid_bind(bind, cidrs=cidrs):
             raise RefuseToStart("bind")
         trial_dir = Path(doc["trial_dir"])
         if not trial_dir.is_dir():
@@ -210,13 +365,41 @@ class Receiver:
         if len(key) != KEY_BYTES:
             raise RefuseToStart("key")
         erasures_log = Path(doc["erasures_log"])
+        if K.is_killed(trial_dir):
+            raise RefuseToStart("killed")
         rec = cls(entity_id=entity, bind_address=bind, port=port, trial_dir=trial_dir, trial_end=trial_end,
-                  key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock)
-        rec.purge()
-        rec._state = load_replay(trial_dir / REPLAY_NAME)
-        if rec._expired(clock()):
-            raise RefuseToStart("expired")
+                  key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock,
+                  host_only_cidrs=cidrs)
+        rec._lock_fd = _acquire_lock(trial_dir)
+        try:
+            try:
+                I.require_regular_or_absent(erasures_log, "log")
+                I.require_regular_or_absent(rec.log_path, "log")
+            except I.Refuse as exc:
+                raise RefuseToStart(exc.word) from None
+            rec.purge()
+            if rec._expired(clock()):
+                raise RefuseToStart("expired")
+            rec._state = load_replay(trial_dir / REPLAY_NAME, rec.key, trial_dir, rec.inbox_path,
+                                     rec.log_path, rec.erasures_log)
+            if rec._state.epoch is not None or rec._state.seen or rec._state.resets:
+                try:
+                    save_replay(trial_dir / REPLAY_NAME, rec._state, rec.key, clock())
+                except I.Refuse as exc:
+                    raise RefuseToStart(exc.word) from None
+        except I.Refuse as exc:
+            rec.close()
+            raise RefuseToStart(exc.word) from None
+        except BaseException:
+            rec.close()
+            raise
         return rec
+
+    def close(self) -> None:
+        self.shutdown()
+        fd = self._lock_fd
+        self._lock_fd = None
+        _release_lock(fd)
 
     def _expired(self, now: datetime) -> bool:
         return now >= self.trial_end + D.DB_DELETE_AFTER_TRIAL
@@ -226,9 +409,13 @@ class Receiver:
         dropped[reason] = dropped.get(reason, 0) + 1
 
     def inbox_count(self) -> int:
-        return len(I.read_rows(self.inbox_path))
+        try:
+            return len([row for row in I.read_rows(self.inbox_path) if isinstance(row, dict)])
+        except I.Refuse:
+            return 0
 
     def purge(self, now=None) -> dict | None:
+        I.purge_tmp(self.trial_dir)
         return I.purge(self.inbox_path, self.erasures_log, now if now is not None else self.clock())
 
     def write_counts_line(self, now=None) -> None:
@@ -242,10 +429,16 @@ class Receiver:
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(self.log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
+            fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
+        except OSError:
+            return
+        try:
+            I._check_reg(fd, "log")
             os.write(fd, text.encode())
             os.fsync(fd)
+        except (I.Refuse, OSError):
+            return
         finally:
             os.close(fd)
 
@@ -264,34 +457,44 @@ class Receiver:
             self._drop_count(verdict.reason or "DROP")
             return HandleResult(reason=verdict.reason)
         reading = verdict.reading
-        # Bound the future here too, so a week-ahead body is not stored even before the verifier gains AHEAD_MAX.
-        if reading.sent_at - when > D.SKEW_PAST:
+        if reading.sent_at - when > D.AHEAD_MAX:
             self._drop_count("CLOCK_SKEW")
             return HandleResult(reason="CLOCK_SKEW")
-        # Kill can appear after verify but before the append: do not store.
+        new_state = verdict.state
+        try:
+            save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when)
+        except I.Refuse:
+            self._drop_count("replay")
+            return HandleResult(reason="replay")
+        # Last kill check is after the durable replay write and immediately before the append, so a KILL
+        # between this line and the append can still leave a stored digest without an inbox row (tiny window).
         if K.is_killed(self.trial_dir):
+            self._state = new_state
             self._drop_count("KILLED")
             return HandleResult(reason="KILLED")
-        self._state = verdict.state
-        save_replay(self.trial_dir / REPLAY_NAME, self._state)
-        row = {
-            "entity_id": reading.entity_id,
-            "state": reading.state,
-            "availability": reading.availability,
-            "raw_other": reading.raw_other,
-            "kind": reading.kind,
-            "epoch": reading.epoch,
-            "seq": reading.seq,
-            "sent_at": I.fmt_utc(reading.sent_at),
-            "received_at": I.fmt_utc(reading.received_at),
-            "flags": list(reading.flags),
-        }
-        I.append_row(self.inbox_path, row, self.erasures_log, self.clock())
+        try:
+            I.append_row(self.inbox_path, {
+                "entity_id": reading.entity_id,
+                "state": reading.state,
+                "availability": reading.availability,
+                "raw_other": reading.raw_other,
+                "kind": reading.kind,
+                "epoch": reading.epoch,
+                "seq": reading.seq,
+                "sent_at": I.fmt_utc(reading.sent_at),
+                "received_at": I.fmt_utc(reading.received_at),
+                "flags": list(reading.flags),
+            }, self.erasures_log, self.clock())
+        except I.Refuse:
+            self._state = new_state
+            self._drop_count("inbox")
+            return HandleResult(reason="inbox")
+        self._state = new_state
         self.counts["accepted"] += 1
         return HandleResult(accepted=True)
 
     def bind_listen(self, address: str, port: int):
-        if address != self.bind_address or port != self.port or not valid_bind(address):
+        if address != self.bind_address or port != self.port or not valid_bind(address, cidrs=self.host_only_cidrs):
             raise RefuseToStart("bind")
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -327,26 +530,28 @@ class Receiver:
                 pass
 
     def serve_forever(self) -> None:
-        killed_at_start = K.is_killed(self.trial_dir)
+        if K.is_killed(self.trial_dir):
+            self.write_counts_line(now=self.clock())
+            return
         sock = self.bind_listen(self.bind_address, self.port)
-        # listening is an optional threading.Event set by tests; no import of threading here.
         ev = self.listening
         if ev is not None:
             ev.set()
-        import time as time_mod
-        start_mono = time_mod.monotonic()
         try:
             while not self._shutdown:
-                killed = K.is_killed(self.trial_dir)
-                if killed and not killed_at_start:
-                    break
-                if killed and killed_at_start and time_mod.monotonic() - start_mono >= KILL_AT_START_GRACE_S:
+                if K.is_killed(self.trial_dir):
                     break
                 try:
                     conn, _addr = sock.accept()
                 except socket.timeout:
                     continue
                 except OSError:
+                    break
+                if K.is_killed(self.trial_dir) or self._shutdown:
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
                     break
                 try:
                     self._service(conn)
@@ -355,21 +560,20 @@ class Receiver:
                         conn.close()
                     except OSError:
                         pass
-                if K.is_killed(self.trial_dir):
-                    break
         finally:
-            self.write_counts_line(now=self.clock())
             if sock is self._listen or self._listen is None:
                 try:
                     sock.close()
                 except OSError:
                     pass
             self._listen = None
+            self.write_counts_line(now=self.clock())
 
     def _service(self, conn) -> None:
-        conn.settimeout(2.0)
+        deadline = time.monotonic() + D.CONNECTION_DEADLINE_S
         try:
-            raw, headers = _read_http(conn)
+            raw, headers = _read_http(conn, deadline=deadline,
+                                      should_stop=lambda: self._shutdown or K.is_killed(self.trial_dir))
         except (OSError, ValueError, socket.timeout):
             _write_204(conn)
             return
@@ -377,10 +581,22 @@ class Receiver:
         _write_204(conn)
 
 
-def _read_http(conn) -> tuple[bytes, list[str]]:
+def _read_http(conn, *, deadline=None, should_stop=None) -> tuple[bytes, list[str]]:
+    if deadline is None:
+        deadline = time.monotonic() + D.CONNECTION_DEADLINE_S
+    if should_stop is None:
+        def should_stop():
+            return False
     buf = b""
     while b"\r\n\r\n" not in buf and len(buf) < HEADER_LIMIT:
-        chunk = conn.recv(1024)
+        if should_stop() or time.monotonic() >= deadline:
+            raise ValueError("deadline")
+        remaining = deadline - time.monotonic()
+        conn.settimeout(max(0.05, min(0.25, remaining)))
+        try:
+            chunk = conn.recv(1024)
+        except socket.timeout:
+            continue
         if not chunk:
             break
         buf += chunk
@@ -408,7 +624,14 @@ def _read_http(conn) -> tuple[bytes, list[str]]:
     want = content_length if content_length <= cap else cap
     body = rest
     while len(body) < want:
-        chunk = conn.recv(min(2048, want - len(body)))
+        if should_stop() or time.monotonic() >= deadline:
+            raise ValueError("deadline")
+        remaining = deadline - time.monotonic()
+        conn.settimeout(max(0.05, min(0.25, remaining)))
+        try:
+            chunk = conn.recv(min(2048, want - len(body)))
+        except socket.timeout:
+            continue
         if not chunk:
             break
         body += chunk
