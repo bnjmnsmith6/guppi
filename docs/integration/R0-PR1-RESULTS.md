@@ -222,8 +222,9 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      when the tree is dirty or when a refused ignored path is present.
    - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
      (before the attribute-form negative control). A later PASS at `6e47f05` was 145 passed (before the shared `_leaks_paused`
-     helper). The fresh PASS is at `42acb8d`, 2026-11-18 17:27 CST, guppi-grokbot, offline: **145 passed**,
-     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored src/tests: none.
+     helper). A later PASS at `42acb8d` was 145 passed (before the tree-wide ignored check). The fresh PASS is at `273448a`,
+     2026-11-18 17:52 CST, guppi-grokbot, offline: **145 passed**,
+     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored: none.
      The record's sha256 values equal the files at the PR head (the record commit and later docs do not change those files). Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
      `paused`; `{"x": 1}` renders the real state; the same check run on the attribute-form template is required to catch the leaked
      `paused` (negative control, sharing `_leaks_paused` with the spec-payload test). The wheels came from public PyPI (the only network use) and are shipped in the re-check pack.
