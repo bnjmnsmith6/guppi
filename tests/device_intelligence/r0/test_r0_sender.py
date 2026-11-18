@@ -519,3 +519,83 @@ def test_mut2_six_digit_port_is_refused(tmp_path):
 def test_mut2_base_dir_is_the_installed_path():
     assert push.BASE_DIR == "/config/guppi_r0"
     assert push.main.__kwdefaults__["base_dir"] == push.BASE_DIR
+
+
+# ---- Bedrock PR1 re-check 2, must-fix 5: a FIFO must be refused at once, not block while the lock is held ---------------------
+
+def _fifo_run(base, name):
+    """Replace `name` with a FIFO and run push.py.  A helper opens the writer end after 1 s, so a blocking open() returns (and the
+    test fails on time) instead of hanging the suite."""
+    import threading
+    import time
+    path = base / name
+    path.unlink(missing_ok=True)
+    os.mkfifo(path, 0o600)
+    def open_writer():
+        time.sleep(1.0)
+        try:
+            os.close(os.open(path, os.O_WRONLY))
+        except OSError:                                             # push.py removed its own temp path: nothing to release
+            pass
+    writer = threading.Thread(target=open_writer, daemon=True)
+    writer.start()
+    start = time.monotonic()
+    code, opener, out, err = run(base, ["change", ENTITY, "playing"])
+    elapsed = time.monotonic() - start
+    if path.exists():
+        release = os.open(path, os.O_RDONLY | os.O_NONBLOCK)      # let the helper finish if no reader ever opened
+        writer.join(5)
+        os.close(release)
+    writer.join(5)
+    return code, opener, err, elapsed
+
+
+@pytest.mark.parametrize("name, code", [("r0.key", push.EXIT_KEY), ("config.json", push.EXIT_CONFIG),
+                                        ("seq.json", push.EXIT_SEQ)])
+def test_rc2_mf5_fifo_is_refused_without_blocking(tmp_path, name, code):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 4})
+    rc, opener, err, elapsed = _fifo_run(base, name)
+    assert (rc, opener.calls) == (code, []) and elapsed < 0.5, (rc, elapsed)
+
+
+def test_rc2_mf5_opens_are_non_blocking():
+    tree = ast.parse(PUSH_PY.read_text())
+    opens = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "os.open"
+             and "O_DIRECTORY" not in ast.unparse(n.args[1])]
+    assert len(opens) == 4 and all("O_NONBLOCK" in ast.unparse(n.args[1]) for n in opens)      # key/config, lock, seq, temp
+
+
+def test_rc2_lock_file_must_be_a_regular_owner_only_file(tmp_path):
+    """Bedrock re-check 2 should-fix: an existing seq.lock's type and mode are checked too."""
+    base = make_base(tmp_path)
+    (base / "seq.lock").write_text("")
+    os.chmod(base / "seq.lock", 0o644)
+    rc, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == []
+    (tmp_path / "b").mkdir()
+    base2 = make_base(tmp_path / "b")
+    (base2 / "seq.lock").mkdir()
+    rc, opener, _, _ = run(base2, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == []
+
+
+def test_rc2_mf5_fifo_at_the_temp_or_lock_path_does_not_block(tmp_path):
+    for name in ("seq.json.tmp", "seq.lock"):
+        (tmp_path / name).mkdir()
+        base = make_base(tmp_path / name, seq={"epoch": "0123456789abcdef", "seq": 4})
+        rc, opener, err, elapsed = _fifo_run(base, name)
+        assert (rc, opener.calls) == (push.EXIT_SEQ, []) and elapsed < 0.5, (name, rc, elapsed)
+        assert json.loads((base / "seq.json").read_text())["seq"] == 4          # the old counter is intact
+
+
+def test_rc2_mf6_lock_mode_mask_includes_other_execute(tmp_path):
+    base = make_base(tmp_path)
+    (base / "seq.lock").write_text("")
+    os.chmod(base / "seq.lock", 0o601)
+    rc, opener, _, _ = run(base, ["change", ENTITY, "playing"])
+    assert rc == push.EXIT_SEQ and opener.calls == []
+
+
+def test_rc2_mf6_refused_carries_its_word():
+    e = push.Refused("seq", push.EXIT_SEQ)
+    assert (str(e), e.word, e.code) == ("seq", "seq", push.EXIT_SEQ)

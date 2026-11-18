@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-jinja2 = pytest.importorskip("jinja2")
-from jinja2.sandbox import ImmutableSandboxedEnvironment  # noqa: E402
+import jinja2  # plain import: a missing package is a collection error, never a skip (Bedrock re-check 2, must-fix 1)
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 PACKAGE = Path(__file__).resolve().parents[4] / "src" / "guppi" / "r0" / "ha" / "guppi_r0_package.yaml"
 COMMANDS = json.loads(PACKAGE.read_text())["shell_command"]
