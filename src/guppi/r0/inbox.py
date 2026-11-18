@@ -94,6 +94,23 @@ def read_rows(path: Path) -> list:
     return rows
 
 
+def list_accepted(path: Path) -> list[dict]:
+    """Every currently retained accepted reading, in receipt order: seq, kind, state, receipt time.
+
+    Readable from the inbox path without taking the receiver lock, so go-live check 4 can
+    snapshot the list while the receiver is running.
+    """
+    listed = []
+    for row in read_rows(path):
+        if not isinstance(row, dict):
+            continue
+        if not all(k in row for k in ("seq", "kind", "state", "received_at")):
+            continue
+        listed.append({"seq": row["seq"], "kind": row["kind"], "state": row["state"],
+                       "received_at": row["received_at"]})
+    return listed
+
+
 def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = text.encode()

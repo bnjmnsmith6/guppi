@@ -414,17 +414,32 @@ class Receiver:
         except I.Refuse:
             return 0
 
+    def list_accepted(self) -> list[dict]:
+        """Every currently retained accepted reading (seq, kind, state, receipt time), in order."""
+        try:
+            return I.list_accepted(self.inbox_path)
+        except I.Refuse:
+            return []
+
+    def owner_drop_summary(self) -> dict[str, int]:
+        """Clock-skew and rate-limit drop counts for the owner, including zeros."""
+        dropped = self.counts["dropped"]
+        return {"CLOCK_SKEW": int(dropped.get("CLOCK_SKEW", 0)), "RATE": int(dropped.get("RATE", 0))}
+
     def purge(self, now=None) -> dict | None:
         I.purge_tmp(self.trial_dir)
         return I.purge(self.inbox_path, self.erasures_log, now if now is not None else self.clock())
 
     def write_counts_line(self, now=None) -> None:
         when = now if now is not None else self.clock()
+        dropped = dict(self.counts["dropped"])
+        dropped["CLOCK_SKEW"] = int(dropped.get("CLOCK_SKEW", 0))
+        dropped["RATE"] = int(dropped.get("RATE", 0))
         line = {
             "ts": I.fmt_utc(when),
             "kind": "counts",
             "accepted": self.counts["accepted"],
-            "dropped": dict(self.counts["dropped"]),
+            "dropped": dropped,
             "requests": self.counts["requests"],
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
