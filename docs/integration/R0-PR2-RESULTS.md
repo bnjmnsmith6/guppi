@@ -49,14 +49,14 @@ Follow-up tests in `test_r0_receiver_followup.py` also cover durable replay and 
 
 ## 3. Tests run
 
-- `tests/device_intelligence/r0`: 407 collected and passed (78 of them are R0-PR2 receiver tests; the rest come from PR #29 on this stacked branch), under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests.
+- `tests/device_intelligence/r0`: 409 collected and passed (80 of them are R0-PR2 receiver tests; the rest come from PR #29 on this stacked branch), under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests.
 - Product suite excluding `tests/agent_ops`, under `unshare -rn`: **2952 passed, 1 skipped** (`tests/test_contract_stability.py`: the freeze tag is not available in this checkout). `tests/agent_ops` fails in this Python 3.13 / pytest 9.2 environment the same way it fails on a clean `main`; CI uses Python 3.11 and is the authority for those tests.
 
 ## 4. Mutation pass
 
 Independent operator-swap, boolean-swap, literal-increment, if-false, raise-to-pass, and return-flip mutants on `kill.py`, `inbox.py` and `receiver.py`.
 
-The mechanical run produced 197 candidates, of which 33 were no-ops (the edit left the text unchanged). Class methods were visited twice, so the raw 109-killed / 55-survived split over-counts. Deduped by `(file, mutant label)` there were **107 unique real mutants**. After a recheck that included the follow-up pins, **92 were killed** and **15 survived**.
+The mechanical run produced 197 candidates, of which 33 were no-ops (the edit left the text unchanged). Class methods were visited twice, so the raw 109-killed / 55-survived split over-counts. Deduped by `(file, mutant label)` there were **107 unique real mutants**. After a recheck that included the follow-up pins, **92 were killed** and **15 survived**. A later pin of the three unreached post-bind checks (bind `OSError`, skip of the `getsockname` mismatch test, and raise-to-pass on that mismatch) brings the unique count to **95 killed** and **12 survived**.
 
 The 15 survivors, classified:
 
@@ -70,10 +70,11 @@ Equivalent or redundant:
 - `handle` skip of the receiver-side future bound: after #29's verifier, a body more than 10 minutes ahead is already `CLOCK_SKEW` before this check. The check is defense in depth.
 - `SO_REUSEADDR` 1 vs 2, and `listen(8)` vs 9: both are valid socket arguments; behaviour is unchanged.
 
-Unreached in tests (pre-checked earlier):
+Previously unreached (now pinned by `test_bind_oserror_refuses_and_closes_the_socket` and `test_getsockname_mismatch_refuses_and_does_not_listen`; not dead code):
 
-- `bind()` `OSError` → pass: tests never force a bind failure after a valid address check.
-- `getsockname()` mismatch raise / skip: a mismatched address is refused before `bind()`, so the post-bind check is not hit.
+- `bind()` `OSError` → pass would leak a `Bad file descriptor` instead of `RefuseToStart`.
+- `getsockname()` mismatch skip would listen on the address the kernel reported (`0.0.0.0` in the test).
+- `getsockname()` mismatch raise-to-pass would close the socket and then call `listen` on it.
 
 Weak residual (now pinned, not re-run through the mutator):
 
