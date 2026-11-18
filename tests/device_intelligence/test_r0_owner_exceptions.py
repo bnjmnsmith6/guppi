@@ -21,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import r0_gate_exception as ox  # noqa: E402
 GATE_PATH = ROOT / "docs" / "integration" / "di-enrollment-gate.json"
-WORKFLOW_PATH = ROOT / ".github" / "workflows" / "r0-gate-exception.yml"
+WORKFLOW_PATH = ROOT / "docs" / "integration" / "r0-gate-exception.workflow.yml"
+READONLY_WORKFLOW_PATH = ROOT / "docs" / "integration" / "r0-gate-exception-readonly.workflow.yml"
 
 TODAY = date(2026, 11, 18)
 TRIAL_END = date(2026, 12, 2)  # 14 days later
@@ -269,3 +270,27 @@ def test_workflow_dry_run_does_not_open_a_pr_and_real_run_is_gated():
     assert "gh pr create" in text
     # the PR step must be skipped when dry_run is on
     assert "inputs.dry_run" in text
+    assert "if: ${{ !inputs.dry_run }}" in text
+
+
+def test_readonly_installable_workflow_follows_existing_safety_rules():
+    """This copy can be placed in .github/workflows/ without editing test_cli.py."""
+    text = READONLY_WORKFLOW_PATH.read_text()
+    assert re.search(r"^permissions:\s*$", text, re.M)
+    assert not re.search(r":\s*write\b", text)
+    assert "persist-credentials: false" in text
+    assert "gh pr create" not in text
+    for bad in ("pull_request_target", "workflow_run", "issue_comment"):
+        assert bad not in text
+    in_run, indent = False, 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("run:") or stripped.startswith("- run:"):
+            in_run, indent = True, len(line) - len(line.lstrip())
+            assert "${{" not in line, line
+            continue
+        if in_run:
+            if stripped and len(line) - len(line.lstrip()) <= indent:
+                in_run = False
+            else:
+                assert "${{" not in line, line

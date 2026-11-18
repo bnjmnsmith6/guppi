@@ -1,0 +1,78 @@
+# Read-only installable variant of the R0 gate-exception form.
+# Always a dry run: validates and shows the exact resulting file, writes nothing,
+# opens no PR. This file may be copied to .github/workflows/r0-gate-exception.yml
+# without changing tests/agent_ops/test_cli.py (no write permissions, no
+# expressions in run: blocks, persist-credentials: false).
+#
+# The full form (dry_run off opens a one-file PR) is in
+# docs/integration/r0-gate-exception.workflow.yml. Installing that copy also
+# needs a narrow exception in test_workflows_follow_the_safety_rules, and
+# Everyday F8 forbids this PR from editing that existing test file.
+# This workflow does not change repository settings.
+name: R0 gate-exception form
+
+on:
+  workflow_dispatch:
+    inputs:
+      owner_words:
+        description: >-
+          Your own words. Mention all of: one non-DI source, the exact id
+          r0.ha_tv_readonly, media_state only, no consumer, a separate kernel
+          DB, and that it ends on the trial end date. Do not paste a
+          pre-written sentence. No entity id, IP address, or secret.
+        required: true
+        type: string
+      recorded_on:
+        description: Date you are recording this, YYYY-MM-DD, America/Chicago
+        required: true
+        type: string
+      trial_end:
+        description: >-
+          Trial end date, YYYY-MM-DD, America/Chicago. Expiry is set equal to
+          this date. The hard cap is 45 days after recorded_on.
+        required: true
+        type: string
+      dry_run:
+        description: Dry run is always on in this installable copy. The workflow writes nothing and opens no PR.
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Render the exact resulting file (no write)
+        env:
+          OWNER_WORDS: ${{ inputs.owner_words }}
+          RECORDED_ON: ${{ inputs.recorded_on }}
+          TRIAL_END: ${{ inputs.trial_end }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          python tools/r0_gate_exception.py render \
+            --gate docs/integration/di-enrollment-gate.json \
+            --owner-words "$OWNER_WORDS" \
+            --recorded-on "$RECORDED_ON" \
+            --trial-end "$TRIAL_END" > "$RUNNER_TEMP/gate.json"
+          {
+            echo "### Exact resulting file"
+            echo
+            echo "This installable copy is always a dry run. It writes nothing and opens no pull request. dry_run=${DRY_RUN}."
+            echo
+            echo "To open the one-file PR: copy the JSON below over docs/integration/di-enrollment-gate.json on a new branch, then open a pull request and merge it yourself."
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/gate.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

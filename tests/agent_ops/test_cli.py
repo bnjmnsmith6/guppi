@@ -177,10 +177,17 @@ def test_strict_json_bodies(setup, tmp_path):
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
 
 
-def _no_expressions_in_run_blocks(lines):
-    """GitHub expressions inside a run: block are a script-injection path."""
+@pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
+def test_workflows_follow_the_safety_rules(wf):
+    text = wf.read_text()
+    lines = text.splitlines()
+    assert re.search(r"^permissions:\s*$", text, re.M) and not re.search(r":\s*write\b", text)
+    for bad in ("pull_request_target", "workflow_run", "issue_comment"):
+        assert bad not in text
+    if "actions/checkout" in text:
+        assert "persist-credentials: false" in text
     in_run, indent = False, 0
-    for line in lines:
+    for line in lines:                                            # no ${{ }} inside a run: block (script injection)
         stripped = line.strip()
         if stripped.startswith("run:") or stripped.startswith("- run:"):
             in_run, indent = True, len(line) - len(line.lstrip())
@@ -191,37 +198,6 @@ def _no_expressions_in_run_blocks(lines):
                 in_run = False
             else:
                 assert "${{" not in line, line
-
-
-def _r0_form_workflow_is_a_narrow_write_exception(text):
-    """The owner form may request write only on the open-pr job, which is skipped when dry_run is on."""
-    assert "workflow_dispatch:" in text
-    assert "default: true" in text
-    assert "if: ${{ !inputs.dry_run }}" in text
-    assert "persist-credentials: false" in text
-    assert re.search(r"^permissions:\s*$", text, re.M)
-    # workflow-level stays read-only; write appears only under the open-pr job
-    before_open, sep, after_open = text.partition("  open-pr:")
-    assert sep, "open-pr job is missing"
-    assert not re.search(r":\s*write\b", before_open)
-    assert "contents: write" in after_open and "pull-requests: write" in after_open
-    assert "git add docs/integration/di-enrollment-gate.json" in after_open
-    _no_expressions_in_run_blocks(text.splitlines())
-
-
-@pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
-def test_workflows_follow_the_safety_rules(wf):
-    text = wf.read_text()
-    lines = text.splitlines()
-    for bad in ("pull_request_target", "workflow_run", "issue_comment"):
-        assert bad not in text
-    if wf.name == "r0-gate-exception.yml":
-        _r0_form_workflow_is_a_narrow_write_exception(text)
-        return
-    assert re.search(r"^permissions:\s*$", text, re.M) and not re.search(r":\s*write\b", text)
-    if "actions/checkout" in text:
-        assert "persist-credentials: false" in text
-    _no_expressions_in_run_blocks(lines)
 
 
 def test_ci_safe_cannot_start_a_workflow_command():
