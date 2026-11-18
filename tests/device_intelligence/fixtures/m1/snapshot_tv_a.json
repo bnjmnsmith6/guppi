@@ -1,0 +1,33 @@
+{
+ "format": "guppi.sim-ha-snapshot/1",
+ "synthetic": true,
+ "_note": "SYNTHETIC (DI-1 / M1). Shaped like an HA export with one Cast TV; every identifier is a placeholder. No credential, address, serial or MAC of a real device.",
+ "snapshot_id": "s-0003",
+ "exporter": "sim-exporter-a",
+ "captured_at": "2026-11-01T20:09:30+00:00",
+ "devices": [
+  {"id": "dev_tv_a", "config_entry": "ce_cast", "domain": "cast",
+   "identifiers": [["cast", "00000000-0000-4000-8000-0000000000aa"]],
+   "connections": [["mac", "02:00:00:00:00:0a"]],
+   "manufacturer": "Vendor-A", "model": "TV-X", "sw_version": "1.5", "name": "TV A"}
+ ],
+ "discovered": [
+  {"flow_id": "flow_r1", "domain": "remote_x", "source": "zeroconf", "paired": false,
+   "properties": {"name": "TV A", "mac": "02:00:00:00:00:0a", "model": "TV-X", "manufacturer": "Vendor-A"}}
+ ],
+ "entities": [
+  {"entity_id": "media_player.tv_a", "device_id": "dev_tv_a", "platform": "cast"}
+ ],
+ "states": [
+  {"entity_id": "media_player.tv_a", "state": "playing",
+   "attributes": {"app_name": "APP_A", "assumed_state": false},
+   "last_changed": "2026-11-01T20:01:00+00:00",
+   "last_reported": "2026-11-01T20:09:00+00:00"}
+ ],
+ "events": [
+  {"type": "call_service", "domain": "media_player", "service": "SERVICE_A", "target": "media_player.tv_a", "at": "2026-11-01T20:00:55+00:00"}
+ ],
+ "owner_records": [
+  {"kind": "owner_observation", "entity_id": "media_player.tv_a", "observed": "same content still playing", "observed_at": "2026-11-01T20:32:00+00:00"}
+ ]
+}
