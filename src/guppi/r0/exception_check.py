@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from guppi.device_intelligence.textscan import is_secret_shaped
+from guppi.device_intelligence.textscan import HIDDEN_CHARS, is_secret_shaped
 
 CHICAGO = ZoneInfo("America/Chicago")
 GATE_ID = "DI-ENROLL-GATE-1"
@@ -26,11 +26,17 @@ HARD_CAP_DAYS = 45
 OWNER_WORDS_MIN = 40
 OWNER_WORDS_MAX = 500
 REQUIRED_KEYS = (
-    "exception_id", "gate", "recorded_on", "owner_words", "source_id", "resource", "property",
-    "di_enrolled", "mode", "consumer", "never_actionable", "kernel_db", "trial_end", "expires_on",
+    "exception_id", "gate", "recorded_on", "owner_words", "owner_words_source", "source_id",
+    "resource", "property", "di_enrolled", "mode", "consumer", "never_actionable",
+    "kernel_db", "trial_end", "expires_on",
 )
 _IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 _ENTITY = re.compile(r"media_player\.")
+_DOTTED_ID = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z0-9_]*_[a-z0-9_]*\b", re.IGNORECASE)
+_SNAKE = re.compile(r"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")
+ALLOWED_SNAKE_TERMS = frozenset({"r0.ha_tv_readonly", "ha_tv_readonly", "media_state", "trial_end", "recorded_on",
+                                 "expires_on", "owner_exceptions", "kernel_db", "di_enrolled", "never_actionable"})
+_SOURCE = re.compile(r"(?P<who>[A-Za-z0-9 '(),./-]{8,160}), (?P<day>\d{4}-\d{2}-\d{2}) (?P<hh>\d{2}):(?P<mm>\d{2}) CT")
 
 
 class OwnerExceptionError(ValueError):
@@ -62,14 +68,50 @@ def _entries(gate: dict) -> list:
     return raw
 
 
+def _check_plain_ascii(text: str, field: str) -> None:
+    if HIDDEN_CHARS.search(text):
+        raise OwnerExceptionError(f"{field} contains a hidden character")
+    if any(not (0x20 <= ord(ch) <= 0x7E) for ch in text):
+        raise OwnerExceptionError(f"{field} must be printable ASCII (no look-alike, accented or control characters)")
+
+
 def _check_words(words: object) -> str:
     if not isinstance(words, str) or words != words.strip() or "\n" in words or "\r" in words:
         raise OwnerExceptionError("owner_words must be a single line of plain text")
+    _check_plain_ascii(words, "owner_words")
     if not (OWNER_WORDS_MIN <= len(words) <= OWNER_WORDS_MAX):
-        raise OwnerExceptionError("owner_words length out of range")
-    if _ENTITY.search(words) or _IP.search(words) or is_secret_shaped(words):
-        raise OwnerExceptionError("owner_words failed hygiene")
+        raise OwnerExceptionError(
+            f"owner_words must be between {OWNER_WORDS_MIN} and {OWNER_WORDS_MAX} characters"
+        )
+    if _ENTITY.search(words):
+        raise OwnerExceptionError("owner_words must not contain a media_player entity id")
+    for token in _DOTTED_ID.findall(words) + _SNAKE.findall(words):
+        if token.lower() not in ALLOWED_SNAKE_TERMS:
+            raise OwnerExceptionError("owner_words must not contain an entity or object id")
+    if _IP.search(words):
+        raise OwnerExceptionError("owner_words must not contain an IP address")
+    if is_secret_shaped(words):
+        raise OwnerExceptionError("owner_words looks secret-shaped")
     return words
+
+
+def _check_source(source: object, recorded: date) -> str:
+    if not isinstance(source, str):
+        raise OwnerExceptionError("owner_words_source must be text")
+    _check_plain_ascii(source, "owner_words_source")
+    match = _SOURCE.fullmatch(source)
+    if not match:
+        raise OwnerExceptionError('owner_words_source must read "<who and channel>, YYYY-MM-DD HH:MM CT"')
+    if not re.search(r"\b(directly|relayed)\b", match["who"]):
+        raise OwnerExceptionError('owner_words_source must say whether the words came "directly" or were "relayed"')
+    if _IP.search(source) or is_secret_shaped(source) or _ENTITY.search(source):
+        raise OwnerExceptionError("owner_words_source must not contain an IP address or a secret")
+    said_on = _date(match["day"], "owner_words_source date")
+    if not (int(match["hh"]) < 24 and int(match["mm"]) < 60):
+        raise OwnerExceptionError("owner_words_source time is not a real HH:MM")
+    if said_on > recorded:
+        raise OwnerExceptionError("owner_words_source date must not be later than recorded_on")
+    return source
 
 
 def validate_gate(gate: dict, today: date, *, form_time: bool = False) -> None:
@@ -104,6 +146,7 @@ def validate_gate(gate: dict, today: date, *, form_time: bool = False) -> None:
             raise OwnerExceptionError(f"{key} must be {value!r}")
     _check_words(entry["owner_words"])
     recorded = _date(entry["recorded_on"], "recorded_on")
+    _check_source(entry["owner_words_source"], recorded)
     trial_end = _date(entry["trial_end"], "trial_end")
     expires = _date(entry["expires_on"], "expires_on")
     if expires != trial_end:
