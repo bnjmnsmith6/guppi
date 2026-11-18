@@ -120,7 +120,34 @@ def test_spec_r0_tv_25_the_three_preregistered_payloads(name, undefined):
     kind = "change" if name.endswith("change") else "heartbeat"
     expected = ["python3", "-I", "-S", "/config/guppi_r0/push.py", kind, ENTITY, "off"]
     assert render(COMMANDS[name], "off", SPEC_PAYLOADS[2], undefined) == expected        # does not shadow: real state renders
-    for data in SPEC_PAYLOADS[:2]:                                                     # shadows: the render must raise
-        with pytest.raises(Exception):
+    for data in SPEC_PAYLOADS[:2]:                                                     # shadows: raise, or render without leaking paused
+        try:
             argv = render(COMMANDS[name], "off", data, undefined)
-            assert "paused" not in " ".join(argv)                                      # (reached only if it did not raise)
+        except Exception:
+            continue
+        assert "paused" not in " ".join(argv)                                          # outside the except: an oracle must fail
+
+
+ATTRIBUTE_FORM = (
+    "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv "
+    "{{ states.media_player.example_tv.state }}"
+)
+
+
+def test_spec_r0_tv_25_attribute_form_oracle_is_caught():
+    """Negative control: the same 'paused' check, run on the attribute-form template, must fail.
+
+    `{"states": "paused"}` makes the attribute form raise (a string has no `media_player`); the nested
+    payload is the oracle and must leak `paused`.  The non-shadowing payload still renders the real state.
+    """
+    assert render(ATTRIBUTE_FORM, "off", SPEC_PAYLOADS[2])[-1] == "off"
+    leaked = []
+    for data in SPEC_PAYLOADS[:2]:
+        try:
+            argv = render(ATTRIBUTE_FORM, "off", data)
+        except Exception:
+            continue
+        if "paused" in " ".join(argv):
+            leaked.append(data)
+    assert leaked, "attribute-form oracle must leak paused for at least one shadowing payload"
+    assert SPEC_PAYLOADS[1] in leaked          # the nested form is the known oracle
