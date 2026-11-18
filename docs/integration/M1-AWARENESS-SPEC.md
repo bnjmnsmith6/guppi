@@ -349,3 +349,12 @@ Source: Bedrock O6 critique (`/workspace/pbca/guppi-m1/RND/critique.md`, outside
 - **Checker finding, fixed:** a registry device with no strong identifier gave an empty identity baseline, so an identity swap could not be detected. Its entities are now quarantined with `NO_STRONG_IDENTITY`.
 - **Known gaps:**
   - The wording parts of the ADV cases, the explanations and inference rules, and the withheld run are PR 4.
+- **Bedrock containment, from the PR #21 red-team.**
+  - `timeline.observe` is the single choke point. It is the only M1 caller of `kernel.project` and the only reader of the kernel's `actionable`, enforced by the AST guard in `test_m1_choke_point.py` (ADV-51).
+  - A supporting source's root counts only when recognition verified it during replay (`replay.verified_roots`). Otherwise it is `?`.
+  - `actionable` = the kernel's actionable AND at least two distinct known roots. Any `?` means not actionable, and so does a single root, even a fresh measured one. M1 never acts, so this costs nothing and closes the lamp_c pair (ADV-44).
+  - A source registered on the kernel outside the manifest has no verified root, so it cannot make an answer actionable (ADV-49).
+  - The manifest device cross-check already existed per entity (`DEVICE_MISMATCH`). ADV-41 now pins it for a manifest that invents a second device id for one TV, and IDENTITY_SHARED quarantine covers a snapshot that invents the twin too.
+  - Logged for PR 4 or later:
+    - ADV-52, one plug feeding both power and draw. Inference is never support and keeps the plug's root; covered in PR 4.
+    - The broader "kernel reachable from tests" exposure (ADV-50 class). Tests can always call the kernel directly; the guard covers src only.

@@ -4,13 +4,17 @@ Derived only; stores nothing; never writes to the kernel.  Every query takes an 
 
 D1: the kernel counts agreeing *sources*; it cannot see devices.  Each point names the provenance roots (registry devices) behind
 its supporting observations.  When more than one source agrees but all of them share one root, ``same_root_only`` is set and
-``actionable`` is False whatever the kernel computed (kept as ``kernel_actionable``)."""
+``actionable`` is False whatever the kernel computed (kept as ``kernel_actionable``).
+
+Bedrock's PR #21 containment: ``observe`` is the single choke point.  Roots count only when recognition verified them, and
+``actionable`` needs at least two distinct known roots (one root is never enough in M1)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping, Sequence
 
+from guppi.awareness.replay import verified_roots
 from guppi.kernel import Status
 
 _VALUED = (Status.KNOWN, Status.ESTIMATED)
@@ -34,7 +38,7 @@ class Point:
     observed_window: tuple | None
     agreeing_sources: int
     sources: tuple                     # source ids behind the supporting observations, sorted
-    roots: tuple                       # their declared registry devices, sorted ('?' when a source has no declared root)
+    roots: tuple                       # their recognition-verified registry devices, sorted ('?' when unverified)
     independent_roots: int
     same_root_only: bool
     kernel_actionable: bool
@@ -58,17 +62,24 @@ class Timeline:
     flags: tuple                       # ((step, entity id, GAP | DROPPED | REPORT_REPEATED_UNCHANGED), ...)
 
 
-def observe(kernel, resource_id: str, prop: str, *, now: datetime, roots: Mapping[str, str], upto_seq: int | None = None) -> Point:
+def observe(kernel, resource_id: str, prop: str, *, now: datetime, roots: Mapping[str, str], upto_seq: int | None = None,
+            steps: Sequence = ()) -> Point:
+    """THE choke point: the only M1 caller of ``kernel.project`` and the only reader of the kernel's ``actionable`` (enforced by
+    tests/device_intelligence/test_m1_choke_point.py).  A supporting source's root is the caller's root only when recognition
+    verified it during ``steps`` (``replay.verified_roots``); otherwise '?'.  ``actionable`` = the kernel's actionable AND at least
+    two distinct known roots; any '?' means not actionable.  A single-root answer is never actionable in M1."""
     if not isinstance(now, datetime) or now.utcoffset() is None:
         raise ValueError("now must be a timezone-aware datetime")
     p = kernel.project(resource_id, prop, now=now, upto_seq=upto_seq)
+    verified = verified_roots(steps)
     sources = tuple(sorted({kernel.explain(oid).observation["source_id"] for oid in p.supporting}))
-    device_roots = tuple(sorted({roots.get(s, "?") for s in sources}))
+    device_roots = tuple(sorted({roots[s] if s in roots and verified.get(s) == roots[s] else "?" for s in sources}))
     independent = len(device_roots) if "?" not in device_roots else 0
     same_root = p.agreeing_sources > 1 and independent <= 1
+    kernel_actionable = bool(p.actionable)
     return Point((resource_id, prop), now, p.upto_seq, p.status, p.estimate, p.last_observed, p.reasons, p.uncertainties, p.excluded,
                  p.supporting, p.conflicting, p.observed_window, p.agreeing_sources, sources, device_roots, independent, same_root,
-                 p.actionable, p.actionable and not same_root)
+                 kernel_actionable, kernel_actionable and independent >= 2)
 
 
 def _kind(prev: Point | None, cur: Point, ever_valued: bool) -> str | None:
@@ -84,9 +95,9 @@ def timeline(kernel, steps: Sequence, targets: Sequence[tuple], roots: Mapping[s
     points: dict = {t: [] for t in targets}
     changes, flags = [], []
     prior = None                                        # the last accepted step
-    for step in steps:
+    for i, step in enumerate(steps):
         for t in targets:
-            cur = observe(kernel, *t, now=step.received_at, roots=roots, upto_seq=step.last_seq)
+            cur = observe(kernel, *t, now=step.received_at, roots=roots, upto_seq=step.last_seq, steps=steps[:i + 1])
             history = points[t]
             kind = _kind(history[-1] if history else None, cur, any(p.status in _VALUED for p in history))
             if kind:
