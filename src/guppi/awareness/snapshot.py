@@ -77,6 +77,7 @@ class Snapshot:
     owner_records: tuple
     counts: dict
     flags: frozenset
+    dropped: frozenset = frozenset()   # entity ids whose state entry was dropped by a rule (present, but unreadable)
 
     def inventory_export(self) -> dict:
         """The part Device Intelligence's inventory loader reads, as fresh copies."""
@@ -198,7 +199,7 @@ def validate(tree: Any, *, received_at: datetime | None = None) -> Snapshot:
     devices, conflicted = _devices(entries("devices"), count)
     discovered = tuple(entries("discovered"))
     entities = _entities(entries("entities"), {d["id"] for d in devices}, conflicted, count)
-    states = _states(entries("states"), count)
+    states, dropped = _states(entries("states"), count)
     commands = []
     for ev in entries("events"):
         if ev.get("type") != COMMAND_EVENT:
@@ -211,7 +212,7 @@ def validate(tree: Any, *, received_at: datetime | None = None) -> Snapshot:
     if received_at is not None and captured > received_at:
         flags.add("snapshot:CAPTURED_AFTER_RECEIPT")
     return Snapshot(sid, exporter, captured, tuple(devices), discovered, entities, states, tuple(commands), owner, counts,
-                    frozenset(flags))
+                    frozenset(flags), frozenset(dropped))
 
 
 def _devices(raw: list[dict], count) -> tuple[list[dict], set[str]]:
@@ -260,7 +261,7 @@ def _entities(raw: list[dict], device_ids: set[str], conflicted: set[str], count
     return tuple(rows)
 
 
-def _states(raw: list[dict], count) -> tuple:
+def _states(raw: list[dict], count) -> tuple[tuple, set]:
     """Duplicates are judged before validity, so a malformed copy cannot be used to make its rival the only survivor."""
     by_id: dict[str, list[dict]] = {}
     for s in raw:
@@ -269,15 +270,17 @@ def _states(raw: list[dict], count) -> tuple:
             count("states:MISSING_ENTITY_ID")
             continue
         by_id.setdefault(eid, []).append(s)
-    kept = []
-    for group in by_id.values():
+    kept, dropped = [], set()
+    for eid, group in by_id.items():
         if not all(_same(group[0], g) for g in group[1:]):
             count("states:DUPLICATE_ENTITY_CONFLICT", len(group))    # neither wins
+            dropped.add(eid)
             continue
         if len(group) > 1:
             count("states:DUPLICATE_ENTITY_IDENTICAL", len(group) - 1)
         s = group[0]
         attrs = s.get("attributes", {})
+        dropped.add(eid)
         if not isinstance(attrs, dict):
             count("states:ATTRIBUTES_NOT_AN_OBJECT")
         elif "assumed_state" in attrs and not isinstance(attrs["assumed_state"], bool):
@@ -285,5 +288,6 @@ def _states(raw: list[dict], count) -> tuple:
         elif any(f in s and not _time_ok(s[f]) for f in ("last_reported", "last_changed")):
             count("states:TIME_INVALID")                         # critique D10: dropped here, before anything could be ingested
         else:
+            dropped.discard(eid)
             kept.append(s)
-    return tuple(kept)
+    return tuple(kept), dropped

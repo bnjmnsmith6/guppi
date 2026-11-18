@@ -57,6 +57,7 @@ def routes(world: w.World) -> dict:
 
 def run(tmp_path, schedule, manifest=None):
     """Build the world, replay ``schedule`` [(receipt, payload)], and return (world, steps, timeline)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
     world = w.build(tmp_path / "k.db", manifest or w.load_manifest())
     r = routes(world)
     steps = rp.replay(world.kernel, world.clock.at, schedule, r)
