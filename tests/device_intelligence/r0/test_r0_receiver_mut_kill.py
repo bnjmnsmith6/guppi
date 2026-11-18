@@ -5,14 +5,21 @@ Loopback only; throwaway keys; no household addresses.
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import os
+import socket
+import stat
+from datetime import timedelta
 
 import pytest
 
-from r0_receiver_util import T0, make_trial, write_owner
+from r0_helpers import THROWAWAY_KEY
+from r0_receiver_util import T0, make_trial, signed, write_owner
 
+from guppi.r0 import defaults as D
 from guppi.r0 import inbox as I
+from guppi.r0 import kill as K
 from guppi.r0 import receiver as R
+from guppi.r0 import verify as V
 
 
 def test_host_only_cidrs_narrows_the_allow_list_and_refuses_a_parent_address():
@@ -59,20 +66,6 @@ def test_dangling_symlink_at_inbox_is_refused(tmp_path):
     with pytest.raises(R.RefuseToStart) as start:
         R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert start.value.word == "inbox"
-
-
-import os
-import socket
-import stat
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
-
-from r0_helpers import THROWAWAY_KEY
-from r0_receiver_util import signed
-
-from guppi.r0 import defaults as D
-from guppi.r0 import kill as K
-from guppi.r0 import verify as V
 
 
 # --- flags, constants, and open behavior ---
