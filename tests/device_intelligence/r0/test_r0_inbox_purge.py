@@ -10,6 +10,7 @@ from r0_helpers import ENTITY, THROWAWAY_KEY
 from r0_receiver_util import T0, Clock, body, inbox_rows, make_trial, signed
 
 from guppi.r0 import defaults as D
+from guppi.r0 import inbox as I
 from guppi.r0 import receiver as R
 
 
@@ -48,9 +49,9 @@ def test_r0_tv_19_purge_on_start_removes_records_older_than_48h(tmp_path):
     paths = make_trial(tmp_path)
     clock = Clock(T0 - timedelta(hours=49))
     rec = R.Receiver.from_config(paths["cfg_path"], clock=clock)
-    rec.handle(*signed(seq=1), received_at=clock())
+    rec.handle(*signed(seq=1, sent_at=I.fmt_utc(clock())), received_at=clock())
     clock.t = T0 - timedelta(hours=47)
-    rec.handle(*signed(seq=2, sent_at="2026-11-18T19:29:59.000000Z"), received_at=clock())
+    rec.handle(*signed(seq=2, sent_at=I.fmt_utc(clock())), received_at=clock())
     assert rec.inbox_count() == 2
     # A new receiver at T0 must purge the 49 h record and keep the 47 h one.
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
@@ -70,9 +71,9 @@ def test_r0_tv_19_purge_on_append_removes_records_older_than_48h(tmp_path):
     paths = make_trial(tmp_path)
     clock = Clock(T0 - timedelta(hours=49))
     rec = R.Receiver.from_config(paths["cfg_path"], clock=clock)
-    rec.handle(*signed(seq=1), received_at=clock())
+    rec.handle(*signed(seq=1, sent_at=I.fmt_utc(clock())), received_at=clock())
     clock.t = T0
-    rec.handle(*signed(seq=2, sent_at="2026-11-18T19:29:59.000000Z"), received_at=clock())
+    rec.handle(*signed(seq=2, sent_at=I.fmt_utc(clock())), received_at=clock())
     rows = inbox_rows(paths["inbox"])
     assert [r["seq"] for r in rows] == [2]
     line = json.loads(paths["erasures"].read_text().splitlines()[-1])
@@ -83,7 +84,7 @@ def test_r0_tv_19_purge_on_append_removes_records_older_than_48h(tmp_path):
 def test_r0_tv_19_purge_at_exactly_48h_keeps_the_record(tmp_path):
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
-    rec.handle(*signed(seq=1), received_at=T0 - D.INBOX_RETENTION)
+    rec.handle(*signed(seq=1, sent_at=I.fmt_utc(T0 - D.INBOX_RETENTION)), received_at=T0 - D.INBOX_RETENTION)
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert rec2.inbox_count() == 1
 
@@ -91,7 +92,8 @@ def test_r0_tv_19_purge_at_exactly_48h_keeps_the_record(tmp_path):
 def test_r0_tv_19_purge_just_over_48h_removes_the_record(tmp_path):
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
-    rec.handle(*signed(seq=1), received_at=T0 - D.INBOX_RETENTION - timedelta(microseconds=1))
+    rec.handle(*signed(seq=1, sent_at=I.fmt_utc(T0 - D.INBOX_RETENTION - timedelta(microseconds=1))),
+               received_at=T0 - D.INBOX_RETENTION - timedelta(microseconds=1))
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert rec2.inbox_count() == 0
 

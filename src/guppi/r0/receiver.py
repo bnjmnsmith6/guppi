@@ -35,6 +35,61 @@ KILL_AT_START_GRACE_S = 5.0
 HEADER_LIMIT = 8192
 
 
+REPLAY_NAME = "replay.json"
+REPLAY_KEYS = frozenset({"epoch", "seq", "resets", "seen"})
+
+
+def load_replay(path: Path) -> V.ReplayState:
+    """Restore the epoch-reset limit and replay window. Missing is a fresh start; a damaged file refuses."""
+    if not path.exists():
+        return V.ReplayState()
+    raw = read_owner_only(path, "replay")
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        raise RefuseToStart("replay") from None
+    if type(doc) is not dict or set(doc) != REPLAY_KEYS:
+        raise RefuseToStart("replay")
+    epoch = doc["epoch"]
+    if epoch is not None and (type(epoch) is not str or not V.EPOCH_RE.fullmatch(epoch)):
+        raise RefuseToStart("replay")
+    seq = doc["seq"]
+    if seq is not None and (type(seq) is not int or seq < 0):
+        raise RefuseToStart("replay")
+    resets = doc["resets"]
+    if type(resets) is not int or resets < 0:
+        raise RefuseToStart("replay")
+    seen_raw = doc["seen"]
+    if type(seen_raw) is not list:
+        raise RefuseToStart("replay")
+    seen = []
+    for item in seen_raw:
+        if type(item) is not list or len(item) != 2:
+            raise RefuseToStart("replay")
+        digest, when = item
+        if type(digest) is not str or len(digest) != 64:
+            raise RefuseToStart("replay")
+        try:
+            ts = I.parse_utc(when)
+        except (TypeError, ValueError):
+            raise RefuseToStart("replay") from None
+        seen.append((digest, ts))
+    return V.ReplayState(epoch=epoch, seq=seq, seen=tuple(seen), resets=resets)
+
+
+def save_replay(path: Path, state: V.ReplayState) -> None:
+    doc = {
+        "epoch": state.epoch,
+        "seq": state.seq,
+        "resets": state.resets,
+        "seen": [[digest, I.fmt_utc(when)] for digest, when in state.seen],
+    }
+    text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+    I._atomic_write(path, text)
+
+
+
+
 class RefuseToStart(Exception):
     def __init__(self, word: str):
         super().__init__(word)
@@ -158,6 +213,7 @@ class Receiver:
         rec = cls(entity_id=entity, bind_address=bind, port=port, trial_dir=trial_dir, trial_end=trial_end,
                   key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock)
         rec.purge()
+        rec._state = load_replay(trial_dir / REPLAY_NAME)
         if rec._expired(clock()):
             raise RefuseToStart("expired")
         return rec
@@ -207,12 +263,17 @@ class Receiver:
         if not verdict.accepted:
             self._drop_count(verdict.reason or "DROP")
             return HandleResult(reason=verdict.reason)
+        reading = verdict.reading
+        # Bound the future here too, so a week-ahead body is not stored even before the verifier gains AHEAD_MAX.
+        if reading.sent_at - when > D.SKEW_PAST:
+            self._drop_count("CLOCK_SKEW")
+            return HandleResult(reason="CLOCK_SKEW")
         # Kill can appear after verify but before the append: do not store.
         if K.is_killed(self.trial_dir):
             self._drop_count("KILLED")
             return HandleResult(reason="KILLED")
         self._state = verdict.state
-        reading = verdict.reading
+        save_replay(self.trial_dir / REPLAY_NAME, self._state)
         row = {
             "entity_id": reading.entity_id,
             "state": reading.state,
