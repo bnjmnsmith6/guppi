@@ -64,12 +64,16 @@
 | `unavailable`, `unknown` | no value | "no current reading", with the reason |
 | anything else (`off`, `standby`, `on`, or any unlisted string) | `other` (the raw string is **not** stored unless the owner opts in, C8) | "the media app reports a state other than playing, paused or idle"; **never "TV off"** |
 
-**Open (hidden set 3 C28).** The "anything else" row's wording is not yet shown: an unlisted state still reads as
-`HA still reports "other" (last heard ...; since ...)` (M1 `OBS_R0_MEDIA`), never "TV off" and never the raw string. The intended
-text is "HA says the media app reports a state other than playing, paused or idle (last heard ...; since ...); that is not a power
-state." Fix round 7 added it as an M1 template; M1 (`explain.py`, `TEMPLATES.json`, the `m1_answers.py` pin) is frozen under
-HH-44, so that was reverted to `c0398f0`. An R0-owned line cannot carry it while every answer line must match M1's frozen template
-oracle. It needs a decision (see the decision log, "Correction to K-R0-7: C28 reopened").
+**Named limitation C28 (K-R0-10).** Scoped exception to the "anything else" row above, for unlisted media states only. Until
+it expires, such a state is answered with M1's existing frozen wording for the stored value `other` (the `c0398f0` text, M1
+template `OBS_R0_MEDIA`): `HA still reports "other" (last heard ...; since ...).`, followed by "GUPPI has no source that reports
+... power" and the note that the media session says nothing reliable about power. Required while it stands: the answer never
+says the TV is off, never claims the TV is on or off, and never shows the raw HA value (pinned by
+`tests/device_intelligence/r0/test_r0_c28_named_limitation.py`; M1's oracle check in `test_r0_tv_3` is unchanged). The intended
+wording ("HA says the media app reports a state other than playing, paused or idle (last heard ...; since ...); that is not a
+power state.") is not shown, because M1 (`explain.py`, `TEMPLATES.json`, the `m1_answers.py` pin) is frozen under HH-44 and
+every answer line must match M1's frozen template oracle. **Expires** when Ben approves either (a) a one-line M1 unfreeze adding
+that template, or (b) an owner-reviewed, R0-owned template list that R0 answer lines are checked against.
 
 **No attributes, anywhere.** The sender reads only the state string, and the receiver refuses any body that carries more.
 

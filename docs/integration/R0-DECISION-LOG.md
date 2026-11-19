@@ -115,3 +115,22 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Why C28 is not done on the R0 side.** Every line of an adapter answer is checked against M1's frozen template oracle (`m1_answers.conforms`, called by the existing test `test_r0_adapter.py::test_r0_tv_3_unlisted_states_are_stored_as_other_with_no_raw_value`). A line with an R0-owned template id fails that check, and no frozen template has the spec 1.1 wording. Showing it would need either an M1 change or an edit of that existing test (a test-oracle change), and neither was authorized. Putting the text outside the answer lines would hide it from the answer, so it was not done.
 - **Open, for a decision.** (a) Ben unfreezes M1 for one template line (the round 7 change); (b) GUPPI Lead accepts an owner-reviewed oracle change so R0 answer lines are checked against a frozen R0-owned template list instead; (c) Bedrock records a scoped spec exception for C28 until M1's next unfreeze.
 - **Scope.** This entry decides nothing and authorizes nothing live.
+
+## 2026-11-19 — K-R0-9: receiver refuses a symlinked root or parent
+
+- **Decision.** K-R0-9 (Nov 19, 2026): receiver refuses a symlinked root or parent, matching the adapter. Decided by GUPPI Lead under Ben's delegation for small technical calls.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **What it means.** The receiver (#31) applies the adapter's rule (the 2026-11-19 entry "Trial end kept in an append-only ledger; symlinked trial root or parent refused", decision (b)): it refuses to start (`config`) if `~/guppi-r0` itself, any folder between it and the trial folder, or the trial folder is a symlink, or if the trial folder's parent resolves through a symlink (also outside `~/guppi-r0`). It refuses before anything is written and fails closed if the check errors. This closes the scope note in K-R0-8 (that entry is left as written).
+- **Scope.** Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
+- **Where it is written.** This log; `R0-TV-READONLY-SPEC.md` sections 0.7 and 6; `src/guppi/r0/receiver.py` (`_symlinked_trial_path`); test `tests/device_intelligence/r0/test_r0_receiver_symlink_root_parent.py`; `R0-PR2-RESULTS.md` item 14.
+
+## 2026-11-19 — K-R0-10: C28 accepted as a named limitation
+
+- **Decision.** K-R0-10 (Nov 19, 2026): C28 accepted as a named limitation (spec 1.1). Decided by Bedrock under Ben's delegation; adopted by GUPPI Lead.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT; Bedrock's ruling file `guppi-r0-hidden3/RND/c28-ruling.md` (sha256 `88146fdafadefe108bf1039640b540ed804d22aa1227e1568a042b78d82dd5fc`; not read by the builder).
+- **What it means.** Resolves the "Open, for a decision" item of the entry "Correction to K-R0-7: C28 reopened" with option (c). Unlisted media states are answered with M1's existing frozen wording for the stored value `other` (the `c0398f0` text, template `OBS_R0_MEDIA`). The answer must never say the TV is off, never claim on or off, and never show a raw HA value. M1, its oracle and `test_r0_tv_3` are unchanged.
+- **Expiry.** When Ben approves either (a) a one-line M1 unfreeze or (b) an owner-reviewed, R0-owned template list. Both are Ben's calls.
+- **Scope.** This entry authorizes nothing live.
+- **Where it is written.** This log; `R0-TV-READONLY-SPEC.md` section 1.1; test `tests/device_intelligence/r0/test_r0_c28_named_limitation.py`.
