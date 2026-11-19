@@ -64,9 +64,11 @@ def test_disk_full_on_inbox_append_does_not_store_and_keeps_replay_consistent(tm
     assert result.accepted is not True
     assert rec.inbox_count() == 0
     assert I.list_accepted(paths["inbox"]) == []
+    state_seq = rec._state.seq
     rec.close()
+    monkeypatch.undo()
     rec2 = R.Receiver.from_config(paths["cfg_path"], now=T0)
-    assert rec2._state.seq == rec._state.seq
+    assert rec2._state.seq == state_seq
     again = rec2.handle(raw, sig, received_at=T0)
     assert again.accepted is not True
     rec2.close()

@@ -24,6 +24,7 @@ import os
 import socket
 import stat
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -318,6 +319,20 @@ def _release_lock(fd: int | None) -> None:
         pass
 
 
+@contextmanager
+def trial_lock(trial_dir):
+    """Hold the receiver's exclusive flock for this trial folder.
+
+    The adapter imports this so a purge cannot race a receiver start or write.
+    A second holder, including a running receiver, is refused with word "lock".
+    """
+    fd = _acquire_lock(Path(trial_dir))
+    try:
+        yield
+    finally:
+        _release_lock(fd)
+
+
 class Receiver:
     def __init__(self, *, entity_id: str, bind_address: str, port: int, trial_dir: Path, trial_end: datetime,
                  key: bytes, key_path: Path, erasures_log: Path, clock, host_only_cidrs=None):
@@ -445,8 +460,8 @@ class Receiver:
             "requests": self.counts["requests"],
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
         except OSError:
             return
@@ -480,7 +495,7 @@ class Receiver:
         new_state = verdict.state
         try:
             save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when)
-        except I.Refuse:
+        except (I.Refuse, OSError):
             self._drop_count("replay")
             return HandleResult(reason="replay")
         # Last kill check is after the durable replay write and immediately before the append, so a KILL
@@ -502,7 +517,7 @@ class Receiver:
                 "received_at": I.fmt_utc(reading.received_at),
                 "flags": list(reading.flags),
             }, self.erasures_log, self.clock())
-        except I.Refuse:
+        except (I.Refuse, OSError):
             self._state = new_state
             self._drop_count("inbox")
             return HandleResult(reason="inbox")
