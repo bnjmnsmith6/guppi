@@ -68,3 +68,14 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Known limit.** Someone who rewrites both trial-end files AND the ledger consistently between runs can still move the end later. That needs three deliberate edits in the owner's home folder.
 - **Scope.** Adapter side (PR #35 on `agent/r0-tv-adapter`). Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions.
 - **Where it is written.** This log; `src/guppi/r0/adapter.py` (module docstring, `_entry_for_erase`, `_symlinked_path`); tests in `tests/device_intelligence/r0/test_r0_adapter_recheck5.py`.
+
+## 2026-11-19 — K-R0-6: recheck6 + delta4 count as the combined R0 whole-branch check at 7b1d481
+
+- **Decision.** K-R0-6 (Nov 19, 2026): recheck6 + delta4 count as the combined R0 whole-branch check at 7b1d481; final pass is a delta on test-only commits with product code byte-identical. Decided by Bedrock under Ben's delegation; adopted by GUPPI Lead.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided.** Bedrock, under that delegation, in its re-check 6 of #35 (advisory only, not approval); adopted by GUPPI Lead.
+- **What it means.** The product code at `7b1d481` (the #31 fix4 merge into this branch) is the combined-check head. Further review of this branch is a delta on test-only and docs-only commits, provided `git diff 7b1d481 HEAD -- src tools` stays empty. If any non-test, non-doc file changes, the combined check starts over.
+- **Rationale.** Re-check 6 of #35 and the #31 fix4 delta already covered the product code at that merge. Repeating a full combined check after test-only pins would not change what was already reviewed.
+- **Scope.** This is a review-procedure call only. Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
+- **Where it is written.** This log.

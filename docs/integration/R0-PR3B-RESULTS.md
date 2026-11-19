@@ -504,13 +504,132 @@ ci-check against `282f451` at `7b1d481`: ok; 35 commit(s); kernel diff: none
 and 4). The pack-head docs commit is recorded in the pack's `06-ci.txt` once
 its CI `test` run finishes.
 
+
+## Re-check 6 fixes (test-only)
+
+Source (read-only, not in this repo): `/workspace/pbca/guppi-r0-pr3-fix5/RND/recheck6.md`
+(sha256 `2dd7f871fcc3838c37b3001fc8148f64627d51a8a3b9becab12e69906dec2445`).
+Product code is **byte-identical** to the merge `7b1d481`. Only tests and docs
+changed. Advisory only; this is not approval and does not authorize a merge
+or real-world use.
+
+| Item | Tests |
+|---|---|
+| **BL1** halt latch: after a reading, a bind-swap of a populated trial folder (or a mid-run kernel-DB delete) answers `GONE_ANSWER`, and two later answers still show no reading and never surface the swapped-in folder's data. Kills `_halt:del-stmt:199` (`self._halted = True` removed) and `_gone:if-false:208` | `test_r0_adapter_recheck6.py` (folder swap; mid-run DB delete) |
+| **BL2** runtime guard, foreign resource: `EvidenceKernel.register_resource` (class method, around the instance wrapper) of a resource other than `tv_media` makes the next answer and a restart raise `AdapterRefused` with the pinned `GUARD_REFUSAL` text; no reading. Kills `guard_problem:bool:871:And` and `guard_problem:if-false:871` | same file |
+| Pin the 17 surviving adapter.py module-level strings, including the six named stop/refusal texts (`GONE_ANSWER`, `ERASED_ANSWER`, `SYMLINK_REFUSAL`, `TRIAL_END_REFUSAL`, `GUARD_REFUSAL`, `IDENTITY_REFUSAL`), plus behavioural exact-text checks | same file |
+| Each trial-end record layer alone (inside file, copy, ledger, or in-memory) still ends on the original date; a later gate entry does not extend retention | same file |
+
+What changed, in plain terms: nothing in the product. The two blockers were
+untested paths in code that already failed closed. The new tests pin that an
+instance stays stopped after its folder is replaced or its kernel DB is
+deleted, and that a foreign resource written through the kernel class is
+refused on the next answer and on a restart.
+
+Hand-applied mutants (no full mutation re-run; disk is tight), each under
+`unshare -rn` with lo up, venv pytest, `PYTHONDONTWRITEBYTECODE=1`. A kill is
+exit 1 with a real FAILED test. Product `adapter.py` was restored afterwards
+(sha256 `fa8e57779f1c4e256f8b2cf171f69a1ef16359d374af8a1f51d45b9513492afc`,
+identical to `7b1d481`).
+
+| Mutant | Result |
+|---|---|
+| `_halt:del-stmt:199` | **killed** (exit 1): both BL1 tests FAILED; the third post-swap answer was a reading of the swapped-in `paused` state; the third post-delete answer was an explanation (`UNK_R0_NO_CURRENT`) rather than `GONE_ANSWER` |
+| `_gone:if-false:208` | **killed** (exit 1): same two BL1 tests FAILED, same fail-open behaviour |
+| `guard_problem:bool:871:And` | **killed** (exit 1): the BL2 test FAILED (`DID NOT RAISE AdapterRefused`) |
+| `guard_problem:if-false:871` | **killed** (exit 1): the BL2 test FAILED (`DID NOT RAISE AdapterRefused`) |
+| `<module>:mod-str:158` (`GONE_ANSWER`) | **killed** (exit 1): the exact-text pin and the folder-swap test FAILED |
+| `<module>:mod-str:109` (`GUARD_REFUSAL`) | **killed** (exit 1): the exact-text pin and the BL2 test FAILED |
+| `<module>:mod-str:108` (`TRIAL_END_REFUSAL`) | **killed** (exit 1): the exact-text pin and the trial-end refusal pin FAILED |
+
+The official fix-round-5 mutation counts at `ef7354c` are unchanged (no
+re-run). Relabel, not a recount: of the 100 `exception_check.py` jobs
+previously listed as global/invalid, **88 are pin-only** (only the
+AST-equality pin failed) and **12 are exit-2** (import-time). Bedrock's
+re-check 6 classed these as **covered by pin + tools suite (88 pin-only, 12
+exit-2)**, not as an untested global class. They still count as survivors in
+the honest score (805/1069 = 75.30% unique-by-label). The official unique
+table's "100 global/invalid" cell for `exception_check.py` is this class
+under the older name.
+
+`tools/r0_pr3_mutation.py` was **not** edited (it would have broken
+byte-identical product/tools vs `7b1d481` and forced a full combined
+recheck). Adding `test_r0_adapter_recheck6.py` to that tool's `PYTEST` list
+is a follow-up.
+
+### Known limits (re-check 6 residuals)
+
+Recorded as limitations, no code change in this round:
+
+1. **Rewriting all three trial-end records later, then a later gate entry,
+   still extends retention.** If `trial-end.json`, `<trial>.trial-end.json`,
+   and the matching `~/guppi-r0/trial-ends.log` line are all rewritten to a
+   later date between runs, a later gate entry can move the end (Bedrock
+   probe: a restart on 2026-12-10 then answers). This is the same class of
+   limit already noted after re-check 5 (three deliberate edits in the
+   owner's home folder), stated here in those exact terms.
+2. **Deleting all three records while a gate entry is present refuses, but
+   keeps the data past trial end + 7.** The adapter raises `AdapterRefused`
+   (`TRIAL_END_REFUSAL`) and does not adopt the gate date, but
+   `r0-kernel.sqlite` stays on disk. With no gate entry, the same state
+   erases. Fail-closed for answers, not for retention.
+
+### Follow-up items (no code in this round)
+
+- `_ensure_registered` at L906/L907 (reserving `register_resource` and
+  `revoke_mapping` on the instance). Unsetting the `register_resource`
+  reservation is already caught by the runtime guard on the next answer
+  (two layers, the reservation itself untested). The `revoke_mapping`
+  reservation was not conclusively probed; a revoke removes capability and
+  is not an escalation.
+- `_require_live_entry` at L381/L382 raises `TypeError` instead of a clean
+  `AdapterRefused` when the gate entry is gone mid-run. It still fails
+  closed.
+- Add `tests/device_intelligence/r0/test_r0_adapter_recheck6.py` to
+  `tools/r0_pr3_mutation.py`'s `PYTEST` list (tools change; not part of this
+  test-only delta).
+
+`K-R0-6` is recorded in `R0-DECISION-LOG.md` (Bedrock under Ben's
+delegation; adopted by GUPPI Lead).
+
+### Tests and CI (fix round 6)
+
+Local full suite under `unshare -rn` with lo up, venv pytest 9.1.1
+(CPython 3.13.5, `/tmp/guppi-tools-venv`, the same venv as the fix-round-5
+official runs), at test commit `849fefd`:
+
+- Bundle clone had no freeze tag (the tag is not on GitHub; the contract
+  test notes it could not be pushed). First pass: **4292 passed**, 1 skipped
+  (`tests/test_contract_stability.py`: "the freeze tag is not available in
+  this checkout") in 503.40s (0:08:23), 3:24:46–3:33:10 AM CT America/Chicago,
+  exit 0.
+- Local tag `evidence-kernel-freeze` created at `2c65b46` only (not pushed).
+  Re-ran that file: **25 passed**, 0 skipped, in 0.17s. Combined with the
+  first pass (the skip was the one tag-gated test in a 25-test file):
+  **4293 passed**, 0 skipped. That is 4281 at `7b1d481` plus the 12 new
+  re-check 6 tests.
+
+pyflakes (`src tests tools`, venv pyflakes 4.0.1) at `849fefd`: exit 0.
+agentops validate (validator from main `af93d98`) at `849fefd`: ok.
+ci-check against `282f451` at `849fefd`: ok; 37 commit(s); kernel diff: none
+(oracle-change warning on the same 4 existing test files as in fix rounds 3,
+4 and 5). ci-check against main `af93d98` at `849fefd`: ok; 134 commit(s);
+kernel diff: none. `git diff --stat 7b1d481 HEAD -- src tools` is empty.
+
+CI `test` at `849fefd`: https://github.com/bnjmnsmith6/guppi/actions/runs/44496156405
+(started 2026-11-19 3:24:41 AM CT America/Chicago; CI pins the freeze tag, so
+the local skip does not apply there). The pack records the conclusion once
+the run finishes; a docs-only commit may follow.
+
+
 ## Pack
 
-Current: `/workspace/pbca/guppi-r0-pr3-fix5/INPUT/` (fix round 5): a
-self-contained bundle, the diffs since `058c07d`, test counts, the CI links,
-the honest mutation report (and the retracted 1036/1036 claim's repro), a
-README mapping the harness fix and the two retention/symlink should-fixes to
-commits and tests, and SHA256SUMS. Earlier rounds:
+Current: `/workspace/pbca/guppi-r0-pr3-fix6/INPUT/` (fix round 6,
+test-only): a self-contained bundle, the diff since `92c9595`, the
+`git diff --stat 7b1d481 HEAD` proof that product code is byte-identical,
+hand-applied mutant evidence for the two blockers and three string pins,
+test counts, the CI record, and SHA256SUMS. Earlier rounds:
+`/workspace/pbca/guppi-r0-pr3-fix5/INPUT/` (fix round 5),
 `/workspace/pbca/guppi-r0-pr3-fix4/INPUT/` (fix round 4; its 0-survivor
 mutation score is retracted), `/workspace/pbca/guppi-r0-pr3-fix3/INPUT/`
 (fix round 3) and `/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` (the re-check 2
@@ -521,8 +640,11 @@ pack).
 - #31 fix4 (B1: a missing or replaced trial folder is K2 for the running
   receiver; honest mutation; RESULTS item 7) is on this branch via the merge
   of `agent/r0-tv-receiver` at `282f451` (`7b1d481`). The earlier Chicago
-  midnight cutoff was already in via `e4cca3d`. A fresh whole-branch check of
-  #31 is still #31 work, not this follow-up.
+  midnight cutoff was already in via `e4cca3d`. K-R0-6 records that
+  Bedrock's re-check 6 of #35 plus its #31 fix4 delta count as the combined
+  R0 whole-branch check at `7b1d481`; the final pass is a delta on test-only
+  commits with product code still byte-identical. That is a review-procedure
+  call, not a merge approval.
 - Some earlier #31 work (KILL still erases; a mid-run `REPLAY_SECOND_EPOCH`
   counts line) was already in this branch via the merge of `76559d1`.
 - The MID-WRITE race (`inbox._atomic_write` makes parent folders) remains
