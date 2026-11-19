@@ -63,7 +63,7 @@ def test_rc2_mf2_record_carries_every_required_field():
                           ran_by="tester", when="2026-11-18 16:00 CST", ok=True)
     for needle in ["c" * 40, "ab" * 32, "Successfully installed x", "3.11.17", "pytest: 9.1.1", "jinja2 3.1.6",
                    "145 passed in 0.2s", "tester", "2026-11-18 16:00 CST", "PASS", "--require-hashes", "tree clean: yes",
-                   "ignored: none"]:
+                   "ignored: none", "index flags: none"]:
         assert needle in rec, needle
     bad = R.format_record(commit="c" * 40, clean=False, ignored=["src/guppi/r0/__pycache__/x.pyc"], hashes={}, pip_output="",
                           python="3.11.17", pytest_version="9.1.1", packages={}, summary="5 passed, 1 skipped", ran_by="tester",
@@ -144,6 +144,8 @@ def test_rc4_s1_runner_records_fail_when_ignored_pycache_exists(monkeypatch, tmp
             return ""
         if args == ("status", "--porcelain", "-z", "--ignored"):
             return "!! src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc\0"
+        if args == ("ls-files", "-v", "-z"):
+            return "H src/guppi/r0/ha_lint.py\0"
         raise AssertionError(args)
 
     monkeypatch.setattr(R, "_git", fake_git)
@@ -195,6 +197,8 @@ def test_rc5_nb1_runner_records_fail_when_root_yaml_pyc_is_ignored(monkeypatch, 
             return ""
         if args == ("status", "--porcelain", "-z", "--ignored"):
             return "!! yaml.pyc\0"
+        if args == ("ls-files", "-v", "-z"):
+            return "H src/guppi/r0/ha_lint.py\0"
         raise AssertionError(args)
 
     monkeypatch.setattr(R, "_git", fake_git)
