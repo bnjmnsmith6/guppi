@@ -428,6 +428,13 @@ _DYNAMIC_LOOKUP_ALLOW = {
     # Bedrock re-check 4 r4e/r4h (static leftovers; the runtime guard is what stops them)
     "getmembers": set(),
     "__replace__": set(),
+    "__setattr__": {"src/guppi/kernel/contract.py", "src/guppi/eligibility/contract.py"},
+    # getattr/setattr/chr passed around as values (an alias or map(chr, ...)), and type(x)(...)
+    "getattr-alias": set(),
+    "setattr-alias": set(),
+    "chr-alias": set(),
+    "type-call": set(),
+    "replace-targets": set(),   # replace(x, targets=...) or replace(x, **...)
 }
 _FROZEN_KERNEL = {
     "src/guppi/kernel/__init__.py",
@@ -520,6 +527,7 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
             hits.append(f"{rel}:{lineno}: {name}")
 
     # importlib.metadata (package versions) is the one importlib use that cannot import code by name.
+    called_names = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     metadata_only = {id(n.value) for n in ast.walk(tree)
                      if isinstance(n, ast.Attribute) and n.attr == "metadata" and isinstance(n.value, ast.Name)}
     for node in ast.walk(tree):
@@ -530,6 +538,13 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
             _dyn(node.lineno, node.name.split(".")[0])
         if (isinstance(node, ast.Attribute) and node.attr in _DYNAMIC_LOOKUP_ALLOW and node.attr != "compile"):
             _dyn(node.lineno, node.attr)
+        if isinstance(node, ast.Name) and node.id in ("getattr", "setattr", "chr") and id(node) not in called_names:
+            _dyn(node.lineno, node.id + "-alias")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Call) and _call_func_name(node.func) == "type":
+            _dyn(node.lineno, "type-call")
+        if (isinstance(node, ast.Call) and _call_func_name(node) in ("replace", "__replace__")
+                and any(k.arg is None or k.arg == "targets" for k in node.keywords)):
+            _dyn(node.lineno, "replace-targets")
         if isinstance(node, ast.Name) and node.id in _RESERVED_NAMES:
             _hit(node.lineno, node.id)
         if isinstance(node, ast.Attribute) and node.attr in _RESERVED_NAMES:
@@ -803,8 +818,9 @@ def exact_r0_registration_ok(hit: str, repo: Path = ROOT) -> bool:
     rel = hit.split(":")[0]
     if rel.startswith("tools/") or "/tools/" in rel:
         return False
-    # Re-check 4: a propose/approve hit is already outside its allowed scope; never waived.
-    if hit.rsplit(":", 1)[-1].strip() in ("propose_mapping", "approve_mapping"):
+    # Re-check 4: a propose/approve hit is already outside its allowed scope, and a
+    # dynamic-lookup hit is never part of the exact registration; neither is waived.
+    if hit.rsplit(":", 1)[-1].strip() in ("propose_mapping", "approve_mapping", *_DYNAMIC_LOOKUP_ALLOW):
         return False
     if not rel.startswith("src/guppi/r0/"):
         return False
