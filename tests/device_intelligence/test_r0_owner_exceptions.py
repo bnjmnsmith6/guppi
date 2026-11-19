@@ -517,18 +517,21 @@ def test_readonly_workflow_passes_the_source_and_never_tells_the_owner_to_open_o
     assert "do not open the pull request yourself" in lowered
 
 
-# A clause that forbids something ("never ...", "do not ...") is removed before the ban check, up to its clause end.
-_NEGATED_CLAUSE = re.compile(r"\b(?:do not|don't|never|not)\b[^.;:,!?\n]*", re.IGNORECASE)
-_OWNER_PUSH_INSTRUCTION = re.compile(r"""(?ix)
-    \b(?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
-        (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit\s+file)\b
-  | \bthe\s+[`"'*]*revert[`"'*]*\s+button\b
-  | \bgit\s+(?:push|revert|commit)\b
-  | \bpush\s+(?:a\s+commit|the\s+fix|to\s+(?:it|the\s+(?:entry|removal|revert)\s+branch))\b
-  | \b(?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
-  | \bopen\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
-  | \bopen\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
-""")
+# A negation is removed only when it directly modifies a banned verb ("never tap ...", "do not push ..."),
+# not the rest of the clause (so "Don't wait and tap Revert." still matches).
+_BANNED_VERB = r"""
+    (?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
+        (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit(?:\s+on\s+the\s+file)?|edit\s+file)\b
+  | the\s+[`"'*]*revert[`"'*]*\s+button\b
+  | git\s+(?:push|revert|commit)\b
+  | push\s+(?:a\s+commit|the\s+fix|to\s+(?:it|the\s+(?:entry|removal|revert)\s+branch))\b
+  | (?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
+  | open\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
+  | open\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
+  | use\s+the\s+three-dot\s+menu\b[^.;!?]*\brevert\b
+"""
+_NEGATED_CLAUSE = re.compile(r"(?ix)\b(?:do\s+not|don't|never|not)\s+(?:" + _BANNED_VERB + r")")
+_OWNER_PUSH_INSTRUCTION = re.compile(r"(?ix)\b(?:" + _BANNED_VERB + r")")
 
 
 def _owner_push_instructions(text: str) -> list[str]:
@@ -570,7 +573,6 @@ def test_gate_exception_guide_has_no_owner_opened_path():
                  "no owner-opened route, for the entry or for its removal",
                  "update branch, commit suggestion, resolve conflicts or the pencil edit",
                  "assumption: github behaviour, not tested", "since 42ec07b (pr #16 merge, 2026-11-14 12:04 pm ct)"):
-        assert need in lowered, need
         assert need in lowered, need
 
 
