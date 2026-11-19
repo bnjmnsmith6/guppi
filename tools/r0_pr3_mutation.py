@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Operator-based AST mutator for R0-PR3 (adapter, currency, payload, exception_check).
+"""Operator-based AST mutator for R0-PR3 (adapter, erase, currency, payload, exception_check).
 
 Operators: comparison/boolean/not swaps, int+1, if-false, raise-to-pass, return-bool
-flip, statement deletion, and open-flag zeroing.  Every function in the four modules
+flip, statement deletion, and open-flag zeroing.  Every function in the five modules
 is in scope, plus module-level constants.
 
 Usage (from the repo root, preferably under unshare -rn for the parent; each job
@@ -27,6 +27,7 @@ from pathlib import Path
 REPO = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 TARGETS = [
     REPO / "src/guppi/r0/adapter.py",
+    REPO / "src/guppi/r0/erase.py",
     REPO / "src/guppi/r0/currency.py",
     REPO / "src/guppi/r0/payload.py",
     REPO / "src/guppi/r0/exception_check.py",
@@ -42,6 +43,8 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovid
           "tests/device_intelligence/r0/test_r0_pr3_mut_kill.py",
           "tests/device_intelligence/r0/test_r0_adapter_recheck2.py",
           "tests/device_intelligence/r0/test_r0_erase_trial.py",
+          "tests/device_intelligence/r0/test_r0_adapter_recheck3.py",
+          "tests/device_intelligence/r0/test_r0_adapter_recheck3_nb.py",
           "tests/device_intelligence/test_m1_blockers.py"]
 TIMEOUT = 90
 OPEN_FLAGS = {"O_NONBLOCK", "O_NOFOLLOW", "O_EXCL", "O_CREAT", "O_APPEND", "O_RDONLY", "O_WRONLY", "O_RDWR"}
@@ -188,10 +191,13 @@ def apply_one(src: str, names: set[str], index: int) -> tuple[str | None, str | 
     mut = Mutator(index)
     if "<module>" in names:
         mut.module_consts = True
-        for item in tree.body:
+        for pos, item in enumerate(tree.body):
             if isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
-                mut.visit(item)
+                new = mut.visit(item)
                 if mut.applied:
+                    # Re-check 3 fix: a replaced top-level statement (e.g. del-stmt -> Pass) used to be
+                    # thrown away here, so 43 "survivors" were the unchanged original.
+                    tree.body[pos] = new if new is not None else ast.Pass()
                     ast.fix_missing_locations(tree)
                     return ast.unparse(tree), f"<module>:{mut.applied[0]}:{mut.applied[1]}:{mut.applied[2]}"
         mut.module_consts = False
@@ -279,7 +285,8 @@ def main():
         src = originals[path]
         for i in range(1, n + 1):
             mutated, label = apply_one(src, names, i)
-            if mutated is None or mutated == src:
+            # Noop = same AST as the original (text after unparse always differs from the source).
+            if mutated is None or ast.dump(ast.parse(mutated)) == ast.dump(ast.parse(src)):
                 results.append((path.name, i, "noop", "skipped", ""))
                 continue
             jobs.append((path.name, i, label, mutated, src))
