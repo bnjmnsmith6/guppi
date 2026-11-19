@@ -102,6 +102,81 @@ def test_expiry_purge_runs_in_december_even_when_the_entry_has_expired(tmp_path)
     assert not inbox.exists() or not inbox.read_text().strip()
 
 
+# --------------------------------------------------------------------------- Mid-run erase: refuse and purge while the adapter is already running
+
+ERASED_ANSWER = "R0 trial ended; data erased"
+
+
+def _erased_text(exc_or_result) -> str:
+    if isinstance(exc_or_result, str):
+        return exc_or_result
+    return str(exc_or_result)
+
+
+def test_erase_date_passing_mid_run_answer_purges_even_when_the_gate_has_expired(tmp_path):
+    """Refuse and purge applies while running, not only at start.
+
+    Start during a valid trial, then advance the injected clock past Chicago
+    midnight of trial_end + 7 on the same Adapter instance (no close, no new
+    process). The adapter must purge the kernel DB and ingested-receipts.json
+    even though the gate entry is expired, and answer 'R0 trial ended; data erased'.
+    """
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    db = trial / "r0-kernel.sqlite"
+    receipts = trial / "ingested-receipts.json"
+    assert db.exists()
+    assert receipts.is_file()
+    expl = adapter.answer(now=T0 + timedelta(minutes=1))
+    assert "OBS_R0_MEDIA" in _tids(expl)
+
+    # expires_on is 2026-12-02; Chicago midnight of trial_end + 7 is 2026-12-09 00:00 CT.
+    later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    clock.set(later)
+    try:
+        result = adapter.answer()
+        text = _erased_text(result)
+    except TrialExpired as exc:
+        text = _erased_text(exc)
+    assert ERASED_ANSWER in text
+    assert "missing or invalid" not in text.lower()
+    assert not db.exists()
+    assert not (trial / "r0-kernel.sqlite-wal").exists()
+    assert not (trial / "r0-kernel.sqlite-shm").exists()
+    assert not receipts.exists()
+
+
+def test_erase_date_passing_mid_run_stops_ingest_at_once(tmp_path):
+    """If the erase date passes mid-run, ingest must stop at once and still purge.
+
+    A new inbox row that arrives after the cutoff must not be ingested. The
+    purge must run even though the gate entry is expired.
+    """
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0, seq=1)], now=T0)
+    db = trial / "r0-kernel.sqlite"
+    receipts = trial / "ingested-receipts.json"
+    assert db.exists()
+    assert receipts.is_file()
+
+    later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    clock.set(later)
+    write_inbox(trial, [
+        inbox_row("playing", T0, seq=1),
+        inbox_row("paused", later, seq=2),
+    ])
+    try:
+        adapter._ingest()
+        result = adapter.answer()
+        text = _erased_text(result)
+    except TrialExpired as exc:
+        text = _erased_text(exc)
+    assert ERASED_ANSWER in text
+    assert "missing or invalid" not in text.lower()
+    assert not db.exists()
+    assert not (trial / "r0-kernel.sqlite-wal").exists()
+    assert not (trial / "r0-kernel.sqlite-shm").exists()
+    assert not receipts.exists()
+
+
 # --------------------------------------------------------------------------- MF2: ingested-receipts.json hygiene and purge
 
 
