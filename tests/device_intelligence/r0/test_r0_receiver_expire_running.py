@@ -12,10 +12,11 @@ from pathlib import Path
 import pytest
 
 from r0_helpers import ENTITY
-from r0_receiver_util import BIND, Clock, ensure_loopback, free_loopback_port, http_post, make_trial, signed
+from r0_receiver_util import BIND, Clock, ensure_loopback, free_loopback_port, http_post, make_trial, signed, write_owner
 
 from guppi.r0 import defaults as D
 from guppi.r0 import inbox as I
+from guppi.r0 import kill as K
 from guppi.r0 import receiver as R
 
 
@@ -156,3 +157,36 @@ def test_erase_instant_matches_the_start_time_boundary():
     """The mid-run erase instant is the same trial_end-plus-7-days bound already pinned at start."""
     assert D.DB_DELETE_AFTER_TRIAL == timedelta(days=7)
     assert BOUNDARY == I.parse_utc("2026-11-18T00:00:00.000000Z") + D.DB_DELETE_AFTER_TRIAL
+
+def test_from_config_erases_at_the_erase_date_even_if_a_kill_file_exists(tmp_path):
+    """Start-time: a KILL file must not skip the trial+7 erase. KILL stops intake, never deletion."""
+    paths = make_trial(tmp_path, trial_end=TRIAL_END)
+    write_owner(
+        paths["inbox"],
+        json.dumps({"received_at": "2026-11-18T19:30:00.000000Z", "state": "playing"}) + "\n",
+        0o600,
+    )
+    K.request_stop(paths["trial"])
+    with pytest.raises(R.RefuseToStart) as raised:
+        R.Receiver.from_config(paths["cfg_path"], now=BOUNDARY)
+    assert raised.value.word == "expired"
+    _assert_purged(paths)
+
+
+def test_serve_forever_erases_at_the_erase_date_even_if_already_killed(tmp_path):
+    """If serve_forever starts after both a KILL and the erase instant, it still purges, then exits."""
+    paths = make_trial(tmp_path, trial_end=TRIAL_END)
+    clock = Clock(JUST_BEFORE)
+    rec = R.Receiver.from_config(paths["cfg_path"], clock=clock)
+    first, first_sig = _signed(1, JUST_BEFORE)
+    accepted = rec.handle(first, first_sig, received_at=JUST_BEFORE)
+    assert accepted.accepted is True
+    assert rec.inbox_count() == 1
+    try:
+        K.request_stop(paths["trial"])
+        clock.t = BOUNDARY
+        rec.serve_forever()
+        assert rec.inbox_count() == 0
+        _assert_purged(paths, raw=first)
+    finally:
+        rec.close()
