@@ -274,7 +274,7 @@ Experiment DI-0; it changes none of the decisions, blocking conditions or bounda
 Supplied by the owner in the review of the Device Intelligence proposal. **Owner-reported; the agent did not observe, acquire or verify it.** Details and
 analysis are in [`DEVICE-INTELLIGENCE-PROPOSAL.md`](DEVICE-INTELLIGENCE-PROPOSAL.md), section 9.
 * Home Assistant OS runs locally under VirtualBox on an Apple Silicon MacBook Pro.
-* The TCL Smart TV Pro is configured through **Google Cast** as `media_player.smart_tv_pro` (not through Android TV Remote, as section 2.3 guessed).
+* The living-room TV is configured through **Google Cast** as a Cast media-player entity (not through Android TV Remote, as section 2.3 guessed). The real entity id is owner data and never enters this repo; fixtures and examples use the placeholder `media_player.example_tv`.
 * It reported `playing` (a streaming app) at about 8:09 PM on 2026-10-12; the owner physically saw the same program still playing at about 8:32 PM.
 * Android TV Remote was discovered by HA but **not paired**.
 * Unresolved: power-state semantics, physical verification, and future freshness.

@@ -4,8 +4,13 @@ separation (PS).  Offline fixtures only."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import inspect
 import json
+import re
+from pathlib import Path
+
+import pytest
 
 from di_helpers import World, fixture
 from guppi.device_intelligence import identity, launch, netpolicy, pipeline, research, views
@@ -151,7 +156,7 @@ def test_id7_link_withdrawn_is_noted_not_deleted():
 def test_ex6_ex7_ex8_ex9_media_state_view():
     export = fixture("tv_export.json")
     from guppi.device_intelligence import inventory
-    state = inventory.load_states(export)["media_player.smart_tv_pro"]
+    state = inventory.load_states(export)["media_player.example_tv"]
     owner = [o for o in export["owner_records"] if o["kind"] == "owner_observation"]
     v = views.media_state_view(state, owner, now=state["last_reported"] + 60, ttl_s=600)
     assert (v["media_state"], v["status"], v["power"]) == ("playing", "CURRENT", "UNKNOWN")         # EX-6: no power from "playing"
@@ -168,6 +173,151 @@ def test_ex10_fixtures_hold_only_placeholders():
     assert not is_secret_shaped(text.replace("00000000-0000-4000-8000-00000000aaaa", "UUID"))
     assert "02:00:00:00:00:01" in text                      # a locally administered placeholder MAC, not a device's
     assert "APP_A" in text and "YouTube" not in text
+    assert "media_player.example_tv" in text
+    assert not _holds_real_object_id(text)
+
+
+# The owner's real TV object id is owner data and must stay out of the tracked tree.  It is not written here: only its length
+# and the first 12 hex digits of its sha256 (lowercase, spaces and hyphens folded to "_") are kept.
+_REAL_ID_LEN = 12
+_REAL_ID_SHA256_12 = "3a2a77169a04"
+
+
+def _holds_token_hash(text: str, length: int, prefix: str) -> bool:
+    folded = re.sub(r"[ \t-]+", "_", text.lower())
+    for token in re.findall(r"[a-z0-9_]+", folded):
+        for i in range(len(token) - length + 1):
+            if hashlib.sha256(token[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
+# The same id squashed (lowercase letters and digits only, separators removed): catches camelCase and squashed spellings.
+_REAL_ID_SQUASHED_LEN = 10
+_REAL_ID_SQUASHED_SHA256_12 = "2d5cca4c6870"
+
+
+def _holds_squashed_hash(text: str, length: int, prefix: str) -> bool:
+    for token in re.findall(r"[a-z0-9]+", text.lower()):
+        for i in range(len(token) - length + 1):
+            if hashlib.sha256(token[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
+_JSON_ESCAPE = re.compile(rb"\\u([0-9a-fA-F]{4})")
+
+
+def _holds_squashed_text_hash(data, length: int, prefix: str) -> bool:
+    """Like the checker (PY): decode \\uXXXX escapes, lowercase, drop every non-[a-z0-9] byte from the WHOLE text,
+    then compare every window.  Works on raw bytes, so non-UTF-8 files are scanned too."""
+    raw = data.encode("utf-8", "surrogateescape") if isinstance(data, str) else data
+    raw = _JSON_ESCAPE.sub(lambda m: chr(int(m.group(1), 16)).encode("utf-8", "replace"), raw)
+    squashed = re.sub(rb"[^a-z0-9]", b"", raw.lower())
+    for i in range(len(squashed) - length + 1):
+        if hashlib.sha256(squashed[i:i + length]).hexdigest()[:12] == prefix:
+            return True
+    return False
+
+
+def _holds_real_object_id(data) -> bool:
+    if isinstance(data, str) and (_holds_token_hash(data, _REAL_ID_LEN, _REAL_ID_SHA256_12)
+                                  or _holds_squashed_hash(data, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12)):
+        return True
+    return _holds_squashed_text_hash(data, _REAL_ID_SQUASHED_LEN, _REAL_ID_SQUASHED_SHA256_12)
+
+
+def _git_index_path(root: Path) -> Path:
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git / "index"
+    line = dot_git.read_text().strip()               # a worktree: "gitdir: <path>"
+    assert line.startswith("gitdir: "), line
+    gitdir = Path(line[len("gitdir: "):])
+    return (gitdir if gitdir.is_absolute() else root / gitdir) / "index"
+
+
+def _tracked_files() -> list[str]:
+    """Regular files in the git index (what `git ls-files` lists), read directly: the DI guard forbids subprocesses."""
+    root = Path(__file__).resolve().parents[2]
+    data = _git_index_path(root).read_bytes()
+    assert data[:4] == b"DIRC", "not a git index"
+    version, count = int.from_bytes(data[4:8], "big"), int.from_bytes(data[8:12], "big")
+    assert version in (2, 3, 4), version
+    pos, prev, out = 12, b"", []
+    for _ in range(count):
+        start = pos
+        mode = int.from_bytes(data[pos + 24:pos + 28], "big")
+        flags = int.from_bytes(data[pos + 60:pos + 62], "big")
+        pos += 62
+        if version >= 3 and flags & 0x4000:
+            pos += 2
+        if version == 4:
+            c = data[pos]; pos += 1; strip = c & 0x7F
+            while c & 0x80:
+                c = data[pos]; pos += 1; strip = ((strip + 1) << 7) | (c & 0x7F)
+            end = data.index(b"\0", pos)
+            name = prev[:len(prev) - strip] + data[pos:end]
+            pos = end + 1
+        else:
+            end = data.index(b"\0", pos)
+            name = data[pos:end]
+            pos = start + ((end - start) // 8 + 1) * 8
+        prev = name
+        if mode & 0o170000 == 0o100000 and (flags >> 12) & 0x3 == 0:   # regular file, stage 0
+            out.append(name.decode("utf-8"))
+    return out
+
+
+def test_ex10_hashed_stay_out_check_detects_a_planted_id():
+    """The hashed check finds a planted id inside an entity id, in a spaced display name, and in mixed case."""
+    planted = "example_tv_x"
+    prefix = hashlib.sha256(planted.encode()).hexdigest()[:12]
+    for text in ("media_player.example_tv_x", "the Example TV-X box", "MEDIA_PLAYER.EXAMPLE_TV_X", "xxexample_tv_xyy"):
+        assert _holds_token_hash(text, len(planted), prefix), text
+    assert not _holds_token_hash("media_player.example_tv", len(planted), prefix)
+
+
+def test_ex10_squashed_check_detects_camel_case_and_squashed_forms():
+    """Re-check 3: camelCase and squashed spellings (no separators) are caught by the squashed-form hash."""
+    planted = "exampletvx"
+    prefix = hashlib.sha256(planted.encode()).hexdigest()[:12]
+    for text in ("exampleTvX", "ExampleTVX", "the exampletvx box", "media_player.exampletvx", "xxEXAMPLETVXyy"):
+        assert _holds_squashed_hash(text, len(planted), prefix), text
+    assert not _holds_squashed_hash("example tv", len(planted), prefix)
+
+
+@pytest.mark.parametrize("data", [
+    b"example.tv.x", b"example__tv__x", b"example/tv/x", b"exampletv_x", b"example_tvX", b"example _ tv _ x",
+    b'"example\\u005ftv\\u005fx"', b"\xff\xfe example_tv_x \x80", b"EXAMPLE-TV/X", b"xxexampletvxyy",
+])
+def test_ex10_whole_text_squash_catches_every_spelling_and_raw_bytes(data):
+    """Re-check 4: the whole text is squashed like the checker (PY), after JSON escapes are decoded, on raw bytes."""
+    planted = b"exampletvx"
+    prefix = hashlib.sha256(planted).hexdigest()[:12]
+    assert _holds_squashed_text_hash(data, len(planted), prefix), data
+    assert not _holds_squashed_text_hash(b"example tv y", len(planted), prefix)
+
+
+def test_ex10_scan_reads_the_whole_tracked_tree_from_the_git_index():
+    """Re-check 3: the scan covers every tracked file (git index), including dev-records/ and pyproject.toml."""
+    files = _tracked_files()
+    assert "pyproject.toml" in files and ".github/CODEOWNERS" in files
+    assert any(f.startswith("dev-records/") for f in files)
+    assert "tests/device_intelligence/test_di_passport_and_example.py" in files
+    assert len(files) > 300 and len(files) == len(set(files))
+    root = Path(__file__).resolve().parents[2]
+    assert all((root / f).exists() for f in files)
+
+
+def test_ex10_owner_real_object_id_stays_out_of_the_tracked_tree():
+    """No tracked file (git index; all bytes, whole-text squash) holds the owner's real TV object id in any spelling."""
+    root = Path(__file__).resolve().parents[2]
+    hits = []
+    for rel in _tracked_files():
+        if _holds_real_object_id((root / rel).read_bytes()):      # raw bytes: non-UTF-8 files are scanned too
+            hits.append(rel)
+    assert hits == []
 
 
 def test_cr6_passport_never_carries_secrets():
