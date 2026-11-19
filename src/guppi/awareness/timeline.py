@@ -153,6 +153,10 @@ class ObservationDetail:
     observed_at: datetime | None       # the latest time the kernel accepts for the event (UTC); None when it has no usable time
     placement: str                     # 'supporting' | 'conflicting' | 'excluded', as the projection placed it
     reason: Reason | str | None        # the exclusion reason ('excluded' only); an unrecognized code stays a string
+    # added after Bedrock review of DI-2 (B-BL1, B-S2); read-only copies of what the kernel recorded for this observation
+    basis: str | None = None           # the kernel's recorded basis ('measured' | 'estimated' for a hub assumption); None if absent
+    received_at: datetime | None = None    # GUPPI's receipt time for the report (UTC)
+    reasons: tuple = ()                # the kernel's per-observation reason codes, as recorded (strings)
 
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -173,5 +177,9 @@ def observation_details(kernel, point: Point) -> tuple:
             value = dec_value(obs["value"]) if isinstance(obs.get("value"), str) else None
         except (ValueError, KeyError, TypeError):
             value = None
-        out.append(ObservationDetail(oid, obs["source_id"], value, None if us is None else _EPOCH + timedelta(microseconds=us), *placed[oid]))
+        rec = obs.get("received_at_us")
+        out.append(ObservationDetail(oid, obs["source_id"], value, None if us is None else _EPOCH + timedelta(microseconds=us), *placed[oid],
+                                     obs.get("basis") if isinstance(obs.get("basis"), str) else None,
+                                     _EPOCH + timedelta(microseconds=rec) if isinstance(rec, int) else None,
+                                     tuple(str(r) for r in obs.get("reasons") or ())))
     return tuple(out)

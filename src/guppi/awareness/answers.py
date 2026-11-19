@@ -40,23 +40,32 @@ TEMPLATES = {
     'HH_SIDE_REPORT': ('OBSERVED', 'Observed: {entity} reported {value} for {name} {prop} ({age}, {time}).'),
     'HH_SIDE_POINT': ('OBSERVED', 'Observed: {name} {prop} reported {value} ({age}, {time}).'),
     'HH_SIDE_POINT_DISPUTED': ('OBSERVED', 'Observed: the sources for {name} {prop} disagree.'),
+    'HH_SIDE_POINT_NONE': ('UNKNOWN', 'No current reading of {name} {prop}.'),
+    'HH_SIDE_ASSUMED': ('ESTIMATED', 'Assumed, not measured: the hub assumes {value} for {name} {prop} through {entity} ({age}, {time}).'),
+    'HH_SIDE_POINT_ASSUMED': ('ESTIMATED', 'Assumed, not measured: the hub assumes {value} for {name} {prop} ({age}, {time}).'),
+    'HH_SIDE_UNREADABLE': ('UNKNOWN', '{entity} sent a value for {name} {prop} that could not be read ({age}, {time}).'),
     'HH_SIDE_INFERRED': ('INFERRED', 'Inferred, not observed: {basis} suggests {name} {prop} {strength} {value}; not confirmed.'),
     'HH_FRESH_DEVICE': ('FRESHNESS', '{device}: {current} of {total} reporting entities current; newest report {age} ({time}).'),
     'HH_FRESH_DEVICE_NONE': ('FRESHNESS', '{device}: no reports yet.'),
     'HH_FRESH_SOURCE': ('FRESHNESS', '{entity}: {verdict} (last report {age}, {time}).'),
     'HH_FRESH_SOURCE_EXCLUDED': ('FRESHNESS', '{entity}: not used: {reason} (last report {age}, {time}).'),
+    'HH_FRESH_SOURCE_ASSUMED': ('FRESHNESS', "{entity}, the hub's assumed state (not measured): {verdict} (last assumption {age}, {time})."),
+    'HH_FRESH_SOURCE_EXCLUDED_ASSUMED': ('FRESHNESS', "{entity}, the hub's assumed state (not measured): not used: {reason} (last assumption {age}, {time})."),
+    'HH_FRESH_SOURCE_CLOCK': ('FRESHNESS', '{entity}: not used: {reason}; its clock looks wrong, so its time was treated as the receipt time ({time}).'),
     'HH_FRESH_SOURCE_NONE': ('FRESHNESS', '{entity}: no report yet.'),
     'HH_FRESH_SOURCE_ASIDE': ('FRESHNESS', '{entity}: set aside: {why}.'),
     'HH_FRESH_HELD': ('NOTE', "Note: an earlier report from {entity}, received before it was set aside, still counts in the kernel's answer."),
     'HH_FRESH_FLAG': ('NOTE', 'Note: {entity} {flag}.'),
     'HH_REG_DEVICE': ('REGISTRY', '{device}: {n} entities listed under it by the hub registry: {entities}.'),
     'HH_REG_FEEDS': ('REGISTRY', '{device} feeds {name} {prop}, as declared by the simulated owner; not verified.'),
-    'HH_REG_HINT': ('REGISTRY', '{device} shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence.'),
+    'HH_REG_HINT': ('REGISTRY', '{device} shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence.'),
+    'HH_REG_HINT_INFERRED': ('INFERRED', 'Inferred, not observed: the shared identifier suggests that integration is probably the same device as {device}; not confirmed, and not grouped.'),
     'HH_REG_NAME_ONLY': ('REGISTRY', '{device} and {other} share only a name; they are not grouped.'),
     'HH_REG_ASIDE': ('REGISTRY', '{entity} is not grouped with any device: {why}.'),
     'HH_REG_BASIS': ('NOTE', "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."),
     'HH_ROOM_HEAD': ('ANSWER', 'Reported changes in {room} after {since} up to {now}:'),
     'HH_ROOM_NONE': ('ANSWER', 'No reported change in {room} after {since} up to {now}.'),
+    'HH_ROOM_UNSURE': ('ANSWER', 'Not known whether anything changed in {room} after {since} up to {now}: a snapshot in this window was refused.'),
     'HH_CHG_FIRST': ('OBSERVED', '{name} {prop}: first reading {after} ({time}).'),
     'HH_CHG_VALUE': ('OBSERVED', '{name} {prop}: reported {before}, then {after} ({time}).'),
     'HH_CHG_RECOVERED': ('OBSERVED', '{name} {prop}: a current reading returned: {after} ({time}).'),
@@ -84,6 +93,7 @@ VOCAB = {
 }
 
 ROOM_UNKNOWN = "household:ROOM_UNKNOWN"
+TIMESTAMP_AHEAD = "timestamp_ahead_of_receipt"         # the kernel's per-observation reason code for a clock-ahead report
 _STRONG_RULES = ("R-MEDIA-POWER", "R-DRAW-POWER", "R-DRAW-LOW")
 _WEAK_RULES = ("R-MEDIA-POWER-WEAK", "R-DRAW-POWER-WEAK", "R-DRAW-LOW-WEAK")
 _OBS = ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE")
@@ -154,7 +164,8 @@ def registry_lines(scene, rooms) -> tuple:
         for target in dict.fromkeys(t for _, t in dev.feeds):                 # source order, each target once
             out.append(line("HH_REG_FEEDS", target, device=name, name=_name(scene, target[0]), prop=_PROP[target[1]]))
         if dev.hints:
-            out.append(line("HH_REG_HINT", None, device=name))
+            out.append(line("HH_REG_HINT", None, device=name))                  # the registry fact
+            out.append(line("HH_REG_HINT_INFERRED", None, device=name))         # the inference, tagged INFERRED (B-S3)
         for other in dev.name_only:
             if did < other:
                 out.append(line("HH_REG_NAME_ONLY", None, device=name, other=_device(scene, other)))
@@ -178,23 +189,32 @@ def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
         else:
             out.append(line("HH_FRESH_DEVICE", None, device=name, current=str(sum(v == "CURRENT" for _, v in dev.entities)),
                             total=str(len(dev.entities)), age=_age(dev.newest, now), time=_time(dev.newest)))
-        flagged = set()
+        flagged, aside = set(), set()
         for s in (x for x in f.sources.values() if x.device_id == did):
             ent = _q(s.entity_id)
+            assumed = s.basis != "MEASURED"                                     # the hub's assumed state: labelled, never a report
             if s.verdict == "NO_REPORT":
                 if f.entities[s.entity_id] == "NO_REPORT" and s.source_id == min(x.source_id for x in f.sources.values()
                                                                                  if x.entity_id == s.entity_id):
                     out.append(line("HH_FRESH_SOURCE_NONE", s.target, entity=ent))
             elif s.verdict == "SET_ASIDE":
-                out.append(line("HH_FRESH_SOURCE_ASIDE", s.target, entity=ent, why=_why(s.reason)))
-                if s.kernel_verdict == "CURRENT":
+                if (s.entity_id, s.reason) not in aside:                        # set aside per entity: one line, not one per route
+                    aside.add((s.entity_id, s.reason))
+                    out.append(line("HH_FRESH_SOURCE_ASIDE", s.target, entity=ent, why=_why(s.reason)))
+                if s.kernel_verdict == "CURRENT" and (s.entity_id, "HELD") not in aside:
+                    aside.add((s.entity_id, "HELD"))
                     out.append(line("HH_FRESH_HELD", s.target, entity=ent))
+            elif s.verdict == "UNREADABLE" and TIMESTAMP_AHEAD in s.kernel_reasons:
+                # clock-ahead report (HH-16b): the kernel reason, and the receipt time the kernel used in place of the device's time
+                out.append(line("HH_FRESH_SOURCE_CLOCK", s.target, entity=ent, reason=_phrase(getattr(s.reason, "value", str(s.reason))),
+                                time=_time(s.received_at)))
             elif s.verdict == "EXCLUDED":
-                out.append(line("HH_FRESH_SOURCE_EXCLUDED", s.target, entity=ent, reason=_phrase(getattr(s.reason, "value", str(s.reason))),
-                                age=_age(s.observed_at, now), time=_time(s.observed_at)))
-            else:
-                out.append(line("HH_FRESH_SOURCE", s.target, entity=ent, verdict=_VERDICT[s.verdict], age=_age(s.observed_at, now),
+                out.append(line("HH_FRESH_SOURCE_EXCLUDED_ASSUMED" if assumed else "HH_FRESH_SOURCE_EXCLUDED", s.target, entity=ent,
+                                reason=_phrase(getattr(s.reason, "value", str(s.reason))), age=_age(s.observed_at, now),
                                 time=_time(s.observed_at)))
+            else:
+                out.append(line("HH_FRESH_SOURCE_ASSUMED" if assumed else "HH_FRESH_SOURCE", s.target, entity=ent,
+                                verdict=_VERDICT[s.verdict], age=_age(s.observed_at, now), time=_time(s.observed_at)))
             for flag in s.flags:
                 if (s.entity_id, flag) not in flagged:
                     flagged.add((s.entity_id, flag))
@@ -206,14 +226,21 @@ def _side_lines(scene, c, now) -> list:
     out = []
     for s in c.observed:
         name, prop = _name(scene, s.target[0]), _PROP[s.target[1]]
-        if s.entity_id is not None:
-            out.append(line("HH_SIDE_REPORT", s.target, entity=_q(s.entity_id), value=_value(s.value), name=name, prop=prop,
-                            age=_age(s.observed_at, now), time=_time(s.observed_at)))
-        elif s.status is Status.DISPUTED or s.value is None:
+        when = dict(age=_age(s.observed_at, now), time=_time(s.observed_at))
+        if s.entity_id is not None and s.value is None:                     # a value the kernel could not type is never a value
+            out.append(line("HH_SIDE_UNREADABLE", s.target, entity=_q(s.entity_id), name=name, prop=prop, **when))
+        elif s.entity_id is not None and s.basis != "MEASURED":             # the hub's assumption: ESTIMATED, never OBSERVED
+            out.append(line("HH_SIDE_ASSUMED", s.target, entity=_q(s.entity_id), value=_value(s.value), name=name, prop=prop, **when))
+        elif s.entity_id is not None:
+            out.append(line("HH_SIDE_REPORT", s.target, entity=_q(s.entity_id), value=_value(s.value), name=name, prop=prop, **when))
+        elif s.status is Status.DISPUTED:
             out.append(line("HH_SIDE_POINT_DISPUTED", s.target, name=name, prop=prop))
+        elif s.value is None:
+            out.append(line("HH_SIDE_POINT_NONE", s.target, name=name, prop=prop))
+        elif s.basis != "MEASURED":
+            out.append(line("HH_SIDE_POINT_ASSUMED", s.target, name=name, prop=prop, value=_value(s.value), **when))
         else:
-            out.append(line("HH_SIDE_POINT", s.target, name=name, prop=prop, value=_value(s.value), age=_age(s.observed_at, now),
-                            time=_time(s.observed_at)))
+            out.append(line("HH_SIDE_POINT", s.target, name=name, prop=prop, value=_value(s.value), **when))
     for i in c.inferred:
         out.append(line("HH_SIDE_INFERRED", i.subject, basis="the media session" if i.rule_id.startswith("R-MEDIA") else "the power draw",
                         name=_name(scene, i.subject[0]), prop=_PROP[i.subject[1]],
@@ -339,7 +366,9 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
         out.append(line("HH_ROOM_REFUSED"))
     out.append(line("HH_ROOM_CAVEAT"))
     slots = dict(room=_q(room), since=_time(since), now=_time(now))
-    short = line("HH_ROOM_HEAD" if changed else "HH_ROOM_NONE", None, **slots)
+    refused = any(s.refused is not None for s in window.values())
+    # decision D-DI2-1 (spec section 10): a quiet window with a refused snapshot is "not known", never "no reported change"
+    short = line("HH_ROOM_HEAD" if changed else "HH_ROOM_UNSURE" if refused else "HH_ROOM_NONE", None, **slots)
     return Answer(short, tuple(out))
 
 

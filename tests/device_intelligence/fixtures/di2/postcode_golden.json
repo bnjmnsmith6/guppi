@@ -540,7 +540,12 @@
     [
      "REGISTRY",
      "HH_REG_HINT",
-     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence."
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
     ],
     [
      "REGISTRY",
@@ -718,7 +723,12 @@
     [
      "REGISTRY",
      "HH_REG_HINT",
-     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence."
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
     ],
     [
      "REGISTRY",
@@ -1252,8 +1262,8 @@
     ],
     [
      "FRESHNESS",
-     "HH_FRESH_SOURCE",
-     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+     "HH_FRESH_SOURCE_ASSUMED",
+     "\"light.lamp_c\", the hub's assumed state (not measured): current (last assumption 10 s ago, 2026-11-01T20:00:00Z)."
     ]
    ]
   },
@@ -1268,8 +1278,8 @@
     ],
     [
      "FRESHNESS",
-     "HH_FRESH_SOURCE",
-     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+     "HH_FRESH_SOURCE_ASSUMED",
+     "\"light.lamp_c\", the hub's assumed state (not measured): current (last assumption 10 s ago, 2026-11-01T20:00:00Z)."
     ],
     [
      "FRESHNESS",
@@ -1995,7 +2005,12 @@
     [
      "REGISTRY",
      "HH_REG_HINT",
-     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence."
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
     ],
     [
      "REGISTRY",
@@ -2203,7 +2218,12 @@
     [
      "REGISTRY",
      "HH_REG_HINT",
-     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence."
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
     ],
     [
      "NOTE",

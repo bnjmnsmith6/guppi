@@ -43,12 +43,24 @@ class EntityEntry:
 
 
 @dataclass(frozen=True)
+class Hint:
+    """A discovered, unpaired record that shares a strong identifier with a registry device (spec 4.1 HINT form): shown beside the
+    device, never grouped, adds no evidence."""
+    record_id: str                     # the discovered record (e.g. "flow:<id>")
+    link: str                          # DI pair status: SAME_ROOT_ONLY | CORROBORATED
+    grouping: Grouping                 # always Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED")
+
+
+HINT_GROUPING = Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED")
+
+
+@dataclass(frozen=True)
 class DeviceEntry:
     device_id: str
     name: DisplayText | None
     rooms: tuple                       # rooms (from the layout) of the resources its grouped entities feed
     entities: tuple                    # EntityEntry, STRONG only
-    hints: tuple                       # ((discovered record id, DI pair status), ...): shown, never grouped
+    hints: tuple                       # Hint entries (spec 4.1 HINT form): shown, never grouped
     name_only: tuple                   # other registry device ids that share only a name
     feeds: tuple                       # ((source id, (resource, property)), ...) declared by the simulated owner, not verified
 
@@ -71,6 +83,9 @@ class SourceFreshness:
     reason: Any                        # kernel exclusion Reason, or the M1 set-aside reason, or None
     observed_at: datetime | None       # observed time of the observation behind the verdict (display only)
     flags: tuple                       # GAP | DROPPED | REPORT_REPEATED_UNCHANGED from the latest accepted step
+    basis: str                         # MEASURED | ASSUMED: the route's kind (an entity's #assumed route is ASSUMED); display only
+    received_at: datetime | None       # receipt time of the observation behind the verdict (display only)
+    kernel_reasons: tuple              # the kernel's per-observation reason codes for that observation (display only)
 
 
 @dataclass(frozen=True)
@@ -94,8 +109,9 @@ class ObservedSide:
     entity_id: str | None              # set for one source's report; None for a whole projection
     source_id: str | None
     status: Status | None              # the projection's status for a projection side; None for one report
-    value: Any
+    value: Any                         # None when the kernel could not type it: rendered as unreadable, never as a value
     observed_at: datetime | None
+    basis: str                         # MEASURED | ASSUMED (spec 4.3 side basis): an ASSUMED side is never shown as observed
 
 
 @dataclass(frozen=True)
@@ -166,7 +182,7 @@ def registry(scene, rooms) -> Registry:
         members = {e.entity_id for e in mine}
         feeds = tuple(sorted((r.source_id, r.target) for (eid, _), r in scene.routes.items() if r.device_id == did and eid in members))
         rooms_of = tuple(sorted({layout[t[0]] for _, t in feeds if t[0] in layout}))
-        hints = tuple(sorted((o, s) for o, s in dv.links if not o.startswith("dev:") and s in HINT_LINKS))
+        hints = tuple(Hint(o, s, HINT_GROUPING) for o, s in sorted(dv.links) if not o.startswith("dev:") and s in HINT_LINKS)
         name_only = tuple(sorted(o[4:] for o, s in dv.links if o.startswith("dev:") and s == "AMBIGUOUS"))
         devices[did] = DeviceEntry(did, dv.name, rooms_of, mine, hints, name_only, feeds)
     return Registry(step.snapshot_id, devices, tuple(aside))
@@ -175,15 +191,22 @@ def registry(scene, rooms) -> Registry:
 # --------------------------------------------------------------------------- 4.2 staleness
 
 def _kernel_verdict(mine: list) -> tuple:
+    """(verdict, kernel reason, observed time of the observation behind the verdict)."""
+    verdict, reason, det = _kernel_placement(mine)
+    return verdict, reason, det.observed_at if det is not None else None
+
+
+def _kernel_placement(mine: list) -> tuple:
+    """(verdict, kernel reason, the observation detail behind the verdict or None)."""
     if not mine:
         return "NO_REPORT", None, None
     for placement, verdict in (("supporting", "CURRENT"), ("conflicting", "DISPUTED")):
         hit = [d for d in mine if d.placement == placement]
         if hit:
-            return verdict, None, max(hit, key=lambda d: d.obs_id).observed_at
+            return verdict, None, max(hit, key=lambda d: d.obs_id)
     copies = [d for d in mine if d.reason is not Reason.DUPLICATE]     # a re-delivered copy defers to its original's placement
     newest = max(copies or mine, key=lambda d: d.obs_id)
-    return _EXCLUDED.get(newest.reason, "EXCLUDED"), newest.reason, newest.observed_at
+    return _EXCLUDED.get(newest.reason, "EXCLUDED"), newest.reason, newest
 
 
 def staleness(scene, *, now: datetime) -> Freshness:
@@ -199,16 +222,19 @@ def staleness(scene, *, now: datetime) -> Freshness:
     for target in sorted({r.target for r in scene.routes.values()}):
         details[target] = tl.observation_details(scene.kernel, point(scene, target, now))
     sources = {}
-    for (eid, _), route in sorted(scene.routes.items()):
-        kv, reason, at = _kernel_verdict([d for d in details[route.target] if d.source_id == route.source_id])
+    for (eid, assumed), route in sorted(scene.routes.items()):
+        kv, reason, det = _kernel_placement([d for d in details[route.target] if d.source_id == route.source_id])
         verdict = kv
         view = rec.entities.get(eid) if rec is not None else None
         if view is not None and view.quarantined:
             verdict, reason = "SET_ASIDE", view.quarantine_reasons[0]
         elif view is not None and view.device_id != route.device_id:
             verdict, reason = "SET_ASIDE", "DEVICE_MISMATCH"
-        sources[route.source_id] = SourceFreshness(route.source_id, eid, route.device_id, route.target, verdict, kv, reason, at,
-                                                   tuple(sorted(set(flags.get(eid, ())))))
+        sources[route.source_id] = SourceFreshness(route.source_id, eid, route.device_id, route.target, verdict, kv, reason,
+                                                   det.observed_at if det is not None else None,
+                                                   tuple(sorted(set(flags.get(eid, ())))), "ASSUMED" if assumed else "MEASURED",
+                                                   det.received_at if det is not None else None,
+                                                   det.reasons if det is not None else ())
     by_entity: dict = {}
     for s in sources.values():
         by_entity.setdefault(s.entity_id, []).append(s.verdict)
@@ -247,7 +273,12 @@ def _side_of_point(p, target: tuple) -> ObservedSide:
         value, at = p.last_observed[0], p.last_observed[1]
     else:
         value, at = None, None
-    return ObservedSide(target, None, None, p.status, value, at)
+    return ObservedSide(target, None, None, p.status, value, at, "ASSUMED" if p.status is Status.ESTIMATED else "MEASURED")
+
+
+def _basis(detail) -> str:
+    """The kernel's recorded basis for one observation: MEASURED only when it says 'measured' (fails closed to ASSUMED)."""
+    return "MEASURED" if detail.basis == "measured" else "ASSUMED"
 
 
 def conflicts(scene, rooms, *, now: datetime) -> tuple:
@@ -262,8 +293,9 @@ def conflicts(scene, rooms, *, now: datetime) -> tuple:
         for target in (t for t in routed if t[0] == res):
             p = point(scene, target, now)
             if p.status is Status.DISPUTED:
-                sides = tuple(ObservedSide(target, entity_of.get(d.source_id), d.source_id, None, d.value, d.observed_at)
-                              for d in tl.observation_details(scene.kernel, p) if d.placement in ("supporting", "conflicting"))
+                # every observation the kernel did not exclude (spec 4.3 Completeness), each with its recorded basis
+                sides = tuple(ObservedSide(target, entity_of.get(d.source_id), d.source_id, None, d.value, d.observed_at, _basis(d))
+                              for d in tl.observation_details(scene.kernel, p) if d.placement != "excluded")
                 out.append(Conflict("SOURCES_DISAGREE", target, sides, ()))
         if not any(link.subject[0] == res for link in scene.links):
             continue
@@ -274,7 +306,7 @@ def conflicts(scene, rooms, *, now: datetime) -> tuple:
                 basis = sorted({b for i in group for b in i.basis})
                 observed = tuple(_side_of_point(point(scene, b, now), b) for b in basis)
                 out.append(Conflict("SUGGESTIONS_DISAGREE", cross.subject, observed, tuple(group)))
-            elif any(a.startswith("INFERENCE_DISAGREES_WITH_") for a in cross.assumptions):
+            if any(a.startswith("INFERENCE_DISAGREES_WITH_") for a in cross.assumptions):     # not elif: both conflicts if both
                 side = _side_of_point(point(scene, cross.subject, now), cross.subject)
                 against = tuple(i for i in group if side.value is None or i.proposition != side.value)
                 out.append(Conflict("READING_VS_SUGGESTION", cross.subject, (side,), against))
