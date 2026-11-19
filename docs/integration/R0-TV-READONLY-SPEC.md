@@ -3,7 +3,7 @@
 **Status: proposed build spec, revision 2, 2026-11-18 America/Chicago, for the owner's review. Spec only: no code.**
 **This document authorizes nothing live.** Going live needs a separate, explicit final sign-off from the owner (section 11).
 
-- **Authorization.** On 2026-11-18 the owner answered "Yes!" to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
+- **Authorization.** On 2026-11-18 the owner answered "Yes!" (Ben, directly in GUPPI Lead's chat, Nov 18 2026 12:37 PM CT) to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
   idle status from his Home Assistant, read-only, with no control, built as PRs. That authorizes this spec and offline PRs against
   synthetic fixtures. It does not authorize any connection, credential, network access, touching the owner's Mac or VM, real
   household data, or any control path.
@@ -16,14 +16,14 @@
     choke point, and gate `DI-ENROLL-GATE-1`
 - **Review.**
   - Revision 1 (`a6b3c80`) was red-teamed by Bedrock (advisory): BUILD AFTER SPEC FIXES, critique sha256 `3cfc837c…621a`.
-  - Revision 2 addresses all 9 must-fixes and the should-fixes (section 13).
+  - Revision 2 is GUPPI Lead's attempt to address all 9 must-fixes and the should-fixes (section 13). Bedrock red-teamed revision 1 only; the "all 9 fixed" claim is GUPPI Lead's, pending Bedrock's re-check of revision 2.
   - Bedrock's withheld set is pre-registered in section 8.1.
 - **Name:** "R0 TV read-only" (R0-TV). Case ids below are `R0-TV-*`.
 
 ## 0. Principles (each one is tested)
 
 1. **One entity, one property, read-only.**
-   - The entity is the TV's Cast media player, owner-reported as `media_player.smart_tv_pro`.
+   - The entity is the TV's Cast media player. The real entity id is owner data and never enters this repo; tests, fixtures, and example YAML use the placeholder `media_player.example_tv` only.
    - The property is its media state.
    - Nothing else is accepted.
 2. **GUPPI never holds a Home Assistant credential.** HA pushes out (the package's Pattern P). GUPPI makes no outbound connection for
@@ -234,7 +234,7 @@ snapshot it while the receiver is running (Bedrock #29 re-check 3 should-fix S3)
 
 - **Network.** The receiver listens only on the VirtualBox host-only interface's address, never `0.0.0.0` and never the LAN.
   - No other VM may be attached to that host-only network.
-  - A bind-address test refuses to start the receiver on any other address (R0-TV-27).
+  - A bind-address test refuses to start the receiver on any other address, or if the configured address is not a real VirtualBox host-only interface (R0-TV-27; an R0-PR2 test).
   - The go-live check lists the network's attached VMs.
   - ASSUMPTION: a host-only network reaches only the host and VMs on it.
 - **No TLS** under these conditions. HMAC covers integrity, and the network's isolation covers secrecy.
@@ -271,8 +271,25 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 
 - **No `tools/` command.** Revision 1's owner-run registration command under `tools/` is withdrawn: it would escape the guard by
   location.
-- **The owner records the exception, not this spec and no agent.** R0 can register its source only after the owner adds an
-  `owner_exceptions` entry to `docs/integration/di-enrollment-gate.json` **in his own words, dated**. The entry names:
+- **The owner records the exception, not this spec (Path A).** An agent may open a one-file pull request that changes only
+  `docs/integration/di-enrollment-gate.json`, quoting the owner's words verbatim, with a required `owner_words_source` field: who
+  said them, whether they came directly or were relayed, and the date and time in America/Chicago
+  (`<who and channel>, YYYY-MM-DD HH:MM CT`). Only the owner approves and merges it.
+  - **Merge rule, stated honestly.** `guppi-grokbot` has the Write role, so GitHub would technically let it press merge once the
+    pull request has the owner's approval and a green `test`. What stops it is GUPPI Lead's standing rule never to merge, not a
+    GitHub setting.
+  - **Suggestion only (this PR changes no setting):** the owner could add a second branch ruleset targeting `main` with the
+    **Restrict updates** rule ("only users with bypass permissions can push to matching branches") and only himself (the
+    Repository admin role) on its bypass list, so only he can update `main`, merges included. The existing `Main` ruleset keeps
+    its empty bypass list. ASSUMPTION: not tested on this repository; after adding it, check that the owner's own merge still
+    works and that `guppi-grokbot` cannot merge.
+  - **Order.** No entry pull request opens before `.github/CODEOWNERS` lists the gate file on `main` (this PR). The owner never
+    pushes to the entry branch and never opens the entry pull request himself: his push would be the latest push, and the
+    ruleset would then need another approver, which could only be `guppi-grokbot`.
+  - A merged entry pull request is not the setup yes and not the first live session yes (section 11). Once the entry expires,
+    `test` is red on `main` and on every pull request until a removal pull request lands.
+- R0 can register its source only after that entry is on `main` in `docs/integration/di-enrollment-gate.json`, **in the owner's
+  own words, dated**. The entry names:
   - exactly one non-DI, read-only source
   - the exact source id, resource and property `media_state`
   - "no consumer, never actionable"
@@ -285,7 +302,8 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
      `gate_may_close` ignores `owner_exceptions`).
   3. **Repo-wide scan.** The enrollment scan of `test_m1_blockers.py` widens from `src/` to every Python file outside `tests/`
      (which includes `tools/` and any script). Any registration that is not the exact exception fails.
-  4. **Expiry.** CI fails on any date after the exception's expiry. A second trial needs a new owner entry.
+  4. **Expiry.** CI fails on any date after the exception's expiry, and R0-PR3's runtime checks `expires_on` itself rather than
+     relying on CI. A second trial needs a new owner entry.
   5. **The 7 raw readers never open the R0 DB.** Those are the non-choke-point modules in `raw_read_allow`.
      - Static check: none of them imports the R0 modules or the R0 config.
      - Runtime check: `sqlite3.connect` is hooked during the R0 tests and the readers' own tests, and the R0 DB path is opened only
@@ -332,7 +350,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 
 - Kill and erase stay separate. KILL stops intake, never deletion: the trial+7 erase still runs if a KILL entry is present.
 - If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
-- **Drills** (C13): K1, K2 and K3 once at the start and once at the end of the first session, plus a **kill while ingesting** drill
+- **Drills** (C13): K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
 
 ## 7. Threat model (R2, for this source)
@@ -403,7 +421,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-TV-24 | HA YAML lint | Mode `queued`; state trigger `to: null`; one entity; no `data:`, `response_variable` or variable reference; function-call form only; placeholders, no secrets |
 | R0-TV-25 | **Signing oracle.** The two command templates rendered in a Jinja2 `SandboxedEnvironment` with an HA-like callable `states`, plus action data `{"states": "paused"}`, `{"states": {"media_player": {...}}}`, `{"x": 1}` | The real state is rendered with data that does not shadow; shadowing data makes the render raise; no data value appears in the output |
 | R0-TV-26 | **Sender script** with an injected clock, key and URL sink: argv checks; missing or wrong-mode key; counter epoch and lock; body bytes; HMAC | Golden fixture: the exact body bytes and signature for fixed inputs; the bytes signed are byte-identical to the bytes sent; nothing printed but the fixed failure words |
-| R0-TV-27 | The receiver bind address is `0.0.0.0` or not the configured host-only address | Refuses to start |
+| R0-TV-27 | The receiver bind address is `0.0.0.0`, is not the configured host-only address, or the configured address is not a real VirtualBox host-only interface | Refuses to start |
 | R0-TV-28 | Duplicate JSON keys; `seq` as `true`, `1.0`, `"1"` or `2**53` | `NOT_JSON` / `TYPES` |
 | R0-TV-29 | Sleep detection: wall jump of 60 s or more beyond monotonic | Readings before the sleep stop being current at once; post-wake readings carry `POST_WAKE` → "may be on" |
 | R0-TV-30 | `CLOCK_AHEAD`, `SEQ_RESET` or `POST_WAKE` on a `playing` reading | "may be on", with the carried line naming the reason |
@@ -419,7 +437,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-PR1 | `agent/r0-tv-sender` | **The HA side and the signing scheme:** the YAML (3.2) with placeholders; `push.py`; the body format and the receiver-side verifier (3.3) as pure functions; the golden body and signature fixture generated by the sender with fixed inputs; the withheld-set hash committed; R0-TV-5..9, 13, 21, 24, 25, 26, 28 | No sockets, no kernel |
 | R0-PR2 | `agent/r0-tv-receiver` | The local receiver: bind rules, kill (all forms), key and config loading, refuse-to-start, counts-only logs (always including `CLOCK_SKEW` and `RATE` drop counts), inbox append, a list of every retained accepted reading (`seq`, `kind`, `state`, receipt time), purge on start and append; no-outbound guards; R0-TV-14, 15, 16, 17, 18, 19 (inbox part), 20, 27, 32 (receiver part) | No kernel |
 | R0-PR3 | `agent/r0-tv-adapter` | **Requires the owner's gate exception to be recorded first.** On post-#26 main: inbox to kernel through the M1 choke point; receipt-time currency; sleep detection; carried flags; new frozen templates; the repo-wide enrollment scan and exception checks; DB purge and refuse-after-expiry; the withheld-set run; R0-TV-1..4, 10, 11, 12, 19, 22, 23, 29..32; results doc | No live config |
-| R0-PR4 | `agent/r0-tv-runbook` | Docs only: the owner runbook (key generation on the Mac and in HA, host-only network setup and checks, exclusions, drills, household notice text including what the counter file and traces hold) and the go-live checklist (section 11) | No secrets, ids or addresses |
+| R0-PR4 | `agent/r0-tv-runbook` | Docs only: the owner runbook (key generation on the Mac and in HA, host-only network setup and checks, exclusions, drills, household notice text including what the counter file and traces hold) and the go-live checklist (section 11), in [`R0-TV-OWNER-RUNBOOK.md`](R0-TV-OWNER-RUNBOOK.md) | No secrets, ids or addresses |
 
 ## 10. Owner setup choices before go-live (each with a recommended default)
 
@@ -437,10 +455,12 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | C10 | Key custody | A random key in `/config/guppi_r0/r0.key` and on the Mac (mode 600). It also sits in HA backups and is readable by add-ons that map `/config`. Never in `secrets.yaml`, templates, the repo or chat. Rotate at trial end and after sharing any backup, trace or log |
 | C11 | Household notice and consent | Required: what is read, why, for how long, who sees it; disclose that HA keeps automation traces and the sender keeps a counter file |
 | C12 | When the Mac sleeps or leaves | Nothing is queued; GUPPI shows the gap |
-| C13 | Drills | K1, K2 and K3 at the start and end, plus kill-while-ingesting |
+| C13 | Drills | K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus kill-while-ingesting |
 | C14 | Entry gate | Option B (package section 4), plus the scoped owner exception in the gate file (4.3), recorded by the owner |
 
 ## 11. Before go-live (a separate final sign-off; not part of any PR)
+
+The phone-first owner runbook, the drill scripts, the household notice, and an expanded checklist that turns each ASSUMPTION into an owner check are in [`R0-TV-OWNER-RUNBOOK.md`](R0-TV-OWNER-RUNBOOK.md). That document authorizes nothing live.
 
 1. **Package conditions.** Every package L1 to L12 condition has evidence in the repo.
 2. **Merged and reviewed.** R0-PR1..4 are merged by the owner, the withheld set has been run, and Bedrock's findings are closed or

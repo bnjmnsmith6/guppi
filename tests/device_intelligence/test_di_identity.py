@@ -30,8 +30,8 @@ def test_id1_cast_and_atv_remote_share_a_hardware_key_same_root():
 
 
 def test_id2_name_or_ip_only_is_ambiguous():
-    rs = [rec("a", "ha_registry", config_entry="ce1", name="Smart TV Pro", ip="10.0.0.5"),
-          rec("b", "mdns", name="Smart TV Pro", ip="10.0.0.5")]
+    rs = [rec("a", "ha_registry", config_entry="ce1", name="Example TV", ip="10.0.0.5"),
+          rec("b", "mdns", name="Example TV", ip="10.0.0.5")]
     assert status(rs, "a", "b") == "AMBIGUOUS"
 
 
