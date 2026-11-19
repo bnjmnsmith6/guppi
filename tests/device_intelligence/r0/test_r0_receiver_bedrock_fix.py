@@ -90,7 +90,8 @@ def test_mf8_replay_digests_are_keyed_and_plain_sha256_is_absent(tmp_path):
     assert hashlib.sha256(raw).hexdigest() not in text
     assert "paused" not in text
     doc = json.loads(text)
-    payload = {k: doc[k] for k in ("e", "q", "r", "s")}
+    assert "t" in doc   # fix3: the save time is MAC'd with the payload
+    payload = {k: doc[k] for k in ("e", "q", "r", "s", "t")}
     assert hmac_ok(rec.key, payload, doc["m"])
     assert all(len(item[0]) == D.REPLAY_DIGEST_BYTES * 2 for item in doc["s"])
 

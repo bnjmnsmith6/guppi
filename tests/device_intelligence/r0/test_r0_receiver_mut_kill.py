@@ -128,8 +128,15 @@ def test_append_erase_refuses_a_group_readable_log(tmp_path):
     assert len(log.read_text().splitlines()) == 1
 
 
-def test_atomic_write_creates_a_missing_parent_and_writes_the_bytes(tmp_path):
-    target = tmp_path / "nested" / "out.jsonl"
+def test_atomic_write_never_creates_a_missing_parent(tmp_path):
+    """fix3 (Bedrock N1): the trial folder is never recreated by a write. A missing parent is a refusal."""
+    with pytest.raises(I.Refuse):
+        I._atomic_write(tmp_path / "nested" / "out.jsonl", "hello\n")
+    assert not (tmp_path / "nested").exists()
+
+
+def test_atomic_write_writes_the_bytes_owner_only(tmp_path):
+    target = tmp_path / "out.jsonl"
     I._atomic_write(target, "hello\n")
     assert target.read_text() == "hello\n"
     assert stat.S_ISREG(target.stat().st_mode)

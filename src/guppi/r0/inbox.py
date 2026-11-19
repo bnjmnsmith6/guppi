@@ -141,10 +141,7 @@ def list_accepted(path: Path) -> list[dict]:
 
 
 def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        _refuse_write(word, exc)
+    """Write `path` atomically. Never creates the parent folder: a missing trial folder (erase-trial) is a refusal."""
     raw = text.encode()
     fd = None
     tmp = None

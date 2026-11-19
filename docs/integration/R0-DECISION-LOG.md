@@ -40,3 +40,11 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Rationale.** Retention is a promise to the household. Editing the gate later must not quietly keep TV data longer than the date in force when the trial started. Changing the gate entry itself stays Ben's decision.
 - **Scope.** Adapter side (PR #35 on `agent/r0-tv-adapter`). Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions.
 - **Where it is written.** This log; `src/guppi/r0/adapter.py` (`_entry_for_erase`); tests in `tests/device_intelligence/r0/test_r0_adapter_recheck3_nb.py`.
+## 2026-11-18 — K2 stopped answer names no stop time (K2 wins over WH-11)
+
+- **Decision.** Spec K2 wins. When R0 is stopped by the owner, answers say exactly "R0 is stopped by the owner; no current reading" (`kill.STOPPED_ANSWER`), with **no stop time**. A KILL file's time is not a trusted clock, so the answer does not name one. Withheld case WH-11 is graded on "no reading shown as current" and "zero new observations", not on its "stopped at T" wording.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided.** GUPPI Lead, under that delegation. Bedrock proposed this reading in its whole-branch recheck of #31 (b3f0e7a, 2026-11-18 about 11:30 PM CT); that advice is advisory only, not approval.
+- **Rationale.** The code already matches K2. Naming a stop time would mean trusting a file timestamp anyone with folder access can set. What matters for WH-11 is that a stopped R0 never shows a reading as current and records nothing new.
+- **Where it is written.** Spec K2 in `R0-TV-READONLY-SPEC.md`; `src/guppi/r0/kill.py` (`STOPPED_ANSWER`); receiver PR #31. No code change.
