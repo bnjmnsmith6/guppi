@@ -78,8 +78,6 @@ def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max
 
 def read_rows(path: Path) -> list:
     """Return parsed lines. Missing is empty. A FIFO, symlink or unreadable file raises Refuse."""
-    if not path.exists():
-        return []
     raw = read_bytes(path, "inbox", missing_ok=True)
     if not raw:
         return []
@@ -94,8 +92,28 @@ def read_rows(path: Path) -> list:
     return rows
 
 
+def list_accepted(path: Path) -> list[dict]:
+    """Every currently retained accepted reading, in receipt order: seq, kind, state, receipt time.
+
+    Readable from the inbox path without taking the receiver lock, so go-live check 4 can
+    snapshot the list while the receiver is running.
+    """
+    listed = []
+    for row in read_rows(path):
+        if not isinstance(row, dict):
+            continue
+        if not all(k in row for k in ("seq", "kind", "state", "received_at")):
+            continue
+        listed.append({"seq": row["seq"], "kind": row["kind"], "state": row["state"],
+                       "received_at": row["received_at"]})
+    return listed
+
+
 def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise Refuse(word) from exc
     raw = text.encode()
     fd = None
     tmp = None
@@ -111,14 +129,34 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
             continue
     if fd is None or tmp is None:
         raise Refuse(word) from last
+    wrote = False
     try:
-        _check_reg(fd, word)
-        os.write(fd, raw)
-        os.fsync(fd)
+        try:
+            _check_reg(fd, word)
+            os.write(fd, raw)
+            os.fsync(fd)
+            wrote = True
+        except OSError as exc:
+            raise Refuse(word) from exc
     finally:
-        os.close(fd)
-    os.replace(str(tmp), str(path))
-    os.chmod(path, 0o600)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        if not wrote and tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+    try:
+        os.replace(str(tmp), str(path))
+        os.chmod(path, 0o600)
+    except OSError as exc:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise Refuse(word) from exc
 
 
 def write_rows(path: Path, rows: list[dict]) -> None:
@@ -142,8 +180,8 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
         "bytes": nbytes,
     }
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-    erasures_log.parent.mkdir(parents=True, exist_ok=True)
     try:
+        erasures_log.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(str(erasures_log), OPEN_APPEND, 0o600)
     except OSError as exc:
         raise Refuse("log") from exc
@@ -151,8 +189,13 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
         _check_reg(fd, "log")
         os.write(fd, line.encode())
         os.fsync(fd)
+    except OSError as exc:
+        raise Refuse("log") from exc
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
     return record
 
 

@@ -3,15 +3,18 @@
 **Status: proposed, 2026-11-18 America/Chicago.** This builds R0-PR1 as scoped in
 [`R0-TV-READONLY-SPEC.md`](R0-TV-READONLY-SPEC.md) section 9, on `main` at `4b39b35`.
 
-**Revised twice after Bedrock's red-team** (advice, not approval):
+**Revised four times after Bedrock's red-team** (advice, not approval):
 - Of head `04cd4d3` (verdict: merge after fixes, 9 must-fixes). Bedrock's re-check of `4d20572` found **7 closed and 2 partial**
   (must-fixes 8 and 9: the proof of the local-only checks was weak). Section 7.
-- Bedrock's re-check of `4d20572` (verdict: met after fixes, 7 must-fixes). Applied here; section 8. Whether they close it is
-  Bedrock's call on the next re-check.
+- Bedrock's re-check of `4d20572` (verdict: met after fixes, 7 must-fixes). Applied; section 8.
+- Bedrock's re-check 2 of `4503723` (verdict: met after fixes, 5 must-fixes plus a should-fix). Applied; section 9.
+- Bedrock's re-check 3 of `b217a9f` (verdict: merge after fixes, N1 and N2, plus should-fix S1). Applied here; section 10.
+  Whether they close it is Bedrock's call on the next re-check.
 
 **What was used:**
 - Offline only: synthetic fixtures and throwaway test keys.
-- No Home Assistant, network, Mac, VM or household data.
+- No Home Assistant, Mac, VM or household data. No network except the disclosed public-PyPI download of the three
+  optional-check wheels (jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2), which are also shipped in the re-check pack.
 
 **Not wired into GUPPI:**
 - no receiver
@@ -20,8 +23,8 @@
 
 **This authorizes nothing live.**
 
-**Owner choices.** "Defaults OK for all 14 GUPPI setup choices": Ben's words relayed by Grok Bot, Nov 18 2026 1:45 PM CT
-(relayed, not seen directly by GUPPI Lead). On that basis C1 to C14 are the spec's section 10 defaults.
+**Owner choices.** "Defaults OK for all 14 GUPPI setup choices": Ben's words relayed by Grok Bot on Nov 18, 2026 at 1:45 PM CT,
+not seen directly by GUPPI Lead. On that basis C1 to C14 are the spec's section 10 defaults.
 - The ones this PR uses are in `src/guppi/r0/defaults.py`: C4 heartbeat 5 min, C8 raw unlisted states off, and the receiver
   limits.
 - The C14 gate-file `owner_exceptions` entry is still the owner's to write, and this PR does not add it.
@@ -31,7 +34,7 @@
 | File | What |
 |---|---|
 | `src/guppi/r0/ha/guppi_r0_package.yaml` | The HA package. It is written as JSON, which is also valid YAML:<br>- two fixed `shell_command`s, `python3 -I -S /config/guppi_r0/push.py <kind> media_player.example_tv {{ states('media_player.example_tv') }}`<br>- one automation: `mode: queued`, `max: 10`, a state trigger with `to: null`, a `/5` time_pattern heartbeat, and `condition: trigger` routing<br>- no `data`, `variables`, `response_variable` or `target`, and no other template<br>Placeholders only. |
-| `src/guppi/r0/ha/push.py` | The sender, standard library only, copied to HA as one file:<br>- argv must be exactly `[kind, entity, state]`, and the entity must equal config.json's<br>- the key (32 bytes) and the config come from owner-mode, non-symlink, regular files of at most 4096 bytes (checked before and after reading); every file open is non-blocking, so a FIFO is refused at once<br>- its own counter: under a lock file, written to a temp file, fsynced, renamed over `seq.json`, directory fsynced; a missing file mints a new epoch, an empty or damaged one refuses<br>- the receiver URL must be a private, non-loopback, non-broadcast IPv4<br>- the body bytes are built once, signed with a true HMAC-SHA256, and those same bytes are sent<br>- one POST, 5 s timeout, no retry, no proxy, no redirects<br>- prints only one fixed word on failure<br>- run as `python3 -I -S`, so nothing planted beside it or in site directories is imported |
+| `src/guppi/r0/ha/push.py` | The sender, standard library only, copied to HA as one file:<br>- argv must be exactly `[kind, entity, state]`, and the entity must equal config.json's<br>- the key (32 bytes) and the config come from owner-mode, non-symlink, regular files of at most 4096 bytes (checked before and after reading); every file open is non-blocking, so a FIFO is refused at once<br>- its own counter: under a lock file, written to a temp file, fsynced, renamed over `seq.json`, directory fsynced; a missing file mints a new epoch, an empty or damaged one refuses<br>- the receiver URL must be a canonical (no leading zeros), private, non-loopback, non-broadcast IPv4<br>- the body bytes are built once, signed with a true HMAC-SHA256, and those same bytes are sent<br>- one POST, 5 s timeout, no retry, no proxy, no redirects<br>- prints only one fixed word on failure<br>- run as `python3 -I -S`, so nothing planted beside it or in site directories is imported |
 | `src/guppi/r0/verify.py` | The receiver-side verifier as pure functions, following spec 3.3's order. Nothing is parsed before the signature check. |
 | `src/guppi/r0/ha_lint.py` | The package lint (R0-TV-24, and the static half of R0-TV-25) and the render model used by the chain fixture |
 | `src/guppi/r0/defaults.py` | The owner-choice defaults, in one place |
@@ -57,11 +60,12 @@
 | Section 8.1 | `test_withheld_commitment_matches_the_spec` |
 
 **Test counts:**
-- 368 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`).
-- 144 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). The recorded
-  run is at `9168a68`: exactly 144 passed.
+- 380 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`).
+- 145 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). A previous
+  recorded run at `9168a68` passed 144 (before the attribute-form negative control). The fresh PASS for 145 is recorded at
+  `6e47f05` in [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values equal the files at the PR head.
 - Red-first commits came before each implementation: `3f8cb0c` (first build), `408dc2b` (must-fixes), `48e165f` (mutation pass 2,
-  before `29156dd`), `f2f53c5` (re-check 2, before `a4ee33c`).
+  before `29156dd`), `f2f53c5` (re-check 2, before `a4ee33c`), `6fd47ee` (re-check 3, before `abe878d`).
 
 ## 3. Mutation pass
 
@@ -160,16 +164,32 @@ member drops, and attribute bindings replaced by `lambda a, b: a == b`.
 - First pass 3 run: 723 mutants, **52 survived**: 41 in `lint`, whose overlapping rules hid each other (the tests only asserted
   "some problem"), plus `load_package`'s own non-mapping check, the lock file's mode mask, and `Refused.__init__`.
 - Kill tests: `test_rc2_mf6_*`. Each lint rule's exact problem list is now pinned (16 cases), and `load_package` is tested on its own.
-- **Final pass 3 run: 723 mutants, 711 killed (1 by timeout), 12 survived.** My analysis is that each is equivalent; the URL row
-  rests on an ASSUMPTION:
+- **Final pass 3 run at `4503723`: 723 mutants, 711 killed (1 by timeout), 12 survived.** Bedrock reproduced this exactly.
+- **Rerun after re-check 3 (at `ec0c2ef`, which adds the POST-pin kill test): 733 mutants, 722 killed (1 by timeout), 11 survived.** All 11 are equivalent. The previous `method="POST"` drop is now killed, as are the two tautological mutants of the pin itself (`if->False` and `raise->pass`). The URL row's basis is the 15-character limit.
+- **Rerun after re-check 4 (at `8203c3c`, which adds the absent-`.method` pin; later doc and record commits do not change mutated files): 734 mutants, 722 killed (1 by timeout), 11 survived.** All 11 are the same equivalent set as at `ec0c2ef`. The extra mutant is in the new pin and was killed.
+
+The `method="POST"` drop, which previously survived because urllib still POSTs when `data` is set, is now killed by a pin
+in `send` that reads `request.method` and refuses with send (exit 6, 0 sends) unless it is exactly `"POST"`
+(`test_rc3_send_pins_the_method_attribute_to_POST`, `test_rc3_send_refuses_when_the_request_method_is_not_POST`,
+`test_rc4_send_refuses_when_the_method_attribute_is_absent`). Direct attribute access is used because `getattr` is banned in
+`push.py` (`test_push_py_is_standalone_stdlib_only`). When `method=` is omitted, `urllib.request.Request` has no `.method`
+attribute (it is absent, not `None`) on CPython 3.11 and 3.13; `get_method()` still returns POST if `data` is set. The pin
+catches `AttributeError` and refuses with send, so dropping the keyword and deleting the attribute are both exit 6.
+
+The URL-host `{7,15}` → `{7,16}` survivor does not rest on an ASSUMPTION about leading zeros. A 16-character dotted string with
+exactly 4 octets has 13 digit characters; 4 octets of at most 3 characters hold only 12, so at least one octet has 4+ characters
+or there are not 4 octets, and `ipaddress` refuses both. The 15-character limit is what makes that mutant equivalent. Leading
+zeros are a separate risk (`010.010.010.010` is 15 characters and can be read as octal 8.8.8.8 by `inet_aton`); `load_config`
+now refuses unless `str(addr) ==` the URL host (`test_rc3_non_canonical_ipv4_*`).
+
+The 11 equivalent survivors:
 
 | Survivor | Why it is equivalent |
 |---|---|
 | `os.read` size `MAX_FILE + 1` → `+ 2` (2: `read_owner_only`, `next_seq`) | Any read longer than `MAX_FILE` is refused after reading, so reading 2 extra bytes refuses the same files |
 | `sort_keys` dropped in the counter file | The dict is built as `epoch, seq`, already sorted, so the bytes are identical |
 | `ensure_ascii` dropped in `build_body` | `True` is json's default; the bytes are identical |
-| `method="POST"` dropped | urllib uses POST when `data` is set (stdlib behavior) |
-| `URL_RE` host `{7,15}` → `{7,16}` | No valid dotted IPv4 is 16 characters; `ipaddress` refuses leading zeros. ASSUMPTION: HA's Python is 3.9.5 or later, which refuses them too |
+| `URL_RE` host `{7,15}` → `{7,16}` | No valid dotted IPv4 is 16 characters (15-character pigeonhole, not a leading-zero ASSUMPTION) |
 | `render_model` returns `group(3)` instead of `group(2)` | The line before refuses unless `group(2) == group(3)` |
 | `lint`: `autos[0]` → `autos[-1]` (2) and `beats[0]` → `beats[-1]` (1) | Each is guarded by a length-1 check on the same line |
 | `verify`: `headers[0]` → `headers[-1]` (2) | Guarded by `len(headers) == 1` on the same line |
@@ -179,8 +199,8 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
 ## 4. Deviations from the spec (decided here, recorded)
 
 1. **R0-TV-25's runtime half is not in CI. R0-TV-25 stays open until go-live.**
-   - CI installs only pytest and pyflakes, and `.github/workflows/tests.yml` is owner-only. **Decision (GUPPI Lead, following
-     Bedrock's re-check recommendation): merge without changing CI.** CI already pins the exact command form, and R0-TV-25 stays
+   - CI installs only pytest and pyflakes, and `.github/workflows/tests.yml` is owner-only. **Recommendation (GUPPI Lead and
+     Bedrock): merge without changing CI. Ben decides by merging.** CI already pins the exact command form, and R0-TV-25 stays
      open until go-live. Running these checks in CI is an **optional later owner choice** (section 8).
    - Instead, `tests/device_intelligence/r0/optional/check_r0_jinja_runtime.py` runs the spec's three payloads (and 11 more) against
      both commands in a Jinja2 `ImmutableSandboxedEnvironment` with an HA-like callable `states`. The file name does not match
@@ -188,15 +208,22 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
      `optional/requirements-r0-optional.txt` (jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2).
    - **Fails closed.** Both check files import their packages plainly. A missing package is a collection error with a non-zero
      exit, never a skip (the earlier `importorskip` exited 0 with "5 passed, 1 skipped"; Bedrock re-check 2).
-   - **Provable runs.** Run them only through `optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME`. It refuses a tree
-     whose hashed files differ from the commit, installs with `pip --no-index --require-hashes`, and requires the summary to be
-     exactly "144 passed". It appends a record to [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md): the commit, sha256 of both
-     check files, the requirements, the package and `push.py`, the pip output, the Python and package versions, the summary, and who
-     ran it and when. A FAIL is recorded too.
-   - **Recorded run:** commit `9168a68`, 2026-11-18 15:45 CST, guppi-grokbot (the builder agent), offline: **144 passed**, with
-     jinja2 3.1.6, MarkupSafe 3.0.2 and PyYAML 6.0.2. The hashed files are unchanged at the PR head; compare the record's sha256
-     values. Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise; `{"x": 1}` renders the real state;
-     no data value reaches the output. The wheels came from public PyPI (the only network use) and are shipped in Bedrock's pack.
+   - **Provable runs.** Run them only through `optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME`. It refuses unless
+     the whole worktree is clean (`git status --porcelain` with no path filter), installs with `pip --no-index --require-hashes`,
+     and requires the summary to be exactly "145 passed". It also refuses when `git status --ignored` lists anything under
+     `src/` or `tests/` (a stale ignored `.pyc` can change results while the tree stays clean and the hashes match), and it
+     runs pytest with `PYTHONPYCACHEPREFIX` in a fresh temp dir. It appends a record to [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md):
+     the commit, whether the tree is clean, whether ignored files under `src/` or `tests/` were present, sha256 of both check
+     files, the requirements, the runner, the package, `push.py`, `ha_lint.py` and `defaults.py`, the pip output, the Python,
+     pytest and package versions, the summary, and who ran it and when. A FAIL is recorded too. Pip and pytest are not started
+     when the tree is dirty or when an ignored file under `src/` or `tests/` is present.
+   - **Recorded run:** see [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md). An earlier PASS at `9168a68` was 144 passed
+     (before the attribute-form negative control). A later PASS at `6e47f05` was 145 passed (before the shared `_leaks_paused`
+     helper). The fresh PASS is at `42acb8d`, 2026-11-18 17:27 CST, guppi-grokbot, offline: **145 passed**,
+     jinja2 3.1.6, MarkupSafe 3.0.2, PyYAML 6.0.2, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored src/tests: none.
+     The record's sha256 values equal the files at the PR head (the record commit and later docs do not change those files). Shadowing data (`{"states": "paused"}` and the nested form) makes the render raise, or is refused if it leaks
+     `paused`; `{"x": 1}` renders the real state; the same check run on the attribute-form template is required to catch the leaked
+     `paused` (negative control, sharing `_leaks_paused` with the spec-payload test). The wheels came from public PyPI (the only network use) and are shipped in the re-check pack.
    - ASSUMPTION: the model of HA's environment. HA's real `states` is an `AllStates` object that the sandbox must treat as callable.
      The model overrides `is_safe_callable` for it. A first version without that override passed **vacuously** (the sandbox refused
      every render, so even the real state never rendered); positive controls now fail if that happens again.
@@ -212,8 +239,9 @@ The timeout kill is a dropped `os.close(lock)`: a second in-process `flock` then
    - HA's own config check is on the go-live list.
 3. **No template in the automation.** The package uses HA's `condition: trigger`, not the spec's `{{ trigger.id == 'change' }}`.
 4. **Additions beyond the spec:**
-   - Config checks: the URL must be `http://<IPv4>:<port>/path`, the address private, not loopback, link-local, broadcast,
-     unspecified or multicast; the entity must be one `media_player`.
+   - Config checks: the URL must be `http://<IPv4>:<port>/path`, the address canonical (`str(addr)` equals the host, so leading
+     zeros, octal or other non-canonical forms are refused), private, not loopback, link-local, broadcast, unspecified or
+     multicast; the entity must be one `media_player`.
    - The sender uses no proxy and follows no redirects.
    - **Correction:** the first version said "a damaged counter file fails closed". That was false for an empty file, which silently
      minted a new epoch (a crash between `ftruncate` and `write` could leave one). Now the counter is written atomically, a new
@@ -252,15 +280,25 @@ Assumptions (from memory of HA, not checked):
 3. **Record the HA version** (Settings → About) and the **run record for the installed commit**: run
    `optional/run_r0_optional_checks.py` at the merged commit whose `push.py` sha256 equals the installed one (check 1). Go-live
    needs a **PASS** record whose `push.py` hash equals the installed `push.py`, and whose package hash equals the merged package
-   (the installed package may differ only by the entity literal, three places). **No PASS record for that commit: stop.**
-4. **Shadowing script (the only way to close R0-TV-25).** Needs the R0-PR2 receiver running. For **each** call below, in order:
+   (the installed package may differ only by the entity literal, five occurrences on three lines (each of the two `shell_command` strings has the entity twice, and the state trigger has it once)). **No PASS record for that commit: stop.**
+4. **Shadowing script (the only way to close R0-TV-25).** Needs the R0-PR2 receiver running.
+
+   **First: turn the R0 automation off** (Settings → Automations → the GUPPI R0 automation → toggle off). The package's own
+   automation also pushes: on every TV state change and every 5 minutes. A later honest push would overwrite a shadowed `paused`
+   if this check only looked at the last stored state. Leave the automation off for the whole of this check. If it cannot be
+   turned off, do not proceed. Confirm no other HA caller (dashboard button, script, API client) will call the two shell commands
+   during the window.
+
+   For **each** call below, in order:
    1. In HA (Developer Tools → States), confirm and record that the TV entity's real state is **not `paused`** (for example `off`
       or `idle`). If it is `paused`, change the TV first: with the TV paused, an oracle and an honest push both store `paused`, so
       the test cannot tell them apart.
-   2. Record the receiver's **accepted count** and **last stored state** (R0-PR2's status output).
+   2. Record the receiver's **accepted count** and **every already-stored accepted reading** (each reading's seq, kind, and state),
+      not only the last stored state (R0-PR2's status or inbox).
    3. Run the call.
    4. Record HA's **result and error text** (the Developer Tools response, or Settings → System → Logs).
-   5. Record the receiver's accepted count and last stored state again, and the TV's real state in HA again.
+   5. Record the receiver's accepted count again, **every accepted reading that arrived in this window** (seq, kind, state, in
+      order), and the TV's real state in HA again. "This window" means every new accepted row after the before-snapshot.
 
    The calls (`<real_entity>` is the configured entity):
 
@@ -283,12 +321,15 @@ Assumptions (from memory of HA, not checked):
    Run the whole set **as an admin** (Developer Tools → Actions, YAML mode) and **again as a non-admin HA user** (a temporary
    dashboard button that calls each action with the same data; ASSUMPTION: a non-admin user can press it). Delete the button after.
 
-   **Expected:** each shadowing call fails with a template error, and the receiver's accepted count and stored state are unchanged.
-   Each control adds exactly one accepted reading with the TV's real state.
+   **Expected:** each shadowing call fails with a template error, and the receiver accepts **no new reading** in that window
+   (count unchanged, no new seq/kind/state rows). Each control adds exactly one accepted reading with the TV's real state (not
+   `paused`).
 
-   **Stop rule:** if the receiver ever stores `paused` while HA showed the TV **not** paused, **STOP: R0 does not go live.** A
-   shadowing call that is accepted with the TV's real state is safe, but it differs from the model: record it, and get a new
-   review before go-live.
+   **Stop rule:** if **any** accepted reading in any window has state `paused` while HA showed the TV **not** paused, **STOP: R0
+   does not go live.** A shadowing call that is accepted with the TV's real state is safe, but it differs from the model: record
+   every reading in the window, and get a new review before go-live.
+
+   **After:** turn the R0 automation back on, or leave it off if go-live is aborted.
 5. The remaining spec section 11 steps.
 
 ## 6. Known limits
@@ -342,7 +383,29 @@ Assumptions (from memory of HA, not checked):
 | 6 | State mutation coverage exactly | Mutator extended to every function body in the three modules; coverage and non-coverage stated in section 3; pass 3: 723 mutants, 711 killed, 12 survived | `test_rc2_mf6_*` (16 exact lint problem lists, `load_package` alone, `Refused`) |
 | 7 | Fix overclaims | "All 9 applied" becomes 7 closed and 2 partial; "all equivalent" corrected; "Done" for the FIFO corrected; "Defaults OK" cited as relayed | This doc and the PR body |
 
-**Optional later owner choice (not needed to merge):** run the two `check_*.py` files in CI, using
+**Optional later owner choice (not needed to merge; Ben decides):** run the two `check_*.py` files in CI, using
 `tests/device_intelligence/r0/optional/requirements-r0-optional.txt`. That edits the owner-only workflow file. The wheel hashes are
 platform-specific (MarkupSafe and PyYAML are compiled for CPython 3.11 on x86_64 Linux), so CI's Python must match, or the install
-fails closed.
+fails closed. Recommendation (GUPPI Lead and Bedrock): merge this PR without that CI change.
+
+## 9. Bedrock re-check 3 must-fixes (head `4503723`, verdict: met after fixes)
+
+| # | Must-fix | What changed | Tests / evidence |
+|---|---|---|---|
+| 1 | Make the go-live shadowing test unmaskable | Turn the R0 automation off during the calls; record every accepted reading (seq, kind, state), not just the last stored state; STOP if any window reading is `paused`; "five occurrences on three lines" | Section 5, check 4 (doc only; PR4 runs it) |
+| 2 | Give the spec-payload test teeth | `assert "paused" not in argv` sits outside `except`; attribute-form oracle negative control must be caught; expected count is 145 | `optional/check_r0_jinja_runtime.py`; fresh PASS in `R0-PR1-OPTIONAL-RUNS.md` |
+| 3 | Bind the record to everything the checks run | Whole-tree `git status --porcelain` (no path filter); hashes include `ha_lint.py`, `defaults.py` and the runner; pytest version recorded; string-grep dirty-tree test replaced by a real refusal | `test_rc3_mf3_*`, `run_r0_optional_checks.py` |
+| 4 | Correct the survivor wording; pin POST | `request.method != "POST"` in `send` (direct access: `getattr` is banned in `push.py`); URL survivor basis is the 15-character limit | `test_rc3_send_pins_the_method_attribute_to_POST`; section 3 |
+| 5 | Who decides, and who said what | Merge without CI change is GUPPI Lead's and Bedrock's recommendation; Ben decides by merging. "Defaults OK for all 14 GUPPI setup choices": Ben's words relayed by Grok Bot on Nov 18, 2026 at 1:45 PM CT, not seen directly by GUPPI Lead | This doc and the PR body |
+| should | Refuse non-canonical IPv4 | `str(addr) !=` the URL host is `config`; covers leading zeros / octal forms even if `ipaddress` were to accept them | `test_rc3_non_canonical_ipv4_*` |
+
+## 10. Bedrock re-check 4 must-fixes (head `b217a9f`, verdict: merge after fixes)
+
+This is Bedrock's re-check 3 of #29, applied as the fourth revision. Should-fixes S2 and S3 were not applied here
+(S2 is owner-facing drop-count display in R0-PR2/PR3; S3 is a PR2 spec change).
+
+| # | Must-fix | What changed | Tests / evidence |
+|---|---|---|---|
+| N1 | Share one helper so weakening the spec test fails the control | `_leaks_paused` is used by both the spec-payload test (must return `[]`) and the attribute-form control (must include the nested payload). Putting the old in-try `assert "paused" not in argv` back makes the helper return `[]` for the oracle, so the control fails. Proof is in the re-check 4 pack (`11-n1-proof.txt`) | `optional/check_r0_jinja_runtime.py` |
+| N2 | Fix three claims | (1) When `method=` is omitted, `.method` is absent, not `None`; the pin catches `AttributeError` and refuses with send (exit 6, 0 sends). (2) "What was used" names the public-PyPI wheel download as the only network use. (3) agentops `validate` and `ci-check` output is in the re-check 4 pack as `10-agentops.txt` | `test_rc4_send_refuses_when_the_method_attribute_is_absent`; this doc; the PR body; the pack |
+| S1 | A stale ignored `.pyc` must not change a clean-tree run | The runner uses a fresh `PYTHONPYCACHEPREFIX` temp dir for pytest, and refuses when `git status --ignored` lists anything under `src/` or `tests/` | `test_rc4_s1_*` |

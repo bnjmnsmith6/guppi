@@ -3,13 +3,17 @@
     python tests/device_intelligence/r0/optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME [--pip-python PY] [--out FILE]
 
 What it does, in order (run it offline, e.g. under `unshare -rn`):
-1. Refuses unless the hashed files below are unchanged from the checked-out commit (`git status --porcelain`).
+1. Refuses unless the whole worktree is clean (`git status --porcelain` with no path filter) and `git status --porcelain
+   --ignored` lists nothing under src/ or tests/.  It also hashes the check files, the requirements, the package, push.py,
+   ha_lint.py, defaults.py and this runner.  Pytest is run with PYTHONPYCACHEPREFIX in a fresh temp dir, so in-tree
+   __pycache__ is not loaded.
 2. Installs the three pinned packages from local wheels only: `pip install --no-index --require-hashes --find-links DIR
    --target <temp> -r requirements-r0-optional.txt`.  A hash mismatch or a missing wheel stops the run.
-3. Runs both check files with this interpreter's pytest and requires the summary to be exactly "144 passed" (no skip, xfail,
+3. Runs both check files with this interpreter's pytest and requires the summary to be exactly "145 passed" (no skip, xfail,
    deselect, warning or error).  A missing package is a collection error, never a skip.
-4. Appends a record to docs/integration/R0-PR1-OPTIONAL-RUNS.md (or --out): commit, clean tree, sha256 of the hashed files, the pip
-   output, Python and package versions, the summary line, who ran it and when, and PASS or FAIL.  A FAIL is recorded too.
+4. Appends a record to docs/integration/R0-PR1-OPTIONAL-RUNS.md (or --out): commit, whether the tree is clean, sha256 of the hashed
+   files, the pip output, Python, pytest and package versions, the summary line, who ran it and when, and PASS or FAIL.  A FAIL is
+   recorded too.
 Exit 0 only on PASS.  Not collected by pytest (the name does not start with test_)."""
 from __future__ import annotations
 
@@ -28,9 +32,11 @@ REPO = Path(__file__).resolve().parents[4]
 OPTIONAL = "tests/device_intelligence/r0/optional"
 CHECKS = [f"{OPTIONAL}/check_r0_jinja_runtime.py", f"{OPTIONAL}/check_r0_yaml_parity.py"]
 REQUIREMENTS = f"{OPTIONAL}/requirements-r0-optional.txt"
-HASHED = CHECKS + [REQUIREMENTS, "src/guppi/r0/ha/guppi_r0_package.yaml", "src/guppi/r0/ha/push.py"]
+HASHED = CHECKS + [REQUIREMENTS, f"{OPTIONAL}/run_r0_optional_checks.py",
+                  "src/guppi/r0/ha/guppi_r0_package.yaml", "src/guppi/r0/ha/push.py",
+                  "src/guppi/r0/ha_lint.py", "src/guppi/r0/defaults.py"]
 PACKAGES = ["jinja2", "markupsafe", "pyyaml"]
-EXPECTED_PASSED = 144
+EXPECTED_PASSED = 145
 SUMMARY_RE = re.compile(r"(\d+) passed in [0-9.]+s(?: \([0-9:]+\))?")
 
 
@@ -44,11 +50,13 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def format_record(*, commit, clean, hashes, pip_output, python, packages, summary, ran_by, when, ok) -> str:
+def format_record(*, commit, clean, ignored, hashes, pip_output, python, pytest_version, packages, summary, ran_by, when, ok) -> str:
+    ignored_txt = "none" if not ignored else "NO " + ", ".join(ignored)
     lines = [f"## Run {when}: {'PASS' if ok else 'FAIL'}", "",
-             f"- Commit: `{commit}` (hashed files clean: {'yes' if clean else 'NO'})",
+             f"- Commit: `{commit}` (tree clean: {'yes' if clean else 'NO'}; ignored src/tests: {ignored_txt})",
              f"- Ran by: {ran_by}",
              f"- Python: {python}",
+             f"- pytest: {pytest_version}",
              f"- Packages: {', '.join(f'{k} {v}' for k, v in sorted(packages.items())) or 'none installed'}",
              f"- Summary: `{summary}` (required: exactly `{EXPECTED_PASSED} passed`)",
              "- sha256:"]
@@ -61,6 +69,27 @@ def _git(*args) -> str:
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
 
 
+def tree_is_clean() -> bool:
+    """True only when `git status --porcelain` (no path filter) is empty: any dirty or untracked file refuses the run."""
+    return _git("status", "--porcelain") == ""
+
+
+def ignored_under_src_or_tests() -> list[str]:
+    """Ignored paths under src/ or tests/ (from `git status --porcelain --ignored`).  A stale .pyc there can change results."""
+    bad = []
+    for line in _git("status", "--porcelain", "--ignored").splitlines():
+        if line.startswith("!! "):
+            path = line[3:]
+            if path.startswith("src/") or path.startswith("tests/"):
+                bad.append(path)
+    return bad
+
+
+def pytest_env(site: str, pyc: str) -> dict:
+    """Pytest environment: packages from `site`, bytecode only under `pyc` (never in-tree __pycache__)."""
+    return dict(os.environ, PYTHONPATH=site, PYTHONPYCACHEPREFIX=pyc)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--wheels", required=True, help="directory holding the three pinned wheels")
@@ -70,30 +99,44 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     commit = _git("rev-parse", "HEAD")
-    clean = _git("status", "--porcelain", "--", *HASHED) == ""
+    clean = tree_is_clean()
+    ignored = ignored_under_src_or_tests() if clean else []
     hashes = {name: sha256(REPO / name) for name in HASHED}
     when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
     python = sys.version.split()[0]
-    with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
-        pip = subprocess.run([a.pip_python, "-m", "pip", "install", "--no-index", "--require-hashes", "--find-links", a.wheels,
-                              "--target", site, "-r", REQUIREMENTS], cwd=REPO, capture_output=True, text=True)
-        pip_output = f"exit {pip.returncode}\n{pip.stdout}{pip.stderr}"
-        packages, summary = {}, "not run"
-        if clean and pip.returncode == 0:
-            for name in PACKAGES:
-                dist = next(metadata.distributions(name=name, path=[site]), None)
-                if dist is not None:
-                    packages[name] = dist.version
-            env = dict(os.environ, PYTHONPATH=site)
-            run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CHECKS], cwd=REPO, env=env,
-                                 capture_output=True, text=True)
-            tail = [ln for ln in run.stdout.splitlines() if ln.strip()]
-            summary = tail[-1].strip().strip("=").strip() if tail else f"no output (exit {run.returncode})"
-            if run.returncode != 0:
-                summary += f" [exit {run.returncode}]"
-    ok = clean and pip.returncode == 0 and summary_ok(summary)
-    record = format_record(commit=commit, clean=clean, hashes=hashes, pip_output=pip_output, python=python, packages=packages,
-                           summary=summary, ran_by=a.ran_by, when=when, ok=ok)
+    try:
+        import pytest as _pytest
+        pytest_version = _pytest.__version__
+    except Exception:
+        pytest_version = "unavailable"
+    packages, summary, pip_output = {}, "not run", "not run (tree dirty)"
+    if clean and ignored:
+        pip_output = "not run (ignored files under src/ or tests/)"
+    pip_ok = False
+    if clean and not ignored:
+        with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
+            pip = subprocess.run([a.pip_python, "-m", "pip", "install", "--no-index", "--require-hashes",
+                                  "--find-links", a.wheels, "--target", site, "-r", REQUIREMENTS],
+                                 cwd=REPO, capture_output=True, text=True)
+            pip_output = f"exit {pip.returncode}\n{pip.stdout}{pip.stderr}"
+            pip_ok = pip.returncode == 0
+            if pip_ok:
+                for name in PACKAGES:
+                    dist = next(metadata.distributions(name=name, path=[site]), None)
+                    if dist is not None:
+                        packages[name] = dist.version
+                with tempfile.TemporaryDirectory(prefix="r0-pyc-") as pyc:
+                    env = pytest_env(site, pyc)
+                    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CHECKS],
+                                         cwd=REPO, env=env, capture_output=True, text=True)
+                    tail = [ln for ln in run.stdout.splitlines() if ln.strip()]
+                    summary = tail[-1].strip().strip("=").strip() if tail else f"no output (exit {run.returncode})"
+                    if run.returncode != 0:
+                        summary += f" [exit {run.returncode}]"
+    ok = clean and not ignored and pip_ok and summary_ok(summary)
+    record = format_record(commit=commit, clean=clean, ignored=ignored, hashes=hashes, pip_output=pip_output,
+                           python=python, pytest_version=pytest_version, packages=packages, summary=summary,
+                           ran_by=a.ran_by, when=when, ok=ok)
     out = Path(a.out)
     if not out.exists():
         out.write_text("# R0-PR1 local-only check runs\n\nAppended by `tests/device_intelligence/r0/optional/run_r0_optional_checks.py`."

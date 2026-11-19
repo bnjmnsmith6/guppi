@@ -24,6 +24,7 @@ import os
 import socket
 import stat
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -115,7 +116,9 @@ def _allowed_networks(cidrs) -> list[ipaddress.IPv4Network]:
         if net.version != 4 or not any(net.subnet_of(parent) for parent in allowed):
             raise ValueError("cidrs")
         extras.append(net)
-    return allowed + extras
+    if not extras:
+        raise ValueError("cidrs")
+    return extras
 
 
 def valid_bind(address: str, cidrs=None) -> bool:
@@ -316,6 +319,20 @@ def _release_lock(fd: int | None) -> None:
         pass
 
 
+@contextmanager
+def trial_lock(trial_dir):
+    """Hold the receiver's exclusive flock for this trial folder.
+
+    The adapter imports this so a purge cannot race a receiver start or write.
+    A second holder, including a running receiver, is refused with word "lock".
+    """
+    fd = _acquire_lock(Path(trial_dir))
+    try:
+        yield
+    finally:
+        _release_lock(fd)
+
+
 class Receiver:
     def __init__(self, *, entity_id: str, bind_address: str, port: int, trial_dir: Path, trial_end: datetime,
                  key: bytes, key_path: Path, erasures_log: Path, clock, host_only_cidrs=None):
@@ -414,22 +431,37 @@ class Receiver:
         except I.Refuse:
             return 0
 
+    def list_accepted(self) -> list[dict]:
+        """Every currently retained accepted reading (seq, kind, state, receipt time), in order."""
+        try:
+            return I.list_accepted(self.inbox_path)
+        except I.Refuse:
+            return []
+
+    def owner_drop_summary(self) -> dict[str, int]:
+        """Clock-skew and rate-limit drop counts for the owner, including zeros."""
+        dropped = self.counts["dropped"]
+        return {"CLOCK_SKEW": int(dropped.get("CLOCK_SKEW", 0)), "RATE": int(dropped.get("RATE", 0))}
+
     def purge(self, now=None) -> dict | None:
         I.purge_tmp(self.trial_dir)
         return I.purge(self.inbox_path, self.erasures_log, now if now is not None else self.clock())
 
     def write_counts_line(self, now=None) -> None:
         when = now if now is not None else self.clock()
+        dropped = dict(self.counts["dropped"])
+        dropped["CLOCK_SKEW"] = int(dropped.get("CLOCK_SKEW", 0))
+        dropped["RATE"] = int(dropped.get("RATE", 0))
         line = {
             "ts": I.fmt_utc(when),
             "kind": "counts",
             "accepted": self.counts["accepted"],
-            "dropped": dict(self.counts["dropped"]),
+            "dropped": dropped,
             "requests": self.counts["requests"],
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
         try:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
             fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
         except OSError:
             return
@@ -463,7 +495,7 @@ class Receiver:
         new_state = verdict.state
         try:
             save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when)
-        except I.Refuse:
+        except (I.Refuse, OSError):
             self._drop_count("replay")
             return HandleResult(reason="replay")
         # Last kill check is after the durable replay write and immediately before the append, so a KILL
@@ -485,7 +517,7 @@ class Receiver:
                 "received_at": I.fmt_utc(reading.received_at),
                 "flags": list(reading.flags),
             }, self.erasures_log, self.clock())
-        except I.Refuse:
+        except (I.Refuse, OSError):
             self._state = new_state
             self._drop_count("inbox")
             return HandleResult(reason="inbox")

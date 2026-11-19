@@ -122,8 +122,13 @@ def http_post(host: str, port: int, raw: bytes, sig_headers: list[str], *, timeo
                 break
             buf += chunk
     head, _, rest = buf.partition(b"\r\n\r\n")
+    if not head:
+        raise OSError("incomplete HTTP response")
     status_line, *header_lines = head.decode("iso-8859-1", "replace").split("\r\n")
-    status = int(status_line.split()[1])
+    parts = status_line.split()
+    if len(parts) < 2:
+        raise OSError("incomplete HTTP status")
+    status = int(parts[1])
     headers = {}
     for line in header_lines:
         if ":" in line:

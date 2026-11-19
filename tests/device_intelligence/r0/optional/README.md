@@ -13,11 +13,12 @@ never a skip.
         --wheels <dir with the three wheels> --ran-by "<who>" [--pip-python <a Python 3.11 with pip>]
 
 The runner:
-- refuses if the hashed files differ from the checked-out commit
+- refuses unless the whole worktree is clean (`git status --porcelain` with no path filter)
+- hashes both check files, the requirements, the runner, the package, `push.py`, `ha_lint.py` and `defaults.py`
 - installs with `pip install --no-index --require-hashes`
-- requires exactly "144 passed"
-- appends a PASS or FAIL record (commit, sha256 values, pip output, Python and package versions, summary, who and when) to
-  `docs/integration/R0-PR1-OPTIONAL-RUNS.md`
+- requires exactly "145 passed"
+- appends a PASS or FAIL record (commit, whether the tree is clean, sha256 values, pip output, Python, pytest and package
+  versions, summary, who and when) to `docs/integration/R0-PR1-OPTIONAL-RUNS.md`
 
-Running them in CI would change `.github/workflows/tests.yml`. That is owner-only, and it is an optional later owner choice; it
-is not needed to merge R0-PR1 (`docs/integration/R0-PR1-RESULTS.md`, section 8).
+Running them in CI would change `.github/workflows/tests.yml`. That is owner-only. Recommendation (GUPPI Lead and
+Bedrock): merge R0-PR1 without that change; Ben decides by merging (`docs/integration/R0-PR1-RESULTS.md`, section 8).

@@ -122,6 +122,8 @@ def load_config(base_dir: str) -> tuple[str, str]:
         addr = ipaddress.IPv4Address(m.group(1))
     except ValueError:
         raise Refused("config", EXIT_CONFIG) from None
+    if str(addr) != m.group(1):          # refuse leading zeros, octal or other non-canonical forms
+        raise Refused("config", EXIT_CONFIG)
     if (not addr.is_private or addr.is_loopback or addr.is_unspecified or addr.is_multicast or addr.is_link_local
             or addr == BROADCAST or not 1 <= int(m.group(2)) <= 65535):
         raise Refused("config", EXIT_CONFIG)
@@ -218,6 +220,12 @@ def sign(key: bytes, body: bytes) -> str:
 def send(opener, url: str, body: bytes, signature: str) -> None:
     request = urllib.request.Request(url, data=body, method="POST",
                                      headers={"Content-Type": "application/json", "X-Guppi-R0-Sig": signature})
+    try:
+        method = request.method
+    except AttributeError:
+        raise Refused("send", EXIT_SEND) from None
+    if method != "POST":
+        raise Refused("send", EXIT_SEND)
     try:
         response = opener(request, timeout=TIMEOUT_S)
         response.close()

@@ -1,7 +1,8 @@
-"""R0-PR1, Bedrock re-check 2 must-fixes 1 and 2: the local-only checks fail closed and every run leaves a provable record.
+"""R0-PR1, Bedrock re-check 2 must-fixes 1 and 2, and re-check 3 must-fix 3: the local-only checks fail closed and every run
+leaves a provable record bound to a clean worktree.
 
-The runner (optional/run_r0_optional_checks.py) is not collected by CI and is never executed here: these tests only call its pure
-functions and read its source.  Nothing here opens a socket or starts a process."""
+The runner (optional/run_r0_optional_checks.py) is not collected by CI.  These tests call its functions (with `_git` and
+`subprocess.run` stubbed) and read its source.  Nothing here opens a socket or starts a process."""
 from __future__ import annotations
 
 import ast
@@ -34,10 +35,10 @@ def test_rc2_mf1_checks_import_their_packages_plainly(path):
 
 def test_rc2_mf1_runner_accepts_only_the_exact_expected_summary():
     R = _runner()
-    assert R.EXPECTED_PASSED == 144
-    assert R.summary_ok("144 passed in 0.24s")
-    for bad in ["5 passed, 1 skipped in 0.1s", "143 passed in 0.2s", "144 passed, 1 skipped in 0.2s", "144 passed, 1 warning in 0.2s",
-                "144 passed, 1 xfailed in 0.2s", "144 passed, 1 deselected in 0.2s", "1 error in 0.1s", "", "145 passed in 0.2s"]:
+    assert R.EXPECTED_PASSED == 145
+    assert R.summary_ok("145 passed in 0.24s")
+    for bad in ["5 passed, 1 skipped in 0.1s", "144 passed in 0.2s", "145 passed, 1 skipped in 0.2s", "145 passed, 1 warning in 0.2s",
+                "145 passed, 1 xfailed in 0.2s", "145 passed, 1 deselected in 0.2s", "1 error in 0.1s", "", "146 passed in 0.2s"]:
         assert not R.summary_ok(bad), bad
 
 
@@ -46,22 +47,119 @@ def test_rc2_mf2_runner_hashes_the_files_that_matter():
     assert set(R.HASHED) == {"tests/device_intelligence/r0/optional/check_r0_jinja_runtime.py",
                              "tests/device_intelligence/r0/optional/check_r0_yaml_parity.py",
                              "tests/device_intelligence/r0/optional/requirements-r0-optional.txt",
-                             "src/guppi/r0/ha/guppi_r0_package.yaml", "src/guppi/r0/ha/push.py"}
+                             "tests/device_intelligence/r0/optional/run_r0_optional_checks.py",
+                             "src/guppi/r0/ha/guppi_r0_package.yaml", "src/guppi/r0/ha/push.py",
+                             "src/guppi/r0/ha_lint.py", "src/guppi/r0/defaults.py"}
 
 
 def test_rc2_mf2_record_carries_every_required_field():
     R = _runner()
-    rec = R.format_record(commit="c" * 40, clean=True, hashes={"src/guppi/r0/ha/push.py": "ab" * 32}, pip_output="Successfully installed x",
-                          python="3.11.17", packages={"jinja2": "3.1.6"}, summary="144 passed in 0.2s", ran_by="tester",
-                          when="2026-11-18 16:00 CST", ok=True)
-    for needle in ["c" * 40, "ab" * 32, "Successfully installed x", "3.11.17", "jinja2 3.1.6", "144 passed in 0.2s", "tester",
-                   "2026-11-18 16:00 CST", "PASS", "--require-hashes"]:
+    rec = R.format_record(commit="c" * 40, clean=True, ignored=[], hashes={"src/guppi/r0/ha/push.py": "ab" * 32}, pip_output="Successfully installed x",
+                          python="3.11.17", pytest_version="9.1.1", packages={"jinja2": "3.1.6"}, summary="145 passed in 0.2s",
+                          ran_by="tester", when="2026-11-18 16:00 CST", ok=True)
+    for needle in ["c" * 40, "ab" * 32, "Successfully installed x", "3.11.17", "pytest: 9.1.1", "jinja2 3.1.6",
+                   "145 passed in 0.2s", "tester", "2026-11-18 16:00 CST", "PASS", "--require-hashes", "tree clean: yes",
+                   "ignored src/tests: none"]:
         assert needle in rec, needle
-    bad = R.format_record(commit="c" * 40, clean=False, hashes={}, pip_output="", python="3.11.17", packages={},
-                          summary="5 passed, 1 skipped", ran_by="tester", when="w", ok=False)
-    assert "FAIL" in bad and "PASS" not in bad
+    bad = R.format_record(commit="c" * 40, clean=False, ignored=["src/guppi/r0/__pycache__/x.pyc"], hashes={}, pip_output="",
+                          python="3.11.17", pytest_version="9.1.1", packages={}, summary="5 passed, 1 skipped", ran_by="tester",
+                          when="w", ok=False)
+    assert "FAIL" in bad and "PASS" not in bad and "tree clean: NO" in bad
+    assert "ignored src/tests: NO" in bad
 
 
-def test_rc2_mf2_runner_refuses_a_dirty_tree_and_requires_a_name():
-    text = (OPTIONAL / "run_r0_optional_checks.py").read_text()
-    assert "--require-hashes" in text and "--no-index" in text and "--ran-by" in text and "status" in text
+def test_rc3_mf3_tree_is_clean_is_whole_tree_and_refuses_any_dirty_path(monkeypatch):
+    """The clean check is `git status --porcelain` with no path filter: any dirty or untracked file is a refusal."""
+    R = _runner()
+    seen = []
+
+    def dirty(*args):
+        seen.append(args)
+        return " M src/guppi/r0/ha_lint.py"
+
+    monkeypatch.setattr(R, "_git", dirty)
+    assert R.tree_is_clean() is False
+    assert seen == [("status", "--porcelain")]          # no hashed-path filter
+    seen.clear()
+    monkeypatch.setattr(R, "_git", lambda *a: seen.append(a) or "")
+    assert R.tree_is_clean() is True
+    assert seen == [("status", "--porcelain")]
+
+
+def test_rc3_mf3_runner_records_fail_and_does_not_run_tests_when_dirty(monkeypatch, tmp_path):
+    """A dirty worktree (including a file the record did not previously hash) is recorded as FAIL; pytest is not started."""
+    R = _runner()
+
+    def fake_git(*args):
+        if args == ("rev-parse", "HEAD"):
+            return "c" * 40
+        if args == ("status", "--porcelain"):
+            return " M docs/integration/R0-PR1-RESULTS.md"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(R, "_git", fake_git)
+
+    def no_subprocess(*args, **kwargs):
+        raise AssertionError(f"subprocess.run must not run on a dirty tree: {args!r}")
+
+    monkeypatch.setattr(R.subprocess, "run", no_subprocess)
+    out = tmp_path / "record.md"
+    rc = R.main(["--wheels", str(tmp_path / "wheels"), "--ran-by", "tester", "--out", str(out)])
+    assert rc == 1
+    rec = out.read_text()
+    assert "FAIL" in rec and "tree clean: NO" in rec and "PASS" not in rec
+    assert "not run" in rec
+
+
+def test_rc4_s1_ignored_under_src_or_tests_refuses_pycache(monkeypatch):
+    """An ignored file under src/ or tests/ is a refusal; ignored files elsewhere are not."""
+    R = _runner()
+    seen = []
+
+    def status(*args):
+        seen.append(args)
+        return "!! src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc\n!! .idea/x"
+
+    monkeypatch.setattr(R, "_git", status)
+    assert R.ignored_under_src_or_tests() == ["src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc"]
+    assert seen == [("status", "--porcelain", "--ignored")]
+    seen.clear()
+    monkeypatch.setattr(R, "_git", lambda *a: seen.append(a) or "!! docs/notes.bak")
+    assert R.ignored_under_src_or_tests() == []
+    assert seen == [("status", "--porcelain", "--ignored")]
+
+
+def test_rc4_s1_runner_records_fail_when_ignored_pycache_exists(monkeypatch, tmp_path):
+    """A clean tree with a stale ignored .pyc under src/ is FAIL; pytest is not started."""
+    R = _runner()
+
+    def fake_git(*args):
+        if args == ("rev-parse", "HEAD"):
+            return "c" * 40
+        if args == ("status", "--porcelain"):
+            return ""
+        if args == ("status", "--porcelain", "--ignored"):
+            return "!! src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(R, "_git", fake_git)
+
+    def no_subprocess(*args, **kwargs):
+        raise AssertionError(f"subprocess.run must not run when ignored src/tests files exist: {args!r}")
+
+    monkeypatch.setattr(R.subprocess, "run", no_subprocess)
+    out = tmp_path / "record.md"
+    rc = R.main(["--wheels", str(tmp_path / "wheels"), "--ran-by", "tester", "--out", str(out)])
+    assert rc == 1
+    rec = out.read_text()
+    assert "FAIL" in rec and "tree clean: yes" in rec and "ignored src/tests: NO" in rec
+    assert "not run" in rec
+
+
+def test_rc4_s1_pytest_env_uses_a_fresh_pycache_prefix(tmp_path):
+    """The runner's pytest must not load in-tree __pycache__: PYTHONPYCACHEPREFIX points at a fresh temp dir."""
+    R = _runner()
+    site, pyc = str(tmp_path / "site"), str(tmp_path / "pyc")
+    env = R.pytest_env(site, pyc)
+    assert env["PYTHONPATH"] == site
+    assert env["PYTHONPYCACHEPREFIX"] == pyc
