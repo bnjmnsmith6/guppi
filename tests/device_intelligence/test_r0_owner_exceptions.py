@@ -519,7 +519,10 @@ def test_readonly_workflow_passes_the_source_and_never_tells_the_owner_to_open_o
 
 # A negation is removed only when it directly modifies a banned verb ("never tap ...", "do not push ..."),
 # not the rest of the clause (so "Don't wait and tap Revert." still matches).
-_BANNED_VERB = r"""
+# The three-dot alternative is bounded to "the three-dot menu" in the negation strip, so
+# "Do not use the three-dot menu, then tap Revert." still leaves "tap Revert".
+# "Why not tap Revert?" and a double negation ("Don't not tap Revert.") are not treated as prohibitions.
+_BANNED_VERB_CORE = r"""
     (?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
         (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit(?:\s+on\s+the\s+file)?|edit\s+file)\b
   | the\s+[`"'*]*revert[`"'*]*\s+button\b
@@ -528,9 +531,14 @@ _BANNED_VERB = r"""
   | (?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
   | open\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
   | open\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
-  | use\s+the\s+three-dot\s+menu\b[^.;!?]*\brevert\b
 """
-_NEGATED_CLAUSE = re.compile(r"(?ix)\b(?:do\s+not|don't|never|not)\s+(?:" + _BANNED_VERB + r")")
+_THREE_DOT_TO_REVERT = r"use\s+the\s+three-dot\s+menu\b[^.;!?]*\brevert\b"
+_THREE_DOT_MENU = r"use\s+the\s+three-dot\s+menu\b"
+_BANNED_VERB = _BANNED_VERB_CORE + r"  | " + _THREE_DOT_TO_REVERT + "\n"
+_NEGATED_VERB = _BANNED_VERB_CORE + r"  | " + _THREE_DOT_MENU + "\n"
+_NEGATED_CLAUSE = re.compile(
+    r"(?ix)\b(?:do\s+not|don't|never|(?<!why\s)(?<!n't\s)(?<!not\s)not)\s+(?:" + _NEGATED_VERB + r")"
+)
 _OWNER_PUSH_INSTRUCTION = re.compile(r"(?ix)\b(?:" + _BANNED_VERB + r")")
 
 
