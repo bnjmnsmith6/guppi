@@ -1,0 +1,9 @@
+{
+  "_note": "Bedrock's pre-registered withheld set for R0 (spec section 8.1). Held outside the repo; the implementer does not read it. Run once, in R0-PR3, on the PR head; every result reported.",
+  "set": "WH-01..WH-15",
+  "cases": 15,
+  "sha256": "9cd4948783f90384facb4826555291cae086b9f660723c4cf63117535c71bcd9",
+  "holder": "Bedrock (advisory)",
+  "run_in": "R0-PR3",
+  "committed_in": "R0-PR1"
+}
