@@ -319,6 +319,19 @@ def _release_lock(fd: int | None) -> None:
         pass
 
 
+def _unlink_no_follow(path: Path) -> bool:
+    """Unlink a directory entry without following a symlink. Missing is a no-op."""
+    try:
+        os.lstat(path)
+    except OSError:
+        return False
+    try:
+        os.unlink(path)
+        return True
+    except OSError:
+        return False
+
+
 @contextmanager
 def trial_lock(trial_dir):
     """Hold the receiver's exclusive flock for this trial folder.
@@ -355,6 +368,7 @@ class Receiver:
         self._shutdown = False
         self._listen = None
         self._lock_fd = None
+        self._expiry_purged = False
         self.listening = None
 
     @classmethod
@@ -394,9 +408,10 @@ class Receiver:
                 I.require_regular_or_absent(rec.log_path, "log")
             except I.Refuse as exc:
                 raise RefuseToStart(exc.word) from None
-            rec.purge()
             if rec._expired(clock()):
+                rec._apply_expiry(clock())
                 raise RefuseToStart("expired")
+            rec.purge()
             rec._state = load_replay(trial_dir / REPLAY_NAME, rec.key, trial_dir, rec.inbox_path,
                                      rec.log_path, rec.erasures_log)
             if rec._state.epoch is not None or rec._state.seen or rec._state.resets:
@@ -420,6 +435,55 @@ class Receiver:
 
     def _expired(self, now: datetime) -> bool:
         return now >= self.trial_end + D.DB_DELETE_AFTER_TRIAL
+
+    def _expire_purge(self, now=None) -> None:
+        """Wipe inbox and replay and write one date-only erase line. Used at start and while running."""
+        if self._expiry_purged:
+            return
+        when = now if now is not None else self.clock()
+        I.purge_tmp(self.trial_dir)
+        records = 0
+        nbytes = 0
+        try:
+            rows = I.read_rows(self.inbox_path)
+        except I.Refuse:
+            rows = []
+        for row in rows:
+            records += 1
+            if isinstance(row, dict):
+                line = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+            elif row is None:
+                line = "null\n"
+            else:
+                line = json.dumps(row, separators=(",", ":"), ensure_ascii=True) + "\n"
+            nbytes += len(line.encode())
+        files_removed = 0
+        if _unlink_no_follow(self.inbox_path):
+            files_removed += 1
+        replay = self.trial_dir / REPLAY_NAME
+        try:
+            st = os.lstat(replay)
+            replay_bytes = st.st_size if stat.S_ISREG(st.st_mode) else 0
+        except OSError:
+            replay_bytes = 0
+        if _unlink_no_follow(replay):
+            files_removed += 1
+            nbytes += replay_bytes
+        if files_removed or records:
+            I.append_erase(self.erasures_log, now=when, files_removed=files_removed,
+                           records_removed=records, nbytes=nbytes)
+        self._state = V.ReplayState()
+        self._expiry_purged = True
+
+    def _apply_expiry(self, now) -> bool:
+        """If the erase instant has been reached, purge and return True. Idempotent."""
+        if not self._expired(now):
+            return False
+        try:
+            self._expire_purge(now)
+        except (I.Refuse, OSError):
+            pass
+        return True
 
     def _drop_count(self, reason: str) -> None:
         dropped = self.counts["dropped"]
@@ -477,6 +541,9 @@ class Receiver:
     def handle(self, raw: bytes, sig_headers, *, received_at=None) -> HandleResult:
         when = received_at if received_at is not None else self.clock()
         self.counts["requests"] += 1
+        if self._apply_expiry(when):
+            self._drop_count("EXPIRED")
+            return HandleResult(reason="EXPIRED")
         if K.is_killed(self.trial_dir):
             self._drop_count("KILLED")
             return HandleResult(reason="KILLED")
@@ -569,13 +636,16 @@ class Receiver:
         if K.is_killed(self.trial_dir):
             self.write_counts_line(now=self.clock())
             return
+        if self._apply_expiry(self.clock()):
+            self.write_counts_line(now=self.clock())
+            return
         sock = self.bind_listen(self.bind_address, self.port)
         ev = self.listening
         if ev is not None:
             ev.set()
         try:
             while not self._shutdown:
-                if K.is_killed(self.trial_dir):
+                if K.is_killed(self.trial_dir) or self._apply_expiry(self.clock()):
                     break
                 try:
                     conn, _addr = sock.accept()
@@ -596,6 +666,8 @@ class Receiver:
                         conn.close()
                     except OSError:
                         pass
+                if self._expiry_purged or self._apply_expiry(self.clock()):
+                    break
         finally:
             if sock is self._listen or self._listen is None:
                 try:
