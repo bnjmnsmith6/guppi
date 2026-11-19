@@ -44,6 +44,7 @@ MAX_FILE = 4096
 ACCEPT_TIMEOUT_S = 0.25
 HEADER_LIMIT = 8192
 LOCK_NAME = "receiver.lock"
+TRIAL_ROOT_NAME = "guppi-r0"          # ~/guppi-r0, as in the adapter
 REPLAY_NAME = "replay.json"
 REPLAY_PAYLOAD_KEYS = frozenset({"e", "q", "r", "s"})
 REPLAY_SAVED_AT_KEY = "t"   # save time; MAC'd with the payload when present (files from before fix3 have none)
@@ -398,14 +399,36 @@ def _acquire_lock(trial_dir: Path) -> int:
     return fd
 
 
-def _is_symlink(path: Path) -> bool:
-    """True if `path` itself is a symlink, or cannot be checked (fail closed)."""
+def _symlinked_trial_path(trial_dir: Path) -> bool:
+    """K-R0-8 and K-R0-9: the adapter's rule (adapter._symlinked_path).  True if the trial folder, any folder between
+    ~/guppi-r0 and it, or ~/guppi-r0 itself is a symlink, or if the trial folder's parent resolves through a symlink (also
+    outside ~/guppi-r0).  A missing entry is not a symlink.  If the check itself errors, True: fail closed."""
     try:
-        return stat.S_ISLNK(os.lstat(path).st_mode)
-    except FileNotFoundError:
+        path = Path(os.path.abspath(trial_dir))
+        root = Path(os.path.abspath(Path.home() / TRIAL_ROOT_NAME))
+        checks = [path]
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            rel = None
+        if rel is not None:
+            cur = root
+            for part in rel.parts[:-1]:
+                cur = cur / part
+                checks.append(cur)
+        checks.append(root)                                                # K-R0-9: the root itself
+        for item in checks:
+            try:
+                st = os.lstat(item)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                return True
+        if os.path.realpath(path.parent) != str(path.parent):              # K-R0-9: any parent, also outside the root
+            return True
         return False
-    except OSError:
-        return True
+    except Exception:
+        return True                                                        # K-R0-9: fail closed
 
 
 def _open_dir(trial_dir: Path) -> int:
@@ -502,8 +525,8 @@ class Receiver:
         if not valid_bind(bind, cidrs=cidrs):
             raise RefuseToStart("bind")
         trial_dir = Path(doc["trial_dir"])
-        if _is_symlink(trial_dir) or not trial_dir.is_dir():
-            # K-R0-8: a symlinked trial folder is refused, like the adapter does.
+        if _symlinked_trial_path(trial_dir) or not trial_dir.is_dir():
+            # K-R0-8 / K-R0-9: a symlinked trial folder, root or parent is refused, like the adapter does.
             raise RefuseToStart("config")
         try:
             trial_end = datetime.combine(DT.parse_trial_end(doc["trial_end"]), datetime.min.time(),
