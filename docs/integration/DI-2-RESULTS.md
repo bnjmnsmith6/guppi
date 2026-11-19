@@ -266,3 +266,322 @@ Run 6 was at `f7b3e43`; the head was `b8cab07` (code `235d6f1`). Bedrock's own r
   code; they were discarded (the void mutation log is kept in the work folder) and re-run.
 - The offline suite and the mutation tool run the repo's own `test_di2_withheld.py` (W2 set, written by the implementing
   agent), as before; its case files were not opened this round.
+
+## 10. Fixes after Bedrock's re-check 3 of `9102734` (R3-A1, R3-B1, wording sweep; 2026-11-19 America/Chicago)
+
+Re-check: `/workspace/pbca/guppi-di2-impl/RND/recheck3.md` (sha256 `5b17944907cb2eca94f9f3b1b5f0acfe6ba18f9c7b6b26bba65fd964768ceab5`,
+verified), advisory only. Findings: **R3-A1** (#36, spec 4.4/4.5): the short answer and change lines had no assumed-basis
+form, so a stale or replaced hub assumption read as "The last power report ... said" / "the last reading became too old" /
+"reported X, then Y"; **R3-B1** (#38): `_short` and `changes` did not take a basis at all; should-fix: `_basis` fail-closed
+unit test; a sweep of every report / reported / reading / observed / measured line. Round-2 leftovers R2-A1 and R2-B1 were
+already closed.
+
+**Order (no rebase, no force-push).** On `agent/di2-spec`: `66c665f` (R3-A1 spec: assumed variants for the short answer, the
+change lines, conflict heads, the room heading and caveat, held note, verdict and flag words; "Basis of a change"; DISPUTED side
+basis; HH-21f (V13, V16, measured control) and HH-21g (sweep cases 1-9) pre-registered; D-DI2-4), then `45b843e`, `3478940`,
+`a828512` (sweep-driven spec wording; the caveat's assumed form no longer says "reported"; section 7 lists the M1 lines an
+assumption can reach). On `agent/di2-household`: merge of `66c665f` by `c7edec7`; **red tests first** `0529d40`
+(`test_di2_review3.py`: 12 failed, 2 passed, on behaviour); test amendments before the fix `a61b394` (disclosed below; a true red
+run in a clean worktree at `a61b394`: 14 failed, 25 passed); **fix** `a62ec30` (focused: 39 passed); post-code sweep pin
+`5315282`; tools `ebe2b4d`; mutation run 9 at `ebe2b4d` (raw 542/585, 43 survivors); dead-code removal `346c764`; post-code tests
+`3b7acad`; tools `6d6fbc4`; mutation run 10 at `6d6fbc4` (pre-honesty harness; raw 563/579, 16 survivors); harness honesty fix
+`c359d53`; merge of `a828512` by `efd4101`; this docs commit.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **R3-A1** spec | 4.4 short answer and change lines take their basis from 4.3 (`_point_side` / `_basis`), failing closed to ASSUMED: `SHORT_STALE_ASSUMED`, `SHORT_CONFLICT_ASSUMED`, `CHG_VALUE_ASSUMED`, `CHG_STALE_ASSUMED`, `CHG_UNKNOWN_ASSUMED`, `CHG_INVALID_ASSUMED`; "Basis of a change" (before basis for VALUE_CHANGED / BECAME_UNKNOWN, after basis for BECAME_STALE / BECAME_INVALID); assumed room head and caveat when any listed change is ESTIMATED | plan HH-21f, HH-21g (pre-registered in `66c665f`, before the red tests) |
+| **R3-B1** code | `household.point_basis` (INVALID: basis of the excluded INVALID / LATEST_INVALID observations; else the 4.3 side basis); `answers._change_tid`; `_short` stale and conflict variants; conflict heads `_ASSUMED` when a side carries an assumption (`_carries_assumption`; not for SUGGESTIONS_DISAGREE, whose sides are KNOWN points); DISPUTED side MEASURED only when every contender is measured; held line per (entity, basis); verdict "replaced by a newer assumption"; re-sent flag words by the route the entry came through (`_flag`). 12 templates added to `TEMPLATES.json` (sha re-pinned in `di2_answers.py`); **no existing template text changed**; golden output unchanged | `test_di2_review3.py` HH-21f V13 short and change, V16, control; HH-21g (1)-(9) |
+| should-fix `_basis` | already fail-closed; now pinned | `test_basis_fails_closed_to_assumed` (None, "estimated", "", "MEASURED" -> ASSUMED; "measured" -> MEASURED) |
+| sweep | table below (and `03-WORDING-SWEEP.md` in the review pack); 12 templates and 2 vocabulary words fixed red-first | `test_di2_sweep3.py` (post-code: every keyword template and word must be classified) and HH-21g (9) property |
+| mutation honesty | each job gets its own `--basetemp` and `TMPDIR` inside its tree copy; a mutant is KILLED only when pytest exits 1 with a real FAILED test; exit 2, import/collection errors, compile-time syntax, errors-only, and tmp FileNotFoundError are GLOBAL (not kills) | `c359d53`; 5 random run-10 kills hand-applied with the new harness (seed 20261119: O001, O206, O248, O486, O523): 5/5 behavioural, 0 GLOBAL |
+
+**Wording sweep (counts; the full table is also `03-WORDING-SWEEP.md` in the PR-B review pack, generated from the code, the
+pinned classification in `test_di2_sweep3.py` and the spec at `a828512`).**
+- DI-2 templates containing report / reported / reading / observed / measured: **51** (of 69). VARIANT 17 (an assumed form
+  chosen by the 4.3 basis; **12 added this round**), SELF 17 (themselves the assumed form), NO_ASSUMED 17 (shown never to
+  receive an assumed value, each with a code reference and a test).
+- NO_ASSUMED reasons: KNOWN-only heads and lines (`SHORT_REPORTED`, `SHORT_REPORTED_UNCERTAIN`, `CHG_FIRST`, `CHG_RECOVERED`:
+  KNOWN needs a measured supporting claim, kernel `project.py:270`; an ESTIMATED after is `CHG_ASSUMED` first); inferences from
+  KNOWN points only (`SHORT_PROBABLY`, `SHORT_MAYBE`, `CONF_SUGGESTIONS`, `SIDE_INFERRED`: `infer.py:156-171`); negations with
+  no value slot (`SHORT_UNKNOWN`, `SHORT_NO_POWER`, `SIDE_POINT_NONE`, `FRESH_DEVICE_NONE`, `FRESH_SOURCE_NONE`, `ROOM_NONE`);
+  set-aside entries that never reach the kernel (`ROOM_ASIDE`, `CONF_IDENTITY`); `REG_HINT_INFERRED` (registry fact, no value).
+- Vocabulary words: 3 checked, 2 fixed (verdict, re-sent flag); "observed after now" (a reason word) classified SELF; flagged
+  for Bedrock as a judgment call.
+- M1 lines DI-2 shows verbatim: 22 checked; **5 reachable by an assumption** (`STALE`, `UNK_UNREADABLE`, `CROSSCHECK`,
+  `DISPUTED`, `NOTE_REPEATED`). **Not fixed**: DI-2 may not edit M1 (`explain.py` byte-identical, HH-44); listed in spec section
+  7 as a known limitation. The HH-21g checks cover DI-2's `HH_*` lines only. Two further M1 notes (`NOTE_UNKNOWN_REASON`,
+  `NOTE_TIME_MISSING`) are possible but not demonstrated, and are also named in section 7.
+- Spec section 4 lines with the words: 69 (DATA 15, VARIANT 4, RULE 44, NO_ASSUMED 6).
+
+The full wording-sweep tables (DI-2 templates, vocabulary words, M1 lines, and spec section 4 lines) are in
+`03-WORDING-SWEEP.md` and are copied under that heading at the end of this section.
+
+**Verification at the code head `efd4101`** (this docs commit changes only this file and adds the sweep table already
+recorded in the pack; production code is `c359d53`, which only changes the mutation tool, on top of `6d6fbc4`):
+- Full offline suite under `unshare -rn` (loopback up), Python 3.13.5, pytest 9.1.1 (`/tmp/guppi-tools-venv`): **3851 passed**
+  in 532.92s (2:01:55 to 2:10:48 AM CT Nov 19). The same suite at `ebe2b4d` (before post-code3 and the later tools/docs
+  commits): 3844 passed (about 1:16 to 1:24 AM CT).
+- pyflakes 4.0.1 clean on src, tests, tools; `agentops validate` ok; `agentops ci-check --base af93d98 --head HEAD` ok,
+  46 commits, kernel diff: none; `ci-check --base a828512 --head HEAD` ok, 36 commits, kernel diff: none.
+  `git diff af93d98` and `git diff 4b39b35` of `src/guppi/kernel`: empty.
+- CI `test` success on #36 `a828512`: https://github.com/bnjmnsmith6/guppi/actions/runs/44478435676 (1:17:12 to 1:28:22 AM CT).
+  CI `test` success on the merge head `efd4101`: https://github.com/bnjmnsmith6/guppi/actions/runs/44484055335 (2:00:52 to 2:12:06 AM CT).
+  CI `test` success on the harness fix `c359d53`: https://github.com/bnjmnsmith6/guppi/actions/runs/44484015281 (2:00:36 to 2:12:02 AM CT).
+  CI `test` success on `6d6fbc4`: https://github.com/bnjmnsmith6/guppi/actions/runs/44481801241 (1:43:24 to 1:50:55 AM CT).
+  CI `test` on the red commit `0529d40` was **failure** as expected (https://github.com/bnjmnsmith6/guppi/actions/runs/44477481410, 1:09:48 to 1:20:19 AM CT).
+  CI `test` on the amended red commit `a61b394` was **failure** as expected (https://github.com/bnjmnsmith6/guppi/actions/runs/44477850311, 1:12:39 to 1:23:21 AM CT).
+  CI `test` success on the fix `a62ec30`: https://github.com/bnjmnsmith6/guppi/actions/runs/44477860162 (1:12:44 to 1:24:26 AM CT).
+
+**Mutation.** **Mutation, full DI-2 set, at the pushed code head `efd4101` (run 11; production code same as `6d6fbc4`, harness honesty fix `c359d53`),** under `unshare -rn`, `--jobs 3`, Python 3.13.5 (2:11:42 to 2:36:51 AM CT Nov 19). Honest classifier: a mutant is KILLED only when pytest exits 1 with a real FAILED test; GLOBAL (exit 2, import/collection, compile-time syntax, errors-only, tmp FileNotFoundError) and TIMEOUT are not counted as kills. Each worker had its own `--basetemp` and `TMPDIR`.
+
+- **unique-by-label: 563/579 killed (97.24%)**
+- **by-source** (distinct mutated file contents; the tool's historic "unique"): **562/578 killed (97.23%)**
+- **raw: 563/579 killed (97.24%)**
+- **0 GLOBAL, 0 TIMEOUT**, 16 survivors, 0 listed equivalent. All catalogue mutants killed.
+
+Five randomly chosen kills from run 10 were hand-applied at this head with the new harness (seed 20261119: O001, O206, O248, O486, O523): **5/5 behavioural kills** (pytest exit 1, a real FAILED test), 0 GLOBAL.
+
+Run 10 at `6d6fbc4` (same production code, pre-honesty harness, 1:43 to 1:58 AM CT) gave the same counts and the same 16 survivor sites, so the old shared-basetemp did not inflate that run's score. Run 9 at `ebe2b4d` (before the post-code3 tests and the dead-code removal): raw 542/585 (92.65%), by-source 541/584, 43 survivors (21 carried plus 22 new in the fix code; the labelled post-code tests and dead-code removal closed the new ones that were testable).
+
+**Survivors at run 11 (16), not proven equivalent, so they stay counted as survivors:**
+
+- O050 `household.py:178:67` `"NONE"`→`"MUTATED"`
+- O051 `household.py:178:75` `"ORPHAN"`→`"MUTATED"`
+- O052 `household.py:178:87` `"ORPHAN"`→`"MUTATED"`
+- O182 `household.py:332:15` `any`→`all`
+- O205 `answers.py:114:37` `"OBS_SAME_DEVICE"`→`"MUTATED"`
+- O210 `answers.py:115:74` `"INF_DRAW_MAYBE_ON"`→`"MUTATED"`
+- O211 `answers.py:115:95` `"INF_DRAW_MAYBE_OFF"`→`"MUTATED"`
+- O238 `answers.py:154:44` `and`→`or`
+- O319 `answers.py:224:19` `<`→`<=`
+- O346 `answers.py:254:77` `min`→`max`
+- O452 `answers.py:345:23` `and`→`or` (`head == "STALE" and p.last_observed`; equivalent under the kernel invariant that `last_observed` is STALE-only)
+- O460 `answers.py:348:21` `and`→`or` (`head == "EST" and p.status is Status.ESTIMATED`; equivalent because the EST headline is emitted only for an ESTIMATED point)
+- O472 `answers.py:366:69` `1`→`0`
+- O474 `answers.py:366:115` `0`→`1`
+- O503 `answers.py:403:75` `>`→`>=`
+- O529 `answers.py:422:34` `1`→`2`
+
+**Disclosures for this round:**
+- **Test amendments before the fix (`a61b394`).** Two earlier tests asserted the measured conflict short answer for a dispute
+  that includes a hub assumption: `test_di2_review1.py` HH-21b and `test_di2_review2.py` HH-21e now expect
+  `HH_SHORT_CONFLICT_ASSUMED`, as HH-21g (2)/(3) pre-registers and HH-21e is amended in `66c665f`. The HH-21g (9) property was
+  narrowed to lines about the assumed target and its room (`_about`): unrelated rooms' measured caveat was otherwise flagged.
+- **Invalidated local red log.** The first local red run at `a61b394` passed because the fix was still in the working tree.
+  That log was discarded; the red evidence is a re-run in a clean temporary worktree at `a61b394` (14 failed, 25 passed), plus
+  CI failure on the pushed `a61b394`.
+- **Monkeypatches and stubs.** HH-21g (8) wraps `timeline.timeline` for the renderer only (no synthetic scene takes a projection
+  from ESTIMATED to UNKNOWN; the kernel keeps an expired claim as STALE). `test_di2_postcode3.py` uses plain stub objects and
+  monkeypatches `timeline.observation_details`, `household._point_side` and `household.staleness` for unit-level checks.
+- **Post-code tests.** `test_di2_sweep3.py` (`5315282`) and `test_di2_postcode3.py` (`3b7acad`, after mutation run 9) were
+  written after the fix; they are not pre-registered cases. The HH-21f V16 control in the plan (`66c665f`, before the red
+  tests) is measured on then measured off, because on then on gives no change at all; the test also asserts that no-change case.
+  A first draft of the sweep3 suggestion test wrongly expected no "probably" short answer; the measured draw legitimately
+  suggests "off", and the committed test expects that.
+- **Dead code removed (`346c764`).** `_CHANGE` entries for BECAME_STALE / UNKNOWN / INVALID were unreachable after the fix
+  (run 9 survivors O227, O228, O231-O234). Removing them removes those mutation sites; no behaviour change.
+- **No padding of assumed-vs-observed survivors after run 10.** Of the 16 survivors at `6d6fbc4`, two sit next to assumed
+  wording (`O452` `head == "STALE" and p.last_observed`, `O460` `head == "EST" and p.status is Status.ESTIMATED`). Both are
+  equivalent under kernel invariants (`last_observed` is STALE-only, contract `project.py` / `contract.py:367`; the EST
+  headline is emitted only for an ESTIMATED point). A fresh-assumption scene already asserts `HH_SHORT_ASSUMED`
+  (`test_di2_sweep3.py`). The other 14 are grouping labels, name-helper conjunctions, unused inference tags, or similar
+  low-impact sites, not assumed-versus-observed wording or tags. No test was added just to raise the score.
+- **M1 limitation.** Five M1 lines can still word an assumption as a report or reading (above). Not fixed in DI-2.
+- **Set B** stays retired to regression only (section 9); a fresh hidden set is needed for any scored head. The builder
+  who started this round verified `RND/recheck3.md` (sha256 `5b179449…`) and wrote HH-21f/21g from that text and the
+  code. The completing builder, under `/workspace/pbca`, read only our own `INPUT/` folders (including `00-README.md`,
+  `SHA256SUMS`, and bundle-refs of the previous pack) and did not read `RND/scratch`, hidden, `WITHHELD*`, or
+  `withheld*` paths, and did not re-open any `RND/*.md` this session. The previous `INPUT/` contents were moved to
+  GUPPI Lead's work folder before the new packs were written. No Bedrock probe file was used.
+- No kernel change; `di-enrollment-gate.json` untouched; no authority, capability or command surface added. Shipped
+  `governance.json` unchanged (HH-21f/g use the shipped `light.lamp_c#assumed` route or the test-local `manifest_with_assumed`).
+- The mutation tool's baseline still runs in the parent TMPDIR (one process, before the worker pool). Each worker job uses
+  its own `--basetemp` and `TMPDIR` inside its copy. The official counts are from the honest classifier in `c359d53`.
+
+### Wording-sweep tables
+
+## 03 - Wording sweep (Bedrock re-check 3, item 4)
+
+Scope: every DI-2 template and vocabulary word, every M1 line DI-2 shows verbatim, and every spec section 4.x line whose text
+contains report / reported / reading / observed / measured (case-insensitive). Classes: **VARIANT** (has an assumed-basis
+variant, chosen by the section 4.3 basis, failing closed to ASSUMED), **SELF** (is itself an assumed form), **NO_ASSUMED**
+(shown never to receive an assumed value: code reference and test). The DI-2 classification is pinned by
+`tests/device_intelligence/test_di2_sweep3.py` (a new keyword template without a class fails the test).
+
+### A. DI-2 templates (answers.TEMPLATES)
+
+| # | Template | Tag | Text | Class | Variant / reason | Code reference | Test | New this round |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `HH_SHORT_REPORTED` | ANSWER | {name} power was reported {value}; the readings are below. | NO_ASSUMED | M1 OBS_* head only for a KNOWN point; KNOWN needs a measured supporting claim (kernel rule 6) | explain.py _observation: OBS_* only under Status.KNOWN; kernel project.py:270 KNOWN unless every supporting claim is estimated | sweep3 fresh_assumption; review3 hh21g_9 property |  |
+| 2 | `HH_SHORT_REPORTED_UNCERTAIN` | ANSWER | {name} power was reported {value}, with an uncertainty noted below. | NO_ASSUMED | as HH_SHORT_REPORTED | as HH_SHORT_REPORTED | as HH_SHORT_REPORTED |  |
+| 3 | `HH_SHORT_CONFLICT` | ANSWER | Unclear. Readings about {name} power point different ways, and GUPPI does not pick one. | VARIANT | HH_SHORT_CONFLICT_ASSUMED |  | review3 hh21g_2, hh21g_3; review1 hh21b; review2 hh21e | yes (variant added) |
+| 4 | `HH_SHORT_CONFLICT_ASSUMED` | ANSWER | Unclear. What GUPPI has about {name} power, including the hub's assumption (not measured), points different ways, and GUPPI does not pick one. | SELF | names the hub's assumption, not measured |  | review3 hh21g_9 property | yes (new template) |
+| 5 | `HH_SHORT_STALE` | ANSWER | Not known now. The last power report for {name} said {value}, but it is too old to describe now. | VARIANT | HH_SHORT_STALE_ASSUMED |  | review3 hh21f_v13_short, hh21f_control | yes (variant added) |
+| 6 | `HH_SHORT_STALE_ASSUMED` | ANSWER | Not known now. The hub last assumed {value} for {name} power; it was not measured, and it is too old to describe now. | SELF | the hub last assumed; not measured |  | review3 hh21g_9 property | yes (new template) |
+| 7 | `HH_SHORT_ASSUMED` | ANSWER | Not measured. The hub assumes {value} for {name} power; nothing measured it. | SELF | Not measured. The hub assumes |  | review3 hh21g_9 property |  |
+| 8 | `HH_SHORT_PROBABLY` | ANSWER | Not known. Nothing current reports {name} power; other readings suggest it is probably {value}, but nothing has confirmed it. | NO_ASSUMED | INF_* head only when power is not KNOWN/ESTIMATED/STALE/DISPUTED; inferences read KNOWN points only | explain.py _HEADLINE_RANK (STALE 2, EST 3 < INF 4); infer.py:156-171 KNOWN only | sweep3 suggestion test; review3 hh21g_9 |  |
+| 9 | `HH_SHORT_MAYBE` | ANSWER | Not known. Nothing current reports {name} power; other readings suggest it may be {value}, but nothing has confirmed it. | NO_ASSUMED | as HH_SHORT_PROBABLY | as HH_SHORT_PROBABLY | as HH_SHORT_PROBABLY |  |
+| 10 | `HH_SHORT_UNKNOWN` | ANSWER | Not known. GUPPI has no current reading of {name} power and nothing that suggests a value. | NO_ASSUMED | negation with no value slot ('no current reading') | template slots: name only | review3 hh21g_9 (renders for the unreadable assumption; negation only) |  |
+| 11 | `HH_SHORT_NO_POWER` | ANSWER | Not known. GUPPI has no power property for {name}; a media session is not a power reading. | NO_ASSUMED | negation with no value slot ('not a power reading') | template slots: name only | slot set: name only |  |
+| 12 | `HH_CONF_SOURCES` | CONFLICT | Conflict about {name} {prop}: sources report different values, and GUPPI does not pick one. | VARIANT | HH_CONF_SOURCES_ASSUMED |  | review3 hh21g_2 | yes (variant added) |
+| 13 | `HH_CONF_SOURCES_ASSUMED` | CONFLICT | Conflict about {name} {prop}: the values GUPPI has, including the hub's assumption (not measured), differ, and GUPPI does not pick one. | SELF | names the hub's assumption, not measured |  | review3 hh21g_9 property | yes (new template) |
+| 14 | `HH_CONF_READING` | CONFLICT | Conflict about {name} {prop}: a reading and a suggestion point different ways, and GUPPI does not pick one. | VARIANT | HH_CONF_READING_ASSUMED |  | review3 hh21g_3 | yes (variant added) |
+| 15 | `HH_CONF_READING_ASSUMED` | CONFLICT | Conflict about {name} {prop}: the hub's assumption (not measured) and a suggestion point different ways, and GUPPI does not pick one. | SELF | the hub's assumption (not measured) |  | review3 hh21g_9 property | yes (new template) |
+| 16 | `HH_CONF_SUGGESTIONS` | CONFLICT | Conflict about {name} {prop}: suggestions from different readings point different ways, and GUPPI does not pick one. | NO_ASSUMED | its sides are the basis points of inferences, which are KNOWN only, so MEASURED | infer.py:156-171 (KNOWN media/draw); household._side_of_point KNOWN -> MEASURED | sweep3 suggestion test |  |
+| 17 | `HH_CONF_IDENTITY` | CONFLICT | Conflict: devices {device} and {other} share a strong identifier, so reports from both are set aside. | NO_ASSUMED | no value slot; set-aside entries are never ingested (replay: quarantined -> skipped) | replay.py: quarantined entity -> skipped, never kernel.ingest | slot set: device, other |  |
+| 18 | `HH_SIDE_REPORT` | OBSERVED | Observed: {entity} reported {value} for {name} {prop} ({age}, {time}). | VARIANT | HH_SIDE_ASSUMED |  | review1 hh21b |  |
+| 19 | `HH_SIDE_POINT` | OBSERVED | Observed: {name} {prop} reported {value} ({age}, {time}). | VARIANT | HH_SIDE_POINT_ASSUMED |  | review2 hh21e |  |
+| 20 | `HH_SIDE_POINT_DISPUTED` | OBSERVED | Observed: the sources for {name} {prop} disagree. | VARIANT | HH_SIDE_POINT_DISPUTED_ASSUMED |  | review3 hh21g_4 | yes (variant added) |
+| 21 | `HH_SIDE_POINT_DISPUTED_ASSUMED` | ESTIMATED | The sources for {name} {prop}, including the hub's assumption (not measured), disagree. | SELF | including the hub's assumption (not measured) |  | review3 hh21g_9 property | yes (new template) |
+| 22 | `HH_SIDE_POINT_NONE` | UNKNOWN | No current reading of {name} {prop}. | NO_ASSUMED | value None: negation with no value slot ('No current reading') | answers._side_lines: s.value is None branch | slot set: name, prop |  |
+| 23 | `HH_SIDE_ASSUMED` | ESTIMATED | Assumed, not measured: the hub assumes {value} for {name} {prop} through {entity} ({age}, {time}). | SELF | Assumed, not measured |  | review3 hh21g_9 property |  |
+| 24 | `HH_SIDE_POINT_ASSUMED` | ESTIMATED | Assumed, not measured: the hub assumes {value} for {name} {prop} ({age}, {time}). | SELF | Assumed, not measured |  | review3 hh21g_9 property |  |
+| 25 | `HH_SIDE_INFERRED` | INFERRED | Inferred, not observed: {basis} suggests {name} {prop} {strength} {value}; not confirmed. | NO_ASSUMED | an inference ('not observed'); its basis is a KNOWN point | infer.py:156-171 | sweep3 suggestion test |  |
+| 26 | `HH_FRESH_DEVICE` | FRESHNESS | {device}: {current} of {total} reporting entities current; newest report {age} ({time}). | VARIANT | HH_FRESH_DEVICE_ASSUMED |  | HH-21d tests (review1) |  |
+| 27 | `HH_FRESH_DEVICE_ASSUMED` | ESTIMATED | {device}: {current} of {total} reporting entities current; newest item is the hub's assumption {age} ({time}). | SELF | the hub's assumption |  | review3 hh21g_9 property |  |
+| 28 | `HH_FRESH_DEVICE_NONE` | FRESHNESS | {device}: no reports yet. | NO_ASSUMED | NO_REPORTS only when no route of the device, #assumed included, has any observation | household._kernel_placement: NO_REPORT iff no observation; _device_verdict NO_REPORTS iff all NO_REPORT | slot set: device; review3 hh21g_9 |  |
+| 29 | `HH_FRESH_SOURCE` | FRESHNESS | {entity}: {verdict} (last report {age}, {time}). | VARIANT | HH_FRESH_SOURCE_ASSUMED |  | review1 hh21b; review3 hh21g_5 |  |
+| 30 | `HH_FRESH_SOURCE_EXCLUDED` | FRESHNESS | {entity}: not used: {reason} (last report {age}, {time}). | VARIANT | HH_FRESH_SOURCE_EXCLUDED_ASSUMED |  | review1 O268 (monkeypatch, disclosed) |  |
+| 31 | `HH_FRESH_SOURCE_ASSUMED` | FRESHNESS | {entity}, the hub's assumed state (not measured): {verdict} (last assumption {age}, {time}). | SELF | the hub's assumed state (not measured); verdict words from the assumed map |  | review3 hh21g_9 property |  |
+| 32 | `HH_FRESH_SOURCE_EXCLUDED_ASSUMED` | FRESHNESS | {entity}, the hub's assumed state (not measured): not used: {reason} (last assumption {age}, {time}). | SELF | the hub's assumed state (not measured) |  | review3 hh21g_9 property |  |
+| 33 | `HH_FRESH_SOURCE_NONE` | FRESHNESS | {entity}: no report yet. | NO_ASSUMED | only when the entity has no observation on any route, #assumed included | answers.freshness_lines: only when f.entities[entity] == NO_REPORT (every route, #assumed included) | slot set: entity; review3 hh21g_9 |  |
+| 34 | `HH_FRESH_HELD` | NOTE | Note: an earlier report from {entity}, received before it was set aside, still counts in the kernel's answer. | VARIANT | HH_FRESH_HELD_ASSUMED |  | review3 hh21g_6 | yes (variant added) |
+| 35 | `HH_FRESH_HELD_ASSUMED` | NOTE | Note: an earlier hub assumption for {entity} (not measured), received before it was set aside, still counts in the kernel's answer. | SELF | an earlier hub assumption (not measured) |  | review3 hh21g_9 property | yes (new template) |
+| 36 | `HH_REG_HINT_INFERRED` | INFERRED | Inferred, not observed: the shared identifier suggests that integration is probably the same device as {device}; not confirmed, and not grouped. | NO_ASSUMED | a registry inference ('not observed'); no value slot | template slots: device only | slot set: device |  |
+| 37 | `HH_ROOM_HEAD` | ANSWER | Reported changes in {room} after {since} up to {now}: | VARIANT | HH_ROOM_HEAD_ASSUMED |  | review3 hh21f_v13_change, hh21f_v16 | yes (variant added) |
+| 38 | `HH_ROOM_HEAD_ASSUMED` | ANSWER | Changes in {room} after {since} up to {now}, including the hub's assumptions (not measured): | SELF | including the hub's assumptions (not measured) |  | review3 hh21g_9 property | yes (new template) |
+| 39 | `HH_ROOM_NONE` | ANSWER | No reported change in {room} after {since} up to {now}. | NO_ASSUMED | only when no change of any basis is listed (every change kind renders a line) | answers.changes: changed = bool(out); every change kind renders a line | slot set: room, since, now |  |
+| 40 | `HH_CHG_FIRST` | OBSERVED | {name} {prop}: first reading {after} ({time}). | NO_ASSUMED | after is KNOWN: an ESTIMATED after renders HH_CHG_ASSUMED first | answers._change_tid: ESTIMATED after returns HH_CHG_ASSUMED first | sweep3 fresh_assumption |  |
+| 41 | `HH_CHG_VALUE` | OBSERVED | {name} {prop}: reported {before}, then {after} ({time}). | VARIANT | HH_CHG_VALUE_ASSUMED |  | review3 hh21f_v16, control | yes (variant added) |
+| 42 | `HH_CHG_VALUE_ASSUMED` | ESTIMATED | {name} {prop}: the hub assumed {before} (not measured), then {after} was reported ({time}). | SELF | the hub assumed X (not measured); 'then Y was reported' is the KNOWN after value |  | review3 hh21g_9 property | yes (new template) |
+| 43 | `HH_CHG_RECOVERED` | OBSERVED | {name} {prop}: a current reading returned: {after} ({time}). | NO_ASSUMED | after is KNOWN: an ESTIMATED after renders HH_CHG_ASSUMED first | answers._change_tid: ESTIMATED after returns HH_CHG_ASSUMED first | sweep3 fresh_assumption (RECOVERED to ESTIMATED is CHG_ASSUMED) |  |
+| 44 | `HH_CHG_ASSUMED` | ESTIMATED | {name} {prop}: the hub now assumes {after}; not measured ({time}). | SELF | the hub now assumes; not measured |  | review3 hh21g_9 property |  |
+| 45 | `HH_CHG_STALE` | OBSERVED | {name} {prop}: the last reading became too old to describe now ({time}). | VARIANT | HH_CHG_STALE_ASSUMED |  | review3 hh21f_v13_change, control | yes (variant added) |
+| 46 | `HH_CHG_STALE_ASSUMED` | ESTIMATED | {name} {prop}: the hub's last assumption became too old to describe now; it was not measured ({time}). | SELF | the hub's last assumption; not measured |  | review3 hh21g_9 property | yes (new template) |
+| 47 | `HH_CHG_UNKNOWN` | UNKNOWN | {name} {prop}: no current reading any more ({time}); this is not the same as off. | VARIANT | HH_CHG_UNKNOWN_ASSUMED |  | review3 hh21g_8 (monkeypatch, disclosed) | yes (variant added) |
+| 48 | `HH_CHG_INVALID` | UNKNOWN | {name} {prop}: the latest reading could not be read ({time}). | VARIANT | HH_CHG_INVALID_ASSUMED |  | review3 hh21g_1 | yes (variant added) |
+| 49 | `HH_CHG_INVALID_ASSUMED` | ESTIMATED | {name} {prop}: the hub's latest assumed value could not be read; it was not measured ({time}). | SELF | the hub's latest assumed value; not measured |  | review3 hh21g_9 property | yes (new template) |
+| 50 | `HH_ROOM_ASIDE` | NOTE | Note: reports from {entity} were set aside: {why} ({time}). | NO_ASSUMED | no value slot; set-aside entries are never ingested (replay: quarantined -> skipped) | replay.py: quarantined entity -> skipped, never kernel.ingest | slot set: entity, why, time |  |
+| 51 | `HH_ROOM_CAVEAT` | NOTE | Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes. | VARIANT | HH_ROOM_CAVEAT_ASSUMED |  | review3 hh21f_v13_change | yes (variant added) |
+
+Templates checked: 51 of 69 (the rest contain none of the words). VARIANT 17 (of which 12 fixed this round), SELF 17, NO_ASSUMED 17.
+
+### B. DI-2 vocabulary words
+
+| Slot | Word | Class | Variant / reason | Test |
+|---|---|---|---|---|
+| verdict | replaced by a newer report | VARIANT | replaced by a newer assumption | review3 hh21g_5 |
+| flag | re-sent a report with an unchanged time | VARIANT | re-sent the hub's assumed state with an unchanged time | review3 hh21g_7 |
+| reason | observed after now | SELF | the kernel's reason name for an event time after now; in the assumed freshness template the line already says 'the hub's assumed state (not measured)' | sweep3 vocabulary test |
+
+Vocabulary words checked: 3 (2 fixed this round: verdict and flag; 1 SELF). The new words themselves ('replaced by a newer
+assumption', "re-sent the hub's assumed state ...", 're-sent its state ...') name no report.
+
+### C. M1 lines DI-2 shows verbatim (out of DI-2's edit scope: explain.py byte-identical, HH-44)
+
+| Template | Tag | Text | Can a hub assumption reach it? |
+|---|---|---|---|
+| `OBS_MEDIA` | OBSERVED | {name} media app reports {value} ({age}, {time}). This is the media session, not the power state. | KNOWN only (explain._observation). |
+| `OBS_AGREE` | OBSERVED | {name} {prop} reported {value} by {n} sources on {roots} different devices ({age}, {time}). | KNOWN only. |
+| `NOTE_ONE_EXPORT` | NOTE | Note: all of these readings arrive through one hub export, so different devices are not different origins. | follows OBS_AGREE only (KNOWN). |
+| `OBS_SAME_DEVICE` | OBSERVED | {name} {prop} reported {value} by {n} sources from the same device ({age}, {time}). | KNOWN only. |
+| `OBS_REPORTED` | OBSERVED | {name} {prop} reported {value} ({age}, {time}). | KNOWN only. |
+| `EST` | ESTIMATED | {name} {prop} assumed {value} by the hub, not measured ({age}, {time}). | SELF ('assumed ... by the hub, not measured'). |
+| `STALE` | OBSERVED | {name} {prop} last reported {value} {age} ({time}); that reading is too old to describe now. | REACHABLE (V13): 'last reported' for a stale hub assumption, tagged OBSERVED. Spec section 7 limitation (M1 frozen, HH-44). |
+| `DISPUTED` | CONFLICT | {name} {prop}: sources disagree ({n} reports) and no value is chosen. | REACHABLE (HH-21b, HH-21g (2)): '(n reports)' counts a hub assumption among the contenders (CONFLICT, no value). Spec section 7 limitation. |
+| `CROSSCHECK` | CONFLICT | {name} {prop}: these readings and suggestions point different ways, and none is chosen. | REACHABLE (HH-21e / HH-21g (3)): 'these readings' when the reading is a hub assumption (CONFLICT). Spec section 7 limitation. |
+| `UNK_NO_SOURCE` | UNKNOWN | GUPPI has no source that reports {name} {prop}. | negation, no value. |
+| `UNK_NO_DATA` | UNKNOWN | GUPPI has no current reading for {name} {prop} ({absent}). | negation, no value. |
+| `UNK_UNREADABLE` | UNKNOWN | The latest report for {name} {prop} could not be read ({reason}). | REACHABLE (HH-21g (1)): 'The latest report' for an unreadable hub assumption (UNKNOWN). Spec section 7 limitation. |
+| `INF_MEDIA_ON` | INFERRED | The media app reports {value}; a playing session usually means the screen is showing something, which suggests {name} is probably on, but nothing has confirmed its power state. | KNOWN media point only (infer.py:156). |
+| `INF_MEDIA_MAYBE` | INFERRED | The media app reports {value}; that suggests {name} may be on, but nothing has confirmed its power state. | KNOWN media point only (infer.py:159). |
+| `NOTE_UNKNOWN_REASON` | NOTE | Note: a report for {name} {prop} carries a reason GUPPI does not recognize, so it is treated as uncertain. | possible, not demonstrated: 'a report for' could be an assumed report (NOTE, no value). Named in spec section 7. |
+| `NOTE_TIME_MISSING` | NOTE | Note: a report for {name} {prop} had no usable time ({reason}), so it is never treated as current. | possible, not demonstrated: 'a report for' could be an assumed report (NOTE, no value). Named in spec section 7. |
+| `NOTE_DRAW_NOT_USED` | NOTE | Note: the power draw reading for {name} was not used to suggest anything about {prop}: {unused}. | the {unused} slot says 'it is assumed by the hub, not measured' for an ESTIMATED draw: SELF-labelled. |
+| `NOTE_RULE_OF_THUMB` | NOTE | Note: "probably" and "may be" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated. | 'measured odds': about calibration, no value. |
+| `NOTE_DRAW_INVALID` | NOTE | Note: a draw reading for {name} below zero cannot be right and was not used. | only for a KNOWN draw point (infer.py:171 branch). |
+| `NOTE_REPEATED` | NOTE | Note: {entity} re-sent a report with an unchanged time; a repeated old reading is still old. | REACHABLE (HH-21g (7)): 're-sent a report' for a re-sent assumed entry (NOTE). Spec section 7 limitation. |
+| `NOTE_QUARANTINE` | NOTE | Note: reports from {entity} were set aside: {why}. | No value; set-aside entries are never ingested. Listed in spec section 7 with NOTE_REPEATED. |
+| `OWNER` | OWNER_REPORTED | The owner recorded {text} ({age}, {time}). An owner report is shown beside the readings and changes none of them. | owner record, not a hub value. |
+
+M1 lines checked: 22; shown reachable by an assumption: 5 (STALE, UNK_UNREADABLE, CROSSCHECK, DISPUTED, NOTE_REPEATED), all listed as an M1 limitation in spec section 7; not fixed (DI-2 may not edit M1).
+
+### D. Spec section 4 lines (origin/agent/di2-spec, lines 111-313)
+
+Classes here: RULE (states an assumed-basis rule or variant), VARIANT (names a measured form and its assumed form), NO_ASSUMED
+(states why no assumption reaches the line), DATA (names kernel fields, codes or structure; no user-facing wording of a value).
+
+| Line | Text | Class | Note |
+|---|---|---|---|
+| 147 | `p.excluded`, the source id, the observed value and the observed time, as recorded by the kernel. **This is the one change to M1 | DATA | names the kernel's recorded fields (observed value/time); no output wording |
+| 151 | observation id). (The newest id alone would misread an out-of-order arrival: an older report arriving late is `SUPERSEDED` while the | DATA | explains the kernel SUPERSEDED placement; no output wording |
+| 152 | source's newer report still supports the answer.) | DATA | explains the kernel SUPERSEDED placement; no output wording |
+| 163 | \| no observation of this source in `p` \| `NO_REPORT` \| | DATA | verdict code NO_REPORT: no observation of any basis |
+| 166 | A `SET_ASIDE` source keeps its kernel placement as `kernel_verdict`. When that is `CURRENT`, an earlier report received before the | VARIANT | HH_FRESH_HELD; the assumed form HH_FRESH_HELD_ASSUMED is named in the same sentence |
+| 170 | Awareness flags from the latest accepted step (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) are attached to the source's entity. | DATA | flag code names; wording variants in 4.4 ("re-sent ..." bullet) |
+| 171 | `CURRENT` with `REPORT_REPEATED_UNCHANGED` is still `CURRENT` only if the kernel says so; the flag is shown beside it. | DATA | flag code names; wording variants in 4.4 ("re-sent ..." bullet) |
+| 173 | 4. **Per entity, then per device.** An entity with a measured and an `#assumed` route is one entity: its verdict is `CURRENT` if any | DATA | entity/device verdict codes ('reported' = has an observation of any basis) |
+| 174 | of its sources is, otherwise the verdict of a source that reported (`NO_REPORT` only if none did). Per device, over its routed | DATA | entity/device verdict codes ('reported' = has an observation of any basis) |
+| 176 | reported or was set aside; `NO_REPORTS` when none ever reported. The device line names every non-current source and | DATA | entity/device verdict codes ('reported' = has an observation of any basis) |
+| 177 | the newest observed time among its sources (displayed, never compared to a threshold). It names that time as a "newest | RULE | device line: 'newest report' only when every source at the newest time is measured (HH-21d) |
+| 178 | report" (template `HH_FRESH_DEVICE`, tagged `FRESHNESS`) only when every source at that newest time is a measured report. | RULE | device line: 'newest report' only when every source at the newest time is measured (HH-21d) |
+| 179 | When the newest item is a hub assumption (any source at that time is not `MEASURED`, including an `#assumed` route), the | RULE | device line: 'newest report' only when every source at the newest time is measured (HH-21d) |
+| 181 | is never called a report. | RULE | device line: 'newest report' only when every source at the newest time is measured (HH-21d) |
+| 185 | Scans every resource in the layout at `now`. Each `Conflict(kind, subject, observed, inferred)`, no `winner` field anywhere: | DATA | conflict structure and table headers (field names) |
+| 187 | \| Kind \| Source of truth \| Observed sides \| Inferred sides \| | DATA | conflict structure and table headers (field names) |
+| 190 | \| `READING_VS_SUGGESTION` \| M1 `R-CROSSCHECK` with `INFERENCE_DISAGREES_WITH_*` \| the subject's own point (status and value) \| each disagree | NO_ASSUMED | SUGGESTIONS_DISAGREE sides are basis points of KNOWN inferences (sweep3 suggestion test) |
+| 191 | \| `SUGGESTIONS_DISAGREE` \| M1 `R-CROSSCHECK` with `INFERENCES_DISAGREE` (e.g. Cast `playing` while the plug draws 0 W) \| the basis points of | NO_ASSUMED | SUGGESTIONS_DISAGREE sides are basis points of KNOWN inferences (sweep3 suggestion test) |
+| 196 | text names the observed sides first, then the inferred sides, each tagged `INFERRED` and worded "suggests". | DATA | ordering of sides |
+| 198 | **Side basis (added after Bedrock review, A-BL1).** Every non-inferred side (`ObservedSide`) carries `basis`, closed values | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 199 | `MEASURED` and `ASSUMED`. For a report side it is the basis the kernel recorded for that observation (`measured` / `estimated`, | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 203 | gives `ASSUMED` and `KNOWN` gives `MEASURED`. | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 204 | - `STALE`: the observation(s) behind `last_observed`, i.e. every excluded observation with that value and that observed time. The side | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 205 | is `MEASURED` only when there is at least one and every one of them is a measured report; otherwise `ASSUMED`. So a stale hub | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 206 | assumption is `ASSUMED`, and a measured report and an assumption tied at the same time fail closed to `ASSUMED` (as in 4.2). | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 207 | - `DISPUTED` (added after Bedrock re-check 3, wording sweep): `MEASURED` only when there is at least one contender (supporting or | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 208 | conflicting observation) and every contender is a measured report; otherwise `ASSUMED`. The side has no value; it is rendered | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 209 | `HH_SIDE_POINT_DISPUTED` ("Observed: the sources ... disagree", `OBSERVED`) only when `MEASURED`, and otherwise | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 210 | `HH_SIDE_POINT_DISPUTED_ASSUMED` (`ESTIMATED`, "the sources ..., including the hub's assumption (not measured), disagree"). | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 213 | A `MEASURED` side is tagged `OBSERVED` ("Observed: | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 214 | ... reported ..."). An `ASSUMED` side is tagged `ESTIMATED` and worded "the hub assumes ...; not measured"; it is never tagged | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 215 | `OBSERVED`. A side whose value the kernel could not type is shown as unreadable (tagged `UNKNOWN`), never as a value. A command | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 217 | with both a measured and an `#assumed` route name which route each line is about, so no two freshness lines are identical. | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 218 | The device freshness line follows section 4.2: it never calls a hub assumption a "newest report". | RULE | side basis and rendering by basis (A-BL1, R2-A1, re-check 3 DISPUTED) |
+| 220 | **Conflict heads (added after Bedrock re-check 3, wording sweep).** `CONF_SOURCES` ("sources report different values") is | RULE | conflict heads and their assumed forms (re-check 3) |
+| 222 | assumption (not measured), differ"). `CONF_READING` ("a reading and a suggestion") is used only when the point side does not carry | RULE | conflict heads and their assumed forms (re-check 3) |
+| 223 | an assumption; otherwise `CONF_READING_ASSUMED` ("the hub's assumption (not measured) and a suggestion"). `CONF_SUGGESTIONS` | RULE | conflict heads and their assumed forms (re-check 3) |
+| 224 | ("suggestions from different readings") has no assumed form because M1 inferences read only `KNOWN` points, whose basis is | RULE | conflict heads and their assumed forms (re-check 3) |
+| 225 | `MEASURED` (section 4.4 note). "Carries an assumption" is defined in section 4.4. | RULE | conflict heads and their assumed forms (re-check 3) |
+| 242 | → `SHORT_CONFLICT` ("unclear; GUPPI does not pick one"); `OBS_*` headline with no headline notes → `SHORT_REPORTED`; `OBS_*` with | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 243 | notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("not known now; last reported ...") when the stale value's | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 244 | basis (section 4.3 "Side basis", from the observation behind `last_observed`) is `MEASURED`, else `SHORT_STALE_ASSUMED` | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 245 | ("Not known now. The hub last assumed X for ... power; it was not measured, and it is too old to describe now."; added after | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 249 | has about ... power, including the hub's assumption (not measured), points different ways") when any side of a DI-2 conflict about | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 250 | the resource's power carries an assumption (a report side with basis `ASSUMED`, or a projection side with basis `ASSUMED` that has a | RULE | short answers: SHORT_STALE / SHORT_CONFLICT assumed forms (R3-A1) |
+| 253 | least one supporting claim is measured (kernel `project.py` rule 6), so `SHORT_REPORTED` / `SHORT_REPORTED_UNCERTAIN` never | NO_ASSUMED | SHORT_REPORTED*, SHORT_PROBABLY/MAYBE never rest on an assumption (code refs in the line; sweep3 tests) |
+| 256 | readings suggest") never rest on an assumption. | NO_ASSUMED | SHORT_REPORTED*, SHORT_PROBABLY/MAYBE never rest on an assumption (code refs in the line; sweep3 tests) |
+| 257 | - Never "is on" / "is off" in any short answer: the strongest form is "was reported on", because every reading arrives through one | NO_ASSUMED | 'was reported on' is SHORT_REPORTED, KNOWN only |
+| 266 | `VALUE_CHANGED` ("reported X, then Y"), `RECOVERED`, `BECAME_STALE`, `BECAME_DISPUTED`, `BECAME_UNKNOWN`, `BECAME_INVALID`. | VARIANT | the change kinds; the basis rules follow in the next bullet |
+| 270 | - after `ESTIMATED` (`VALUE_CHANGED` or `RECOVERED`) → `CHG_ASSUMED` ("the hub now assumes Y; not measured"), as before; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 271 | - `VALUE_CHANGED` with no before value → `CHG_FIRST` ("first reading Y"): the after point is `KNOWN`, so measured; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 272 | - `VALUE_CHANGED` whose before value is `ASSUMED` → `CHG_VALUE_ASSUMED` (`ESTIMATED`; "the hub assumed X (not measured), then Y was | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 273 | reported"); `CHG_VALUE` ("reported X, then Y", `OBSERVED`) only when both values are `MEASURED`; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 274 | - `RECOVERED` with a `KNOWN` after → `CHG_RECOVERED` ("a current reading returned"): measured, as above; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 276 | describe now; it was not measured"); `CHG_STALE` ("the last reading became too old") only when `MEASURED`; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 279 | - `BECAME_INVALID`: the basis of the excluded `INVALID` / `LATEST_INVALID` observations behind the status (`MEASURED` only when | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 280 | there is at least one and all are measured) → `CHG_INVALID_ASSUMED` (`ESTIMATED`; "the hub's latest assumed value could not | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 281 | be read; it was not measured") when `ASSUMED`, else `CHG_INVALID`; | RULE | basis of a change (R3-A1; Bedrock's '4.5') |
+| 284 | assumptions (not measured):") instead of `ROOM_HEAD` ("Reported changes ..."), and the caveat is `ROOM_CAVEAT_ASSUMED` ("changes | RULE | room heading and caveat assumed forms |
+| 286 | reported and what the hub assumed", still said "reported") instead of `ROOM_CAVEAT`. | RULE | room heading and caveat assumed forms |
+| 288 | "replaced by a newer assumption", never "a newer report"; `HH_FRESH_HELD` for an `#assumed` source is `HH_FRESH_HELD_ASSUMED` | RULE | verdict, held and flag words |
+| 289 | ("an earlier hub assumption ... still counts"); the "re-sent ... with an unchanged time" flag says "a report" only when that | RULE | verdict, held and flag words |
+| 290 | step's entry was ingested through a measured route, "the hub's assumed state" when through an `#assumed` route, and "its state" | RULE | verdict, held and flag words |
+| 293 | section 10 lists each with its code reference or test): `SHORT_REPORTED*` and `CHG_FIRST` / `CHG_RECOVERED` (a `KNOWN` point | NO_ASSUMED | list of lines shown never to receive an assumption (this table, section A) |
+| 298 | - Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed | DATA | flag code names |
+| 300 | - No change: `ROOM_NONE` ("No reported change ..."), always followed by `ROOM_CAVEAT`. `ROOM_CAVEAT` follows every room answer: | VARIANT | ROOM_NONE / ROOM_CAVEAT; the assumed caveat is named in the same bullet |
+| 301 | "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes" (or | VARIANT | ROOM_NONE / ROOM_CAVEAT; the assumed caveat is named in the same bullet |
+| 309 | **Clock-ahead reports (added after Bedrock review, A-S5).** For a report whose own time is ahead of its receipt (HH-16), the kernel | DATA | clock-ahead prose; the template HH_FRESH_SOURCE_CLOCK has no report wording |
+| 311 | exclusion reason (for example "latest invalid") and says the report's clock looks wrong so its time was treated as the receipt time, | DATA | clock-ahead prose; the template HH_FRESH_SOURCE_CLOCK has no report wording |
+
+Spec lines checked: 69; DATA 15, NO_ASSUMED 6, RULE 44, VARIANT 4.
+
