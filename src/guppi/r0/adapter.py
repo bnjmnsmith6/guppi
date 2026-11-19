@@ -525,8 +525,12 @@ def _change_since(rows: list[dict], current_state: str | None) -> datetime | Non
     previous = None
     ordered = sorted(rows, key=lambda row: row.get("received_at") or "")
     for row in ordered:
-        state = normalize_state(row.get("state"))
+        raw = row.get("state")
+        state = normalize_state(raw)
         if state is None:
+            if raw is None or raw in NO_VALUE:
+                # An outage (null, unavailable, unknown) breaks the run: the next value is a new change.
+                previous = None
             continue
         if state == current_state and previous != current_state:
             change = _receipt_time(row.get("received_at"))
