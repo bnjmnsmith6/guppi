@@ -210,3 +210,25 @@ def test_a_kill_file_alone_does_not_erase_before_the_erase_date(tmp_path):
         assert all(line.get("ts") != "2026-11-25" for line in lines)
     finally:
         rec.close()
+
+def test_erase_instant_is_chicago_midnight_not_utc_midnight(tmp_path):
+    """trial_end 2026-11-18 plus 7 days is 2026-11-25 00:00 America/Chicago (06:00 UTC).
+
+    UTC midnight on that date is 6:00 PM CT the day before, and must not erase yet.
+    """
+    paths = make_trial(tmp_path, trial_end=TRIAL_END)
+    utc_midnight = I.parse_utc("2026-11-25T00:00:00.000000Z")
+    rec = R.Receiver.from_config(paths["cfg_path"], now=utc_midnight)
+    first, first_sig = _signed(1, utc_midnight)
+    accepted = rec.handle(first, first_sig, received_at=utc_midnight)
+    assert accepted.accepted is True
+    assert rec.inbox_count() == 1
+    chicago_midnight = I.parse_utc("2026-11-25T06:00:00.000000Z")
+    later, later_sig = _signed(2, chicago_midnight)
+    result = rec.handle(later, later_sig, received_at=chicago_midnight)
+    assert result.accepted is not True
+    assert result.reason == "EXPIRED"
+    assert rec.inbox_count() == 0
+    lines = _erase_lines(paths["erasures"])
+    assert lines and lines[-1]["ts"] == "2026-11-25"
+    rec.close()
