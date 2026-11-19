@@ -102,12 +102,17 @@ def test_list_accepted_skips_a_bad_json_line_and_a_key_name_list(tmp_path):
 
 # --- inbox._atomic_write ---
 
-def test_atomic_write_parent_mkdir_disk_full_is_write_fail(tmp_path, monkeypatch):
-    def full(self, *_a, **_k):
-        raise OSError(errno.ENOSPC, "full")
-    monkeypatch.setattr(Path, "mkdir", full)
+def test_atomic_write_tmp_create_disk_full_is_write_fail(tmp_path, monkeypatch):
+    """fix3: _atomic_write no longer makes the parent; a disk-full tmp create is still WRITE_FAIL."""
+    real_open = os.open
+
+    def full(path, flags, *a, **k):
+        if str(path).endswith(".tmp"):
+            raise OSError(errno.ENOSPC, "full")
+        return real_open(path, flags, *a, **k)
+    monkeypatch.setattr(os, "open", full)
     with pytest.raises(I.Refuse) as raised:
-        I._atomic_write(tmp_path / "nested" / "out.jsonl", "x\n")
+        I._atomic_write(tmp_path / "out.jsonl", "x\n")
     assert raised.value.word == "WRITE_FAIL"
 
 

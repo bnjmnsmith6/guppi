@@ -10,7 +10,6 @@ Loopback tests bind on 127.0.0.1 only. Throwaway keys; example entity only. Erro
 from __future__ import annotations
 
 import errno
-import json
 import os
 import threading
 from datetime import date, timedelta
@@ -197,3 +196,16 @@ def test_trial_end_that_the_adapter_would_read_differently_is_refused(tmp_path, 
         R.Receiver.from_config(paths["cfg_path"], now=T0)
     assert raised.value.word == "config"
 
+
+
+def test_trial_end_parser_agrees_with_the_adapter_reading_for_every_day_of_2026_and_2027():
+    """The adapter reads the gate entry's trial_end with date.fromisoformat; the receiver's reading matches it."""
+    from guppi.r0.dates import parse_trial_end
+    day = date(2026, 1, 1)
+    while day.year < 2028:
+        text = day.isoformat()
+        assert parse_trial_end(text) == date.fromisoformat(text)
+        day += timedelta(days=1)
+    for bad in (None, 20261202, b"2026-12-02", "2026-02-30"):
+        with pytest.raises(ValueError):
+            parse_trial_end(bad)

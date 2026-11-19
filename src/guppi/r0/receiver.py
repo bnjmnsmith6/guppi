@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
 
+from . import dates as DT
 from . import defaults as D
 from . import inbox as I
 from . import kill as K
@@ -45,6 +46,7 @@ HEADER_LIMIT = 8192
 LOCK_NAME = "receiver.lock"
 REPLAY_NAME = "replay.json"
 REPLAY_PAYLOAD_KEYS = frozenset({"e", "q", "r", "s"})
+REPLAY_SAVED_AT_KEY = "t"   # save time; MAC'd with the payload when present (files from before fix3 have none)
 
 
 class RefuseToStart(Exception):
@@ -107,6 +109,8 @@ def _allowed_networks(cidrs) -> list[ipaddress.IPv4Network]:
         allowed.append(net)
     if cidrs is None:
         return allowed
+    if not _cidrs_shape_ok(cidrs):
+        raise ValueError("cidrs")
     texts = [cidrs] if isinstance(cidrs, str) else list(cidrs)
     extras = []
     for text in texts:
@@ -120,6 +124,13 @@ def _allowed_networks(cidrs) -> list[ipaddress.IPv4Network]:
     if not extras:
         raise ValueError("cidrs")
     return extras
+
+
+def _cidrs_shape_ok(cidrs) -> bool:
+    """host_only_cidrs must be one CIDR string or a list of CIDR strings."""
+    if type(cidrs) is str:
+        return True
+    return type(cidrs) is list and all(type(text) is str for text in cidrs)
 
 
 def valid_bind(address: str, cidrs=None) -> bool:
@@ -169,6 +180,7 @@ def _payload_from_state(state: V.ReplayState, now: datetime) -> dict:
         "q": 0 if state.seq is None else state.seq,
         "r": state.resets,
         "s": seen,
+        REPLAY_SAVED_AT_KEY: I.fmt_utc(now),
     }
 
 
@@ -258,8 +270,26 @@ def _inbox_max_seq(inbox_path: Path, epoch: str | None) -> int | None:
     return found
 
 
-def _inbox_has_newer_foreign_epoch(inbox_path: Path, file_epoch) -> bool:
-    """True when the inbox has a row from another epoch after the file's own last row."""
+def _received_before(row: dict, saved_at) -> bool:
+    """True only when the row's receipt time parses and is strictly before the file's save time."""
+    if saved_at is None:
+        return False
+    text = row.get("received_at")
+    if type(text) is not str:
+        return False
+    try:
+        return I.parse_utc(text) < saved_at
+    except ValueError:
+        return False
+
+
+def _inbox_has_newer_foreign_epoch(inbox_path: Path, file_epoch, saved_at=None) -> bool:
+    """True when the inbox has a row from another epoch after the file's own last row.
+
+    A foreign row received strictly before the file was saved is not newer than the file: that is the first push of a
+    new epoch whose replay save succeeded and whose inbox append then failed (disk full, or KILL in the tiny window).
+    Without a save time (an older file), or with an unreadable receipt time, any such row counts as newer (fail closed).
+    """
     try:
         rows = I.read_rows(inbox_path)
     except I.Refuse:
@@ -270,7 +300,8 @@ def _inbox_has_newer_foreign_epoch(inbox_path: Path, file_epoch) -> bool:
             last_own = i
     for i, row in enumerate(rows):
         if i > last_own and isinstance(row, dict) and row.get("epoch") != file_epoch:
-            return True
+            if not _received_before(row, saved_at):
+                return True
     return False
 
 
@@ -297,17 +328,24 @@ def load_replay(path: Path, key: bytes, trial_dir: Path, inbox_path: Path, log_p
             raise ValueError("shape")
         mac = doc["m"]
         payload = {k: doc[k] for k in REPLAY_PAYLOAD_KEYS}
+        saved_at = None
+        if REPLAY_SAVED_AT_KEY in doc:
+            payload[REPLAY_SAVED_AT_KEY] = doc[REPLAY_SAVED_AT_KEY]
         if type(mac) is not str or not hmac.compare_digest(mac, _replay_mac(key, payload)):
             raise ValueError("mac")
-        if set(payload) != REPLAY_PAYLOAD_KEYS:
+        if not REPLAY_PAYLOAD_KEYS <= set(payload) <= REPLAY_PAYLOAD_KEYS | {REPLAY_SAVED_AT_KEY}:
             raise ValueError("shape")
+        if REPLAY_SAVED_AT_KEY in payload:
+            if type(payload[REPLAY_SAVED_AT_KEY]) is not str:
+                raise ValueError("shape")
+            saved_at = I.parse_utc(payload[REPLAY_SAVED_AT_KEY])
         state = _state_from_payload(payload)
     except (ValueError, TypeError, KeyError, UnicodeDecodeError):
         raise RefuseToStart("replay") from None
     max_seq = _inbox_max_seq(inbox_path, state.epoch)
     if max_seq is not None and (state.seq is None or state.seq < max_seq):
         raise RefuseToStart("replay")
-    if _inbox_has_newer_foreign_epoch(inbox_path, state.epoch):
+    if _inbox_has_newer_foreign_epoch(inbox_path, state.epoch, saved_at):
         raise RefuseToStart("replay")
     return state
 
@@ -356,6 +394,14 @@ def _acquire_lock(trial_dir: Path) -> int:
         os.close(fd)
         raise RefuseToStart("lock") from None
     return fd
+
+
+def _open_dir(trial_dir: Path) -> int:
+    """A handle on the trial folder this run started in (for writes that must not land in a recreated folder)."""
+    try:
+        return os.open(str(trial_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        raise RefuseToStart("config") from None
 
 
 def _release_lock(fd: int | None) -> None:
@@ -420,6 +466,7 @@ class Receiver:
         self._shutdown = False
         self._listen = None
         self._lock_fd = None
+        self._dir_fd = None
         self._expiry_purged = False
         self.listening = None
 
@@ -435,13 +482,16 @@ class Receiver:
         if type(port) is not int or not 1 <= port <= 65535:
             raise RefuseToStart("bind" if type(port) is int else "config")
         cidrs = doc.get("host_only_cidrs")
+        if "host_only_cidrs" in doc and not _cidrs_shape_ok(cidrs):
+            raise RefuseToStart("config")
         if not valid_bind(bind, cidrs=cidrs):
             raise RefuseToStart("bind")
         trial_dir = Path(doc["trial_dir"])
         if not trial_dir.is_dir():
             raise RefuseToStart("config")
         try:
-            trial_end = datetime.strptime(doc["trial_end"], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            trial_end = datetime.combine(DT.parse_trial_end(doc["trial_end"]), datetime.min.time(),
+                                         tzinfo=timezone.utc)
         except (TypeError, ValueError):
             raise RefuseToStart("config") from None
         key = read_owner_only(Path(doc["key_path"]), "key")
@@ -453,6 +503,7 @@ class Receiver:
                   host_only_cidrs=cidrs)
         rec._lock_fd = _acquire_lock(trial_dir)
         try:
+            rec._dir_fd = _open_dir(trial_dir)
             try:
                 I.require_regular_or_absent(erasures_log, "log")
                 I.require_regular_or_absent(rec.log_path, "log")
@@ -491,6 +542,13 @@ class Receiver:
         fd = self._lock_fd
         self._lock_fd = None
         _release_lock(fd)
+        dfd = self._dir_fd
+        self._dir_fd = None
+        if dfd is not None:
+            try:
+                os.close(dfd)
+            except OSError:
+                pass
 
     def _erase_at(self) -> datetime:
         """Chicago midnight of the trial_end calendar date plus seven days.
@@ -591,9 +649,13 @@ class Receiver:
             "requests": self.counts["requests"],
         }
         text = json.dumps(line, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+        # Never create the trial folder. Open relative to the folder this run started in, so after erase-trial the
+        # write fails (ENOENT) even if the owner has already made a fresh folder at the same path.
         try:
-            self.log_path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
+            if self._dir_fd is not None:
+                fd = os.open(self.log_path.name, I.OPEN_APPEND, 0o600, dir_fd=self._dir_fd)
+            else:
+                fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
         except OSError:
             return
         try:
