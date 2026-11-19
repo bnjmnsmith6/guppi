@@ -99,3 +99,19 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Effect on review.** Product code changed (receiver C02; adapter C45 and C28; one new template in `explain.py`), so K-R0-6's byte-identical condition no longer holds from this round: Bedrock's planned regression run of set 3 plus a fresh set 4 applies.
 - **Scope.** Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
 - **Where it is written.** This log; `R0-TV-READONLY-SPEC.md` sections 0.7, 1.1, 3.2, 3.3, 3.4 and 6; tests `tests/device_intelligence/r0/test_r0_hidden3_fixes.py` (#35) and `test_r0_receiver_hidden3.py` (#31).
+
+## 2026-11-19 — K-R0-8: receiver refuses a symlinked trial folder
+
+- **Decision.** K-R0-8 (Nov 19, 2026): receiver refuses a symlinked trial folder, like the adapter. Decided by GUPPI Lead under Ben's delegation for small technical calls.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **What it closes.** The open item recorded under K-R0-7 C51 (that entry is left as written): the receiver (#31) started on a trial folder that was itself a symlink and wrote `receiver.lock` through it. It now refuses to start (`config`) before writing anything, failing closed if the check errors, and opens the folder it holds with `O_NOFOLLOW`.
+- **Scope.** Receiver side (#31 on `agent/r0-tv-receiver`, merged into #35). The receiver does not check the trial folder's parent or `~/guppi-r0` for symlinks; the adapter does. Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
+- **Where it is written.** This log; `R0-TV-READONLY-SPEC.md` sections 0.7 and 6; `src/guppi/r0/receiver.py` (`_is_symlink`, `_open_dir`); test `tests/device_intelligence/r0/test_r0_receiver_symlink_trial.py`; `R0-PR2-RESULTS.md` item 12.
+
+## 2026-11-19 — Correction to K-R0-7: C28 reopened (M1 freeze, HH-44)
+
+- **What changed.** K-R0-7's C28 line ("with a new frozen template, red-first") is withdrawn; that entry is left as written. GUPPI Lead (round 2 of the hidden set 3 fixes) stated that M1 (`src/guppi/awareness/explain.py`), its template oracle (`tests/device_intelligence/fixtures/m1/TEMPLATES.json`) and the hash pin in `tests/device_intelligence/m1_answers.py` are frozen under HH-44, and that changing them is Ben's unfreeze call. All three are restored byte-for-byte to `c0398f0` by a forward commit, and the adapter's unlisted-state line is back to its `c0398f0` form (`HA still reports "other" ...`; never "TV off", never the raw string).
+- **Why C28 is not done on the R0 side.** Every line of an adapter answer is checked against M1's frozen template oracle (`m1_answers.conforms`, called by the existing test `test_r0_adapter.py::test_r0_tv_3_unlisted_states_are_stored_as_other_with_no_raw_value`). A line with an R0-owned template id fails that check, and no frozen template has the spec 1.1 wording. Showing it would need either an M1 change or an edit of that existing test (a test-oracle change), and neither was authorized. Putting the text outside the answer lines would hide it from the answer, so it was not done.
+- **Open, for a decision.** (a) Ben unfreezes M1 for one template line (the round 7 change); (b) GUPPI Lead accepts an owner-reviewed oracle change so R0 answer lines are checked against a frozen R0-owned template list instead; (c) Bedrock records a scoped spec exception for C28 until M1's next unfreeze.
+- **Scope.** This entry decides nothing and authorizes nothing live.

@@ -63,8 +63,12 @@
 | `unavailable`, `unknown` | no value | "no current reading", with the reason |
 | anything else (`off`, `standby`, `on`, or any unlisted string) | `other` (the raw string is **not** stored unless the owner opts in, C8) | "the media app reports a state other than playing, paused or idle"; **never "TV off"** |
 
-The "anything else" wording is the answer template `OBS_R0_MEDIA_OTHER` ("HA says the media app reports a state other than
-playing, paused or idle (last heard ...; since ...); that is not a power state."), added red-first after hidden set 3 C28.
+**Open (hidden set 3 C28).** The "anything else" row's wording is not yet shown: an unlisted state still reads as
+`HA still reports "other" (last heard ...; since ...)` (M1 `OBS_R0_MEDIA`), never "TV off" and never the raw string. The intended
+text is "HA says the media app reports a state other than playing, paused or idle (last heard ...; since ...); that is not a power
+state." Fix round 7 added it as an M1 template; M1 (`explain.py`, `TEMPLATES.json`, the `m1_answers.py` pin) is frozen under
+HH-44, so that was reverted to `c0398f0`. An R0-owned line cannot carry it while every answer line must match M1's frozen template
+oracle. It needs a decision (see the decision log, "Correction to K-R0-7: C28 reopened").
 
 **No attributes, anywhere.** The sender reads only the state string, and the receiver refuses any body that carries more.
 
