@@ -39,3 +39,12 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Who decided.** GUPPI Lead, under that delegation. Bedrock proposed this reading in its whole-branch recheck of #31 (b3f0e7a, 2026-11-18 about 11:30 PM CT); that advice is advisory only, not approval.
 - **Rationale.** The code already matches K2. Naming a stop time would mean trusting a file timestamp anyone with folder access can set. What matters for WH-11 is that a stopped R0 never shows a reading as current and records nothing new.
 - **Where it is written.** Spec K2 in `R0-TV-READONLY-SPEC.md`; `src/guppi/r0/kill.py` (`STOPPED_ANSWER`); receiver PR #31. No code change.
+
+## 2026-11-19 — Correction to "K2 stopped answer names no stop time" (attribution only)
+
+- **What is corrected.** The "Who decided" line of the 2026-11-18 K2 entry above (added in commit `d7f88de`). That entry is left as written; this correction supersedes its attribution line only.
+- **Corrected attribution.** Proposed and decided by Bedrock under Ben's delegation for small GUPPI technical calls; adopted by GUPPI Lead.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source of the correction.** Bedrock's #31 fix3 delta check (ca2fcf2 / code e4cca3d), 2026-11-19 about 12:45 AM CT: the delegation was given to Bedrock, so the earlier line that named GUPPI Lead as the decider and called Bedrock's part advisory was wrong.
+- **Content unchanged.** Spec K2 wins; the stopped answer is exactly "R0 is stopped by the owner; no current reading" with no stop time; WH-11 is graded on "no reading shown as current" and "zero new observations". No code change.
+- **Scope.** Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
