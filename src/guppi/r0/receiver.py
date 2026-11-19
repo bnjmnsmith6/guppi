@@ -214,8 +214,25 @@ def _regular_nonempty(path: Path) -> bool:
     return stat.S_ISREG(st.st_mode) and st.st_size > 0
 
 
+def _under_trial(trial_dir: Path, path: Path) -> bool:
+    """True when `path` is the trial directory or a file inside it (by the configured path, not a follow)."""
+    trial = os.path.abspath(str(trial_dir))
+    target = os.path.abspath(str(path))
+    return target == trial or target.startswith(trial + os.sep)
+
+
 def _history_present(trial_dir: Path, inbox_path: Path, log_path: Path, erasures_log: Path) -> bool:
-    return any(_regular_nonempty(p) for p in (inbox_path, log_path, erasures_log))
+    """Trial history is only files in the trial directory.
+
+    `erasures.log` is specified to live outside the trial folder, so a leftover erase
+    line must not brick a fresh trial. A start/stop with no accepted push writes a
+    counts log; that is not enough, by itself, to refuse a restart (an empty MAC'd
+    replay.json is written at first start so a missing file means tampering).
+    """
+    markers = [inbox_path, log_path]
+    if _under_trial(trial_dir, erasures_log):
+        markers.append(erasures_log)
+    return any(_regular_nonempty(p) for p in markers)
 
 
 def _inbox_max_seq(inbox_path: Path, epoch: str | None) -> int | None:
@@ -240,13 +257,32 @@ def _inbox_max_seq(inbox_path: Path, epoch: str | None) -> int | None:
     return found
 
 
+def _inbox_has_newer_foreign_epoch(inbox_path: Path, file_epoch) -> bool:
+    """True when the inbox has a row from another epoch after the file's own last row."""
+    try:
+        rows = I.read_rows(inbox_path)
+    except I.Refuse:
+        raise RefuseToStart("inbox") from None
+    last_own = -1
+    for i, row in enumerate(rows):
+        if isinstance(row, dict) and row.get("epoch") == file_epoch:
+            last_own = i
+    for i, row in enumerate(rows):
+        if i > last_own and isinstance(row, dict) and row.get("epoch") != file_epoch:
+            return True
+    return False
+
+
 def load_replay(path: Path, key: bytes, trial_dir: Path, inbox_path: Path, log_path: Path,
                 erasures_log: Path) -> V.ReplayState:
     """Restore the epoch-reset limit and replay window.
 
-    A missing or older file refuses to start when the trial already has history (inbox, counts log, or erasures).
-    Recovery is a documented manual erase-trial, not a silent reset.  The file carries an HMAC so a hand edit does not
-    load.  seq 0 in the compact form means "no sequence yet".
+    A missing or older file refuses to start when the trial already has history in the trial
+    directory (inbox or counts log). An empty MAC'd replay.json is written at first start, so a
+    missing file means tampering, not a start-stop with no push. Erasures outside the trial
+    directory are not history. Recovery is a documented manual erase-trial, not a silent reset.
+    The file carries an HMAC so a hand edit does not load. seq 0 in the compact form means
+    "no sequence yet". A file from before a later inbox epoch is refused.
     """
     exists = path.exists() or path.is_symlink()
     if not exists:
@@ -270,22 +306,37 @@ def load_replay(path: Path, key: bytes, trial_dir: Path, inbox_path: Path, log_p
     max_seq = _inbox_max_seq(inbox_path, state.epoch)
     if max_seq is not None and (state.seq is None or state.seq < max_seq):
         raise RefuseToStart("replay")
+    if _inbox_has_newer_foreign_epoch(inbox_path, state.epoch):
+        raise RefuseToStart("replay")
     return state
 
 
 def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime) -> None:
+    """Persist replay state. If the compact file would exceed the cap, keep the newest suffix in one bounded search."""
     payload = _payload_from_state(state, now)
-    text = None
-    while True:
-        doc = dict(payload)
-        doc["m"] = _replay_mac(key, payload)
+
+    def _dump(seen_list):
+        body = dict(payload)
+        body["s"] = seen_list
+        doc = dict(body)
+        doc["m"] = _replay_mac(key, body)
         text = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
-        if len(text.encode()) <= D.REPLAY_MAX_BYTES:
-            break
-        if not payload["s"]:
+        return body, text
+
+    seen = payload["s"]
+    payload, text = _dump(seen)
+    if len(text.encode()) > D.REPLAY_MAX_BYTES:
+        lo, hi = 0, len(seen)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            _cand, cand_text = _dump(seen[mid:])
+            if len(cand_text.encode()) <= D.REPLAY_MAX_BYTES:
+                hi = mid
+            else:
+                lo = mid + 1
+        payload, text = _dump(seen[lo:])
+        if len(text.encode()) > D.REPLAY_MAX_BYTES:
             raise I.Refuse("replay")
-        payload = dict(payload)
-        payload["s"] = payload["s"][1:]
     I._atomic_write(path, text, "replay")
 
 
@@ -412,7 +463,12 @@ class Receiver:
                 rec._apply_expiry(clock())
                 raise RefuseToStart("expired")
             rec.purge()
-            rec._state = load_replay(trial_dir / REPLAY_NAME, rec.key, trial_dir, rec.inbox_path,
+            replay_path = trial_dir / REPLAY_NAME
+            if not (replay_path.exists() or replay_path.is_symlink()):
+                if _history_present(trial_dir, rec.inbox_path, rec.log_path, rec.erasures_log):
+                    raise RefuseToStart("replay")
+                save_replay(replay_path, V.ReplayState(), rec.key, clock())
+            rec._state = load_replay(replay_path, rec.key, trial_dir, rec.inbox_path,
                                      rec.log_path, rec.erasures_log)
             if rec._state.epoch is not None or rec._state.seen or rec._state.resets:
                 try:

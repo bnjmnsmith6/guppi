@@ -122,6 +122,42 @@ def test_mfb_save_replay_trim_does_not_reserialize_once_per_dropped_digest(tmp_p
     assert calls["n"] <= 2 * ((40).bit_length() + 3)
 
 
+@pytest.mark.r0_loopback
+def test_mfb_kill_exits_within_5s_at_ten_thousand_digests(tmp_path):
+    """Spec bound: KILL-to-exit stays under 5 s even with 10k in-window digests."""
+    ensure_loopback()
+    port = free_loopback_port()
+    paths = make_trial(tmp_path, port=port)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    seen = tuple((_digest(i), T0 + timedelta(seconds=min(i, 2000))) for i in range(10000))
+    rec._state = V.ReplayState(epoch="0123456789abcdef", seq=10000, resets=0, seen=seen)
+    thread = _start(rec)
+    try:
+        started = time.monotonic()
+        raw, sig = signed(epoch="0123456789abcdef", seq=10001,
+                          sent_at="2026-11-18T19:29:59.000000Z")
+
+        def _post():
+            try:
+                http_post(BIND, port, raw, sig, timeout=6.0)
+            except OSError:
+                pass
+
+        poster = threading.Thread(target=_post, name="r0-post", daemon=True)
+        poster.start()
+        time.sleep(0.05)
+        K.request_stop(paths["trial"])
+        thread.join(5.0)
+        assert not thread.is_alive(), "serve_forever did not exit within 5 s after KILL at 10k digests"
+        assert time.monotonic() - started < 5.0
+        poster.join(1.0)
+    finally:
+        if thread.is_alive():
+            rec.shutdown()
+            thread.join(3.0)
+        rec.close()
+
+
 # --- MF-C: rollback across an epoch ---
 
 def test_mfc_older_replay_from_before_a_new_epoch_is_refused(tmp_path):
