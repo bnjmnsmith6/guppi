@@ -215,3 +215,95 @@ def test_a_symlinked_parent_swapped_in_after_start_stops_the_next_answer(tmp_pat
     except (AdapterRefused, TrialExpired):
         return
     assert "playing" not in _texts(result).lower(), result
+
+
+# --------------------------------------------------------------------------- pins for the fix (ledger, memory, refusal)
+
+
+def _ledger():
+    return Path.home() / "guppi-r0" / "trial-ends.log"
+
+
+def test_first_start_appends_the_end_to_the_ledger_once(tmp_path):
+    trial, gate = _first_run(tmp_path, _ct(2026, 11, 25, 12))
+    clock = DualClock(_ct(2026, 11, 26, 12))
+    again = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    again.start()
+    again.close()
+    lines = _ledger().read_text().splitlines()
+    assert len(lines) == 1, lines
+    assert '"trial_end":"2026-12-02"' in lines[0]
+    assert str(trial.resolve()) in lines[0]
+    assert (_ledger().stat().st_mode & 0o777) == 0o600
+
+
+def test_ledger_lines_for_another_trial_are_ignored(tmp_path):
+    _ledger().parent.mkdir(parents=True, exist_ok=True)
+    _ledger().write_text('{"trial":"/elsewhere/trial","trial_end":"2026-11-01"}\nnot json\n')
+    _ledger().chmod(0o600)
+    start = _ct(2026, 11, 25, 12)
+    trial = _real_trial(tmp_path / "trial", [inbox_row("playing", (start - timedelta(minutes=1)).astimezone(timezone.utc))])
+    clock = DualClock(start)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=fixture_gate(tmp_path / "gate.json"))
+    adapter.start()
+    assert "playing" in _texts(adapter.answer(now=start)).lower()
+    adapter.close()
+
+
+def test_an_earlier_ledger_line_for_this_trial_wins_over_both_files(tmp_path):
+    trial, gate = _first_run(tmp_path, _ct(2026, 11, 25, 12))
+    with _ledger().open("a") as fh:
+        fh.write('{"trial":"%s","trial_end":"2026-11-27"}\n' % trial.resolve())
+    clock = DualClock(_ct(2026, 12, 5, 12))
+    restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    with pytest.raises(TrialExpired):
+        restarted.start()
+    assert '"trial_end":"2026-11-27"' in (trial / "trial-end.json").read_text()
+
+
+def test_every_record_gone_with_trial_data_present_refuses_and_never_adopts_the_gate_date(tmp_path):
+    trial, gate = _first_run(tmp_path, _ct(2026, 11, 25, 12))
+    for path in _records(trial):
+        path.unlink()
+    _ledger().unlink()
+    fixture_gate(gate, entry=_entry(trial_end=LATER, expires_on=LATER))
+    clock = DualClock(_ct(2026, 11, 26, 12))
+    restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    with pytest.raises(AdapterRefused, match="no trial end is on record"):
+        restarted.start()
+    assert not (trial / "trial-end.json").exists(), "the later gate date was recorded"
+    assert not _ledger().exists() or LATER not in _ledger().read_text()
+    with pytest.raises(AdapterRefused):
+        restarted.answer(now=_ct(2026, 11, 26, 12))
+
+
+def test_every_record_gone_mid_run_the_instance_keeps_the_earliest_end_it_saw(tmp_path):
+    start = _ct(2026, 12, 2, 12)
+    trial = _real_trial(tmp_path / "trial", [inbox_row("playing", (start - timedelta(minutes=1)).astimezone(timezone.utc))])
+    gate = fixture_gate(tmp_path / "gate.json")
+    clock = DualClock(start)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    adapter.start()
+    for path in _records(trial):
+        path.write_text('{"trial_end":"%s"}\n' % LATER)
+    _ledger().write_text('{"trial":"%s","trial_end":"%s"}\n' % (trial.resolve(), LATER))
+    fixture_gate(gate, entry=_entry(trial_end=LATER, expires_on=LATER))
+    after = _ct(2026, 12, 10, 12)
+    clock.advance(seconds=int((after - start).total_seconds()))
+    with pytest.raises(TrialExpired):
+        adapter.answer(now=after)
+    assert not (trial / "r0-kernel.sqlite").exists()
+
+
+def test_a_symlinked_ledger_is_never_followed(tmp_path):
+    outside = tmp_path / "outside.log"
+    outside.write_text("")
+    _ledger().parent.mkdir(parents=True, exist_ok=True)
+    _ledger().symlink_to(outside)
+    start = _ct(2026, 11, 25, 12)
+    trial = _real_trial(tmp_path / "trial", [inbox_row("playing", (start - timedelta(minutes=1)).astimezone(timezone.utc))])
+    clock = DualClock(start)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=fixture_gate(tmp_path / "gate.json"))
+    adapter.start()
+    adapter.close()
+    assert outside.read_text() == ""
