@@ -94,9 +94,12 @@ def test_c45_carried_code_text_keeps_the_same_phrases():
     from guppi.kernel import Reason
     from guppi.r0.adapter import _carried_text
     for flag in ("CLOCK_AHEAD", "SEQ_RESET", "POST_WAKE"):
-        assert _carried_text(flag) == ex._phrase(flag)
+        assert _carried_text(flag) == flag
+        assert ex._phrase(_carried_text(flag)) == ex._phrase(flag)
+    assert ex._phrase(_carried_text("CLOCK_AHEAD")) == "clock ahead"
     for reason in Reason:
-        assert _carried_text(reason) == ex._phrase(reason)
+        assert _carried_text(reason) is reason                      # a str-based reason passes unchanged, as before
+        assert ex._phrase(_carried_text(reason)) == ex._phrase(reason)
 
 
 # --------------------------------------------------------------------------- C47 / C48: spec 3.2 step 1 argv shape

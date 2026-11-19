@@ -55,6 +55,7 @@ move the end later; that needs three deliberate edits in the owner's home.
 """
 from __future__ import annotations
 
+import enum
 import json
 import os
 import sqlite3
@@ -569,7 +570,7 @@ class Adapter:
                 fn()
             return True
         except R.RefuseToStart as exc:
-            if getattr(exc, "word", None) == "lock":
+            if exc.word == "lock":
                 return False
             raise
 
@@ -993,12 +994,27 @@ def _explain(adapter: Adapter, now: datetime):
     since_text = ex._time(since)
     if change is not None and _since_is_a_lower_bound(rows, change, adapter._first_receipt):
         since_text = "at least " + since_text
-    lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
-                          value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=since_text))
+    if media.estimate == "other":
+        # Spec 1.1: an unlisted state is shown as "a state other than playing, paused or idle", never by its stored or raw
+        # value and never as "TV off" (hidden set 3 C28).
+        lines.append(ex._line("OBS_R0_MEDIA_OTHER", (RESOURCE, PROPERTY), age=ex._age(last_receipt, now), since=since_text))
+    else:
+        lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
+                              value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=since_text))
     lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
     lines.extend(_inference_lines(inferences, notes, name))
     lines.extend(_second_epoch_lines(adapter))
     return ex.Explanation(tuple(lines), inferences)
+
+
+def _carried_text(code):
+    """A carried code for INF_CARRIED.  Strings (including str-based kernel reasons) pass unchanged; any other enum by its value;
+    anything else by str().  Explicit, not getattr (spec 4.3, hidden set 3 C45)."""
+    if isinstance(code, str):
+        return code
+    if isinstance(code, enum.Enum):
+        return code.value
+    return str(code)
 
 
 def _inference_lines(infs, notes, name: str) -> list[ex.Line]:
@@ -1012,7 +1028,7 @@ def _inference_lines(infs, notes, name: str) -> list[ex.Line]:
         else:
             continue
         for code in i.uncertainties:
-            phrase = ex._phrase(code if isinstance(code, str) else getattr(code, "value", str(code)))
+            phrase = ex._phrase(_carried_text(code))
             out.append(ex._line("INF_CARRIED", i.subject, carried=phrase))
         if i.strength is inf.Strength.SUGGESTS and not rule_of_thumb:
             out.append(ex._line("NOTE_RULE_OF_THUMB", i.subject))

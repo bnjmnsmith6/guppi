@@ -57,6 +57,7 @@ TEMPLATES = {
     'NOTE_DRAW_NOT_USED': ('NOTE', "Note: the power draw reading for {name} was not used to suggest anything about {prop}: {unused}."),
     'NOTE_RULE_OF_THUMB': ('NOTE', "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."),
     'OBS_R0_MEDIA': ('OBSERVED', "HA still reports {value} (last heard {age}; since {since})."),
+    'OBS_R0_MEDIA_OTHER': ('OBSERVED', "HA says the media app reports a state other than playing, paused or idle (last heard {age}; since {since}); that is not a power state."),
     'UNK_R0_NO_CURRENT': ('UNKNOWN', "no current reading since {time}."),
     'NOTE_R0_CLOCK_GAP': ('NOTE', "readings arrived with a clock that disagrees"),
     'NOTE_R0_SECOND_EPOCH': ('NOTE', "Note: a second new epoch was dropped; recovery is a manual r0 erase-trial, not a silent reset."),
