@@ -92,7 +92,7 @@ def test_expiry_purge_runs_in_december_even_when_the_entry_has_expired(tmp_path)
     restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
     with pytest.raises(TrialExpired) as raised:
         restarted.start()
-    assert "erase due" in str(raised.value).lower()
+    assert "R0 trial ended; data erased" in str(raised.value)
     assert "missing or invalid" not in str(raised.value).lower()
     assert not db.exists()
     assert not (trial / "r0-kernel.sqlite-wal").exists()

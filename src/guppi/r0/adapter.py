@@ -98,6 +98,9 @@ def _unlink(path: Path) -> int:
     return size
 
 
+ERASED_ANSWER = "R0 trial ended; data erased"
+
+
 class Adapter:
     def __init__(self, trial_dir, *, clock=None, monotonic=None, gate_path: Path | None = None):
         self.trial_dir = Path(trial_dir)
@@ -189,6 +192,16 @@ class Adapter:
     def _expired(self, entry: dict, now: datetime) -> bool:
         return now >= _trial_end_at(entry)
 
+    def _refuse_if_erased(self, now: datetime) -> dict:
+        """Purge and refuse once the erase date has passed, even mid-run, even if the gate is expired."""
+        entry = self._present_entry()
+        if entry is None:
+            raise AdapterRefused("owner exception is missing or invalid")
+        if self._expired(entry, now):
+            self._purge_expired(now)
+            raise TrialExpired(ERASED_ANSWER)
+        return entry
+
     def _with_trial_lock(self, fn) -> bool:
         """Run fn while holding the receiver flock.  Return False if the lock is already held."""
         try:
@@ -250,12 +263,7 @@ class Adapter:
         now = self._now()
         if K.adapter_must_stop(self.trial_dir):
             return
-        entry = self._present_entry()
-        if entry is None:
-            raise AdapterRefused("owner exception is missing or invalid")
-        if self._expired(entry, now):
-            self._purge_expired(now)
-            raise TrialExpired("erase due: trial end plus 7 days has passed; the adapter refused and purged")
+        self._refuse_if_erased(now)
         try:
             self._entry = self._require_live_entry()
         except AdapterRefused:
@@ -276,6 +284,7 @@ class Adapter:
     def _ingest(self) -> None:
         if K.adapter_must_stop(self.trial_dir):
             return
+        self._refuse_if_erased(self._now())
         kernel = self._open_kernel()
         try:
             seen = _ingested_receipts(self.trial_dir)
@@ -307,12 +316,7 @@ class Adapter:
         if K.status_answer(self.trial_dir):
             return K.STOPPED_ANSWER
         when = _aware(now) if now is not None else self._now()
-        entry = self._present_entry()
-        if entry is None:
-            raise AdapterRefused("owner exception is missing or invalid")
-        if self._expired(entry, when):
-            self._purge_expired(when)
-            raise TrialExpired("erase due: trial end plus 7 days has passed; the adapter refused and purged")
+        self._refuse_if_erased(when)
         self._require_live_entry()
         if self._kernel is None:
             self.start()
