@@ -30,3 +30,13 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Rationale.** One cutoff for both sides, in the owner's timezone, so data is not kept 6 hours past the adapter's erase, and is not erased 6 hours early on the receiver.
 - **Where it is written.** Spec section 5, C5, and R0-TV-19; receiver behavior and tests in PR #31. Adapter files were not edited.
 
+
+## 2026-11-18 — The recorded trial end only moves earlier
+
+- **Decision.** The trial end the adapter records at first start (`trial-end.json`) may only move **earlier**, never later. A later gate entry (for example one with a later `trial_end`) never extends retention: the adapter keeps the earlier recorded date and erases on it. An earlier gate entry moves the recorded date earlier. If no trial end can be read at all (the gate entry is gone and `trial-end.json` is corrupt or missing) while adapter data exists, the trial+7 erase runs at once (fail toward erasing).
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided.** GUPPI Lead, under that delegation. Bedrock proposed this call in its re-check 3 of the adapter (advisory only, not approval); the decision is GUPPI Lead's.
+- **Rationale.** Retention is a promise to the household. Editing the gate later must not quietly keep TV data longer than the date in force when the trial started. Changing the gate entry itself stays Ben's decision.
+- **Scope.** Adapter side (PR #35 on `agent/r0-tv-adapter`). Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions.
+- **Where it is written.** This log; `src/guppi/r0/adapter.py` (`_entry_for_erase`); tests in `tests/device_intelligence/r0/test_r0_adapter_recheck3_nb.py`.
