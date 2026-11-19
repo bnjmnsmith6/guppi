@@ -321,3 +321,73 @@ def test_two_suggests_inferences_carry_only_one_rule_of_thumb_note(tmp_path):
     expl = adapter.answer(now=T0 + timedelta(seconds=10))
     notes = [t for t in _tids(expl) if t == "NOTE_RULE_OF_THUMB"]
     assert len(notes) <= 1
+
+
+def test_ingest_raises_adapter_refused_when_writing_receipts_refuses(tmp_path, monkeypatch):
+    adapter, _, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+
+    def boom(*_a, **_k):
+        raise I.Refuse("receipts")
+
+    monkeypatch.setattr("guppi.r0.adapter._write_ingested", boom)
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(seconds=5), seq=2)])
+    with pytest.raises(AdapterRefused, match="ingested-receipts"):
+        adapter._ingest()
+
+
+def test_ingest_does_not_restore_the_clock_when_there_are_no_samples(tmp_path):
+    start_at = T0 + timedelta(minutes=5)
+    adapter, clock, trial = _adapter(
+        tmp_path, [inbox_row("playing", T0)], clock=DualClock(start_at), now=start_at,
+    )
+    adapter._samples.clear()
+    clock.set(start_at)
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(minutes=1), seq=2)])
+    adapter._ingest()
+    # No samples: do not restore (that would be _samples[-1] and would crash, or
+    # pull the clock off the last receipt). It stays at the last ingested receipt.
+    assert clock.wall == T0 + timedelta(minutes=1)
+
+
+def test_load_samples_ignores_a_json_array_and_restores_a_string_woke_at(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    adapter.close()
+    samples = trial / "clock-samples.json"
+    samples.write_text("[1, 2, 3]\n")
+    samples.chmod(0o600)
+    clock.set(T0)
+    restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
+    restarted._load_samples()
+    assert restarted._woke_at is None
+
+    woke = T0 + timedelta(seconds=30)
+    payload = {"woke_at": woke.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "last_wall": T0.strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+    samples.write_text(json.dumps(payload) + "\n")
+    samples.chmod(0o600)
+    clock.set(T0 + timedelta(seconds=40))  # 40s after last_wall: not a 60s sleep
+    again = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
+    again._load_samples()
+    assert again._woke_at == woke
+
+
+def test_persist_samples_does_not_follow_a_symlink(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    path = trial / "clock-samples.json"
+    path.unlink()
+    outside = tmp_path / "outside-samples.json"
+    outside.write_text('{"keep": true}\n')
+    path.symlink_to(outside)
+    adapter._sample()  # persist must refuse and leave the outside file alone
+    assert outside.read_text() == '{"keep": true}\n'
+
+
+def test_a_list_inbox_is_treated_as_no_rows_when_explain_cannot_read_it(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0, flags=("CLOCK_AHEAD",))], now=T0)
+    inbox = trial / "inbox.jsonl"
+    inbox.unlink()
+    os.mkfifo(inbox)
+    os.chmod(inbox, 0o600)
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    # FIFO inbox is unreadable; carried flags from the file must not appear, but a current playing can still show.
+    assert all("clock ahead" not in (getattr(line, "text", "") or "") for line in expl.lines)
+    os.unlink(inbox)
