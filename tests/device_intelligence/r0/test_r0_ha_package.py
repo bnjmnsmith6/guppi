@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import shlex
 
 import pytest
@@ -359,3 +360,35 @@ def test_wh14_lint_flags_long_hex_and_base64_in_description():
     d = copy.deepcopy(DOC)
     auto(d)["description"] = "note " + _WH14_B64
     assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+_WH14_HEX32 = "cd" * 16  # 32 hex digits: long enough for the hex rule, too short for the 40+ base64 rule
+_WH14_B64_ONLY = "Zz+/" * 11  # 44 characters; Z, z, + and / mean the hex rule cannot match
+
+
+def test_wh14_lint_flags_32_hex_that_is_shorter_than_the_base64_rule():
+    """A 32-hex secret must be caught even when the base64 rule (40+) does not fire."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_HEX32
+    assert len(_WH14_HEX32) == 32
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["alias"] = "alias " + _WH14_HEX32
+    assert any("secret" in p.lower() and "alias" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_base64_that_is_not_hex():
+    """A long base64 string that is not hex must still be flagged (WH-14)."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_B64_ONLY
+    assert not re.fullmatch(r"[0-9a-fA-F]+", _WH14_B64_ONLY)
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+def test_wh14_lint_allows_short_hex_and_short_non_hex():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + "ab" * 15  # 30 hex digits, under 32
+    assert not any("secret" in p.lower() for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + "Zz+/" * 9  # 36 characters, under 40
+    assert not any("secret" in p.lower() for p in problems(d))
