@@ -120,10 +120,12 @@ def test_handle_refuses_expired_and_purges_when_the_clock_crosses_the_erase_date
 def _post_at_boundary(rec, port, raw, sig):
     """POST at the erase instant. Either the receiver answers 204 and counts EXPIRED, or its idle loop (expiry check
     every 0.25 s) has already purged and closed the socket, so the connect is refused or reset (Bedrock N4: a test
-    race, not a product bug). Callers then assert the purge and the thread exit either way."""
+    race, not a product bug). Callers then assert the purge and the thread exit either way.
+
+    Only a refused or reset connection is tolerated (Bedrock fix3 nit): a timeout or a bad HTTP reply still fails."""
     try:
         status, body_out, _ = http_post(BIND, port, raw, sig, timeout=2.0)
-    except OSError:
+    except (ConnectionRefusedError, ConnectionResetError):
         return "refused"
     assert status == 204 and body_out == b""
     assert rec.counts["dropped"].get("EXPIRED", 0) >= 1

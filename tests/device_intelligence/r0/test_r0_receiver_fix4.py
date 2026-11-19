@@ -58,10 +58,13 @@ def _stop_erase_mkdir(paths) -> None:
 
 
 def _push_quietly(port, raw, sig):
-    """A push after the reset. A refused or reset connect means the old run already exited; both are fine here."""
+    """A push after the reset. A refused or reset connect, or a connection closed with no reply (the old run saw K2
+    right after accept), all mean nothing was served; the test then checks files and the thread. A timeout fails."""
     try:
-        status, body_out, _ = http_post(BIND, port, raw, sig, timeout=2.0)
-    except (ConnectionRefusedError, ConnectionResetError):
+        status, _body_out, _ = http_post(BIND, port, raw, sig, timeout=2.0)
+    except socket.timeout:
+        raise
+    except OSError:
         return None
     return status
 
