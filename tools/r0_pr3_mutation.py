@@ -40,6 +40,8 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovid
           "tests/device_intelligence/r0/test_r0_enrollment_scan.py",
           "tests/device_intelligence/r0/test_r0_withheld_regressions.py",
           "tests/device_intelligence/r0/test_r0_pr3_mut_kill.py",
+          "tests/device_intelligence/r0/test_r0_adapter_recheck2.py",
+          "tests/device_intelligence/r0/test_r0_erase_trial.py",
           "tests/device_intelligence/test_m1_blockers.py"]
 TIMEOUT = 90
 OPEN_FLAGS = {"O_NONBLOCK", "O_NOFOLLOW", "O_EXCL", "O_CREAT", "O_APPEND", "O_RDONLY", "O_WRONLY", "O_RDWR"}
@@ -56,12 +58,13 @@ def all_focus(src: str) -> set[str]:
 
 
 class Mutator(ast.NodeTransformer):
-    def __init__(self, index: int, *, statements: bool = True, flags: bool = True):
+    def __init__(self, index: int, *, statements: bool = True, flags: bool = True, module_consts: bool = False):
         self.index = index
         self.seen = 0
         self.applied = None
         self.statements = statements
         self.flags = flags
+        self.module_consts = module_consts
 
     def _hit(self) -> bool:
         self.seen += 1
@@ -100,6 +103,16 @@ class Mutator(ast.NodeTransformer):
         if isinstance(node.value, int) and not isinstance(node.value, bool) and self._hit():
             node.value = node.value + 1
             self.applied = ("int+1", node.lineno, str(node.value - 1))
+            return node
+        if self.module_consts and isinstance(node.value, bool) and self._hit():
+            node.value = not node.value
+            self.applied = ("mod-bool", node.lineno, str(not node.value))
+            return node
+        if self.module_consts and isinstance(node.value, str) and node.value and self._hit():
+            original = node.value
+            node.value = node.value + "X"
+            self.applied = ("mod-str", node.lineno, original[:40])
+            return node
         return node
 
     def visit_If(self, node):
@@ -174,12 +187,14 @@ def apply_one(src: str, names: set[str], index: int) -> tuple[str | None, str | 
     tree = ast.parse(src)
     mut = Mutator(index)
     if "<module>" in names:
+        mut.module_consts = True
         for item in tree.body:
             if isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
                 mut.visit(item)
                 if mut.applied:
                     ast.fix_missing_locations(tree)
                     return ast.unparse(tree), f"<module>:{mut.applied[0]}:{mut.applied[1]}:{mut.applied[2]}"
+        mut.module_consts = False
     for fn in functions_of(tree, names - {"<module>"}):
         mut.visit(fn)
         if mut.applied:
@@ -192,9 +207,11 @@ def count_candidates(src: str, names: set[str]) -> int:
     tree = ast.parse(src)
     mut = Mutator(10**9)
     if "<module>" in names:
+        mut.module_consts = True
         for item in tree.body:
             if isinstance(item, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr)):
                 mut.visit(item)
+        mut.module_consts = False
     for fn in functions_of(tree, names - {"<module>"}):
         mut.visit(fn)
     return mut.seen

@@ -69,7 +69,7 @@ Also on this stack, not originally in the R0-PR3 table row: #31 through `5959c5d
 
 ## 4. Mutation pass
 
-`python tools/r0_pr3_mutation.py --repo .` (operator-based AST mutator, 6 workers, each job under `unshare -rn` with loopback raised) against adapter, currency, payload, and exception_check. The pytest list includes the withheld regressions.
+`python tools/r0_pr3_mutation.py .` (operator-based AST mutator, positional REPO path, 6 workers, each job under `unshare -rn` with loopback raised) against adapter, currency, payload, and exception_check. The pytest list includes the withheld regressions.
 
 Final mechanical run at merge head `7ac038b` (includes mid-run `_refuse_if_erased` and the withheld tests; does not include the one inclusive-boundary pin added in this results commit):
 
@@ -126,23 +126,26 @@ or `import r0_db_guard; r0_db_guard.install()` with `PYTHONPATH=tests/device_int
 8. **Expiry purge is allowed without a currently valid gate entry.** Purging is always allowed; only reading and answering are gated. `load_entry` returns a structurally valid expired entry instead of raising "missing or invalid". This is MF1 / WH-12.
 9. **WH-14 HA YAML lint is not on this branch.** See section 5. Follow-up belongs with #29.
 10. **No live entry.** Proved with a fixture exception in tests, plus a test that the fixture cannot leak into the default runtime path.
+11. **Stopped answer has no stop time.** Spec K2 requires the exact wording "R0 is stopped by the owner; no current reading". A stop time is out of scope here and was not added.
+12. **`r0 erase-trial` is in spec scope and is implemented** as `python -m guppi.r0 erase-trial TRIAL_DIR` (and `python -m guppi.r0 stop TRIAL_DIR` for K2). It requires K2 first, writes a counts-only erase record, and deletes the trial directory.
+13. **Left for #31:** the receiver erases at UTC midnight and the adapter at Chicago midnight (about 6 hours apart), and the second-epoch counts line that exists on this adapter branch. Both were already asked of the #31 builder.
 
 ## 8. Must-fixes (Bedrock critique of a45afd1) and withheld regressions
 
 | ID | Status | Notes |
 |---|---|---|
-| MF1 | Fixed | Expiry purge runs after trial end even with an expired or missing gate entry. One injectable clock. December clock-forward test. Chicago midnight of trial_end+7. |
-| MF2 | Fixed | `ingested-receipts.json` is purged with the trial, mode 0600, opened with `O_NOFOLLOW` / `O_NONBLOCK` and a regular-file check, unique `O_EXCL` tmp names. FIFO and symlink tests. |
+| MF1 | Fixed | Expiry purge runs after trial end. `trial_end` is recorded in the trial directory at first start, so erase still runs when the gate entry is present and expired, removed, or closed, or the gate file is missing, and when a KILL file is present. KILL stops collection; it never stops erasure. One injectable clock. December clock-forward test. Chicago midnight of trial_end+7. |
+| MF2 | Fixed | `ingested-receipts.json` is purged with the trial (unlinked outside the receiver lock so a held lock cannot leave it behind), pruned to 48 h, mode 0600, opened with `O_NOFOLLOW` / `O_NONBLOCK` and a regular-file check, unique `O_EXCL` tmp names. FIFO and symlink tests. `clock-samples.json` is also purged. |
 | MF3 | Fixed | An `unavailable` (also `unknown` / `none`) push ends the previous value via a no-value Claim the mapping cannot decode (`LATEST_INVALID`). The frozen kernel was not edited. |
-| MF4 | Fixed | Sleep detection persists clock samples across a restart, uses the latest jump, and anchors `POST_WAKE` to the push receipt time. There is a test for the adapter's own `POST_WAKE` (no flag in the row). |
+| MF4 | Fixed | Samples are loaded before they are written, so a 9-minute sleep is detected on the `answer()` path across a restart. A 30-second process gap on the `start()` path is not sleep (same 60 s threshold as the in-process detector). The latest jump still wins; `POST_WAKE` is anchored to the push receipt time, including a test with no flag in the row. |
 | MF5 | Fixed on this branch | A `REPLAY_SECOND_EPOCH` drop writes a counts line so the notice can show while the receiver is still running. `receiver.py` was changed only on the adapter branch after merging #31; the #31 branch itself was not edited. #31 should pick this up. |
 | MF6 | Fixed | Display value/age/since go through `timeline.observe`. Kernel UNKNOWN is never displayed as `playing`. The frozen evidence kernel was not modified. |
-| MF7 | Fixed | Enrollment-scan bypasses closed: getattr with a joined name, SOURCE_ID near-miss, a mapping to power, `operator.methodcaller`. |
+| MF7 | Fixed | Enrollment scan is an allow-list: only approved files may reference `SourceMapping`, `SOURCE_ID`, `register_source`, `eval`, `exec`, `__dict__`, or `__getattribute__` in any form. Alias imports, a mapping table in a variable, a local SOURCE_ID near-miss, a near-miss default argument, `__dict__` / `__getattribute__` / `eval` / `exec`, and a new file under `src/guppi/kernel/` all fail CI. |
 | MF8 | Interim | CI test that the src validator is AST-equal to `tools/r0_gate_exception.py` at #30 head `a92754d`. Not single-sourced yet. |
 | MF9 | Left to #31 | Disk-full on the receiver. Now present on this stack via merge of `436fc27` (WH-15). |
 | MF10 | Done | Merged `origin/agent/r0-tv-receiver` at `5959c5d` (includes #29 `9bb747f`, WH-15, mid-run expire, spec section 5, decision log) and `origin/agent/r0-gate-checker` at `a92754d`. |
 | MF11 | Done | Operator-based mutation over adapter/currency/payload/exception_check. Named safety pins: validator scope and owner_words checks, POST_WAKE line, start()'s kill check, start() refuse when expired but purge is not due, flags from a previous state. Numbers in section 4. |
-| Lock | Fixed | Adapter inbox/receipts purge holds the receiver's flock via the public `trial_lock` helper. If the receiver is running, inbox purge is skipped rather than hanging or crashing. |
+| Lock | Fixed | Inbox purge holds the receiver's flock via the public `trial_lock` helper. Adapter-owned files (receipts, samples, kernel DB) are unlinked outside that lock. If the receiver holds the lock at the erase instant, the inbox is finished on a later adapter call after the lock is released. |
 | Mid-run erase | Fixed | If the erase date passes while the adapter is running, ingest stops at once, the kernel DB and `ingested-receipts.json` are purged even though the gate is expired, and the answer is `R0 trial ended; data erased`. Red tests use an injected clock crossing Chicago midnight of trial_end + 7 on the same instance. Spec section 5 and the decision log will be merged from #31 when that lands; this branch does not edit that spec text. |
 | WH-12 | Fixed | Exact November setup; purge and erase happen despite an expired gate entry. |
 | WH-13 | Fixed | All five shapes fail the real CI scan. Frozen kernel untouched. |
