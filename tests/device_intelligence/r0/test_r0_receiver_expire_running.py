@@ -190,3 +190,23 @@ def test_serve_forever_erases_at_the_erase_date_even_if_already_killed(tmp_path)
         _assert_purged(paths, raw=first)
     finally:
         rec.close()
+
+def test_a_kill_file_alone_does_not_erase_before_the_erase_date(tmp_path):
+    """KILL stops intake; it is not itself a deletion. Data stays until trial_end plus 7 days."""
+    paths = make_trial(tmp_path, trial_end=TRIAL_END)
+    clock = Clock(JUST_BEFORE)
+    rec = R.Receiver.from_config(paths["cfg_path"], clock=clock)
+    first, first_sig = _signed(1, JUST_BEFORE)
+    accepted = rec.handle(first, first_sig, received_at=JUST_BEFORE)
+    assert accepted.accepted is True
+    assert rec.inbox_count() == 1
+    try:
+        K.request_stop(paths["trial"])
+        rec.serve_forever()
+        assert rec.inbox_count() == 1
+        assert (paths["trial"] / R.REPLAY_NAME).is_file()
+        # No trial+7 erase line for 2026-11-25; the reading is still in the inbox.
+        lines = _erase_lines(paths["erasures"])
+        assert all(line.get("ts") != "2026-11-25" for line in lines)
+    finally:
+        rec.close()

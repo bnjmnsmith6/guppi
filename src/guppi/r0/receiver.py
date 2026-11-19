@@ -447,8 +447,6 @@ class Receiver:
         if len(key) != KEY_BYTES:
             raise RefuseToStart("key")
         erasures_log = Path(doc["erasures_log"])
-        if K.is_killed(trial_dir):
-            raise RefuseToStart("killed")
         rec = cls(entity_id=entity, bind_address=bind, port=port, trial_dir=trial_dir, trial_end=trial_end,
                   key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock,
                   host_only_cidrs=cidrs)
@@ -459,9 +457,13 @@ class Receiver:
                 I.require_regular_or_absent(rec.log_path, "log")
             except I.Refuse as exc:
                 raise RefuseToStart(exc.word) from None
+            # Trial+7 erase always runs, even when a KILL entry is present.
+            # KILL stops intake, never deletion. Check expiry first so data cannot outlive the trial.
             if rec._expired(clock()):
                 rec._apply_expiry(clock())
                 raise RefuseToStart("expired")
+            if K.is_killed(trial_dir):
+                raise RefuseToStart("killed")
             rec.purge()
             replay_path = trial_dir / REPLAY_NAME
             if not (replay_path.exists() or replay_path.is_symlink()):
@@ -689,10 +691,9 @@ class Receiver:
                 pass
 
     def serve_forever(self) -> None:
-        if K.is_killed(self.trial_dir):
-            self.write_counts_line(now=self.clock())
-            return
-        if self._apply_expiry(self.clock()):
+        # Apply expiry even when a KILL entry is already present: KILL stops intake, never deletion.
+        expired = self._apply_expiry(self.clock())
+        if expired or K.is_killed(self.trial_dir):
             self.write_counts_line(now=self.clock())
             return
         sock = self.bind_listen(self.bind_address, self.port)
@@ -701,7 +702,7 @@ class Receiver:
             ev.set()
         try:
             while not self._shutdown:
-                if K.is_killed(self.trial_dir) or self._apply_expiry(self.clock()):
+                if self._apply_expiry(self.clock()) or K.is_killed(self.trial_dir):
                     break
                 try:
                     conn, _addr = sock.accept()
@@ -709,7 +710,23 @@ class Receiver:
                     continue
                 except OSError:
                     break
-                if K.is_killed(self.trial_dir) or self._shutdown:
+                if self._shutdown:
+                    try:
+                        conn.close()
+                    except OSError:
+                        pass
+                    break
+                if self._apply_expiry(self.clock()):
+                    # Serve an already-accepted connection so EXPIRED still returns 204, then exit.
+                    try:
+                        self._service(conn)
+                    finally:
+                        try:
+                            conn.close()
+                        except OSError:
+                            pass
+                    break
+                if K.is_killed(self.trial_dir):
                     try:
                         conn.close()
                     except OSError:
