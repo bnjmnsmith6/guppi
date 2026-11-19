@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -20,9 +21,9 @@ from guppi.r0 import kill as K
 from guppi.r0 import receiver as R
 
 
-# trial_end "2026-11-18" is stored as that date at 00:00 UTC; erase instant is that plus 7 days.
+# trial_end "2026-11-18" plus 7 days is Chicago midnight 2026-11-25 (06:00 UTC).
 TRIAL_END = "2026-11-18"
-BOUNDARY = I.parse_utc("2026-11-25T00:00:00.000000Z")
+BOUNDARY = I.parse_utc("2026-11-25T06:00:00.000000Z")
 JUST_BEFORE = BOUNDARY - timedelta(microseconds=1)
 
 
@@ -154,9 +155,10 @@ def test_serve_forever_exits_cleanly_when_the_clock_crosses_the_erase_date(tmp_p
 
 
 def test_erase_instant_matches_the_start_time_boundary():
-    """The mid-run erase instant is the same trial_end-plus-7-days bound already pinned at start."""
+    """The mid-run erase instant is Chicago midnight of trial_end plus 7 days, same as start-time."""
     assert D.DB_DELETE_AFTER_TRIAL == timedelta(days=7)
-    assert BOUNDARY == I.parse_utc("2026-11-18T00:00:00.000000Z") + D.DB_DELETE_AFTER_TRIAL
+    assert BOUNDARY == I.parse_utc("2026-11-25T06:00:00.000000Z")
+    assert BOUNDARY.astimezone(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d %H:%M") == "2026-11-25 00:00"
 
 def test_from_config_erases_at_the_erase_date_even_if_a_kill_file_exists(tmp_path):
     """Start-time: a KILL file must not skip the trial+7 erase. KILL stops intake, never deletion."""
