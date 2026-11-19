@@ -122,8 +122,7 @@ _FLAG = {"GAP": "was missing from the latest snapshot", "DROPPED": "had its late
          "REPORT_REPEATED_UNCHANGED": "re-sent a report with an unchanged time"}
 _REPEATED_ASSUMED = "re-sent the hub's assumed state with an unchanged time"
 _REPEATED_UNSHOWN = "re-sent its state with an unchanged time"            # the entry reached no route: its basis is not shown
-_CHANGE = {"BECAME_STALE": "HH_CHG_STALE", "BECAME_DISPUTED": "HH_CHG_DISPUTED", "BECAME_UNKNOWN": "HH_CHG_UNKNOWN",
-           "BECAME_INVALID": "HH_CHG_INVALID"}
+_CHANGE = {"BECAME_DISPUTED": "HH_CHG_DISPUTED"}        # the other kinds are chosen by basis in _change_tid (spec 4.4)
 
 
 @dataclass(frozen=True)
