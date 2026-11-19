@@ -246,3 +246,36 @@ def test_samples_without_a_saved_monotonic_are_treated_like_a_reboot(tmp_path):
     expl = restarted.answer()
     assert "UNK_R0_NO_CURRENT" in _tids(expl), _texts(expl)
     restarted.close()
+
+
+# --------------------------------------------------------------------------- blocker 3: "since" resets on an outage
+
+
+@pytest.mark.parametrize("gap_state", ["unavailable", "unknown", "none", None])
+def test_since_resets_after_an_outage_row(tmp_path, gap_state):
+    rows = [
+        inbox_row("playing", T0, seq=1),
+        inbox_row(gap_state, T0 + timedelta(minutes=5), seq=2),
+        inbox_row("playing", T0 + timedelta(minutes=10), seq=3),
+        inbox_row("playing", T0 + timedelta(minutes=15), seq=4),
+    ]
+    now = T0 + timedelta(minutes=16)
+    adapter, clock, trial = _adapter(tmp_path, rows, now=now)
+    text = adapter.answer(now=now).lines[0].text
+    assert "since 2026-11-18T20:19:00Z" in text, text
+    assert "since 2026-11-18T20:09:00Z" not in text
+    adapter.close()
+
+
+def test_since_still_spans_heartbeats_and_plain_changes(tmp_path):
+    rows = [
+        inbox_row("playing", T0, seq=1),
+        inbox_row("paused", T0 + timedelta(minutes=5), seq=2),
+        inbox_row("playing", T0 + timedelta(minutes=10), seq=3),
+        inbox_row("playing", T0 + timedelta(minutes=15), seq=4),
+    ]
+    now = T0 + timedelta(minutes=16)
+    adapter, clock, trial = _adapter(tmp_path, rows, now=now)
+    text = adapter.answer(now=now).lines[0].text
+    assert "since 2026-11-18T20:19:00Z" in text, text
+    adapter.close()
