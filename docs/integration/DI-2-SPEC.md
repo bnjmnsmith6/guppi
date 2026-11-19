@@ -281,12 +281,18 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
   - `BECAME_DISPUTED` → `CHG_DISPUTED` ("sources began to disagree"), which names no value.
 - When any listed change line is tagged `ESTIMATED`, the heading is `ROOM_HEAD_ASSUMED` ("Changes in ... including the hub's
   assumptions (not measured):") instead of `ROOM_HEAD` ("Reported changes ..."), and the caveat is `ROOM_CAVEAT_ASSUMED` ("changes
-  in what sources reported and what the hub assumed") instead of `ROOM_CAVEAT`.
+  in what GUPPI received, including the hub's assumptions"; amended before merge into PR-B: the first wording, "what sources
+  reported and what the hub assumed", still said "reported") instead of `ROOM_CAVEAT`.
 - Freshness and note words (added after the re-check 3 sweep): an `#assumed` source whose newest observation was superseded is
   "replaced by a newer assumption", never "a newer report"; `HH_FRESH_HELD` for an `#assumed` source is `HH_FRESH_HELD_ASSUMED`
   ("an earlier hub assumption ... still counts"); the "re-sent ... with an unchanged time" flag says "a report" only when that
   step's entry was ingested through a measured route, "the hub's assumed state" when through an `#assumed` route, and "its state"
   otherwise.
+- Lines that name no value and whose wording is shown never to receive an assumption (the wording sweep in `DI-2-RESULTS.md`
+  section 10 lists each with its code reference or test): `SHORT_REPORTED*` and `CHG_FIRST` / `CHG_RECOVERED` (a `KNOWN` point
+  only), `SHORT_PROBABLY` / `SHORT_MAYBE` and `CONF_SUGGESTIONS` (inferences read `KNOWN` points only), the negations
+  `SHORT_UNKNOWN`, `SHORT_NO_POWER`, `SIDE_POINT_NONE`, `FRESH_DEVICE_NONE`, `FRESH_SOURCE_NONE` and `ROOM_NONE`, and the set-aside
+  lines `ROOM_ASIDE` / `CONF_IDENTITY` (a set-aside entry is never ingested, so no value of any basis is described).
 - Each `media_state` change is followed by `NOTE_MEDIA_NOT_POWER`.
 - Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed
   as notes; commands recorded for those entities are listed as "command recorded; not evidence of its result" (M1 P2).
