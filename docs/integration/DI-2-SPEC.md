@@ -25,7 +25,7 @@ semantics, **no** command path and **no** new kernel writer.
 ## 1. Principles (testable; M1's six principles carry over unchanged)
 
 1. **Observation is not inference** (M1 P1). Every DI-2 line is tagged `OBSERVED`, `INFERRED`, `UNKNOWN`, `CONFLICT`, `NOTE`,
-   `REGISTRY` or `ANSWER`. An inferred side of a conflict is never shown as an observed side.
+   `REGISTRY`, `FRESHNESS`, `COMMAND_RECORDED` or `ANSWER`. An inferred side of a conflict is never shown as an observed side.
 2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
    Cast session gives a short answer that starts "Not known" and a labeled suggestion. A media-state change in "what changed" is
    described as a change in the media session, never as the TV turning on or off.
@@ -84,7 +84,9 @@ package would need a guard edit. Inside `awareness`, both new files fall under M
   Projections come only from `timeline.observe`, per-observation details only from `timeline.observation_details`, the M1
   explanation only from `explain.explain` imported **by name** (`from .explain import explain as m1_explain`). Importing M1's
   renderer by name is not a kernel read; it is disclosed here because a guard that matches the attribute name `.explain` would
-  otherwise be the reason for the import style.
+  otherwise be the reason for the import style. `answers.py` also imports M1's formatting helpers (`exact_number`, and the
+  private `_q`, `_time`, `_age`, `_value`) by name, so times, ages, numbers and quoted values read exactly as in M1. This couples DI-2
+  to M1's private helpers; it is chosen over a second copy that could drift.
 - No new entry in `di-enrollment-gate.json` `raw_read_allow`: DI-2 adds no raw read. `observation_details` reads `kernel.explain`,
   which the gate's raw-read fingerprint does not count, and lives in `timeline.py`, which the choke-point guard already allows.
 - `replay.py` stays the only kernel writer; DI-2 never calls `ingest`, `register_*`, `propose_mapping`, `approve_mapping`,
@@ -96,7 +98,8 @@ package would need a guard edit. Inside `awareness`, both new files fall under M
 
 ### 4.1 Device registry and grouping confidence (`household.registry`)
 
-Input: the latest accepted replay step's `Recognition`, the routes, and the layout. Output: `Registry(devices, set_aside, notes)`.
+Input: the latest accepted replay step's `Recognition`, the routes, and the layout. A layout naming a resource the scene does not
+declare, or a room label that is not a non-empty string of at most 64 characters, is refused: `ValueError("household:LAYOUT_INVALID")`. Output: `Registry(devices, set_aside, notes)`.
 
 - One `DeviceEntry` per registry device: device id, quoted display name, room(s) of the resources its routed sources feed, the
   entities listed under it, each entity's `Grouping`, the resources it feeds (from routes), and DI pair links.
@@ -123,25 +126,33 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
 2. `details = timeline.observation_details(kernel, p)`: for every observation id in `p.supporting`, `p.conflicting` and
    `p.excluded`, the source id, the observed value and the observed time, as recorded by the kernel. **This is the one change to M1
    code**: an additive read helper in the choke-point module, in the same style as `observation_reasons`.
-3. The source's verdict is the kernel's verdict on that source's newest observation (highest observation id) in `p`:
+3. The source's verdict comes from the kernel's placement of that source's observations in `p`: `CURRENT` if any of them is in
+   `supporting`; otherwise `DISPUTED` if any is in `conflicting`; otherwise the exclusion reason of its newest observation (highest
+   observation id). (The newest id alone would misread an out-of-order arrival: an older report arriving late is `SUPERSEDED` while the
+   source's newer report still supports the answer.)
 
 | Kernel placement | Verdict |
 |---|---|
-| in `supporting` | `CURRENT` |
-| in `conflicting` | `DISPUTED` |
+| any in `supporting` | `CURRENT` |
+| none supporting, any in `conflicting` | `DISPUTED` |
 | `excluded` with `TTL_EXPIRED` | `STALE` |
 | `excluded` with `FRESHNESS_UNCERTAIN` | `FRESHNESS_UNCERTAIN` |
 | `excluded` with `SUPERSEDED` | `SUPERSEDED` |
 | `excluded` with `INVALID` / `LATEST_INVALID` | `UNREADABLE` |
 | `excluded` with any other reason | `EXCLUDED` with the kernel reason |
 | no observation of this source in `p` | `NO_REPORT` |
-| replay skipped the source's entity in the latest accepted step (quarantine, unrouted, device mismatch) | `SET_ASIDE` with M1's reason |
+| in the latest accepted step, recognition quarantined the source's entity, or the route's device differs from the device recognition found | `SET_ASIDE` with M1's reason (takes precedence over the kernel placement) |
+
+   A `SET_ASIDE` source keeps its kernel placement as `kernel_verdict`. When that is `CURRENT`, an earlier report received before the
+   entity was set aside still counts in the kernel's answer, and the staleness output says so (`HH_FRESH_HELD`); DI-2 does not hide it.
 
    Awareness flags from the latest accepted step (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) are attached to the source's entity.
    `CURRENT` with `REPORT_REPEATED_UNCHANGED` is still `CURRENT` only if the kernel says so; the flag is shown beside it.
 
-4. **Per device:** `CURRENT` only when every routed source of the device is `CURRENT`; `PARTLY_CURRENT` when some are; `NOT_CURRENT`
-   when none are but at least one reported; `NO_REPORTS` when none ever reported. The device line names every non-current source and
+4. **Per entity, then per device.** An entity with a measured and an `#assumed` route is one entity: its verdict is `CURRENT` if any
+   of its sources is, otherwise the verdict of a source that reported (`NO_REPORT` only if none did). Per device, over its routed
+   entities: `CURRENT` only when every entity is `CURRENT`; `PARTLY_CURRENT` when some are; `NOT_CURRENT` when none are but at least one
+   reported or was set aside; `NO_REPORTS` when none ever reported. The device line names every non-current source and
    the newest observed time among its sources (displayed, never compared to a threshold).
 
 ### 4.3 Conflicts (`household.conflicts`)
@@ -153,7 +164,7 @@ Scans every resource in the layout at `now`. Each `Conflict(kind, subject, obser
 | `SOURCES_DISAGREE` | kernel `DISPUTED` for the subject | one side per conflicting / supporting observation: entity, source, value, time (from `observation_details`) | none |
 | `READING_VS_SUGGESTION` | M1 `R-CROSSCHECK` with `INFERENCE_DISAGREES_WITH_*` | the subject's own point (status and value) | each disagreeing inference: rule id, proposition, basis |
 | `SUGGESTIONS_DISAGREE` | M1 `R-CROSSCHECK` with `INFERENCES_DISAGREE` (e.g. Cast `playing` while the plug draws 0 W) | the basis points of each inference (e.g. media state `playing`; draw `0` W), as observed values | each inference |
-| `IDENTITY` | recognition: two registry devices share a strong identifier (`IDENTITY_SHARED`) | the two device ids | none |
+| `IDENTITY` | recognition: two registry devices share a strong identifier (`IDENTITY_SHARED`) | none (the two device ids are the conflict's `devices`; their entities are set aside) | none |
 
 Inferences come from `infer.infer` over points from `timeline.observe`, exactly as `explain.explain` computes them (the same links,
 the same carried uncertainties, including `UNRECOGNIZED` from `observation_reasons`). Strength never combines (M1 D8). A conflict's
