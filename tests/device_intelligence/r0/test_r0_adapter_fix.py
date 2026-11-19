@@ -177,6 +177,21 @@ def test_erase_date_passing_mid_run_stops_ingest_at_once(tmp_path):
     assert not receipts.exists()
 
 
+def test_erase_happens_at_the_exact_chicago_midnight_of_trial_end_plus_7(tmp_path):
+    """The cutoff is inclusive: Chicago midnight of trial_end + 7, not one second later."""
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    db = trial / "r0-kernel.sqlite"
+    receipts = trial / "ingested-receipts.json"
+    assert db.exists() and receipts.is_file()
+    exact = datetime(2026, 12, 9, 0, 0, 0, tzinfo=CHICAGO)
+    clock.set(exact)
+    with pytest.raises(TrialExpired) as raised:
+        adapter.answer()
+    assert ERASED_ANSWER in str(raised.value)
+    assert not db.exists()
+    assert not receipts.exists()
+
+
 # --------------------------------------------------------------------------- MF2: ingested-receipts.json hygiene and purge
 
 

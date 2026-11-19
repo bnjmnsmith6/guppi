@@ -38,6 +38,7 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovid
           "tests/device_intelligence/r0/test_r0_payload.py",
           "tests/device_intelligence/r0/test_r0_exception_check.py",
           "tests/device_intelligence/r0/test_r0_enrollment_scan.py",
+          "tests/device_intelligence/r0/test_r0_withheld_regressions.py",
           "tests/device_intelligence/test_m1_blockers.py"]
 TIMEOUT = 90
 OPEN_FLAGS = {"O_NONBLOCK", "O_NOFOLLOW", "O_EXCL", "O_CREAT", "O_APPEND", "O_RDONLY", "O_WRONLY", "O_RDWR"}
