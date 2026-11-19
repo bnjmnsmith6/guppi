@@ -287,6 +287,16 @@ What changed, in plain terms:
 
 ### Mutation pass (fix round 4)
 
+> **RETRACTED (fix round 5, 2026-11-19).** The "0 survivors / 1036 killed"
+> result below is **not true**. Bedrock's re-check 5 showed it was an artifact
+> of a harness race: the 6 workers shared one pytest basetemp and deleted each
+> other's tmp folders, so tests errored with `FileNotFoundError` and exit 1 was
+> counted as a kill; the 17 exit-2 jobs were import-time (global) kills, and the
+> exception_check AST-equality pin fails on any edit. We reproduced the race
+> (37 mutants that survive one at a time: 25 "killed" by the old harness in a
+> 6-worker pool, 0 by the fixed one). The honest numbers are in "Re-check 5
+> fixes (fix round 5)" below. The text is kept unedited for the record.
+
 Official run at `4d1e854` (12:38–12:50 AM CT America/Chicago), after merging
 `agent/r0-tv-receiver` at `e4cca3d`. Adapter mutation targets are identical to
 `b78574e`. 6 workers, each job under `unshare -rn` (the parent is not). Fixed
@@ -318,22 +328,201 @@ https://github.com/bnjmnsmith6/guppi/actions/runs/44471905519 (started 2026-11-1
 commit(s); kernel diff: none (oracle-change warning on the same 4 existing
 test files as in fix round 3).
 
+## Re-check 5 fixes (fix round 5)
+
+Source (read-only, not in this repo): `/workspace/pbca/guppi-r0-pr3-fix4/RND/recheck5.md`
+(sha256 `b50967c76e5b89b302b720931f1d4b520f8814231f66a025ec5ebb2216660366`).
+Advisory only. This section retracts the fix-round-4 claim of 1036/1036 killed
+and 0 survivors. Red tests first. Every product red fails on behaviour (a
+missing refusal, or a reading shown), not on a missing name. Evidence is in
+the fix5 pack (`08-red-first-check.txt`, `09-harness-repro.txt`).
+
+### Mutation harness (blocker in the scores, not in the product)
+
+Bedrock's re-check 5 did not support the 0-survivor score. The 6 workers
+shared one pytest basetemp and deleted each other's tmp folders, so
+`FileNotFoundError` and other errors were counted as kills. Of 36 sampled
+fix-round-4 "survivors", 35 still survived when run one at a time. The 17
+exit-2 jobs were import-time (global) kills, and `exception_check.py`'s
+AST-equality pin fails on any edit of that file. Bedrock's honest sample on
+40 of 1036 jobs was 29/40 = 72.5% with global kills counted as survivors
+(33/40 = 82.5% counting true survivors only), inferring about 180 surviving
+jobs overall (range ~90–330). None of 15 probed survivors hid a product
+blocker across 22 blocker probes.
+
+`5ce0d79` fixes the harness: each worker gets its own `--basetemp` under that
+worker's copy and the tool deletes it after the job; a job is killed only
+when pytest exits 1 with at least one real `FAILED` test that is not a
+global check; exit 2, errors-only, tmp-folder `FileNotFoundError`, and
+AST-pin-only failures are reported as global/invalid; timeouts are reported
+separately. Unique counts are published by label and by source as well as
+raw. The honest score counts global, invalid and timeout as survivors.
+Seven unit tests in `tests/device_intelligence/r0/test_r0_mutation_harness.py`
+pin that classification.
+
+**Repro** (same 37 mutants that survive one at a time against the `058c07d`
+sources, under `unshare -rn` with lo up):
+
+- Serial, fixed harness: 37 survived, 1 of 38 selected jobs killed (a
+  labelled noop already excluded from the 37), 0 global, 0 timeout.
+- Fixed harness, 6-worker pool: **0 killed, 37 survived**, 0 global, 0 timeout.
+- Old harness (the `_init_worker` / `_run_job` from `058c07d`), 6-worker
+  pool, `PYTEST_ADDOPTS=-o tmp_path_retention_policy=none` as in the fix4
+  pack: **25 "killed", 12 survived**. Those 25 are false kills from the
+  shared-basetemp race. The fixed harness keeps all 37 as survivors.
+
+### Product should-fixes (Bedrock's non-blocking residuals)
+
+Locally, under `unshare -rn` with lo up:
+
+- `1b49316` (red): 10 failed, 2 passed, all on behaviour. Five cases
+  (delete, rewrite, or corrupt both trial-end records, then a later gate
+  entry; the same delete before the end; rewrite while running) failed
+  with `DID NOT RAISE` `TrialExpired` or `AdapterRefused`. Five symlink
+  cases (`~/guppi-r0` itself a symlink, including when the trial is
+  elsewhere; a symlinked parent or grandparent outside `~/guppi-r0`; a
+  parent swapped in after start) failed with `DID NOT RAISE AdapterRefused`
+  or by showing a reading.
+- `5840f52` (fix) plus the later pins: the re-check 5 tests pass.
+- `247e567`: pins for the append-only ledger (append once, other trials
+  ignored, earliest wins, a symlinked ledger is never followed), the
+  no-record refusal, and the in-memory earliest end. Mutation also runs
+  the re-check 5 tests.
+- `73efff1`: behavioural tests for named re-check 5 survivors in the
+  safety checks (`_identity` None when the kernel DB or trial path is the
+  wrong kind of file, `_halt` / `close` actually close the kernel, no
+  write into a folder recreated after erase+mkdir, the documented
+  `<trial>.ERASED` marker). Written red against each named mutant first.
+
+| Item | Red | Fix | Tests |
+|---|---|---|---|
+| Both trial-end records deleted, rewritten or corrupted, then a later gate entry, must not extend retention; if no end is on record while trial data exists, refuse rather than adopt the gate date | `1b49316` | `5840f52` | `test_r0_adapter_recheck5.py`: delete/rewrite/corrupt both records; delete before the end; rewrite while running; a later ledger line for this trial wins over both files; every record gone refuses and never adopts the gate date; a running instance keeps the earliest end it saw |
+| `~/guppi-r0` itself a symlink, or a trial parent that resolves through a symlink, is refused | `1b49316` | `5840f52` | start refused when the trial root is a symlink, including when the trial is elsewhere; a symlinked parent or grandparent outside the trial root; a parent swapped in after start stops the next answer |
+| Append-only `~/guppi-r0/trial-ends.log` and in-memory earliest end | (pins `247e567`) | `5840f52` | first start appends once; lines for another trial are ignored; an earlier ledger line wins; a symlinked ledger is never followed |
+| Harness: per-worker basetemp; only a real FAILED test is a kill; global/invalid classified | — | `5ce0d79` | `test_r0_mutation_harness.py` (7 tests) |
+| Named safety-check survivors get behavioural tests | red against the mutants before `73efff1` | `73efff1` | `test_r0_adapter_recheck5_mut.py` |
+
+What changed, in plain terms:
+
+1. **Retention ledger.** The recorded trial end is also appended to
+   `~/guppi-r0/trial-ends.log` (one JSON line per end, keyed by the trial's
+   real path, mode 0600, never followed through a symlink). Each running
+   instance remembers the earliest end it has seen. The earliest of
+   `trial-end.json`, `<trial>.trial-end.json`, the ledger, and that memory
+   wins. Deleting, corrupting or rewriting **both** trial-end files and then
+   adding a later gate entry no longer extends retention. If no end is on
+   record anywhere while adapter data exists and a gate entry is present,
+   the adapter refuses ("trial data exists but no trial end is on record")
+   instead of adopting the gate's date. The end still only moves earlier.
+2. **Symlinked trial root or parent.** The adapter refuses at start, and
+   before every answer, if `~/guppi-r0` itself is a symlink or if the trial
+   folder's parent resolves through a symlink (also for a trial outside
+   `~/guppi-r0`).
+3. **Honest mutation scores.** See the harness section above and the
+   official run below.
+
+**Known limit (new):** someone who rewrites both trial-end files **and**
+the ledger consistently between runs can still move the end later. That
+needs three deliberate edits in the owner's home folder. The earlier
+known limits (MID-WRITE, MID-EXPLAIN, a clock step-back, "since time
+unknown", the unpinned `.ERASED` suffix until `73efff1`, the guard not
+stopping a direct kernel-class call) still apply, except that
+`<trial>.ERASED` is now pinned.
+
+`ef7354c` records the two product decisions in `R0-DECISION-LOG.md`
+(GUPPI Lead under Ben's 19:44 CT delegation; Bedrock's re-check 5 is
+advisory only). `7b1d481` merges `agent/r0-tv-receiver` at `282f451`
+(#31 fix4: B1 folder-identity kill, honest mutation, RESULTS item 7
+correction) into this branch. Both 2026-11-19 decision-log entries are
+kept (the K2 attribution correction from #31, then the adapter ledger
+entry).
+
+### Mutation pass (fix round 5)
+
+Official run at `ef7354c` (1:58–2:36 AM CT America/Chicago), with the
+fixed harness, 6 workers, each job under `unshare -rn` (the parent is
+not), each worker its own `--basetemp`. Adapter mutation targets
+(`adapter.py`, `erase.py`, `currency.py`, `payload.py`,
+`exception_check.py`) are the same at the later merge `7b1d481`.
+Python: `/tmp/guppi-tools-venv/bin/python`. Started at head `ef7354c`.
+Exit 0. The 1036/1036 / 0-survivor score from fix round 4 is not reused.
+
+- unique-by-label (file + mutator label): **805 killed**, 158 survived,
+  106 global/invalid, 0 timeout, of 1069; **honest score 805/1069 =
+  75.30%** (global, invalid and timeout count as survivors)
+- unique-by-source (distinct sha256 of the mutated file contents; a
+  source counts as killed if any raw copy of it was killed): **814
+  killed**, 163 survived, 107 global/invalid, 0 timeout, of 1084;
+  **honest score 814/1084 = 75.09%**
+- raw: 1224 candidates, 135 noops, 1089 jobs; **killed 818**, survived
+  164, global/invalid 107, timeout 0; **honest score 818/1089 = 75.11%**
+
+Raw global/invalid by reason: exit 2: 18 (import-time), only global
+tests failed: 89 (the `exception_check` AST-equality pin and any other
+global-only failure). No timeouts. These are not counted as kills.
+
+By file (unique-by-label):
+
+- adapter.py: 543 killed, 142 survived, 4 global/invalid, 0 timeout
+- currency.py: 41 killed, 3 survived, 0 global/invalid, 0 timeout
+- erase.py: 59 killed, 10 survived, 0 global/invalid, 0 timeout
+- exception_check.py: 129 killed, 1 survived, 100 global/invalid, 0 timeout
+- payload.py: 33 killed, 2 survived, 2 global/invalid, 0 timeout
+
+The unique-by-label survivor list is in the pack
+(`02-mutation-report.md` and `03-mutation-run.log`). This score is in
+the same range as Bedrock's re-check 5 sample (about 73–83%). It is not
+padded. A perfect 100% would have been a harness bug, as the retracted
+fix-round-4 run was.
+
+### Tests and CI (fix round 5)
+
+Local full suite under `unshare -rn` with lo up, venv pytest 9.1.1:
+
+- At `73efff1` (before the freeze tag was in this clone, and before the #31
+  fix4 merge): **4255 passed**, 1 skipped (`tests/test_contract_stability.py`,
+  freeze tag absent) in 538.15s. With the tag present that file is 25 tests.
+- At `7b1d481` (freeze tag `evidence-kernel-freeze` present at `2c65b46`):
+  **4281 passed**, 0 failed, 0 skipped, in 493.13s (0:08:13), 2:38–2:47 AM CT
+  America/Chicago, exit 0.
+
+CI `test` (workflow pins the freeze tag; any skip fails the job):
+
+- At `73efff1`: **4281 passed** in 462.07s (0:07:42), success,
+  https://github.com/bnjmnsmith6/guppi/actions/runs/44482429396
+  (started 2026-11-19 1:48:17 AM CT America/Chicago, completed 1:56:29 AM CT).
+  agentops ci-check: ok; 40 commit(s) from `e4cca3d`; kernel diff: none.
+- At `7b1d481`: **4281 passed** in 523.13s (0:08:43), success,
+  https://github.com/bnjmnsmith6/guppi/actions/runs/44489348376
+  (started 2026-11-19 2:38:40 AM CT America/Chicago, completed 2:47:38 AM CT).
+  agentops ci-check: ok; 36 commit(s) from `282f451`; kernel diff: none.
+
+pyflakes at `7b1d481` (`src tests tools`, venv pyflakes 4.0.1): exit 0.
+agentops validate (validator from main `af93d98`) at `7b1d481`: ok.
+ci-check against `282f451` at `7b1d481`: ok; 35 commit(s); kernel diff: none
+(oracle-change warning on the same 4 existing test files as in fix rounds 3
+and 4). The pack-head docs commit is recorded in the pack's `06-ci.txt` once
+its CI `test` run finishes.
+
 ## Pack
 
-Current: `/workspace/pbca/guppi-r0-pr3-fix4/INPUT/` (fix round 4): a
-self-contained bundle, the diffs since `a4d014c`, test counts, the CI link,
-the mutation report and raw output, a README mapping B1, B4 and the D3
-retention fix to commits and tests, and SHA256SUMS. Earlier rounds:
-`/workspace/pbca/guppi-r0-pr3-fix3/INPUT/` (fix round 3) and
-`/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` (the re-check 2 pack). This section
-used to name only the fix2 pack, which was stale after round 3.
+Current: `/workspace/pbca/guppi-r0-pr3-fix5/INPUT/` (fix round 5): a
+self-contained bundle, the diffs since `058c07d`, test counts, the CI links,
+the honest mutation report (and the retracted 1036/1036 claim's repro), a
+README mapping the harness fix and the two retention/symlink should-fixes to
+commits and tests, and SHA256SUMS. Earlier rounds:
+`/workspace/pbca/guppi-r0-pr3-fix4/INPUT/` (fix round 4; its 0-survivor
+mutation score is retracted), `/workspace/pbca/guppi-r0-pr3-fix3/INPUT/`
+(fix round 3) and `/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` (the re-check 2
+pack).
 
 ## Left for #31
 
-- The receiver's UTC-vs-Chicago midnight mismatch is on this branch via the
-  merge of `agent/r0-tv-receiver` at `e4cca3d` (Chicago midnight, `dates.py`,
-  decision log). A fresh whole-branch check of #31 is still #31 work, not this
-  follow-up.
+- #31 fix4 (B1: a missing or replaced trial folder is K2 for the running
+  receiver; honest mutation; RESULTS item 7) is on this branch via the merge
+  of `agent/r0-tv-receiver` at `282f451` (`7b1d481`). The earlier Chicago
+  midnight cutoff was already in via `e4cca3d`. A fresh whole-branch check of
+  #31 is still #31 work, not this follow-up.
 - Some earlier #31 work (KILL still erases; a mid-run `REPLAY_SECOND_EPOCH`
   counts line) was already in this branch via the merge of `76559d1`.
 - The MID-WRITE race (`inbox._atomic_write` makes parent folders) remains
