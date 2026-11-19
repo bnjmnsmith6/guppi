@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import threading
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pytest
@@ -20,9 +21,9 @@ from guppi.r0 import kill as K
 from guppi.r0 import receiver as R
 
 
-# trial_end "2026-11-18" is stored as that date at 00:00 UTC; erase instant is that plus 7 days.
+# trial_end "2026-11-18" plus 7 days is Chicago midnight 2026-11-25 (06:00 UTC).
 TRIAL_END = "2026-11-18"
-BOUNDARY = I.parse_utc("2026-11-25T00:00:00.000000Z")
+BOUNDARY = I.parse_utc("2026-11-25T06:00:00.000000Z")
 JUST_BEFORE = BOUNDARY - timedelta(microseconds=1)
 
 
@@ -154,9 +155,10 @@ def test_serve_forever_exits_cleanly_when_the_clock_crosses_the_erase_date(tmp_p
 
 
 def test_erase_instant_matches_the_start_time_boundary():
-    """The mid-run erase instant is the same trial_end-plus-7-days bound already pinned at start."""
+    """The mid-run erase instant is Chicago midnight of trial_end plus 7 days, same as start-time."""
     assert D.DB_DELETE_AFTER_TRIAL == timedelta(days=7)
-    assert BOUNDARY == I.parse_utc("2026-11-18T00:00:00.000000Z") + D.DB_DELETE_AFTER_TRIAL
+    assert BOUNDARY == I.parse_utc("2026-11-25T06:00:00.000000Z")
+    assert BOUNDARY.astimezone(ZoneInfo("America/Chicago")).strftime("%Y-%m-%d %H:%M") == "2026-11-25 00:00"
 
 def test_from_config_erases_at_the_erase_date_even_if_a_kill_file_exists(tmp_path):
     """Start-time: a KILL file must not skip the trial+7 erase. KILL stops intake, never deletion."""
@@ -210,3 +212,25 @@ def test_a_kill_file_alone_does_not_erase_before_the_erase_date(tmp_path):
         assert all(line.get("ts") != "2026-11-25" for line in lines)
     finally:
         rec.close()
+
+def test_erase_instant_is_chicago_midnight_not_utc_midnight(tmp_path):
+    """trial_end 2026-11-18 plus 7 days is 2026-11-25 00:00 America/Chicago (06:00 UTC).
+
+    UTC midnight on that date is 6:00 PM CT the day before, and must not erase yet.
+    """
+    paths = make_trial(tmp_path, trial_end=TRIAL_END)
+    utc_midnight = I.parse_utc("2026-11-25T00:00:00.000000Z")
+    rec = R.Receiver.from_config(paths["cfg_path"], now=utc_midnight)
+    first, first_sig = _signed(1, utc_midnight)
+    accepted = rec.handle(first, first_sig, received_at=utc_midnight)
+    assert accepted.accepted is True
+    assert rec.inbox_count() == 1
+    chicago_midnight = I.parse_utc("2026-11-25T06:00:00.000000Z")
+    later, later_sig = _signed(2, chicago_midnight)
+    result = rec.handle(later, later_sig, received_at=chicago_midnight)
+    assert result.accepted is not True
+    assert result.reason == "EXPIRED"
+    assert rec.inbox_count() == 0
+    lines = _erase_lines(paths["erasures"])
+    assert lines and lines[-1]["ts"] == "2026-11-25"
+    rec.close()

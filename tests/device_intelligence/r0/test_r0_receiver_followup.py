@@ -156,8 +156,8 @@ def test_port_1_and_65535_are_accepted(tmp_path):
 
 def test_exact_trial_end_plus_7_days_refuses(tmp_path):
     paths = make_trial(tmp_path, trial_end="2026-11-18")
-    boundary = T0.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=7)
-    # trial_end 2026-11-18 00:00 UTC + 7 days == 2026-11-25 00:00 UTC
+    # Chicago midnight of trial_end 2026-11-18 plus 7 days == 2026-11-25 00:00 CT == 06:00 UTC.
+    boundary = I.parse_utc("2026-11-25T06:00:00.000000Z")
     with pytest.raises(R.RefuseToStart) as raised:
         R.Receiver.from_config(paths["cfg_path"], now=boundary)
     assert raised.value.word == "expired"

@@ -27,6 +27,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from . import defaults as D
@@ -491,8 +492,16 @@ class Receiver:
         self._lock_fd = None
         _release_lock(fd)
 
+    def _erase_at(self) -> datetime:
+        """Chicago midnight of the trial_end calendar date plus seven days.
+
+        UTC midnight is 6:00 PM CT the day before; the adapter uses the same instant.
+        """
+        day = self.trial_end.date() + D.DB_DELETE_AFTER_TRIAL
+        return datetime.combine(day, datetime.min.time(), tzinfo=ZoneInfo("America/Chicago"))
+
     def _expired(self, now: datetime) -> bool:
-        return now >= self.trial_end + D.DB_DELETE_AFTER_TRIAL
+        return now >= self._erase_at()
 
     def _expire_purge(self, now=None) -> None:
         """Wipe inbox and replay and write one date-only erase line. Used at start and while running."""
