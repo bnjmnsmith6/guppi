@@ -303,6 +303,12 @@ def point_basis(scene, p, target: tuple) -> str:
     return _side_of_point(p, target, details).basis
 
 
+def supporting_details(scene, p) -> tuple:
+    """The kernel's recorded details of point ``p``'s supporting observations (spec 4.4 "the one exception to verbatim", D-DI2-5):
+    ``answers.is_on`` counts and dates only the measured ones in place of M1's OBS_* line when any of them is not measured."""
+    return tuple(d for d in tl.observation_details(scene.kernel, p) if d.placement == "supporting")
+
+
 def _point_side(scene, target: tuple, now: datetime) -> ObservedSide:
     p = point(scene, target, now)
     return _side_of_point(p, target, tl.observation_details(scene.kernel, p))

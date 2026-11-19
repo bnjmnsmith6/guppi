@@ -2,7 +2,8 @@
 
 "Is <resource> on?" (``is_on``) and "what changed in <room>?" (``changes``), plus registry, staleness and conflict lines.  Every DI-2
 line is one registered template with typed slots, filled in one pass; untrusted or configured text appears only JSON-quoted.  M1's
-own explanation lines are included verbatim.  Playing is never proof of power: a media session never yields a power answer, and a
+own explanation lines are included verbatim, except that an M1 STALE / OBS_* line whose value is not measured is replaced by DI-2
+lines (spec 4.4, decision D-DI2-5; explain.py is not touched).  Playing is never proof of power: a media session never yields a power answer, and a
 media-state change is never described as the device turning on or off.  No answer says "is on" / "is off"; the strongest form is
 "was reported".  Nothing here writes, reads the wall clock, judges freshness or picks a winner.
 
@@ -12,7 +13,7 @@ which matches the attribute ``.explain``, stays simple.  This couples DI-2 to M1
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from guppi.kernel import Status
@@ -93,6 +94,10 @@ TEMPLATES = {
     'HH_ROOM_REFUSED': ('NOTE', 'Note: a snapshot in this window was refused, so a change may have been missed.'),
     'HH_ROOM_CAVEAT': ('NOTE', 'Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes.'),
     'HH_ROOM_CAVEAT_ASSUMED': ('NOTE', "Note: this lists changes in what GUPPI received, including the hub's assumptions, not checked changes in the room; suggestions are not listed as changes."),
+    'HH_M1_STALE_ASSUMED': ('ESTIMATED', '{name} {prop}: the hub last assumed {value} {age} ({time}); it was not measured, and it is too old to describe now.'),
+    'HH_M1_OBS_MEASURED': ('OBSERVED', '{name} {prop} reported {value} ({age}, {time}); measured sources counted: {n}.'),
+    'HH_M1_OBS_MEDIA_MEASURED': ('OBSERVED', '{name} media app reports {value} ({age}, {time}); measured sources counted: {n}. This is the media session, not the power state.'),
+    'HH_M1_OBS_ASSUMED': ('ESTIMATED', "{name} {prop}: the hub's assumption {value} ({age}, {time}) agrees; it was not measured and is not counted as a source."),
 }
 
 VOCAB = {
@@ -112,6 +117,7 @@ TIMESTAMP_AHEAD = "timestamp_ahead_of_receipt"         # the kernel's per-observ
 _STRONG_RULES = ("R-MEDIA-POWER", "R-DRAW-POWER", "R-DRAW-LOW")
 _WEAK_RULES = ("R-MEDIA-POWER-WEAK", "R-DRAW-POWER-WEAK", "R-DRAW-LOW-WEAK")
 _OBS = ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE")
+_M1_OBS = (*_OBS, "OBS_MEDIA")                         # M1 value lines replaced when a supporting value is not measured (D-DI2-5)
 _INF = ("INF_MEDIA_ON", "INF_MEDIA_MAYBE", "INF_DRAW_ON", "INF_DRAW_OFF", "INF_DRAW_MAYBE_ON", "INF_DRAW_MAYBE_OFF")
 _CONFLICT_HEAD = {"SOURCES_DISAGREE": "HH_CONF_SOURCES", "READING_VS_SUGGESTION": "HH_CONF_READING",
                   "SUGGESTIONS_DISAGREE": "HH_CONF_SUGGESTIONS"}
@@ -358,6 +364,53 @@ def _short(scene, resource: str, expl: Explanation, confs: tuple, now: datetime)
     return line("HH_SHORT_UNKNOWN", subject, name=name)
 
 
+def _m1_value_line(scene, x: Line, now: datetime) -> tuple:
+    """Spec 4.4 "the one exception to verbatim" (decision D-DI2-5): M1's line ``x``, or the DI-2 lines that replace it when the value
+    behind an M1 STALE / OBS_* line is not measured.  explain.py is not touched (HH-44); every other M1 line is returned as is."""
+    if x.template != "STALE" and x.template not in _M1_OBS:
+        return (x,)
+    p = hh.point(scene, x.subject, now)
+    name, prop = dict(x.slots)["name"], _PROP[x.subject[1]]
+    if x.template == "STALE":
+        if hh._point_side(scene, x.subject, now).basis == "MEASURED":         # the same basis rule as SHORT_STALE (spec 4.3)
+            return (x,)
+        value, at, _ = p.last_observed
+        return (line("HH_M1_STALE_ASSUMED", x.subject, name=name, prop=prop, value=_value(value), age=_age(at, now), time=_time(at)),)
+    details = hh.supporting_details(scene, p)
+    measured = [d for d in details if hh._basis(d) == "MEASURED"]
+    assumed = [d for d in details if hh._basis(d) != "MEASURED"]
+    if not assumed:
+        return (x,)
+    out = []
+    if measured:                                    # KNOWN needs a measured supporting claim (kernel rule 6); fails closed if not
+        at = _newest(measured)
+        slots = dict(name=name, value=_value(p.estimate), age=_age(at, now), time=_time(at), n=str(len({d.source_id for d in measured})))
+        if x.template == "OBS_MEDIA":
+            out.append(line("HH_M1_OBS_MEDIA_MEASURED", x.subject, **slots))
+        else:
+            out.append(line("HH_M1_OBS_MEASURED", x.subject, prop=prop, **slots))
+    at = _newest(assumed)
+    out.append(line("HH_M1_OBS_ASSUMED", x.subject, name=name, prop=prop, value=_value(p.estimate), age=_age(at, now), time=_time(at)))
+    return tuple(out)
+
+
+def _newest(details) -> datetime | None:
+    """The newest observed time among ``details``; None ("time unknown") when none of them has one."""
+    times = [d.observed_at for d in details if d.observed_at is not None]
+    return max(times) if times else None
+
+
+def _m1_lines(scene, expl: Explanation, now: datetime) -> Explanation:
+    """M1's explanation with spec 4.4's exception applied; the headline is its replacement's first line when it was replaced."""
+    lines, headline = [], expl.headline
+    for x in expl.lines:
+        new = _m1_value_line(scene, x, now)
+        if x is expl.headline:
+            headline = new[0]
+        lines += new
+    return replace(expl, lines=tuple(lines), headline=headline)
+
+
 def is_on(scene, rooms, resource: str, *, now: datetime) -> Answer:
     hh.check_now(now)
     hh.check_layout(scene, rooms)
@@ -372,6 +425,7 @@ def is_on(scene, rooms, resource: str, *, now: datetime) -> Answer:
     else:
         expl = m1_explain(scene, resource, now=now, prop="power")
         short = _short(scene, resource, expl, confs, now)
+    expl = _m1_lines(scene, expl, now)                  # after the short answer, which reads M1's own headline (spec 4.4)
     lines = (*expl.lines, *conflict_lines(scene, rooms, now=now, resource=resource, found=confs),
              *freshness_lines(scene, now=now, devices=feeding))
     return Answer(short, tuple(lines), confs, expl)
