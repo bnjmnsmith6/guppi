@@ -994,13 +994,8 @@ def _explain(adapter: Adapter, now: datetime):
     since_text = ex._time(since)
     if change is not None and _since_is_a_lower_bound(rows, change, adapter._first_receipt):
         since_text = "at least " + since_text
-    if media.estimate == "other":
-        # Spec 1.1: an unlisted state is shown as "a state other than playing, paused or idle", never by its stored or raw
-        # value and never as "TV off" (hidden set 3 C28).
-        lines.append(ex._line("OBS_R0_MEDIA_OTHER", (RESOURCE, PROPERTY), age=ex._age(last_receipt, now), since=since_text))
-    else:
-        lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
-                              value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=since_text))
+    lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
+                          value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=since_text))
     lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
     lines.extend(_inference_lines(inferences, notes, name))
     lines.extend(_second_epoch_lines(adapter))

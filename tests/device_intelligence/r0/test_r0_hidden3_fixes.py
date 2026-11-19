@@ -1,4 +1,6 @@
-"""Hidden set 3 fixes on the adapter branch (#35): C45, C47/C48, C28, and pins for the spec clarifications C49 to C53.
+"""Hidden set 3 fixes on the adapter branch (#35): C45, C47/C48, and pins for the spec clarifications C49 to C53.
+
+C28 (spec 1.1 wording for an unlisted state) is OPEN, blocked on the M1 freeze (HH-44): see the C28 section below.
 
 Bedrock ran hidden set 3 once on the frozen R0 heads and published only case outcomes and symptoms.  These tests are written
 from those symptoms and the R0 spec; no hidden case or harness was read.  C02 (oversize reply) is on the receiver branch
@@ -184,23 +186,38 @@ def _session(tmp_path, rows):
     return adapter, trial
 
 
+# C28 is OPEN (fix round 8, 2026-11-19).  Round 7 added the template OBS_R0_MEDIA_OTHER to M1 (explain.py, TEMPLATES.json and
+# the m1_answers.py hash pin).  M1 is frozen under HH-44, so that was reverted byte-for-byte to c0398f0.  An R0-owned line
+# cannot replace it: every line of an adapter Explanation is checked against M1's frozen template oracle
+# (test_r0_adapter.py::test_r0_tv_3_unlisted_states_are_stored_as_other_with_no_raw_value calls m1_answers.conforms), and an
+# id that is not in the frozen TEMPLATES.json fails it.  Changing that test is a test-oracle change.  Until Ben or GUPPI Lead
+# decides, an unlisted state reads as at c0398f0 ('HA still reports "other" ...'), never "TV off" and never the raw value.
+
+M1_FROZEN_AT_C0398F0 = {
+    "src/guppi/awareness/explain.py": "90daedde373829973ce5e5b20fd71d6fa01ba759e736c24c6ae1735f47fe0fe2",
+    "tests/device_intelligence/fixtures/m1/TEMPLATES.json": "8a45671cf199080fb546cff5b60d31429d48aafcb495ffb21a0ab6cf1f90decb",
+    "tests/device_intelligence/m1_answers.py": "f46c6ae8778c852a7c7dae946bf24578bdd17769d9dce014798bc447d4b040c3",
+}
+
+
+def test_hh_44_m1_files_are_byte_identical_to_c0398f0():
+    import hashlib
+    for rel, want in M1_FROZEN_AT_C0398F0.items():
+        got = hashlib.sha256((REPO / rel).read_bytes()).hexdigest()
+        assert got == want, rel
+    assert "OBS_R0_MEDIA_OTHER" not in answers.FROZEN_TEMPLATES
+
+
 @pytest.mark.parametrize("state", ["off", "standby", "on", "foo_bar", "other"])
-def test_c28_unlisted_state_is_shown_as_a_state_other_than_playing_paused_or_idle(tmp_path, state):
+def test_c28_open_an_unlisted_state_still_never_reads_as_tv_off_or_its_raw_value(tmp_path, state):
     adapter, _ = _session(tmp_path, [inbox_row(state, T0)])
     expl = adapter.answer(now=T0 + timedelta(minutes=1))
     answers.conforms(expl)
     text = " ".join(line.text for line in expl.lines)
-    assert OTHER_WORDING in text
-    assert "TV off" not in text and "tv off" not in text.lower()
-    assert '"other"' not in text and f'"{state}"' not in text       # no raw or stored value shown
-    assert "OBS_R0_MEDIA" not in [line.template for line in expl.lines]
+    assert "tv off" not in text.lower()
+    assert state == "other" or f'"{state}"' not in text
+    assert expl.lines[0].template == "OBS_R0_MEDIA" and 'HA still reports "other"' in expl.lines[0].text
     assert "INF_MEDIA_ON" not in [line.template for line in expl.lines]
-
-
-def test_c28_the_frozen_oracle_holds_the_spec_1_1_wording():
-    kind, text = answers.FROZEN_TEMPLATES["OBS_R0_MEDIA_OTHER"]
-    assert kind == "OBSERVED"
-    assert OTHER_WORDING in text and "{value}" not in text
 
 
 @pytest.mark.parametrize("state", ["playing", "paused", "idle", "buffering"])
