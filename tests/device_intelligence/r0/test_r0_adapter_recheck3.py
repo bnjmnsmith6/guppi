@@ -211,7 +211,8 @@ def test_a_real_nine_minute_sleep_across_a_restart_is_still_caught(tmp_path, pat
     restarted.close()
 
 
-def test_a_reboot_with_unknown_monotonic_still_shows_a_push_younger_than_the_sleep_threshold(tmp_path):
+@pytest.mark.parametrize("push_age_s,current", [(20, True), (59, True), (90, False), (300, False)])
+def test_a_reboot_with_unknown_monotonic_uses_the_wall_clock_age_of_the_push(tmp_path, push_age_s, current):
     """After a reboot monotonic restarts, so the gap cannot be split into sleep and uptime.  A push younger
     than 60 s cannot predate a 60 s sleep, so it is shown; an older one is not."""
     clock = DualClock(T0 + timedelta(seconds=10), mono=50_000.0)
@@ -220,19 +221,28 @@ def test_a_reboot_with_unknown_monotonic_still_shows_a_push_younger_than_the_sle
     gate = adapter.gate_path
     adapter.close()
     later = T0 + timedelta(minutes=10)
-    write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=20), seq=2)])
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=push_age_s), seq=2)])
     clock2 = DualClock(later, mono=30.0)
     restarted = Adapter(trial, clock=clock2, monotonic=clock2.monotonic, gate_path=gate)
     expl = restarted.answer()
-    assert "UNK_R0_NO_CURRENT" not in _tids(expl), _texts(expl)
+    assert ("UNK_R0_NO_CURRENT" not in _tids(expl)) is current, _texts(expl)
     restarted.close()
+
+
+def test_samples_without_a_saved_monotonic_are_treated_like_a_reboot(tmp_path):
+    clock = DualClock(T0 + timedelta(seconds=10), mono=1000.0)
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], clock=clock, start=False)
+    adapter.answer()
+    gate = adapter.gate_path
+    adapter.close()
+    samples = trial / "clock-samples.json"
+    samples.unlink()
+    samples.write_text('{"last_wall":"2026-11-18T20:09:10.000000Z","woke_at":null}\n')
+    samples.chmod(0o600)
+    later = T0 + timedelta(minutes=10)
     write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=90), seq=2)])
-    clock3 = DualClock(later, mono=31.0)
-    again = Adapter(trial, clock=clock3, monotonic=clock3.monotonic, gate_path=gate)
-    (trial / "clock-samples.json").unlink()
-    (trial / "clock-samples.json").write_text(
-        '{"last_mono":50000.0,"last_wall":"2026-11-18T20:09:10.000000Z","woke_at":null}\n')
-    (trial / "clock-samples.json").chmod(0o600)
-    expl = again.answer()
+    clock2 = DualClock(later, mono=1600.0)
+    restarted = Adapter(trial, clock=clock2, monotonic=clock2.monotonic, gate_path=gate)
+    expl = restarted.answer()
     assert "UNK_R0_NO_CURRENT" in _tids(expl), _texts(expl)
-    again.close()
+    restarted.close()

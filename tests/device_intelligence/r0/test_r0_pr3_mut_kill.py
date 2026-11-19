@@ -290,7 +290,10 @@ def test_restart_treats_an_exact_sixty_second_wall_gap_in_saved_samples_as_a_sle
     clock.set(later)
     restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
     restarted.start()
-    assert restarted._woke_at == later
+    # Re-check 3: the cut-off is the latest instant a reading could predate the 60 s sleep
+    # (max(now - sleep, last sample) + 1 us), not the restart instant.
+    assert T0 < restarted._woke_at <= later
+    assert restarted._woke_at == T0 + timedelta(microseconds=1)
     expl = restarted.answer(now=later + timedelta(seconds=1))
     # pre-sleep playing is not current
     assert "UNK_R0_NO_CURRENT" in _tids(expl)
