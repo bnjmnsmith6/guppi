@@ -892,3 +892,105 @@ Classes here: RULE (states an assumed-basis rule or variant), VARIANT (names a m
 
 Spec lines checked: 80; DATA 15, NO_ASSUMED 7, RULE 54, VARIANT 4.
 
+
+## 12. Fix after Bedrock's re-check 5 of `eec03f5` / `2c2811b` (R5-B1; 2026-11-19 America/Chicago)
+
+Re-check: `/workspace/pbca/guppi-di2-impl/RND/recheck5.md` (sha256 `f4a9afeed2b142c1a848bd6de5de535f5fb954b1ff94d93b702825fa9bdce6dc`,
+verified). It is advisory only. Verdicts: #36 `02c2140` MERGE, 0 blockers (R4-A1 closed); #38 MERGE AFTER FIXES (R4-B1 and R4-B2
+closed). One new blocker, **R5-B1**: in a conflict, `household._side_of_point` (KNOWN branch) dated the projection side by
+`observed_window[1]`, which is the newest supporting claim of **either** basis. A newer agreeing hub assumption therefore put its
+time on a measured value. Repro V31: plug measured "off" and Cast "playing" at t+8, then assumed TV power "off" at t+12, and
+`is_on(tv_a)` at t+20. It gave `OBSERVED HH_SIDE_POINT | Observed: "TV A" power reported "off" (8 s ago, 2026-11-01T20:00:12Z).`,
+but the measured time is 20:00:08Z.
+
+**Decision D-DI2-6** (Nov 19, 2026): R5-B1 side-point time uses newest measured claim. Decided by Bedrock under Ben's delegation; adopted by GUPPI Lead.
+
+No spec or plan change: principle 1 at `02c2140` already says no line "gives an assumption's time as an observation time". PR #36
+is untouched. D-DI2-6 is recorded here (append-only), not in spec section 10, because the spec was not to change this round.
+
+**Order (no rebase, no force-push; commits made locally and pushed once at the end).** **Red first** `088e07d`
+(`test_di2_review5.py`, plus the mutation SUITE entry); **fix** `c29ced6` (`src/guppi/awareness/household.py` only); this docs
+commit.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **R5-B1** (V31, READING_VS_SUGGESTION side) | `_side_of_point`, KNOWN branch: when the supporting observations include a non-measured one, the side is dated by the newest **measured** supporting observation (None = "time unknown" when none of them has a time). If there is no measured support at all, the side fails closed to ASSUMED (unreachable by kernel rule 6). A measured-only side keeps the kernel's `observed_window[1]` exactly as before | `test_r5b1_v31_reading_side_*`: the exact line `Observed: "TV A" power reported "off" (12 s ago, 2026-11-01T20:00:08Z).`, the structured `Conflict` side `observed_at` = 20:00:08Z, and the D-DI2-5 lines unchanged. `test_r5b1_v31_one_snapshot_variant_*` |
+| **Audit, same pattern** (V33, V34: SUGGESTIONS_DISAGREE sides, same function) | The same change | `test_r5b1_v33_*` (media side) and `test_r5b1_v34_*` (power-draw side) |
+| Audit controls | none needed | measured only; older assumption; ESTIMATED side (the assumption's own time, "Assumed, not measured"); `test_r5b1_property_*` (every OBSERVED line with a time in six mixed scenes shows a measured observation's time); `test_r5b1_side_rule_*` (unit: newest measured, order-independent, unknown time, measured-only unchanged, fail closed) |
+
+The audit table covers every user of `observed_window[1]` and of the other "newest claim" times. It is in the pack as
+`04-R5-AUDIT.md`. 18 rows were checked; two were affected (both callers of `_side_of_point`, fixed together) and the rest are
+pinned by new or existing tests.
+
+**Correction to section 11 (append-only).** Section 11 said "`OBS_REPORTED` with an assumption among its supporting observations
+was not demonstrated". The round-5 audit demonstrates it. In V34 (measured 1.5 W draw at t+8, an agreeing `#assumed` draw at t+12,
+one device), M1 shows `OBS_REPORTED`, and `is_on` already replaces it with `HH_M1_OBS_MEASURED` (measured time 20:00:08Z, 1 source)
+plus `HH_M1_OBS_ASSUMED`, under D-DI2-5. `test_r5b1_v34_*` now pins this.
+
+**Red count at `cd1a7a9`, re-verified (Bedrock: "7 failed, 3 passed ... 11 UNVERIFIED as a total").** Both figures are right; they
+count different scopes. Re-run offline at `cd1a7a9` in a clean worktree:
+- `test_di2_review4.py` alone: **7 failed, 3 passed** (Bedrock's figure).
+- The whole suite: **11 failed, 3850 passed** in 497.62s (ended 04:36:53 AM CT). This matches CI 44494861809.
+
+The other 4 failures are outside `test_di2_review4.py`, and each fails because the red commit changed the frozen table, the oracle
+and the sweep pin before the fix:
+- `test_di2_answers.py::test_hh40_*` (frozen-table equality)
+- `test_di2_review3.py::test_hh21f_v13_*` and `::test_hh21g_9_*` (the tightened oracle)
+- `test_di2_sweep3.py::test_every_template_*` (the sweep classification)
+
+Section 11's "11 failed, 169 passed" was the DI-2 test files only (as it says), not the whole suite. The logs are in the pack.
+
+**Red / green evidence (full offline suite, `unshare -rn`, loopback up, `/tmp/guppi-tools-venv` Python 3.13.5).**
+- Red `088e07d`: **6 failed, 3864 passed** in 457.60s (04:41:03 to 04:48:42 AM CT). All 6 failures are `test_di2_review5.py`
+  assertions on the dated time (20:00:12Z where 20:00:08Z was expected). The 2 controls pass.
+- Green `c29ced6`: **3870 passed** in 449.33s (04:51:20 to 04:58:50 AM CT). This docs commit changes no code or test.
+
+**Verification.** Full offline suite 3870 passed at `c29ced6`; pyflakes clean; agentops validate ok; ci-check ok vs `main` (`af93d98`) and vs `02c2140`,
+**kernel diff: none**. `explain.py` sha256 `a28412d5ef49037a506cec6456dc6e59355c8df51fef28ee5c108f6965850ba3`, the same before and
+after (HH-44).
+
+**Mutation, official run 14 at `c29ced6`** (the honest harness; per-worker basetemp and TMPDIR; KILLED only on exit 1 with a real
+FAILED test; 05:01:02 to 05:15:40 AM CT; free inodes 78,570 at start):
+- 618 raw mutants. Unique by label **603/618 (97.57%)**, by source **602/617 (97.57%)**, raw **603/618 (97.57%)**.
+- **0 GLOBAL, 0 TIMEOUT.** 15 survivors, the same source sites as run 13, renumbered: household.py lines after the fix moved by +12,
+  so O184 is now O195, and answers.py ids moved by +11.
+- All 11 mutants on the changed lines (household.py 284-294, O134 to O144) are **KILLED**, including `max`->`min` on the measured
+  time (O143), `<`->`<=` on the "assumption among the support" test (O141), and `and`->`or` (O140).
+
+The full audit table (`04-R5-AUDIT.md` in the pack) follows.
+
+
+### 04-R5-AUDIT: every user of a "newest claim" time (Bedrock re-check 5, R5-B1)
+
+The question for each row: can this line or field show **an assumption's time as an observation time** (spec principle 1 at
+02c2140)? The audit was done on `agent/di2-household` at eec03f5, by reading the code and running our own probes
+(`probe_r5.py`, `probe_r5b.py`, with before/after outputs in this pack). The fix commit is `c29ced6` and the red commit is
+`088e07d`. Every test named below is in `tests/device_intelligence/`.
+
+Search used: `rg -n "observed_window|last_observed|newest|observed_at|received_at" src/` outside `src/guppi/kernel`, plus the
+kernel's own definition of `observed_window` (`project.py` L164-167: `(min lo, max hi)` over **all** basis rows, of any basis).
+
+| # | Where | Field / time used | Basis of the time shown | Affected? | Outcome / test |
+|---|---|---|---|---|---|
+| 1 | `household._side_of_point`, KNOWN branch, caller `conflicts` → **READING_VS_SUGGESTION** side → `answers._side_lines` `HH_SIDE_POINT` (OBSERVED) + `Conflict.observed[0].observed_at` | `p.observed_window[1]` | newest supporting claim of **either** basis | **YES (R5-B1, V31)** | Fixed red-first in `088e07d` → `c29ced6`. V31 now shows `Observed: "TV A" power reported "off" (12 s ago, 2026-11-01T20:00:08Z).` and the side's `observed_at` is 20:00:08Z. Tests: `test_di2_review5.py::test_r5b1_v31_reading_side_*` and `..._v31_one_snapshot_variant_*` (red→green), plus `test_r5b1_property_*` and `test_r5b1_side_rule_*` |
+| 2 | the same function, caller `conflicts` → **SUGGESTIONS_DISAGREE** sides (each inference's basis point) → `HH_SIDE_POINT` | `p.observed_window[1]` | same as row 1 | **YES (found by this audit)**. V33: measured Cast "playing" at t+8 plus an agreeing assumed copy at t+12 gave the media side 20:00:12Z. V34: the same with the 1.5 W draw | The same fix. Tests: `test_r5b1_v33_*` and `test_r5b1_v34_*` (red→green). The SWEEP entry for `HH_CONF_SUGGESTIONS` ("sides are KNOWN, so MEASURED") still holds: the basis was already right, only the time was wrong |
+| 3 | `_side_of_point`, KNOWN branch, with **measured-only** support | `p.observed_window[1]` | measured only | no | Kept as is (the kernel window, no behaviour change). Tests: `test_r5b1_v31_controls_*` (measured only, and an older assumption), `test_r5b1_side_rule_*` (measured-only case) |
+| 4 | `_side_of_point`, **ESTIMATED** branch → `HH_SIDE_POINT_ASSUMED` (ESTIMATED, "Assumed, not measured: the hub assumes …") | `p.observed_window[1]` | kernel rule 6: ESTIMATED ⇔ every supporting claim is `estimated`, so it is the assumption's own time, shown as an assumption | no | Test: `test_r5b1_v31_estimated_side_keeps_the_assumptions_own_time_and_says_assumed` |
+| 5 | `_side_of_point`, **STALE** branch | `p.last_observed[1]` (one observation) | basis of the observations behind that value and time (R2-B1 / D-DI2-3); ASSUMED → `HH_SIDE_POINT_ASSUMED` | no | Existing tests rendering `HH_SIDE_POINT_ASSUMED`: `test_di2_review1.py`, `test_di2_review2.py` (HH-21e), `test_di2_postcode3.py`, `test_di2_sweep3.py` |
+| 6 | `_side_of_point`, **DISPUTED** | none (`at=None`) | n/a | no | No time is rendered. Existing tests: HH_SIDE_POINT_DISPUTED[_ASSUMED] (review3 / sweep3) |
+| 7 | `household.conflicts`, **SOURCES_DISAGREE** sides (one per observation) | `d.observed_at` of that observation | that observation's own basis (`_basis(d)`) → `HH_SIDE_REPORT` / `HH_SIDE_ASSUMED` | no | Existing tests rendering `HH_SIDE_ASSUMED`: `test_di2_review1.py`, `test_di2_sweep3.py` (Bedrock regression V27 also checked it) |
+| 8 | `household.point_basis` (spec 4.4 "Basis of a change") → `_side_of_point(...).basis` | basis only, no time | no time used | no | The fix only changes the basis in the fail-closed case (KNOWN with no measured supporting detail), which kernel rule 6 makes unreachable. Unit test: `test_r5b1_side_rule_*` (last case) |
+| 9 | M1 `explain._observation` `latest = p.observed_window[1]` → `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` / `OBS_MEDIA` (OBSERVED) | `observed_window[1]` | either basis | covered by D-DI2-5 (explain.py frozen) | `answers._m1_value_line` replaces these lines when any supporting observation is not measured: `HH_M1_OBS_*` shows the newest **measured** time (`_newest(measured)`). New audit evidence: V34 shows that **OBS_REPORTED with an agreeing assumption is reachable** (section 11 said it was "not demonstrated"; corrected in section 12). Test: `test_r5b1_v34_*` pins it. Also review4 `hh21h_*` |
+| 10 | M1 `explain._observation` `EST` (ESTIMATED) | `observed_window[1]` | all supporting claims are assumptions (rule 6) | no | It is the assumption's time on an ESTIMATED line. Shown verbatim |
+| 11 | M1 `STALE` and DI-2 `HH_M1_STALE_ASSUMED` / `HH_SHORT_STALE[_ASSUMED]` | `p.last_observed` | `_point_side(...).basis` | no | D-DI2-5 (R4-B1). The short line has no time. Review4 tests |
+| 12 | `answers._m1_value_line` `HH_M1_OBS_MEASURED` / `HH_M1_OBS_ASSUMED` | `_newest(measured)` / `_newest(assumed)` | split by basis by construction | no | Review4 tests + `2c2811b` `_newest` test. The V31 test re-pins both lines |
+| 13 | `household.staleness` → `DeviceFreshness.newest` → `HH_FRESH_DEVICE` / `HH_FRESH_DEVICE_ASSUMED` | max `observed_at` over the device's sources | `newest_basis`: MEASURED only if every source at that time is measured (HH-21d) | no | It is a FRESHNESS line. When the newest item is an assumption it says "newest item is the hub's assumption" (seen in the V31 probe). Existing tests: `test_di2_review1.py` (HH-21d), `test_di2_sweep3.py` |
+| 14 | `household._kernel_placement` → `SourceFreshness.observed_at` → `HH_FRESH_SOURCE[_ASSUMED]` / `HH_FRESH_SOURCE_EXCLUDED[_ASSUMED]` | newest by `obs_id` **within one source** | one route = one basis (the `#assumed` route is its own source) | no | Existing tests: `test_di2_review1.py`, `test_di2_sweep3.py`, `postcode_golden.json` |
+| 15 | `HH_FRESH_SOURCE_CLOCK`, `HH_ROOM_*`, `HH_CHG_*` times | `received_at` (GUPPI's receipt time) or the command time | not an observation time | no | — |
+| 16 | `infer.py` L142 (M1 inference input) | `last_observed[0]` (value only) | no time rendered | no | M1 module, frozen and not changed on this branch |
+| 17 | `src/guppi/everyday/engine.py` L259/277 | `last_observed` | not DI-2 (everyday engine, unchanged vs af93d98) | out of scope | Not shown in any DI-2 answer; untouched |
+| 18 | kernel `project.py` `observed_window` | definition | n/a | n/a | Frozen kernel; kernel diff: none |
+
+**Outcome:** two affected users, and both are callers of the one function `household._side_of_point` (rows 1 and 2). Both are
+fixed by one change in `c29ced6`. Every other user has a test or an existing test that pins it. No spec or plan change was made.
+explain.py is untouched.
