@@ -281,7 +281,7 @@ EXACT_PROBLEMS = {
     "argv_template_mismatch": (lambda d: d["shell_command"].__setitem__(
         "guppi_r0_change", "python3 -I -S /config/guppi_r0/push.py change media_player.other_tv {{ states('" + E + "') }}"),
         ["command guppi_r0_change: argv entity media_player.other_tv differs from the template entity " + E]),
-    "unexpected_key": (lambda d: auto(d).__setitem__("foo", 1), ["automation: unexpected keys ['foo']"]),
+    "unexpected_key": (lambda d: auto(d).__setitem__("foo", 1), ["automation: unexpected keys (1 key, length 3)"]),
     "max_bool": (lambda d: auto(d).__setitem__("max", True), ["max: must be 10"]),
     "conditions": (lambda d: auto(d).__setitem__("conditions", [{"condition": "state"}]), ["conditions: must be empty"]),
     "triggers_not_list": (lambda d: auto(d).__setitem__("triggers", {}),
@@ -301,7 +301,7 @@ EXACT_PROBLEMS = {
     "heartbeat_minutes": (lambda d: auto(d)["triggers"][1].__setitem__("minutes", "/7"),
                           ["heartbeat: exactly one time_pattern trigger every /5 minutes with id heartbeat"]),
     "other_action": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("action", "light.turn_on"),
-                     ["action: 'light.turn_on' is not one of the two R0 shell commands", ACTIONS_EXACT]),
+                     ["action: not one of the two R0 shell commands (length 13)", ACTIONS_EXACT]),
     "template_in_actions": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("alias", "{{ 1 }}"),
                             ["template: no template allowed in the automation (actions[0].default[0].alias)", ACTIONS_EXACT]),
     "template_outside_actions": (lambda d: auto(d).__setitem__("alias", "{{ 1 }}"),

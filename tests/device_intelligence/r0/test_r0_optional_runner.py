@@ -83,11 +83,11 @@ def test_rc3_mf3_tree_is_clean_is_whole_tree_and_refuses_any_dirty_path(monkeypa
 
     monkeypatch.setattr(R, "_git", dirty)
     assert R.tree_is_clean() is False
-    assert seen == [("status", "--porcelain", "-z")]          # no hashed-path filter
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all")]          # no hashed-path filter
     seen.clear()
     monkeypatch.setattr(R, "_git", lambda *a: seen.append(a) or "")
     assert R.tree_is_clean() is True
-    assert seen == [("status", "--porcelain", "-z")]
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all")]
 
 
 def test_rc3_mf3_runner_records_fail_and_does_not_run_tests_when_dirty(monkeypatch, tmp_path):
@@ -97,7 +97,7 @@ def test_rc3_mf3_runner_records_fail_and_does_not_run_tests_when_dirty(monkeypat
     def fake_git(*args):
         if args == ("rev-parse", "HEAD"):
             return "c" * 40
-        if args == ("status", "--porcelain", "-z"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all"):
             return " M docs/integration/R0-PR1-RESULTS.md\0"
         raise AssertionError(args)
 
@@ -126,11 +126,11 @@ def test_rc4_s1_ignored_under_src_or_tests_refuses_pycache(monkeypatch):
 
     monkeypatch.setattr(R, "_git", status)
     assert R.refused_ignored() == ["src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc", ".idea/x"]
-    assert seen == [("status", "--porcelain", "-z", "--ignored")]
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")]
     seen.clear()
     monkeypatch.setattr(R, "_git", lambda *a: seen.append(a) or "!! docs/notes.bak\0")
     assert R.refused_ignored() == ["docs/notes.bak"]
-    assert seen == [("status", "--porcelain", "-z", "--ignored")]
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")]
 
 
 def test_rc4_s1_runner_records_fail_when_ignored_pycache_exists(monkeypatch, tmp_path):
@@ -140,9 +140,9 @@ def test_rc4_s1_runner_records_fail_when_ignored_pycache_exists(monkeypatch, tmp
     def fake_git(*args):
         if args == ("rev-parse", "HEAD"):
             return "c" * 40
-        if args == ("status", "--porcelain", "-z"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all"):
             return ""
-        if args == ("status", "--porcelain", "-z", "--ignored"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"):
             return "!! src/guppi/r0/__pycache__/ha_lint.cpython-311.pyc\0"
         if args == ("ls-files", "-v", "-z"):
             return "H src/guppi/r0/ha_lint.py\0"
@@ -183,7 +183,7 @@ def test_rc5_nb1_refused_ignored_includes_root_yaml_pyc(monkeypatch):
     monkeypatch.setattr(R, "_git", status)
     assert R.IGNORED_ALLOWLIST == frozenset()
     assert R.refused_ignored() == ["yaml.pyc", ".idea/x"]
-    assert seen == [("status", "--porcelain", "-z", "--ignored")]
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")]
 
 
 def test_rc5_nb1_runner_records_fail_when_root_yaml_pyc_is_ignored(monkeypatch, tmp_path):
@@ -193,9 +193,9 @@ def test_rc5_nb1_runner_records_fail_when_root_yaml_pyc_is_ignored(monkeypatch, 
     def fake_git(*args):
         if args == ("rev-parse", "HEAD"):
             return "c" * 40
-        if args == ("status", "--porcelain", "-z"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all"):
             return ""
-        if args == ("status", "--porcelain", "-z", "--ignored"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"):
             return "!! yaml.pyc\0"
         if args == ("ls-files", "-v", "-z"):
             return "H src/guppi/r0/ha_lint.py\0"
@@ -230,7 +230,7 @@ def test_rc5_nb4_tree_is_clean_uses_porcelain_z(monkeypatch):
     seen = []
     monkeypatch.setattr(R, "_git", lambda *a: seen.append(a) or "")
     assert R.tree_is_clean() is True
-    assert seen == [("status", "--porcelain", "-z")]
+    assert seen == [("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all")]
 
 
 def test_rc5_nb4_unusual_filename_is_parsed_from_nul_records(monkeypatch):
@@ -238,14 +238,14 @@ def test_rc5_nb4_unusual_filename_is_parsed_from_nul_records(monkeypatch):
     R = _runner()
 
     def ignored(*args):
-        assert args == ("status", "--porcelain", "-z", "--ignored")
+        assert args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching")
         return '!! src/foo "bar".pyc\0!! file with spaces.pyc\0'
 
     monkeypatch.setattr(R, "_git", ignored)
     assert R.refused_ignored() == ['src/foo "bar".pyc', "file with spaces.pyc"]
 
     def dirty(*args):
-        assert args == ("status", "--porcelain", "-z")
+        assert args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all")
         return " M file with spaces.txt\0"
 
     monkeypatch.setattr(R, "_git", dirty)
@@ -318,9 +318,9 @@ def test_fp1_refuses_assume_unchanged_and_skip_worktree(monkeypatch, tmp_path):
     def fake_git(*args):
         if args == ("rev-parse", "HEAD"):
             return "c" * 40
-        if args == ("status", "--porcelain", "-z"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all"):
             return ""
-        if args == ("status", "--porcelain", "-z", "--ignored"):
+        if args == ("-c", "status.showUntrackedFiles=all", "status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching"):
             return ""
         if args == ("ls-files", "-v", "-z"):
             return "H src/guppi/r0/ha_lint.py\0h src/guppi/r0/defaults.py\0S src/guppi/r0/verify.py\0"
