@@ -32,6 +32,8 @@ semantics, **no** command path and **no** new kernel writer.
    `#assumed` route (HA `assumed_state`, for example the hub's own guess after a command) is the hub's assumption, not a measurement.
    Wherever it appears (a conflict side, a freshness line, a change, a short answer) it is tagged `ESTIMATED`, worded "the hub
    assumes", and never tagged `OBSERVED` or worded "Observed" / "reported", even when it disagrees with a measured report.
+   This holds after the assumption goes stale too (added after Bedrock re-check 2, R2-A1): a `STALE` projection whose last value
+   came from an `#assumed` route is still the hub's assumption, never an old observation.
    The device freshness line names a "newest report" only when the newest item really is a measured report; when the newest item
    is a hub assumption it says the newest item is the hub's assumption, tagged `ESTIMATED`, and never calls that assumption a report.
 2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
@@ -189,8 +191,17 @@ the same carried uncertainties, including `UNRECOGNIZED` from `observation_reaso
 text names the observed sides first, then the inferred sides, each tagged `INFERRED` and worded "suggests".
 
 **Side basis (added after Bedrock review, A-BL1).** Every non-inferred side (`ObservedSide`) carries `basis`, closed values
-`MEASURED` and `ASSUMED`. For a report side it is the basis the kernel recorded for that observation (`measured` / `assumed`); for a
-projection side it is `ASSUMED` when the projection is `ESTIMATED`, else `MEASURED`. A `MEASURED` side is tagged `OBSERVED` ("Observed:
+`MEASURED` and `ASSUMED`. For a report side it is the basis the kernel recorded for that observation (`measured` / `estimated`,
+which is an `#assumed` route); for a projection side it is the recorded basis of the observation behind its value (amended after
+Bedrock re-check 2, R2-A1, so it agrees with principle 1):
+- `KNOWN` / `ESTIMATED`: the kernel's status states it (`ESTIMATED` only when every supporting observation is estimated), so `ESTIMATED`
+  gives `ASSUMED` and `KNOWN` gives `MEASURED`.
+- `STALE`: the observation(s) behind `last_observed`, i.e. every excluded observation with that value and that observed time. The side
+  is `MEASURED` only when there is at least one and every one of them is a measured report; otherwise `ASSUMED`. So a stale hub
+  assumption is `ASSUMED`, and a measured report and an assumption tied at the same time fail closed to `ASSUMED` (as in 4.2).
+- anything else, or a basis that cannot be found: `ASSUMED` (fails closed; such a side has no value and is rendered by its status).
+
+A `MEASURED` side is tagged `OBSERVED` ("Observed:
 ... reported ..."). An `ASSUMED` side is tagged `ESTIMATED` and worded "the hub assumes ...; not measured"; it is never tagged
 `OBSERVED`. A side whose value the kernel could not type is shown as unreadable (tagged `UNKNOWN`), never as a value. A command
 recorded before the assumption changes none of this (M1 P2: a command is not evidence of its result). Freshness lines for an entity
@@ -275,6 +286,10 @@ with the receipt time shown. It never says only "unreadable (time unknown)".
   substring; the rules are uncalibrated; guards are AST scans that review can bypass; determinism is in-process only.
 - **Grouping is only as good as the registry.** `STRONG` means "one hub export said so". A compromised or confused hub registry can
   list a foreign entity under a device; DI-2 detects identity sharing and identity changes (M1) but cannot detect a consistent lie.
+- **M1's own stale line for a hub assumption** (Bedrock re-check 2, non-blocker): when the newest value of a property came from an
+  `#assumed` route and has gone stale, M1's explanation line (template `STALE`, tagged `OBSERVED`) still says "last reported". DI-2's
+  own lines (conflict side, freshness lines) call it the hub's assumption, but DI-2 may not edit M1 (`explain.py` stays byte-identical,
+  HH-44), so `is_on` shows M1's line verbatim. A fix belongs to an M1 change, reviewed on its own.
 - **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
 
 ## 8. What remains unproven after DI-2 (even if every test passes)
@@ -301,3 +316,4 @@ Both are drafts. Neither is merged or approved by an agent. Every PR description
 |---|---|---|---|
 | **D-DI2-1** | Refused snapshot in a quiet "what changed" window: section 4.4 governs over plan HH-34 as first written. The short line is `ROOM_UNSURE` ("Not known whether anything changed ..."), never `ROOM_NONE`; `NOTE_REFUSED_IN_WINDOW` and `ROOM_CAVEAT` still follow. Chosen because it is the conservative reading: "no reported change" over a window GUPPI could not fully read would overstate what is known (principle 8). HH-34 is amended to match. | GUPPI Lead (engineering lead), 2026-11-18 America/Chicago | Owner delegation for small GUPPI technical calls, relayed verbatim: "Yes, you decide small GUPPI technical calls like these and just tell me" (2026-11-18 7:44 PM CT). Bedrock review A-S1 / B-S1. Not an owner adoption of the spec. |
 | **D-DI2-2** | An `#assumed` side is never `OBSERVED` (principle 1, section 4.3 "Side basis"). | GUPPI Lead, same delegation | Bedrock blocker A-BL1. This narrows what may be called observed; it adds no authority. |
+| **D-DI2-3** | A projection side's basis is the basis of the observation behind its value, failing closed to `ASSUMED` (section 4.3); for `STALE`, a measured report tied with an assumption at the same observed time is `ASSUMED`. DI-2 does not re-implement the kernel's presentational tie-break to pick one. | GUPPI Lead, same delegation | Bedrock re-check 2 blocker R2-A1. Narrows what may be called observed; adds no authority. |
