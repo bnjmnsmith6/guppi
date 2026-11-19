@@ -12,6 +12,7 @@ from r0_helpers import ENTITY
 from r0_receiver_util import T0, Clock, make_trial, signed, write_owner
 
 from guppi.r0 import defaults as D
+from guppi.r0 import inbox as I
 from guppi.r0 import kill as K
 from guppi.r0 import receiver as R
 from guppi.r0 import verify as V
@@ -42,6 +43,35 @@ def test_second_new_epoch_is_refused_after_a_restart(tmp_path):
     third = rec2.handle(*signed(epoch="aaaaaaaaaaaaaaaa", seq=1, sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0)
     assert third.reason == "REPLAY_SECOND_EPOCH"
     assert rec2.inbox_count() == 2  # first + one reset, not the third epoch
+
+
+def test_replay_second_epoch_writes_a_counts_line_while_the_receiver_is_still_running(tmp_path):
+    """MF5 interface: the adapter reads receiver.log while the receiver is still up.
+
+    A REPLAY_SECOND_EPOCH drop must flush a counts-only line immediately, without close() or
+    serve_forever exiting. A plain REPLAY drop must not.
+    """
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert rec.handle(*signed(epoch="0123456789abcdef", seq=1), received_at=T0).accepted
+    assert rec.handle(*signed(epoch="fedcba9876543210", seq=1,
+                              sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0).accepted
+    replayed = rec.handle(*signed(epoch="fedcba9876543210", seq=1,
+                                  sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0)
+    assert replayed.reason == "REPLAY"
+    assert not paths["log"].exists(), "a plain REPLAY drop must not flush the counts log mid-run"
+
+    third = rec.handle(*signed(epoch="aaaaaaaaaaaaaaaa", seq=1,
+                               sent_at="2026-11-18T19:29:59.000000Z"), received_at=T0)
+    assert third.reason == "REPLAY_SECOND_EPOCH"
+    assert rec.counts["dropped"].get("REPLAY_SECOND_EPOCH", 0) >= 1
+    assert paths["log"].is_file()
+    last = json.loads(paths["log"].read_text().splitlines()[-1])
+    assert last["kind"] == "counts"
+    assert last["ts"] == I.fmt_utc(T0)
+    assert last["dropped"].get("REPLAY_SECOND_EPOCH", 0) >= 1
+    assert "entity_id" not in last and "state" not in last
+    rec.close()
 
 
 def test_damaged_replay_file_refuses_to_start(tmp_path):
