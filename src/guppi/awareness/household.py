@@ -274,12 +274,24 @@ def _device_verdict(vs) -> str:
 
 def _side_of_point(p, target: tuple, details: tuple = ()) -> ObservedSide:
     """A projection side (spec 4.3 "Side basis"): its basis is that of the observation behind its value, failing closed to ASSUMED.
-    KNOWN / ESTIMATED: the kernel's status states it.  STALE: every excluded observation with the ``last_observed`` value and time
+    KNOWN / ESTIMATED: the kernel's status states it; a KNOWN side with an agreeing hub assumption in its support is dated by the newest
+    measured supporting observation, not ``observed_window[1]`` (R5-B1, D-DI2-6).  STALE: every excluded observation with the ``last_observed`` value and time
     (from ``details``) must be a measured report, else ASSUMED (a stale hub assumption, or a tie DI-2 does not break).  DISPUTED (no
     value): MEASURED only when every contender (supporting or conflicting) is a measured report (re-check 3 sweep).  Else ASSUMED."""
     if p.status in (Status.KNOWN, Status.ESTIMATED):
         value, at = p.estimate, p.observed_window[1] if p.observed_window else None
         basis = "MEASURED" if p.status is Status.KNOWN else "ASSUMED"
+        supporting = [d for d in details if d.placement == "supporting"]
+        measured = [d for d in supporting if _basis(d) == "MEASURED"]
+        if basis == "MEASURED" and len(measured) < len(supporting):
+            # an agreeing hub assumption is among the support: ``observed_window[1]`` is the newest claim of either kind, so a KNOWN
+            # side is dated by its newest measured supporting observation (R5-B1, D-DI2-6; principle 1: no assumption's time is shown
+            # as an observation time).  None means "time unknown"; no measured support at all fails closed to ASSUMED.
+            times = [d.observed_at for d in measured if d.observed_at is not None]
+            if measured:
+                at = max(times) if times else None
+            else:
+                basis = "ASSUMED"
     elif p.status is Status.STALE and p.last_observed:
         value, at = p.last_observed[0], p.last_observed[1]
         behind = [d for d in details if d.placement == "excluded" and d.observed_at == at and d.value == value]
