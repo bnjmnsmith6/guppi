@@ -322,3 +322,44 @@ def test_inbox_purge_is_skipped_when_the_receiver_lock_is_held(tmp_path):
     adapter.start()
     assert not leftover.exists()
     adapter.close()
+
+
+# --------------------------------------------------------------------------- mutation pins for named safety survivors
+
+
+def test_start_does_nothing_when_kill_is_already_present(tmp_path):
+    """start()'s adapter_must_stop check must run; a KILL file already on disk stops it."""
+    from guppi.r0 import kill as K
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0, start=False)
+    (trial / "KILL").touch()
+    adapter.start()
+    assert adapter._kernel is None
+    assert not (trial / "r0-kernel.sqlite").exists()
+    assert K.adapter_must_stop(trial)
+
+
+def test_start_refuses_when_the_entry_has_expired_but_purge_is_not_due(tmp_path):
+    """start() itself (not only answer) is gated after expires_on and before trial_end + 7 days."""
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    db = trial / "r0-kernel.sqlite"
+    assert db.exists()
+    adapter.close()
+    day_after = datetime(2026, 12, 3, 12, 0, tzinfo=CHICAGO)
+    clock.set(day_after)
+    restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
+    with pytest.raises(AdapterRefused):
+        restarted.start()
+    assert db.exists()
+
+
+def test_carried_flags_on_a_previous_state_do_not_apply_to_the_current_one(tmp_path):
+    """_flags_for must skip rows whose state is not the current reading."""
+    first = inbox_row("playing", T0, seq=1, flags=("POST_WAKE", "CLOCK_AHEAD"))
+    later = inbox_row("paused", T0 + timedelta(minutes=1), seq=2)  # no flags
+    adapter, _, _ = _adapter(tmp_path, [first, later], now=T0 + timedelta(minutes=1))
+    expl = adapter.answer(now=T0 + timedelta(minutes=2))
+    texts = " ".join(_texts(expl)).lower()
+    assert "paused" in texts
+    assert "post-wake" not in texts
+    assert "clock ahead" not in texts
+    assert "INF_CARRIED" not in _tids(expl)
