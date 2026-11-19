@@ -141,5 +141,38 @@ clean on src, tests, tools; `agentops validate` ok; `agentops ci-check` ok, kern
 - Two new tests use monkeypatches (cross-check with two assumptions; excluded `#assumed` route). M1 never produces either today.
 - Tool: suite gained `test_di2_review1.py`; C02, C06, C08 retargeted to the fixed code with the same intent.
 - Bedrock's hidden set B was not seen or run here; the HINT form was worked from the spec text only.
-- Open, not fixed: the device freshness line still says "newest report" when the newest is a hub assumption; the 21 survivors above.
+- The device freshness line that still said "newest report" when the newest item was a hub assumption is fixed in section 8 (HH-21d). The 21 survivors above remain.
 
+
+## 8. Device freshness line never calls an assumption a report (HH-21d, 2026-11-18 America/Chicago)
+
+A leftover wording hole from section 7: the per-device freshness line still said "newest report" when the newest
+item was a hub assumption, which blurred observation and inference (principle 1). This is a small follow-up, not a
+new Bedrock review.
+
+Order (no rebase, no force-push): spec+plan `3bb3806` on `agent/di2-spec` (merged into this branch by `685685e`),
+red tests `5f123d0` (the assumption-newest cases failed as expected; CI red as expected on that commit), fix
+`235d6f1`.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **HH-21d** the device line says "newest report" when the newest item is a hub assumption | `DeviceFreshness.newest_basis` is `MEASURED` only when every source at the newest observed time is a measured report, otherwise `ASSUMED` (or `None` if there is no time). `HH_FRESH_DEVICE` ("newest report", tagged `FRESHNESS`) only for `MEASURED`. `HH_FRESH_DEVICE_ASSUMED` ("newest item is the hub's assumption", tagged `ESTIMATED`) when the newest item is a hub assumption. An unknown time is not labelled an assumption. | `test_hh21d_when_the_newest_item_is_an_assumption_the_device_line_is_estimated_never_newest_report` (setups 1, 2 and 4: assumption newer than a measured report; only an assumption; both at the same time), `test_hh21d_when_the_newest_item_is_a_measured_report_the_device_line_says_newest_report` (setup 3) |
+
+**Verification at `235d6f1`** (the code and test head; a docs commit after it, if any, changes only this file): full offline
+suite under `unshare -rn` (loopback up), Python 3.11.17, pytest 9.1.1: **3819 passed** (2026-11-18, about 11:07 to 11:16 PM CT);
+pyflakes 4.0.1 clean on src, tests, tools; `agentops validate` ok; `agentops ci-check` ok, kernel diff: none, against `main`
+and `agent/di2-spec` (`3bb3806`). Two more tests than the 3817 at `f7b3e43`: the two HH-21d cases.
+
+**Mutation (touched function only, at `235d6f1`):** `tools/di2_mutation_check.py --only` the operators in the new
+`newest_basis` computation (`household.py` lines 247–252, O099–O110) and the device-line render in `freshness_lines`
+(`answers.py` lines 185–193, O237–O248), under `unshare -rn`. **unique 24/24 killed (100%), raw 24/24 (100%)**. The full
+DI-2 mutation was not re-run this round; the last full run remains run 6 at `f7b3e43`: unique 442/463 (95.46%), raw
+443/464 (95.47%), with the 21 survivors listed in section 7.
+
+**Disclosures for this round:**
+- Frozen `TEMPLATES.json` amended (`HH_FRESH_DEVICE_ASSUMED` added; `_amended` note; new sha pinned in the oracle).
+  Golden file regenerated: only the `lamp_assumed_only` device line changed (kind, template and "newest report" wording).
+- Spec and plan updated first on #36 (`3bb3806`): principle 1, section 4.2, the side-basis paragraph, and plan row HH-21d
+  (labelled "added before the fix"; not a pre-code case).
+- No kernel change. `di-enrollment-gate.json` untouched. No authority, capability or command surface added.
+- The 21 mutation survivors from run 6 are unchanged.
