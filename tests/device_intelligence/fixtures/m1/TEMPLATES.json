@@ -165,6 +165,10 @@
    "OBSERVED",
    "HA still reports {value} (last heard {age}; since {since})."
   ],
+  "OBS_R0_MEDIA_OTHER": [
+   "OBSERVED",
+   "HA says the media app reports a state other than playing, paused or idle (last heard {age}; since {since}); that is not a power state."
+  ],
   "UNK_R0_NO_CURRENT": [
    "UNKNOWN",
    "no current reading since {time}."
