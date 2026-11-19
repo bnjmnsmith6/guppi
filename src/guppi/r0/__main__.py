@@ -27,9 +27,12 @@ def main(argv: list[str] | None = None) -> int:
         from .kill import request_stop
         request_stop(args.trial_dir)
         return 0
-    from .erase import EraseTrialError, erase_trial
+    from .erase import EraseTrialError, EraseTrialFailed, erase_trial
     try:
         record = erase_trial(args.trial_dir, erasures_log=args.erasures_log)
+    except EraseTrialFailed as exc:
+        print(f"erase failed: {exc}", file=sys.stderr)
+        return 1
     except EraseTrialError as exc:
         print(str(exc), file=sys.stderr)
         return 2
