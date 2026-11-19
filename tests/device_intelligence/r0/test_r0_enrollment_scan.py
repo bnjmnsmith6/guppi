@@ -98,3 +98,75 @@ def test_a_tools_subdir_under_r0_is_never_ok(tmp_path):
     from test_m1_blockers import exact_r0_registration_ok, is_exact_r0_exception_source
     assert is_exact_r0_exception_source(path)
     assert exact_r0_registration_ok("src/guppi/r0/tools/evil.py:1: register_source", repo=tmp_path) is False
+
+
+def test_getattr_with_a_joined_name_is_not_an_exact_exception_source(tmp_path):
+    planted = tmp_path / "src" / "guppi" / "r0" / "sneak.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "def go(kernel):\n"
+        "    getattr(kernel, 'register_' + 'source')('r0.ha_tv_readonly', 'd', actor='a')\n"
+    )
+    from test_m1_blockers import _enrolls, is_exact_r0_exception_source, exact_r0_registration_ok
+    assert _enrolls(planted), "getattr with a joined register_source name must be a scan hit"
+    assert is_exact_r0_exception_source(planted) is False
+    assert exact_r0_registration_ok("src/guppi/r0/sneak.py:2: register_source", repo=tmp_path) is False
+
+
+def test_a_source_id_near_miss_via_the_name_SOURCE_ID_is_refused(tmp_path):
+    planted = tmp_path / "src" / "guppi" / "r0" / "evil.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "# r0.ha_tv_readonly tv_media media_state\n"
+        "SOURCE_ID = 'r0.ha_tv_readonlx'\n"
+        "def go(k):\n"
+        "    k.register_source(SOURCE_ID, 'd', actor='a')\n"
+    )
+    from test_m1_blockers import is_exact_r0_exception_source, exact_r0_registration_ok
+    assert is_exact_r0_exception_source(planted) is False
+    assert exact_r0_registration_ok("src/guppi/r0/evil.py:4: register_source", repo=tmp_path) is False
+
+
+def test_a_name_that_merely_contains_SOURCE_ID_is_not_exact(tmp_path):
+    planted = tmp_path / "src" / "guppi" / "r0" / "evil.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "# r0.ha_tv_readonly tv_media media_state\n"
+        "OTHER_SOURCE_ID = 'thermostat.raw'\n"
+        "def go(k):\n"
+        "    k.register_source(OTHER_SOURCE_ID, 'd', actor='a')\n"
+    )
+    from test_m1_blockers import is_exact_r0_exception_source
+    assert is_exact_r0_exception_source(planted) is False
+
+
+def test_a_mapping_that_targets_power_is_not_exact(tmp_path):
+    planted = tmp_path / "src" / "guppi" / "r0" / "evil.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "from guppi.kernel import SourceMapping, TargetSpec\n"
+        "SOURCE_ID='r0.ha_tv_readonly'\n"
+        "def go(k):\n"
+        "    k.register_source(SOURCE_ID, 'd', actor='a')\n"
+        "    m = SourceMapping(SOURCE_ID, 'r0.v1', 'r0.inbox@v1', "
+        "{('tv_media','power'): TargetSpec(ttl_seconds=720, codes={'on':'on'})})\n"
+        "    k.approve_mapping(k.propose_mapping(m, actor='a'), actor='a', rationale='x', cases=[])\n"
+        "# media_state\n"
+    )
+    from test_m1_blockers import is_exact_r0_exception_source, exact_r0_registration_ok
+    assert is_exact_r0_exception_source(planted) is False
+    assert exact_r0_registration_ok("src/guppi/r0/evil.py:4: register_source", repo=tmp_path) is False
+
+
+def test_operator_methodcaller_register_source_is_a_scan_hit_and_not_exact(tmp_path):
+    planted = tmp_path / "src" / "guppi" / "r0" / "sneak.py"
+    planted.parent.mkdir(parents=True)
+    planted.write_text(
+        "import operator\n"
+        "def go(k):\n"
+        "    operator.methodcaller('register_source', 'x', 'd')(k)\n"
+    )
+    from test_m1_blockers import _enrolls, is_exact_r0_exception_source, exact_r0_registration_ok
+    assert _enrolls(planted), "methodcaller('register_source') must be a scan hit"
+    assert is_exact_r0_exception_source(planted) is False
+    assert exact_r0_registration_ok("src/guppi/r0/sneak.py:3: register_source", repo=tmp_path) is False

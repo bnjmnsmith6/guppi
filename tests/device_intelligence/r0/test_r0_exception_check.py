@@ -117,3 +117,41 @@ def test_owner_words_source_accepts_the_two_exact_forms(source):
 def test_owner_words_source_refuses_near_miss_forms(source):
     with pytest.raises(ox.OwnerExceptionError):
         ox.valid_entry(_gate(_entry(owner_words_source=source)), TODAY)
+
+
+def test_src_validator_is_ast_equal_to_the_tools_copy_at_a92754d():
+    """MF8 interim: the src copy must stay AST-equal to tools/r0_gate_exception.py (merged at a92754d).
+
+    Real single-sourcing waits until #30 is on main.  Shared functions and constants
+    are compared; tools-only CLI helpers and src-only loaders are ignored.
+    """
+    import ast
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[3]
+    src = ast.parse((repo / "src" / "guppi" / "r0" / "exception_check.py").read_text())
+    tools = ast.parse((repo / "tools" / "r0_gate_exception.py").read_text())
+
+    def top(tree):
+        out = {}
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                out[node.name] = ast.dump(node, include_attributes=False)
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        out[target.id] = ast.dump(node, include_attributes=False)
+            elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                out[node.target.id] = ast.dump(node, include_attributes=False)
+        return out
+
+    src_map, tools_map = top(src), top(tools)
+    skip_src = {"load_gate", "valid_entry"}
+    skip_tools = {"build_entry", "render_gate", "load_and_validate_repo", "_cli", "_SRC", "CLI_COMMANDS"}
+    shared = (set(src_map) - skip_src) & (set(tools_map) - skip_tools)
+    # These must exist on both sides once the copy is in sync, including #30's name-length bounds.
+    required = {"SOURCE_NAME_MIN", "SOURCE_NAME_MAX", "_check_entry", "validate_gate", "_check_source", "_check_words"}
+    missing = required - shared
+    assert not missing, f"shared validator surface missing: {sorted(missing)}"
+    drifted = {name: (src_map[name], tools_map[name]) for name in sorted(shared) if src_map[name] != tools_map[name]}
+    assert not drifted, "src validator drifted from tools/r0_gate_exception.py: " + ", ".join(drifted)
