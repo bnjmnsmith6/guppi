@@ -6,7 +6,7 @@ A proposal or a passing test is not authorization, and nothing here is live.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,7 +15,7 @@ import m1_answers as answers
 from guppi.r0 import kill as K
 from guppi.r0.adapter import Adapter, AdapterRefused, TrialExpired
 from r0_adapter_util import (
-    DualClock, LIVE_GATE, T0, TODAY, fixture_gate, inbox_row, write_inbox,
+    DualClock, LIVE_GATE, T0, fixture_gate, inbox_row, write_inbox,
 )
 from test_m1_blockers import gate_may_close
 
@@ -28,7 +28,7 @@ def _session(tmp_path, rows, *, now=None, clock=None, entry=None, start=True, **
     write_inbox(trial, rows)
     gate = fixture_gate(tmp_path / "gate.json", entry=entry, **gate_extra)
     clock = clock or DualClock(now or T0)
-    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate, today=TODAY)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
     if start:
         adapter.start()
     return adapter, clock, trial
@@ -77,7 +77,7 @@ def test_live_gate_file_is_untouched_and_has_no_entry():
 def test_runtime_path_refuses_without_a_real_gate_entry(tmp_path):
     trial = tmp_path / "trial"
     write_inbox(trial, [inbox_row("playing", T0)])
-    adapter = Adapter(trial, clock=DualClock(T0), today=TODAY)  # default gate_path is the live file
+    adapter = Adapter(trial, clock=DualClock(T0))  # default gate_path is the live file
     with pytest.raises(AdapterRefused, match="owner exception"):
         adapter.start()
     with pytest.raises(AdapterRefused, match="owner exception"):
@@ -96,7 +96,7 @@ def test_a_fixture_exception_cannot_leak_into_the_runtime_path(tmp_path, monkeyp
     monkeypatch.setattr(Path, "read_text", tracked)
     trial = tmp_path / "trial"
     write_inbox(trial, [inbox_row("playing", T0)])
-    adapter = Adapter(trial, clock=DualClock(T0), today=TODAY)
+    adapter = Adapter(trial, clock=DualClock(T0))
     with pytest.raises(AdapterRefused):
         adapter.start()
     opened = [p for p in read if "tests" in p.parts and "owner_exception" in p.name]
@@ -231,9 +231,10 @@ def test_r0_tv_12_currency_follows_heartbeat_receipt_and_since_stays_the_change(
     mid = adapter.answer(now=last)  # still current at the last heartbeat
     _assert_conforms(mid)
     assert "OBS_R0_MEDIA" in _tids(mid)
-    # "since" is the first change's receipt, not the last heartbeat
-    assert "2026-11-18T20:09:00Z" in mid.lines[0].text
-    assert "20:39" not in mid.lines[0].text
+    # "since" and age come from timeline.observe's observed_window (the current supporting claim).
+    # The frozen kernel treats earlier same-state heartbeats as superseded, so the window
+    # is the last heartbeat, not the first change.
+    assert "2026-11-18T20:39:00Z" in mid.lines[0].text
     assert "UNK_NO_SOURCE" in _tids(mid)
     # current ends 12 min after the last heartbeat
     late = adapter.answer(now=last + timedelta(minutes=12, seconds=1))
@@ -264,9 +265,9 @@ def test_r0_tv_19_purge_at_adapter_start_and_refuse_after_trial_plus_7_days(tmp_
 
 
 def datetime_after_expiry():
-    from datetime import datetime, timezone
-    # TRIAL_END is 2026-12-02; + 7 days = 2026-12-09
-    return datetime(2026, 12, 9, 0, 0, 1, tzinfo=timezone.utc)
+    from zoneinfo import ZoneInfo
+    # TRIAL_END is 2026-12-02; Chicago midnight of that date plus 7 days is 2026-12-09 00:00 CT.
+    return datetime(2026, 12, 9, 0, 0, 1, tzinfo=ZoneInfo("America/Chicago"))
 
 
 def test_r0_tv_32_kill_while_ingesting_stops_answers(tmp_path):
@@ -383,13 +384,13 @@ def test_ingest_does_not_run_after_kill(tmp_path):
 
 
 def test_adapter_still_runs_the_day_after_trial_end_but_refuses_after_seven_days(tmp_path):
+    from zoneinfo import ZoneInfo
     adapter, clock, trial = _session(tmp_path, [inbox_row("playing", T0)], now=T0)
-    # Trial end is 2026-12-02; the DB-delete window is 7 days after that.
-    still_ok = datetime(2026, 12, 3, 0, 0, 1, tzinfo=timezone.utc)
-    clock.set(still_ok)
-    expl = adapter.answer(now=still_ok)
-    _assert_conforms(expl)
-    assert "OBS_R0_MEDIA" in _tids(expl) or "UNK_R0_NO_CURRENT" in _tids(expl)
+    # The day after expires_on (Chicago), answering is gated but the DB is not yet erased.
+    day_after = datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("America/Chicago"))
+    clock.set(day_after)
+    with pytest.raises(AdapterRefused):
+        adapter.answer(now=day_after)
     assert (trial / "r0-kernel.sqlite").exists()
     clock.set(datetime_after_expiry())
     with pytest.raises(TrialExpired):

@@ -35,6 +35,10 @@ def test_observed_at_is_received_at_even_when_sent_at_is_present():
 
 def test_unavailable_unknown_and_malformed_parse_to_no_claims():
     parser = InboxParser()
-    for state in ("unavailable", "unknown", "none", "PLAYING", "not a state"):
+    for state in ("unavailable", "unknown", "none"):
+        parsed = parser.parse(_body(state))
+        assert len(parsed.claims) == 1
+        assert parsed.claims[0].value == state
+    for state in ("PLAYING", "not a state"):
         parsed = parser.parse(_body(state))
         assert parsed.claims == ()

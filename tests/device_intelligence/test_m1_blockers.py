@@ -159,6 +159,86 @@ def test_blocker2_the_guard_catches_every_shape(tmp_path, code, expected):
 # --------------------------------------------------------------------------- blocker 3: no DI enrollment while the gate is open
 
 _REGISTER = {"register_source", "register_sources"}
+_DYNAMIC_REGISTER = {"getattr", "attrgetter", "methodcaller"}
+_R0_CANON = {"SOURCE_ID": "r0.ha_tv_readonly", "RESOURCE": "tv_media", "PROPERTY": "media_state"}
+
+
+def _const_string(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _const_string(node.left), _const_string(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
+def _dynamic_register_name(node, fname):
+    """The name getattr/attrgetter/methodcaller is asked to produce, or None if it is not a literal/concat."""
+    if fname == "getattr" and len(node.args) >= 2:
+        return _const_string(node.args[1])
+    if fname in {"attrgetter", "methodcaller"} and node.args:
+        return _const_string(node.args[0])
+    return None
+
+
+def _bound_names(tree) -> dict:
+    """Module-level assignments and imports of SOURCE_ID / RESOURCE / PROPERTY."""
+    out = {}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if alias.name in _R0_CANON:
+                    out[name] = _R0_CANON[alias.name]
+        if isinstance(node, ast.Assign):
+            value = node.value.value if isinstance(node.value, ast.Constant) else None
+            for target in node.targets:
+                if isinstance(target, ast.Name) and value is not None:
+                    out[target.id] = value
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and isinstance(node.value, ast.Constant):
+            out[node.target.id] = node.value.value
+    return out
+
+
+def _resolve(node, bound):
+    if isinstance(node, ast.Constant):
+        return node.value
+    if isinstance(node, ast.Name):
+        return bound.get(node.id)
+    return None
+
+
+def _call_func_name(node):
+    fn = node.func
+    if isinstance(fn, ast.Name):
+        return fn.id
+    if isinstance(fn, ast.Attribute):
+        return fn.attr
+    return None
+
+
+def _mapping_targets_ok(tree, bound) -> bool:
+    """Every SourceMapping target table may only name (tv_media, media_state)."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node) != "SourceMapping":
+            continue
+        tables = []
+        if len(node.args) >= 4:
+            tables.append(node.args[3])
+        for kw in node.keywords:
+            tables.append(kw.value)
+        for table in tables:
+            if not isinstance(table, ast.Dict):
+                continue
+            for key in table.keys:
+                if not (isinstance(key, (ast.Tuple, ast.List)) and len(key.elts) == 2):
+                    continue
+                pair = (_resolve(key.elts[0], bound), _resolve(key.elts[1], bound))
+                if pair != (_R0_RESOURCE, _R0_PROPERTY):
+                    return False
+    return True
+
 
 
 def _false(v) -> bool:
@@ -191,6 +271,10 @@ def _enrolls(path: Path) -> list[str]:
             if (fname == "setattr" and len(node.args) >= 3 and isinstance(node.args[1], ast.Constant)
                     and node.args[1].value == "di_enrolled" and not _false(node.args[2])):
                 out.append(f"{path.name}:{node.lineno}: setattr di_enrolled")
+            if fname in _DYNAMIC_REGISTER:
+                target = _dynamic_register_name(node, fname)
+                if target is None or target in _REGISTER or (isinstance(target, str) and "register_source" in target):
+                    out.append(f"{path.name}:{node.lineno}: {fname} register_source")
     return out
 
 
@@ -253,25 +337,40 @@ def registration_hits(repo: Path) -> list[str]:
 
 
 def is_exact_r0_exception_source(path: Path) -> bool:
-    """True when every register_source call in the file uses the literal source id ``r0.ha_tv_readonly``."""
+    """True when every register_source call uses the imported SOURCE_ID constant resolved to the exact literal,
+    and every mapping targets only (tv_media, media_state).  getattr/attrgetter/methodcaller are never exact."""
     tree = ast.parse(path.read_text(), filename=str(path))
+    bound = _bound_names(tree)
     calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
         fn = node.func
         name = fn.id if isinstance(fn, ast.Name) else fn.attr if isinstance(fn, ast.Attribute) else None
+        if name in _DYNAMIC_REGISTER:
+            target = _dynamic_register_name(node, name)
+            if target is None or target in _REGISTER or (isinstance(target, str) and "register_source" in target):
+                return False
         if name not in _REGISTER:
             continue
         calls.append(node)
     if not calls:
         return False
-    text = path.read_text()
-    return all(
-        (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == _R0_SOURCE)
-        or ("SOURCE_ID" in ast.unparse(node) and _R0_SOURCE in text and _R0_RESOURCE in text and _R0_PROPERTY in text)
-        for node in calls
-    ) and _R0_SOURCE in text and _R0_RESOURCE in text and _R0_PROPERTY in text
+    if not _mapping_targets_ok(tree, bound):
+        return False
+    for node in calls:
+        if not node.args:
+            return False
+        if _resolve(node.args[0], bound) != _R0_SOURCE:
+            return False
+        # The call must pass the imported/assigned SOURCE_ID name, or the exact literal.
+        arg0 = node.args[0]
+        if isinstance(arg0, ast.Constant) and arg0.value == _R0_SOURCE:
+            continue
+        if isinstance(arg0, ast.Name) and arg0.id == "SOURCE_ID" and bound.get("SOURCE_ID") == _R0_SOURCE:
+            continue
+        return False
+    return True
 
 
 def allowed_registration(path: Path, *, under_tools: bool = False) -> bool:

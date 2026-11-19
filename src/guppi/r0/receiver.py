@@ -487,6 +487,8 @@ class Receiver:
                            killed=False, requests_last_minute=rate)
         if not verdict.accepted:
             self._drop_count(verdict.reason or "DROP")
+            if verdict.reason == "REPLAY_SECOND_EPOCH":
+                self.write_counts_line(now=when)
             return HandleResult(reason=verdict.reason)
         reading = verdict.reading
         if reading.sent_at - when > D.AHEAD_MAX:

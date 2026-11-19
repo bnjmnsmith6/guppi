@@ -53,10 +53,17 @@ class InboxParser:
         doc = json.loads(payload.decode("utf-8"))
         if not isinstance(doc, dict):
             raise ValueError("payload must be a JSON object")
+        received = parse_utc(doc["received_at"])
         state = normalize_state(doc.get("state"))
         if state is None:
-            return ParsedPayload(claims=())
-        received = parse_utc(doc["received_at"])
+            raw = doc.get("state")
+            if raw not in NO_VALUE:
+                return ParsedPayload(claims=())
+            # A no-value state is stored as a claim the mapping cannot decode, so
+            # the kernel marks LATEST_INVALID and the previous value ends (MF3).
+            return ParsedPayload(
+                claims=(Claim(RESOURCE, PROPERTY, raw, observed_at=received, observed_at_raw=doc["received_at"]),)
+            )
         return ParsedPayload(
             claims=(Claim(RESOURCE, PROPERTY, state, observed_at=received, observed_at_raw=doc["received_at"]),)
         )

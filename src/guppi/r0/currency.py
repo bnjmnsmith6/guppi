@@ -20,7 +20,7 @@ def is_current(last_receipt: datetime | None, now: datetime, slept_at: datetime 
 
 
 def sleep_between(samples: list[tuple[datetime, float]]) -> datetime | None:
-    """Return the wall time of the first sample after a sleep jump, or None.
+    """Return the wall time of the latest sample after a sleep jump, or None.
 
     A sleep is a wall-clock advance of ``SLEEP_JUMP`` or more beyond the monotonic clock
     between two consecutive samples.  ASSUMPTION (spec 4.1): the monotonic clock does not
@@ -28,12 +28,13 @@ def sleep_between(samples: list[tuple[datetime, float]]) -> datetime | None:
     """
     if len(samples) < 2:
         return None
+    woke = None
     for (w0, m0), (w1, m1) in zip(samples, samples[1:]):
         wall = w1 - w0
         mono = timedelta(seconds=m1 - m0)
         if wall - mono >= SLEEP_JUMP:
-            return w1
-    return None
+            woke = w1
+    return woke
 
 
 def post_wake(now: datetime, woke_at: datetime | None) -> bool:

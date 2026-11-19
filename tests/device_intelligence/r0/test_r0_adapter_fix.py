@@ -5,12 +5,10 @@ expected to fail until the fixes land.  A passing test is not authorization.
 """
 from __future__ import annotations
 
-import json
 import os
 import stat
 import threading
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -20,7 +18,7 @@ from guppi.kernel.contract import Status
 from guppi.r0.adapter import Adapter, AdapterRefused, TrialExpired
 from guppi.r0.exception_check import RESOURCE, PROPERTY, SOURCE_ID
 from r0_adapter_util import (
-    DualClock, T0, TODAY, TRIAL_END, _entry, fixture_gate, inbox_row, write_inbox,
+    DualClock, T0, _entry, fixture_gate, inbox_row, write_inbox,
 )
 
 CHICAGO = ZoneInfo("America/Chicago")
@@ -61,7 +59,8 @@ def test_today_is_the_chicago_date_of_the_injected_clock(tmp_path):
 
 def test_a_valid_december_trial_is_not_refused_because_today_was_pinned(tmp_path):
     """recorded_on in December must be accepted when the injected clock is also in December."""
-    wall = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    # 18:00 UTC is 12:00 CT, so today is still 10 December in America/Chicago.
+    wall = datetime(2026, 12, 10, 18, 0, tzinfo=timezone.utc)
     entry = _entry(recorded_on="2026-12-09",
                    owner_words_source="Ben's words relayed by Fixture Agent, 2026-12-09 12:00 CT",
                    trial_end="2026-12-20",
