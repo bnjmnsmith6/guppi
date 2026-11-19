@@ -367,3 +367,16 @@ def test_kill_entry_in_the_held_folder_is_found_relative_to_the_handle(tmp_path)
         assert K.is_killed(trial, dir_fd=fd) is True
     finally:
         os.close(fd)
+
+
+# --- nit: host_only_cidrs null is refused (behaviour change since fix3, documented in RESULTS item 9) ---
+
+def test_explicit_null_host_only_cidrs_is_a_config_refusal_while_an_absent_key_uses_the_default(tmp_path):
+    paths = make_trial(tmp_path / "null", extra={"host_only_cidrs": None})
+    with pytest.raises(R.RefuseToStart) as exc:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert exc.value.word == "config"
+    absent = make_trial(tmp_path / "absent")
+    assert "host_only_cidrs" not in absent["cfg"]
+    rec = R.Receiver.from_config(absent["cfg_path"], now=T0)
+    rec.close()
