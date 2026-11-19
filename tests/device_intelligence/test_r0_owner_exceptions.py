@@ -675,3 +675,47 @@ def test_fp2_owner_words_source_validator_is_single_sourced():
     src = inspect.getsource(ox._check_source)
     assert "check_owner_words_source" in src
 
+
+def test_fp2_owner_words_source_rejects_minute_60():
+    """HH:60 matches the stamp's two-digit minute but is not a real time."""
+    with pytest.raises(ox.OwnerExceptionError, match="time"):
+        ox.validate_gate(_gate(_entry(
+            owner_words_source="Ben, directly in GUPPI Lead's chat, 2026-11-18 12:60 CT")), today=TODAY)
+
+
+def test_fp2_parse_iso_date_and_plain_ascii_are_tested_directly():
+    """Pins on the single-source helpers, not only on the gate wrapper."""
+    from guppi.r0_gate.owner_words_source import check_plain_ascii, parse_iso_date
+    assert parse_iso_date("2026-11-18", "d") == date(2026, 11, 18)
+    for bad in (None, 20261118, "20261118", "2026/11/18", "11-18-2026"):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            parse_iso_date(bad, "d")
+    for bad in ("2026-02-30", "2026-13-01"):
+        with pytest.raises(ValueError, match="real calendar"):
+            parse_iso_date(bad, "d")
+    check_plain_ascii("plain ASCII text", "f")
+    with pytest.raises(ValueError, match="hidden"):
+        check_plain_ascii("plain\u200btext", "f")
+    with pytest.raises(ValueError, match="printable ASCII"):
+        check_plain_ascii("café", "f")
+    with pytest.raises(ValueError, match="printable ASCII"):
+        check_plain_ascii("plain" + chr(127), "f")
+
+
+def test_fp2_owner_words_bounds_are_exactly_40_and_500():
+    assert (ox.OWNER_WORDS_MIN, ox.OWNER_WORDS_MAX) == (40, 500)
+    ox.validate_gate(_gate(_entry(owner_words=_filler(40))), today=TODAY)
+    ox.validate_gate(_gate(_entry(owner_words=_filler(500))), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words=_filler(39))), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words=_filler(501))), today=TODAY)
+
+
+def test_fp2_gate_and_entry_must_be_objects():
+    with pytest.raises(ox.OwnerExceptionError, match="JSON object"):
+        ox.validate_gate(["not", "an", "object"], today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="JSON object"):
+        ox.validate_gate("nope", today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="object"):
+        ox.validate_gate({"status": "open", "owner_exceptions": ["not-an-object"]}, today=TODAY)
