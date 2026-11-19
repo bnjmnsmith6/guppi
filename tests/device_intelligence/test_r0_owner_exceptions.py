@@ -542,6 +542,8 @@ def _owner_push_instructions(text: str) -> list[str]:
     "push a commit to fix it", "push to the entry branch", "revert it yourself", "merge the revert yourself",
     "open the removal pull request yourself", "Open the entry pull request yourself.", "tap Update branch",
     "press Commit suggestion", "click Resolve conflicts", "tap the pencil to edit", "Undo: tap Revert, then merge it.",
+    "Don't wait and tap Revert.", "If test is not green tap Revert.", "Never mind the agent and tap Update branch.",
+    "Tap Edit on the file.", "Use the three-dot menu, then Revert.",
 ])
 def test_owner_push_instruction_regex_catches_paraphrases(line):
     assert _owner_push_instructions(line), line
@@ -654,3 +656,20 @@ def test_whole_file_negative_control_an_expired_copied_entry_fails_only_the_live
     assert failed == ["test_live_gate_validates_against_the_real_chicago_date"]
     assert skipped == [] and int(code) != 0
     assert len(passed) == len(items) - 1
+
+
+def test_fp2_guide_need_assert_is_not_duplicated():
+    """The 'assert need in lowered' line in the guide test must not be repeated (spot-check 5)."""
+    text = Path(__file__).read_text()
+    assert "        assert need in lowered, need\n        assert need in lowered, need" not in text
+
+
+def test_fp2_owner_words_source_validator_is_single_sourced():
+    """src and tools both import one owner_words_source module."""
+    from guppi.r0_gate.owner_words_source import check_owner_words_source
+    assert ox.check_owner_words_source is check_owner_words_source
+    # The tools wrapper must call that same function (not a second copy of the rules).
+    import inspect
+    src = inspect.getsource(ox._check_source)
+    assert "check_owner_words_source" in src
+
