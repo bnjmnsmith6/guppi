@@ -182,6 +182,7 @@ def test_expiry_erase_line_counts_inbox_receipts_and_db(tmp_path):
     inbox_size = (trial / "inbox.jsonl").stat().st_size
     receipts_size = (trial / "ingested-receipts.json").stat().st_size
     db_size = (trial / "r0-kernel.sqlite").stat().st_size
+    samples_size = (trial / "clock-samples.json").stat().st_size
     later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
     clock.set(later)
     with pytest.raises(TrialExpired) as raised:
@@ -189,9 +190,12 @@ def test_expiry_erase_line_counts_inbox_receipts_and_db(tmp_path):
     assert ERASED_ANSWER in str(raised.value)
     assert adapter._kernel is None
     last = _last_erase(trial)
-    assert last["files_removed"] == 3
+    assert last["files_removed"] == 4
     assert last["records_removed"] == 2
-    assert last["bytes"] == inbox_size + receipts_size + db_size
+    # answer() samples once more before the purge, so the samples file may
+    # grow after the pre-erase size is measured.
+    assert last["bytes"] >= inbox_size + receipts_size + db_size + samples_size
+    assert not (trial / "clock-samples.json").exists()
     # 18:00 CT on 10 Dec is 00:00 UTC on the 11th; the erase line is date-only.
     assert last["ts"] == "2026-12-11"
     assert "playing" not in (trial / "erasures.log").read_text()
@@ -206,22 +210,24 @@ def test_expiry_purge_counts_a_still_present_fresh_inbox(tmp_path):
     inbox_size = (trial / "inbox.jsonl").stat().st_size
     receipts_size = (trial / "ingested-receipts.json").stat().st_size
     db_size = (trial / "r0-kernel.sqlite").stat().st_size
+    samples_size = (trial / "clock-samples.json").stat().st_size
     clock.set(later)
     adapter._purge_expired(later)
     assert adapter._kernel is None
     assert not (trial / "inbox.jsonl").exists()
     assert not (trial / "ingested-receipts.json").exists()
     assert not (trial / "r0-kernel.sqlite").exists()
+    assert not (trial / "clock-samples.json").exists()
     last = _last_erase(trial)
-    assert last["files_removed"] == 3
+    assert last["files_removed"] == 4
     assert last["records_removed"] == 1
-    assert last["bytes"] == inbox_size + receipts_size + db_size
+    assert last["bytes"] == inbox_size + receipts_size + db_size + samples_size
 
 
 # --------------------------------------------------------------------------- ingest, answer-without-start, samples, second epoch
 
 
-def test_ingest_restores_the_injected_clock_after_a_row_at_a_different_time(tmp_path):
+def test_ingest_does_not_move_the_injected_clock_after_a_row_at_a_different_time(tmp_path):
     start_at = T0 + timedelta(minutes=5)
     clock = DualClock(start_at)
     adapter, clock, trial = _adapter(
@@ -344,9 +350,8 @@ def test_ingest_does_not_restore_the_clock_when_there_are_no_samples(tmp_path):
     clock.set(start_at)
     write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(minutes=1), seq=2)])
     adapter._ingest()
-    # No samples: do not restore (that would be _samples[-1] and would crash, or
-    # pull the clock off the last receipt). It stays at the last ingested receipt.
-    assert clock.wall == T0 + timedelta(minutes=1)
+    # Production code must not move the injected test clock.
+    assert clock.wall == start_at
 
 
 def test_load_samples_ignores_a_json_array_and_restores_a_string_woke_at(tmp_path):

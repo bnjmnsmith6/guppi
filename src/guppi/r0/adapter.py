@@ -4,8 +4,11 @@ Runtime refuses unless the live gate file holds a valid owner_exceptions entry. 
 point ``gate_path`` at a fixture copy; the default path is the live file and never a tests/
 fixture.  Authorizes nothing live.  Does not import tools/.  Does not call kernel.project.
 
-Purging is always allowed, including after the entry expires.  Reading and answering
-stay gated on a still-valid entry.
+Purging is always allowed, including after the entry expires, after KILL, and when
+the gate entry is removed or closed or the gate file is missing.  trial_end is
+recorded in the trial directory at first start so erase does not depend on the
+gate still holding the entry.  KILL stops collection; it never stops erasure.
+Reading and answering stay gated on a still-valid entry.
 """
 from __future__ import annotations
 
@@ -53,6 +56,7 @@ MEDIA_TTL = int(D.CURRENT_FOR.total_seconds())  # 720
 _CARRIED = {"CLOCK_AHEAD": "CLOCK_AHEAD", "SEQ_RESET": "SEQ_RESET", "POST_WAKE": "POST_WAKE"}
 _DISPLAYABLE = frozenset({"playing", "paused", "idle", "buffering", "other"})
 SAMPLES_NAME = "clock-samples.json"
+TRIAL_END_NAME = "trial-end.json"
 RECEIPTS_WORD = "receipts"
 
 
@@ -112,6 +116,7 @@ class Adapter:
         self.erasures_log = self.trial_dir / "erasures.log"
         self._kernel: EvidenceKernel | None = None
         self._samples: list[tuple[datetime, float]] = []
+        self._samples_loaded = False
         self._entry: dict | None = None
         self._woke_at: datetime | None = None
 
@@ -151,6 +156,12 @@ class Adapter:
                     self._woke_at = now
         except ValueError:
             return
+
+    def _ensure_samples_loaded(self) -> None:
+        """Load persisted samples once per process, before any write."""
+        if not self._samples_loaded:
+            self._load_samples()
+            self._samples_loaded = True
 
     def _persist_samples(self) -> None:
         path = self._samples_path()
@@ -192,11 +203,62 @@ class Adapter:
     def _expired(self, entry: dict, now: datetime) -> bool:
         return now >= _trial_end_at(entry)
 
+    def _trial_end_path(self) -> Path:
+        return self.trial_dir / TRIAL_END_NAME
+
+    def _persist_trial_end(self, entry: dict) -> None:
+        path = self._trial_end_path()
+        payload = json.dumps({"trial_end": entry["trial_end"]}, sort_keys=True, separators=(",", ":")) + "\n"
+        try:
+            I.require_regular_or_absent(path, "trial-end")
+            I._atomic_write(path, payload, "trial-end")
+        except I.Refuse:
+            return
+
+    def _recorded_trial_end(self) -> dict | None:
+        path = self._trial_end_path()
+        try:
+            raw = I.read_bytes(path, "trial-end", missing_ok=True)
+        except I.Refuse:
+            return None
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        trial_end = data.get("trial_end")
+        if not isinstance(trial_end, str):
+            return None
+        try:
+            date.fromisoformat(trial_end)
+        except ValueError:
+            return None
+        return {"trial_end": trial_end}
+
+    def _entry_for_erase(self) -> dict:
+        """The gate entry if present, else the trial_end recorded at first start."""
+        recorded = self._recorded_trial_end()
+        try:
+            entry = self._present_entry()
+        except AdapterRefused:
+            entry = None
+        if entry is not None:
+            self._persist_trial_end(entry)
+            return entry
+        if recorded is not None:
+            return recorded
+        raise AdapterRefused("owner exception is missing or invalid")
+
     def _refuse_if_erased(self, now: datetime) -> dict:
-        """Purge and refuse once the erase date has passed, even mid-run, even if the gate is expired."""
-        entry = self._present_entry()
-        if entry is None:
-            raise AdapterRefused("owner exception is missing or invalid")
+        """Purge and refuse once the erase date has passed, even mid-run.
+
+        Runs even if the gate entry is expired, removed or closed, the gate
+        file is missing, or a KILL file is present.  KILL never stops erasure.
+        """
+        entry = self._entry_for_erase()
         if self._expired(entry, now):
             self._purge_expired(now)
             raise TrialExpired(ERASED_ANSWER)
@@ -216,40 +278,47 @@ class Adapter:
     def _purge_inbox(self, now: datetime) -> dict | None:
         return I.purge(self.inbox_path, self.erasures_log, now)
 
+    def _purge_inbox_now(self, now: datetime, files: int, records: int, nbytes: int) -> tuple[int, int, int]:
+        erased = I.purge(self.inbox_path, self.erasures_log, now)
+        if erased:
+            files += int(erased.get("files_removed") or 0)
+            records += int(erased.get("records_removed") or 0)
+            nbytes += int(erased.get("bytes") or 0)
+        size = _unlink(self.inbox_path)
+        if size:
+            files += 1
+            nbytes += size
+        return files, records, nbytes
+
     def _purge_expired(self, now: datetime) -> None:
         files = 0
         records = 0
         nbytes = 0
 
-        def _inbox_and_receipts():
+        def _inbox():
             nonlocal files, records, nbytes
-            erased = I.purge(self.inbox_path, self.erasures_log, now)
-            if erased:
-                files += int(erased.get("files_removed") or 0)
-                records += int(erased.get("records_removed") or 0)
-                nbytes += int(erased.get("bytes") or 0)
-            size = _unlink(self.inbox_path)
-            if size or not self.inbox_path.exists():
-                if size:
-                    files += 1
-                    nbytes += size
-            receipts = _ingested_path(self.trial_dir)
-            size = _unlink(receipts)
-            if size:
-                files += 1
-                nbytes += size
+            files, records, nbytes = self._purge_inbox_now(now, files, records, nbytes)
 
-        self._with_trial_lock(_inbox_and_receipts)
+        self._with_trial_lock(_inbox)
         if self._kernel is not None:
             self._kernel.close()
             self._kernel = None
-        for path in (self.db_path, Path(str(self.db_path) + "-wal"), Path(str(self.db_path) + "-shm")):
+        # Adapter-owned files are unlinked outside the receiver lock so a held
+        # lock cannot leave receipts, samples or the kernel DB behind.
+        owned = (
+            _ingested_path(self.trial_dir),
+            self._samples_path(),
+            self.db_path,
+            Path(str(self.db_path) + "-wal"),
+            Path(str(self.db_path) + "-shm"),
+        )
+        for path in owned:
             size = _unlink(path)
-            if size or not path.exists():
-                if size:
-                    files += 1
+            if size:
+                files += 1
+                if path == self.db_path or str(path).startswith(str(self.db_path) + "-"):
                     records += 1
-                    nbytes += size
+                nbytes += size
         if files or records or nbytes:
             try:
                 I.append_erase(self.erasures_log, now=now, files_removed=max(files, 1), records_removed=max(records, 1), nbytes=nbytes)
@@ -258,12 +327,12 @@ class Adapter:
 
     def start(self) -> None:
         self.trial_dir.mkdir(parents=True, exist_ok=True)
-        self._load_samples()
+        self._ensure_samples_loaded()
         self._sample()
         now = self._now()
+        self._refuse_if_erased(now)
         if K.adapter_must_stop(self.trial_dir):
             return
-        self._refuse_if_erased(now)
         try:
             self._entry = self._require_live_entry()
         except AdapterRefused:
@@ -284,13 +353,18 @@ class Adapter:
     def _ingest(self) -> None:
         if K.adapter_must_stop(self.trial_dir):
             return
-        self._refuse_if_erased(self._now())
+        now = self._now()
+        self._refuse_if_erased(now)
         kernel = self._open_kernel()
         try:
-            seen = _ingested_receipts(self.trial_dir)
+            seen = _prune_receipts(_ingested_receipts(self.trial_dir), now)
         except I.Refuse as exc:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
-        for row in I.read_rows(self.inbox_path):
+        try:
+            rows = I.read_rows(self.inbox_path)
+        except I.Refuse:
+            rows = []
+        for row in rows:
             receipt = row.get("received_at")
             if receipt in seen:
                 continue
@@ -299,29 +373,28 @@ class Adapter:
             if state is None and raw not in NO_VALUE:
                 seen.add(receipt)
                 continue
-            when = parse_utc(row["received_at"])
-            if hasattr(self.clock, "set"):
-                self.clock.set(when)
             kernel.ingest(SOURCE_ID, _payload(row))
             seen.add(receipt)
+        seen = _prune_receipts(seen, now)
         try:
             _write_ingested(self.trial_dir, seen)
         except I.Refuse as exc:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
-        if hasattr(self.clock, "set") and self._samples:
-            self.clock.set(self._samples[-1][0])
 
     def answer(self, now: datetime | None = None):
+        self._ensure_samples_loaded()
         self._sample()
-        if K.status_answer(self.trial_dir):
-            return K.STOPPED_ANSWER
         when = _aware(now) if now is not None else self._now()
         self._refuse_if_erased(when)
+        if K.status_answer(self.trial_dir):
+            return K.STOPPED_ANSWER
         self._require_live_entry()
         if self._kernel is None:
             self.start()
             if K.status_answer(self.trial_dir):
                 return K.STOPPED_ANSWER
+        else:
+            self._ingest()
         return _explain(self, when)
 
     def close(self) -> None:
@@ -350,6 +423,43 @@ def _write_ingested(trial_dir: Path, seen: set[str]) -> None:
     path = _ingested_path(trial_dir)
     I.require_regular_or_absent(path, RECEIPTS_WORD)
     I._atomic_write(path, json.dumps(sorted(seen), separators=(",", ":")), RECEIPTS_WORD)
+
+
+def _receipt_time(stamp: str) -> datetime | None:
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return parse_utc(stamp) if stamp.endswith("Z") else datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+
+
+def _prune_receipts(seen: set[str], now: datetime) -> set[str]:
+    """Drop ingested receipt times older than the 48 h inbox retention."""
+    cutoff = now - D.INBOX_RETENTION
+    kept = set()
+    for stamp in seen:
+        when = _receipt_time(stamp)
+        if when is not None and when >= cutoff:
+            kept.add(stamp)
+    return kept
+
+
+def _change_since(rows: list[dict], current_state: str | None) -> datetime | None:
+    """The time the currently displayed state began (spec 4.1), not the last heartbeat."""
+    if current_state is None:
+        return None
+    change = None
+    previous = None
+    ordered = sorted(rows, key=lambda row: row.get("received_at") or "")
+    for row in ordered:
+        state = normalize_state(row.get("state"))
+        if state is None:
+            continue
+        if state == current_state and previous != current_state:
+            change = _receipt_time(row.get("received_at"))
+        previous = state
+    return change
 
 
 def _second_epoch_lines(adapter: "Adapter") -> list:
@@ -458,7 +568,7 @@ def _explain(adapter: Adapter, now: datetime):
         media = replace(media, uncertainties=tuple(sorted(set(media.uncertainties) | set(flags), key=str)))
     points = {media.target: media, power.target: power}
     inferences, notes = inf.infer(points, LINKS)
-    since = _point_since(media)
+    since = _change_since(rows, media.estimate) or _point_since(media)
     lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
                           value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=ex._time(since)))
     lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))

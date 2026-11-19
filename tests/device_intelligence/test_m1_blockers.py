@@ -218,17 +218,62 @@ def _call_func_name(node):
     return None
 
 
-def _mapping_targets_ok(tree, bound) -> bool:
-    """Every SourceMapping target table may only name (tv_media, media_state)."""
+def _source_mapping_names(tree) -> set[str]:
+    """The names in this file that mean SourceMapping, including import aliases."""
+    names = {"SourceMapping"}
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or _call_func_name(node) != "SourceMapping":
+        if isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if alias.name == "SourceMapping":
+                    names.add(alias.asname or alias.name)
+        if isinstance(node, ast.Assign):
+            if isinstance(node.value, ast.Name) and node.value.id in names:
+                for target in node.targets:
+                    if isinstance(target, ast.Name):
+                        names.add(target.id)
+    return names
+
+
+def _assigned_dicts(tree) -> dict:
+    """Name -> Dict AST for mapping tables held in a variable."""
+    out = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    out[target.id] = node.value
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and isinstance(node.value, ast.Dict):
+            out[node.target.id] = node.value
+    return out
+
+
+def _as_dict(node, assigned):
+    if isinstance(node, ast.Dict):
+        return node
+    if isinstance(node, ast.Name):
+        return assigned.get(node.id)
+    return None
+
+
+def _mapping_targets_ok(tree, bound) -> bool:
+    """Every SourceMapping target table may only name (tv_media, media_state).
+
+    The table may be a literal dict or a name bound to a dict in the same file.
+    SourceMapping imported under an alias still counts.
+    """
+    mapping_names = _source_mapping_names(tree)
+    assigned = _assigned_dicts(tree)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_func_name(node) not in mapping_names:
             continue
         tables = []
         if len(node.args) >= 4:
             tables.append(node.args[3])
         for kw in node.keywords:
-            tables.append(kw.value)
+            if kw.arg in (None, "targets") or kw.arg is not None:
+                tables.append(kw.value)
         for table in tables:
+            table = _as_dict(table, assigned)
             if not isinstance(table, ast.Dict):
                 continue
             for key in table.keys:
@@ -311,36 +356,178 @@ def test_blocker3_explicit_false_is_not_enrollment(tmp_path):
 _R0_SOURCE = "r0.ha_tv_readonly"
 _R0_RESOURCE = "tv_media"
 _R0_PROPERTY = "media_state"
-_SKIP_PARTS = {"tests", ".git", "__pycache__", "kernel"}
+_SKIP_PARTS = {"tests", ".git", "__pycache__"}
+
+# Only these files may reference the reserved names, in any form.  A new file
+# under src/guppi/kernel/ is not on the list and will fail CI.
+_RESERVED_NAMES = {
+    "SourceMapping", "SOURCE_ID", "register_source", "register_sources",
+    "__dict__", "__getattribute__", "eval", "exec",
+}
+_NAME_ALLOW = {
+    "SourceMapping": {
+        "src/guppi/kernel/__init__.py",
+        "src/guppi/kernel/contract.py",
+        "src/guppi/kernel/interpret.py",
+        "src/guppi/kernel/kernel.py",
+        "src/guppi/r0/adapter.py",
+        "src/guppi/sources/compressor_monitor.py",
+        "src/guppi/sources/reference_meter.py",
+    },
+    "SOURCE_ID": {
+        "src/guppi/r0/adapter.py",
+        "src/guppi/r0/exception_check.py",
+        "src/guppi/sources/compressor_monitor.py",
+        "tools/r0_gate_exception.py",
+    },
+    "register_source": {
+        "src/guppi/kernel/kernel.py",
+        "src/guppi/r0/adapter.py",
+    },
+    "register_sources": set(),
+    "__dict__": {
+        "src/guppi/everyday/state.py",
+        "src/guppi/kernel/interpret.py",
+    },
+    "__getattribute__": set(),
+    "eval": set(),
+    "exec": set(),
+}
+# The frozen kernel's own getattr(variable) uses are not enrollment.  A new file
+# under src/guppi/kernel/ is scanned in full and is not on this list.
+_FROZEN_KERNEL = {
+    "src/guppi/kernel/__init__.py",
+    "src/guppi/kernel/contract.py",
+    "src/guppi/kernel/interpret.py",
+    "src/guppi/kernel/kernel.py",
+    "src/guppi/kernel/project.py",
+    "src/guppi/kernel/store.py",
+}
 
 
 def _iter_repo_python(repo: Path):
-    """Widen the M1 src-only scan to tools/ and repo-root scripts.  Historical experiment
-    scenes under docs/ are out of scope (they predate R0 and are not live registration)."""
+    """Widen the M1 src-only scan to tools/, repo-root scripts, and kernel/.
+
+    Historical experiment scenes under docs/ are out of scope (they predate R0
+    and are not live registration).  tests/ are skipped.  New kernel files are
+    scanned; only the frozen kernel files on the allow-list may use reserved names.
+    """
     candidates = list((repo / "src").rglob("*.py")) + list((repo / "tools").rglob("*.py")) + list(repo.glob("*.py"))
     for path in sorted(set(candidates)):
         rel = path.relative_to(repo).as_posix()
-        if rel.startswith("src/guppi/kernel/") or "/__pycache__/" in rel:
+        if "/__pycache__/" in rel or "/tests/" in rel or rel.startswith("tests/"):
             continue
         yield path, rel
 
 
+def _joined_strings(node):
+    """If node is a constant or a concatenation of constants, the joined text."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _joined_strings(node.left), _joined_strings(node.right)
+        if left is not None and right is not None:
+            return left + right
+    if isinstance(node, ast.JoinedStr):  # f-string of constants only
+        parts = []
+        for v in node.values:
+            if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                parts.append(v.value)
+            else:
+                return None
+        return "".join(parts)
+    return None
+
+
+def _reserved_mentions(path: Path, rel: str) -> list[str]:
+    """Hits for reserved names used outside the allow-list, in any form."""
+    try:
+        tree = ast.parse(path.read_text(), filename=str(path))
+    except (SyntaxError, UnicodeDecodeError):
+        return []
+    hits = []
+
+    def _hit(lineno, name):
+        allowed = _NAME_ALLOW.get(name, set())
+        if rel not in allowed:
+            hits.append(f"{rel}:{lineno}: {name}")
+
+    def _check_string(lineno, text):
+        if not text:
+            return
+        # Only registration names in strings: "evaluate"/"execute"/"__dict__" in
+        # comments and mutation fixtures are not bypasses.
+        for name in ("register_source", "register_sources", "SourceMapping", "SOURCE_ID"):
+            if name in text:
+                _hit(lineno, name)
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in _RESERVED_NAMES:
+            _hit(node.lineno, node.id)
+        if isinstance(node, ast.Attribute) and node.attr in _RESERVED_NAMES:
+            _hit(node.lineno, node.attr)
+        if isinstance(node, ast.alias) and node.name in _RESERVED_NAMES:
+            _hit(node.lineno, node.name)
+        if isinstance(node, ast.arg) and node.arg in _RESERVED_NAMES:
+            _hit(node.lineno, node.arg)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name in _RESERVED_NAMES:
+            _hit(node.lineno, node.name)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            _check_string(node.lineno, node.value)
+        joined = _joined_strings(node)
+        if joined and not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            _check_string(getattr(node, "lineno", 0) or 0, joined)
+        if isinstance(node, ast.Call):
+            fname = _call_func_name(node)
+            if fname in {"eval", "exec"}:
+                _hit(node.lineno, fname)
+    return hits
+
+
 def registration_hits(repo: Path) -> list[str]:
-    """``rel:lineno: name`` for every register_source-like use outside tests/ (kernel API excluded)."""
+    """``rel:lineno: name`` for every register_source-like use and reserved-name leak."""
     hits = []
     for path, rel in _iter_repo_python(repo):
-        for item in _enrolls(path):
-            # _enrolls prefixes path.name; replace with repo-relative path
-            _, rest = item.split(":", 1)
-            hits.append(f"{rel}:{rest}")
-    return hits
+        if not (rel.startswith("src/guppi/kernel/") and rel in _FROZEN_KERNEL):
+            for item in _enrolls(path):
+                # _enrolls prefixes path.name; replace with repo-relative path
+                _, rest = item.split(":", 1)
+                hits.append(f"{rel}:{rest}")
+        hits.extend(_reserved_mentions(path, rel))
+    # Stable unique order
+    seen = set()
+    out = []
+    for h in hits:
+        if h not in seen:
+            seen.add(h)
+            out.append(h)
+    return out
+
+
+def _all_source_id_bindings(tree) -> dict:
+    """Module-level, function-local, and default-argument bindings of SOURCE_ID-like names."""
+    bound = _bound_names(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for default, arg in zip(reversed(node.args.defaults), reversed(node.args.args)):
+                if isinstance(default, ast.Constant):
+                    bound[arg.arg] = default.value
+            for stmt in node.body:
+                if isinstance(stmt, ast.Assign):
+                    value = stmt.value.value if isinstance(stmt.value, ast.Constant) else None
+                    for target in stmt.targets:
+                        if isinstance(target, ast.Name) and value is not None:
+                            bound[target.id] = value
+                if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and isinstance(stmt.value, ast.Constant):
+                    bound[stmt.target.id] = stmt.value.value
+    return bound
 
 
 def is_exact_r0_exception_source(path: Path) -> bool:
     """True when every register_source call uses the imported SOURCE_ID constant resolved to the exact literal,
     and every mapping targets only (tv_media, media_state).  getattr/attrgetter/methodcaller are never exact."""
     tree = ast.parse(path.read_text(), filename=str(path))
-    bound = _bound_names(tree)
+    bound = _all_source_id_bindings(tree)
     calls = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):

@@ -231,10 +231,10 @@ def test_r0_tv_12_currency_follows_heartbeat_receipt_and_since_stays_the_change(
     mid = adapter.answer(now=last)  # still current at the last heartbeat
     _assert_conforms(mid)
     assert "OBS_R0_MEDIA" in _tids(mid)
-    # "since" and age come from timeline.observe's observed_window (the current supporting claim).
-    # The frozen kernel treats earlier same-state heartbeats as superseded, so the window
-    # is the last heartbeat, not the first change.
-    assert "2026-11-18T20:39:00Z" in mid.lines[0].text
+    # "since" is the time of the change (spec 4.1), not the last heartbeat.
+    # Age still follows the last heartbeat receipt.
+    assert "since 2026-11-18T20:09:00Z" in mid.lines[0].text
+    assert "since 2026-11-18T20:39:00Z" not in mid.lines[0].text
     assert "UNK_NO_SOURCE" in _tids(mid)
     # current ends 12 min after the last heartbeat
     late = adapter.answer(now=last + timedelta(minutes=12, seconds=1))
@@ -374,13 +374,12 @@ def test_r0_db_hook_refuses_a_connect_from_outside_r0(tmp_path):
 def test_ingest_does_not_run_after_kill(tmp_path):
     adapter, clock, trial = _session(tmp_path, [inbox_row("playing", T0)], now=T0)
     (trial / "KILL").touch()
-    write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(seconds=13), seq=2)])
+    paused = inbox_row("paused", T0 + timedelta(seconds=13), seq=2)
+    write_inbox(trial, [inbox_row("playing", T0), paused])
     adapter._ingest()
-    (trial / "KILL").unlink()
-    expl = adapter.answer(now=T0 + timedelta(seconds=14))
-    _assert_conforms(expl)
-    assert "playing" in expl.lines[0].text
-    assert "paused" not in expl.lines[0].text
+    receipts = json.loads((trial / "ingested-receipts.json").read_text())
+    assert paused["received_at"] not in receipts
+    assert adapter.answer(now=T0 + timedelta(seconds=14)) == K.STOPPED_ANSWER
 
 
 def test_adapter_still_runs_the_day_after_trial_end_but_refuses_after_seven_days(tmp_path):
