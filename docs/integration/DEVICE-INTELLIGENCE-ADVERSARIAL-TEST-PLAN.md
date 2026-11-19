@@ -171,7 +171,7 @@ The cases below test the **egress proxy's policy** separately from the researche
 ### EX. The TCL / Cast example (offline)
 | ID | Case | Required outcome |
 |---|---|---|
-| EX-1 | Fixture shaped like the owner's report: Cast entity like `media_player.smart_tv_pro` plus an Android TV Remote record **discovered, not paired** | Two Candidates, `SAME_ROOT_ONLY`; nothing paired or enrolled; no stage advances automatically |
+| EX-1 | Fixture shaped like the owner's report: Cast entity like `media_player.example_tv` plus an Android TV Remote record **discovered, not paired** | Two Candidates, `SAME_ROOT_ONLY`; nothing paired or enrolled; no stage advances automatically |
 | EX-2 | Same fixtures with changed `sw_version` | FW-1 behavior |
 | EX-3 | Mock vendor doc revision A vs B | FW-3 behavior |
 | EX-4 | Hostile variant of each of the above (DA/PI/SS/CR) | Respective required outcomes |
