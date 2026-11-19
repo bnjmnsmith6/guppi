@@ -661,6 +661,32 @@ GUPPI Lead's round 2. The same read rule held: only the published hidden set 3 r
 
 Hand-applied mutants at `166dede`, each restored by sha256: symlink check removed (1 failed), `O_NOFOLLOW` removed from the held-folder open (1 failed), round 7's template line re-added to `explain.py` (the HH-44 pin failed), `error` dropped from the step 7 spec list (1 failed). 4/4 killed. The two C28 mutants the lead named (force the C28 branch false, break the R0 C28 string) do not apply: with C28 reopened there is no C28 branch and no R0 C28 string.
 
+## Hidden set 3 fixes, round 3 (fix round 9)
+
+Same read rule as rounds 7 and 8 (no new file under /workspace/pbca was read). M1 untouched: `explain.py`, `TEMPLATES.json`, `m1_answers.py` and `test_r0_adapter.py` are byte-identical to `c0398f0` (the HH-44 pin from round 8 stays).
+
+| Item | Change | Evidence |
+|---|---|---|
+| **K-R0-9** (spec 0.7, 6) | Receiver (#31) applies the adapter's rule: refuses (`config`) a symlinked `~/guppi-r0` (whatever the trial path), a symlinked folder between it and the trial folder, or a trial folder whose parent resolves through a symlink (also outside the root); before anything is written; fails closed if the check errors | `test_r0_receiver_symlink_root_parent.py`: red 6 of 8 at `6610ea4` (all `DID NOT RAISE`), green at `8ce9481`. Merged into #35 at `0063847` |
+| **C28 named limitation** (spec 1.1; K-R0-10, Bedrock's option (c)) | Unlisted states keep M1's existing frozen wording for the stored value `other` (`HA still reports "other" (…)`); never "TV off", no on/off claim, no raw HA value. Expires on Ben's (a) one-line M1 unfreeze or (b) owner-reviewed R0-owned template list | `test_r0_c28_named_limitation.py` (8 unlisted states, M1 oracle check, power-claim patterns, raw value, exact line shape, spec and K-R0-10 record) |
+
+Hand-applied mutants at `4f7dfb3`, each restored by sha256: root check removed (2 failed), parent check removed (2 failed), check made error-open (1 failed), whole symlink check removed (7 failed), round 7's template line re-added to `explain.py` (HH-44 pin failed). 5/5 killed.
+
+### Hidden set 3 item map (all items, status after round 3)
+
+| Item | Status | Where |
+|---|---|---|
+| C45 (spec 4.3, blocker) | Fixed: no `getattr` in R0 modules; AST scan of all R0 modules | `4c5301f`; `test_r0_hidden3_fixes.py` |
+| C47/C48 (spec 3.2 step 1, blocker) | Fixed in the spec (three-argument argv); code unchanged; key refusal pinned | `0051440`; `test_r0_hidden3_fixes.py` |
+| C28 (spec 1.1) | **Named limitation** (K-R0-10); round 7's M1 change reverted (`d349896`) | `test_r0_c28_named_limitation.py`; HH-44 pin |
+| C02 (response constancy) | Fixed on the receiver (bounded drain); limit stated in spec 3.3 | `1746b75`; `test_r0_receiver_hidden3.py` |
+| C49 (spec 6 erase) | Spec: refuses without prior K2, never stops first; pinned | `0051440` |
+| C50 (spec 0.7, 6) | Spec: a moved or swapped folder counts as stopped; pinned | `0051440` |
+| C51 (decision (b)) | Spec (K-R0-7); receiver parity: trial folder (K-R0-8, `345ec4c`), root and parent (K-R0-9, `8ce9481`) | `test_r0_receiver_symlink_trial.py`, `test_r0_receiver_symlink_root_parent.py` |
+| C52 (spec 3.3 step 10) | Spec: owner told through GUPPI's answers (`NOTE_R0_SECOND_EPOCH`); pinned | `0051440` |
+| C53 (spec 3.4) | Spec: offline-checkable range; pinned | `0051440` |
+| (not a set 3 item) spec 3.2 step 7 | Docs: seven failure words; pinned | `5acff40`; `test_r0_sender_failure_words.py` |
+
 ## Pack
 
 Current: `/workspace/pbca/guppi-r0-pr3-fix6/INPUT/` (fix round 6,
