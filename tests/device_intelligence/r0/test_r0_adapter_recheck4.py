@@ -430,3 +430,37 @@ def test_the_real_adapter_still_passes_the_scan(tmp_path):
     repo = tmp_path / "tree"
     _plant(repo, _ADP, (REPO / _ADP).read_text())
     assert _ci_unexpected(repo) == []
+
+
+# --------------------------------------------------------------------------- non-blocker: sqlite error mid-erase answers GONE
+
+
+def test_an_erase_landing_mid_scan_answers_gone_not_a_database_error(tmp_path, monkeypatch):
+    import sqlite3
+
+    import guppi.r0.adapter as A
+    adapter, clock, trial = _running(tmp_path)
+
+    def erase_then_fail(_adapter, _when):
+        request_stop(trial)
+        erase_trial(trial, now=T0 + timedelta(minutes=1), erasures_log=tmp_path / "erasures.log")
+        raise sqlite3.OperationalError("no such table: ledger")
+
+    monkeypatch.setattr(A, "_explain", erase_then_fail)
+    result = adapter.answer()
+    assert result == A.GONE_ANSWER
+
+
+def test_a_sqlite_error_without_an_erase_is_not_hidden(tmp_path, monkeypatch):
+    import sqlite3
+
+    import guppi.r0.adapter as A
+    adapter, clock, trial = _running(tmp_path)
+
+    def fail(_adapter, _when):
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(A, "_explain", fail)
+    with pytest.raises(sqlite3.OperationalError):
+        adapter.answer()
+    adapter.close()
