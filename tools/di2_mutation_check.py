@@ -45,7 +45,7 @@ CATALOGUE: list[tuple[str, str, str, str]] = [
      "            grouped.setdefault(sorted(rec.devices)[0], []).append(EntityEntry(eid, view.device_id, Grouping(\"STRONG\", \"REGISTRY_LISTED\"), ()))\n"
      "        elif view.device_id in rec.devices:\n"),
     ("C02 a discovered-flow hint is grouped as STRONG", A + "household.py",
-     "        hints = tuple(sorted((o, s) for o, s in dv.links if not o.startswith(\"dev:\") and s in HINT_LINKS))\n",
+     "        hints = tuple(Hint(o, s, HINT_GROUPING) for o, s in sorted(dv.links) if not o.startswith(\"dev:\") and s in HINT_LINKS)\n",   # retargeted after the review fix (92028fa)
      "        hints = ()\n"),
     ("C03 a quarantined entity stays under its device", A + "household.py",
      "        if view.quarantined:\n            aside.append(",
@@ -55,13 +55,14 @@ CATALOGUE: list[tuple[str, str, str, str]] = [
     ("C05 TTL_EXPIRED reads as CURRENT", A + "household.py",
      "_EXCLUDED = {Reason.TTL_EXPIRED: \"STALE\",", "_EXCLUDED = {Reason.TTL_EXPIRED: \"CURRENT\","),
     ("C06 staleness judged by the source's own age", A + "household.py",
-     "        kv, reason, at = _kernel_verdict([d for d in details[route.target] if d.source_id == route.source_id])\n",
-     "        kv, reason, at = _kernel_verdict([d for d in details[route.target] if d.source_id == route.source_id])\n"
-     "        if at is not None and (now - at).total_seconds() < 600:\n            kv, reason = \"CURRENT\", None\n"),
+     "        kv, reason, det = _kernel_placement([d for d in details[route.target] if d.source_id == route.source_id])\n",   # retargeted (92028fa)
+     "        kv, reason, det = _kernel_placement([d for d in details[route.target] if d.source_id == route.source_id])\n"
+     "        if det is not None and det.observed_at is not None and (now - det.observed_at).total_seconds() < 600:\n"
+     "            kv, reason = \"CURRENT\", None\n"),
     ("C07 a device is CURRENT when any source is", A + "household.py",
      "    if all(v == \"CURRENT\" for v in vs):\n", "    if any(v == \"CURRENT\" for v in vs):\n"),
     ("C08 a dispute keeps only one side (a winner)", A + "household.py",
-     "if d.placement in (\"supporting\", \"conflicting\"))", "if d.placement in (\"supporting\",))"),
+     "if d.placement != \"excluded\")", "if d.placement == \"supporting\")"),      # retargeted (92028fa): same intent, keep only supporting
     ("C09 an inference is put among the observed sides", A + "household.py",
      "                out.append(Conflict(\"SUGGESTIONS_DISAGREE\", cross.subject, observed, tuple(group)))\n",
      "                out.append(Conflict(\"SUGGESTIONS_DISAGREE\", cross.subject, observed + tuple(group), tuple(group)))\n"),

@@ -274,3 +274,60 @@ def test_hh34_d_di2_1_a_quiet_window_with_a_refused_snapshot_is_not_known_never_
     both = answers.changes(changed, h.layout(), "living room", since=h.at(30), now=h.at(70))
     oracle.changes_ok(both)
     assert both.short.template == "HH_ROOM_HEAD" and "HH_ROOM_REFUSED" in [x.template for x in both.lines]
+
+
+# --------------------------------------------------------------------------- post-code (after mutation run 5): basis values pinned
+
+def test_the_assumed_route_and_an_estimated_point_carry_basis_assumed(tmp_path):
+    """Post-code (run 5 survivors O094, O128): the basis value itself is ASSUMED, not merely 'not MEASURED'."""
+    import dataclasses
+    import types
+    sc = _assumed_after_measured(tmp_path, command=False)
+    src = hh.staleness(sc, now=h.at(50)).sources
+    assert (src["sim.light.lamp_c"].basis, src["sim.light.lamp_c#assumed"].basis) == ("MEASURED", "ASSUMED")
+    est = types.SimpleNamespace(status=Status.ESTIMATED, estimate=True, observed_window=(h.at(8), h.at(8)), last_observed=None)
+    known = types.SimpleNamespace(status=Status.KNOWN, estimate=False, observed_window=(h.at(8), h.at(8)), last_observed=None)
+    assert hh._side_of_point(est, LAMP_C).basis == "ASSUMED"
+    assert hh._side_of_point(known, LAMP_C).basis == "MEASURED"
+    hint = hh.Hint("flow:x", "SAME_ROOT_ONLY", hh.HINT_GROUPING)
+    try:
+        hint.link = "CORROBORATED"
+    except dataclasses.FrozenInstanceError:
+        pass
+    else:
+        raise AssertionError("Hint must be frozen")
+
+
+def test_a_set_aside_entity_with_two_current_routes_gets_one_aside_line_and_one_held_note(tmp_path):
+    """Post-code (run 5 survivors O257, O259): set-aside and 'still counts' lines are per entity, never one per route."""
+    ents = [{"entity_id": e, "device_id": ("dev_missing" if e == "light.lamp_c" else d), "platform": "x"}
+            for e, d in h.ENTITY_DEVICE.items()]
+    sc = h.scene(tmp_path, [(h.at(10), h.snap([h.st("light.lamp_c", "on", h.at(8))])),
+                            (h.at(12), h.snap([h.st("light.lamp_c", "on", h.at(9), assumed=True)], sid="s2")),
+                            (h.at(14), h.snap([], sid="s3", entities=ents))])
+    src = hh.staleness(sc, now=h.at(20)).sources
+    assert [(src[k].verdict, src[k].kernel_verdict) for k in ("sim.light.lamp_c", "sim.light.lamp_c#assumed")] == \
+        [("SET_ASIDE", "CURRENT"), ("SET_ASIDE", "CURRENT")]
+    lines = answers.freshness_lines(sc, now=h.at(20))
+    oracle.lines_ok(lines)
+    mine = [x.template for x in lines if '"light.lamp_c"' in x.text]
+    assert mine.count("HH_FRESH_SOURCE_ASIDE") == 1 and mine.count("HH_FRESH_HELD") == 1, mine
+    assert len({x.text for x in lines}) == len(lines)
+
+
+def test_an_excluded_assumed_route_is_labelled_as_the_hubs_assumption(tmp_path, monkeypatch):
+    """Post-code (run 5 survivor O268).  MONKEYPATCH (disclosed): no synthetic scene reached an EXCLUDED verdict with another kernel
+    reason for the #assumed route, so this replaces household.staleness for the renderer only."""
+    import dataclasses
+    from guppi.kernel import Reason
+    sc = _assumed_after_measured(tmp_path, command=False)
+    real = hh.staleness(sc, now=h.at(50))
+    s = real.sources["sim.light.lamp_c#assumed"]
+    fake = dataclasses.replace(real, sources={**real.sources, s.source_id: dataclasses.replace(
+        s, verdict="EXCLUDED", kernel_verdict="EXCLUDED", reason=Reason.MAPPING_REVOKED)})
+    monkeypatch.setattr(answers.hh, "staleness", lambda scene, now: fake)
+    lines = answers.freshness_lines(sc, now=h.at(50))
+    oracle.lines_ok(lines)
+    mine = [x for x in lines if x.template.startswith("HH_FRESH_SOURCE_EXCLUDED")]
+    assert [x.template for x in mine] == ["HH_FRESH_SOURCE_EXCLUDED_ASSUMED"]
+    assert "the hub's assumed state (not measured): not used:" in mine[0].text
