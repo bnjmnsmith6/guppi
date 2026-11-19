@@ -325,3 +325,37 @@ def test_rc2_mf6_load_package_itself_refuses_unicode_escapes():
 def test_rc2_mf6_load_package_itself_refuses_a_non_mapping(text):
     with pytest.raises(ValueError, match="mapping"):
         L.load_package(text)
+
+
+# ---- WH-14: the lint itself must flag a pasted secret in any string field -----------------------------------------------
+
+_WH14_HEX64 = "ab" * 32
+_WH14_LONG_HEX = "cd" * 20  # 40 hex digits
+_WH14_B64 = "A" * 44 + "=="
+
+
+def test_wh14_lint_flags_a_64_hex_secret_in_description():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_HEX64
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_a_64_hex_secret_in_alias():
+    d = copy.deepcopy(DOC)
+    auto(d)["alias"] = "alias " + _WH14_HEX64
+    assert any("secret" in p.lower() and "alias" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_a_secret_in_any_string_field():
+    d = copy.deepcopy(DOC)
+    auto(d)["id"] = _WH14_HEX64
+    assert any("secret" in p.lower() and "id" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_long_hex_and_base64_in_description():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_LONG_HEX
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_B64
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))

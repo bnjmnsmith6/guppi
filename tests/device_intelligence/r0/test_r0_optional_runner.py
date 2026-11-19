@@ -2,11 +2,14 @@
 leaves a provable record bound to a clean worktree.
 
 The runner (optional/run_r0_optional_checks.py) is not collected by CI.  These tests call its functions (with `_git` and
-`subprocess.run` stubbed) and read its source.  Nothing here opens a socket or starts a process."""
+`subprocess.run` stubbed) and read its source.  One follow-up test runs real git in a throwaway repo, with the DI-0
+offline guard released only for that call, to prove an unstaged tracked edit records FAIL instead of raising."""
 from __future__ import annotations
 
 import ast
 import importlib.util
+import os
+import subprocess
 import sys
 
 import pytest
@@ -243,3 +246,92 @@ def test_rc5_nb4_unusual_filename_is_parsed_from_nul_records(monkeypatch):
 
     monkeypatch.setattr(R, "_git", dirty)
     assert R.tree_is_clean() is False
+
+
+def test_fp1_git_keeps_leading_space_on_porcelain_unstaged_edit(monkeypatch):
+    """`_git` must use rstrip('\\n'), not strip(): an unstaged tracked edit is ` M path` (leading space)."""
+    R = _runner()
+
+    class Result:
+        stdout = " M src/guppi/r0/ha_lint.py\0\n"
+        returncode = 0
+
+    monkeypatch.setattr(R.subprocess, "run", lambda *a, **k: Result())
+    raw = R._git("status", "--porcelain", "-z")
+    assert raw == " M src/guppi/r0/ha_lint.py\0"
+    assert raw[0] == " "
+
+
+def test_fp1_unstaged_tracked_edit_writes_fail_record_with_real_git(tmp_path, monkeypatch):
+    """A real git worktree with an unstaged tracked edit must record FAIL, not raise ValueError."""
+    import di_offline_guard
+
+    R = _runner()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for rel in R.HASHED:
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("placeholder\n")
+    (repo / "README").write_text("x\n")
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    saved = di_offline_guard._state["active"]
+    di_offline_guard._state["active"] = None
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env, capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, env=env, capture_output=True)
+        (repo / R.HASHED[0]).write_text("placeholder\nedited\n")
+        monkeypatch.setattr(R, "REPO", repo)
+        out = tmp_path / "record.md"
+        rc = R.main(["--wheels", str(tmp_path / "wheels"), "--ran-by", "tester", "--out", str(out)])
+    finally:
+        di_offline_guard._state["active"] = saved
+    assert rc == 1
+    rec = out.read_text()
+    assert "FAIL" in rec and "tree clean: NO" in rec and "PASS" not in rec
+    assert "not run" in rec
+
+
+def test_fp1_record_uses_repr_for_paths():
+    R = _runner()
+    rec = R.format_record(commit="c" * 40, clean=True, ignored=["file with spaces.pyc", 'foo"bar.pyc'],
+                          hashes={"src/guppi/r0/ha/push.py": "ab" * 32}, pip_output="x",
+                          python="3.11.17", pytest_version="9.1.1", packages={}, summary="n",
+                          ran_by="tester", when="w", ok=False, index_flags=["src/weird path.py"])
+    assert repr("file with spaces.pyc") in rec
+    assert repr('foo"bar.pyc') in rec
+    assert repr("src/guppi/r0/ha/push.py") in rec
+    assert repr("src/weird path.py") in rec
+
+
+def test_fp1_refuses_assume_unchanged_and_skip_worktree(monkeypatch, tmp_path):
+    """`git ls-files -v -z` must refuse assume-unchanged (h) and skip-worktree (S) paths; pytest is not started."""
+    R = _runner()
+
+    def fake_git(*args):
+        if args == ("rev-parse", "HEAD"):
+            return "c" * 40
+        if args == ("status", "--porcelain", "-z"):
+            return ""
+        if args == ("status", "--porcelain", "-z", "--ignored"):
+            return ""
+        if args == ("ls-files", "-v", "-z"):
+            return "H src/guppi/r0/ha_lint.py\0h src/guppi/r0/defaults.py\0S src/guppi/r0/verify.py\0"
+        raise AssertionError(args)
+
+    monkeypatch.setattr(R, "_git", fake_git)
+
+    def no_subprocess(*args, **kwargs):
+        raise AssertionError(f"subprocess.run must not run when index flags are set: {args!r}")
+
+    monkeypatch.setattr(R.subprocess, "run", no_subprocess)
+    out = tmp_path / "record.md"
+    rc = R.main(["--wheels", str(tmp_path / "wheels"), "--ran-by", "tester", "--out", str(out)])
+    assert rc == 1
+    rec = out.read_text()
+    assert "FAIL" in rec and "tree clean: yes" in rec
+    assert "defaults.py" in rec and "verify.py" in rec
+    assert "not run" in rec
