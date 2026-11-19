@@ -9,6 +9,11 @@ the gate entry is removed or closed or the gate file is missing.  trial_end is
 recorded in the trial directory at first start so erase does not depend on the
 gate still holding the entry.  KILL stops collection; it never stops erasure.
 Reading and answering stay gated on a still-valid entry.
+
+After `r0 erase-trial`, the erase marker outside the trial directory stops the
+adapter for good: before every read and write it checks the marker, and that
+the trial directory and kernel DB are still the files it opened.  If not, it
+closes the kernel and refuses, and never recreates the trial directory.
 """
 from __future__ import annotations
 
@@ -30,6 +35,7 @@ from guppi.kernel.contract import Status
 
 from . import currency as C
 from . import defaults as D
+from . import erase as E
 from . import inbox as I
 from . import kill as K
 from . import receiver as R
@@ -103,6 +109,7 @@ def _unlink(path: Path) -> int:
 
 
 ERASED_ANSWER = "R0 trial ended; data erased"
+GONE_ANSWER = "R0 is stopped; trial data erased; no current reading"
 
 
 class Adapter:
@@ -119,6 +126,52 @@ class Adapter:
         self._samples_loaded = False
         self._entry: dict | None = None
         self._woke_at: datetime | None = None
+        self._opened: tuple | None = None
+        self._halted = False
+
+    def _identity(self) -> tuple | None:
+        """(dir dev, dir ino, db dev, db ino) of the trial folder and kernel DB, or None if either is unusable."""
+        try:
+            d = os.lstat(self.trial_dir)
+            f = os.lstat(self.db_path)
+        except OSError:
+            return None
+        if not stat.S_ISDIR(d.st_mode) or not stat.S_ISREG(f.st_mode):
+            return None
+        return (d.st_dev, d.st_ino, f.st_dev, f.st_ino)
+
+    def _halt(self) -> None:
+        if self._kernel is not None:
+            self._kernel.close()
+            self._kernel = None
+        self._opened = None
+        self._halted = True
+
+    def _gone(self) -> bool:
+        """True once the trial was erased, or the folder or DB this instance opened is gone or replaced.
+
+        Checked before every read and write.  Closes the kernel and stays True
+        for the rest of this instance.  The erase marker also stops a restart.
+        """
+        if self._halted:
+            return True
+        if E.is_erased(self.trial_dir):
+            self._halt()
+            return True
+        if self._opened is not None and self._identity() != self._opened:
+            self._halt()
+            return True
+        return False
+
+    def _folder_ok(self) -> bool:
+        """Writes never create the trial folder; they need it to exist already and not be erased."""
+        if self._gone():
+            return False
+        try:
+            st = os.lstat(self.trial_dir)
+        except OSError:
+            return False
+        return stat.S_ISDIR(st.st_mode)
 
     def _now(self) -> datetime:
         return _aware(self.clock())
@@ -164,6 +217,8 @@ class Adapter:
             self._samples_loaded = True
 
     def _persist_samples(self) -> None:
+        if not self._folder_ok():
+            return
         path = self._samples_path()
         last_wall = self._samples[-1][0] if self._samples else self._now()
         payload = {
@@ -207,6 +262,8 @@ class Adapter:
         return self.trial_dir / TRIAL_END_NAME
 
     def _persist_trial_end(self, entry: dict) -> None:
+        if not self._folder_ok():
+            return
         path = self._trial_end_path()
         payload = json.dumps({"trial_end": entry["trial_end"]}, sort_keys=True, separators=(",", ":")) + "\n"
         try:
@@ -299,10 +356,12 @@ class Adapter:
             nonlocal files, records, nbytes
             files, records, nbytes = self._purge_inbox_now(now, files, records, nbytes)
 
-        self._with_trial_lock(_inbox)
+        if self._folder_ok():
+            self._with_trial_lock(_inbox)
         if self._kernel is not None:
             self._kernel.close()
             self._kernel = None
+        self._opened = None
         # Adapter-owned files are unlinked outside the receiver lock so a held
         # lock cannot leave receipts, samples or the kernel DB behind.
         owned = (
@@ -326,6 +385,8 @@ class Adapter:
                 pass
 
     def start(self) -> None:
+        if self._gone():
+            return
         self.trial_dir.mkdir(parents=True, exist_ok=True)
         self._ensure_samples_loaded()
         self._sample()
@@ -348,10 +409,11 @@ class Adapter:
         kernel = EvidenceKernel(self.db_path, self.clock, {ADAPTER_REF: InboxParser()})
         _ensure_registered(kernel)
         self._kernel = kernel
+        self._opened = self._identity()
         return kernel
 
     def _ingest(self) -> None:
-        if K.adapter_must_stop(self.trial_dir):
+        if self._gone() or K.adapter_must_stop(self.trial_dir):
             return
         now = self._now()
         self._refuse_if_erased(now)
@@ -376,12 +438,16 @@ class Adapter:
             kernel.ingest(SOURCE_ID, _payload(row))
             seen.add(receipt)
         seen = _prune_receipts(seen, now)
+        if not self._folder_ok():
+            return
         try:
             _write_ingested(self.trial_dir, seen)
         except I.Refuse as exc:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
 
     def answer(self, now: datetime | None = None):
+        if self._gone():
+            return GONE_ANSWER
         self._ensure_samples_loaded()
         self._sample()
         when = _aware(now) if now is not None else self._now()
@@ -395,12 +461,15 @@ class Adapter:
                 return K.STOPPED_ANSWER
         else:
             self._ingest()
+        if self._gone() or self._kernel is None:
+            return GONE_ANSWER
         return _explain(self, when)
 
     def close(self) -> None:
         if self._kernel is not None:
             self._kernel.close()
             self._kernel = None
+        self._opened = None
 
 
 def _ingested_path(trial_dir: Path) -> Path:
