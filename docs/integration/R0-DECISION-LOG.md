@@ -10,3 +10,16 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Who decided the reading.** GUPPI Lead, under that delegation.
 - **Rationale.** Fail closed, so data never outlives the trial. Checking only at start is not enough: a receiver that stays up past the erase date would otherwise keep taking and holding readings.
 - **Where it is written.** Spec section 5, C5, and R0-TV-19 in `R0-TV-READONLY-SPEC.md`; receiver behavior and tests in PR #31.
+
+## 2026-11-18 — Trial+7 erase always runs; "since" is the last state change
+
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided the readings.** GUPPI Lead, under that delegation.
+- **Decisions.**
+  1. The trial+7 erase always runs. That covers when a KILL file exists, and when the gate entry is expired, removed or closed, or the gate file is missing, on both the receiver and the adapter. KILL stops intake, never deletion.
+  2. In answers, "since" means the time the state last changed (spec 4.1), not the last heartbeat.
+- **Scope.** Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions.
+- **Rationale.** Fail closed, so TV data cannot outlive the trial just because intake was already stopped or the gate is no longer in force. A KILL file is a stop switch, not a waiver of the retention limit. "since" follows the written spec so an answer does not treat a heartbeat as a state change.
+- **Where it is written.** This log; spec sections 5 and 6, C5, and R0-TV-19 in `R0-TV-READONLY-SPEC.md`; receiver behavior and tests in PR #31. Decision (2) is an answers/adapter change (PR #33), recorded here so the same delegation is in one place.
+

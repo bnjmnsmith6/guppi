@@ -307,11 +307,12 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   - trial kernel DB: deleted whole **7 days after trial end**
   - no backups: excluded from Time Machine and cloud sync
 - **No scheduler.** Purge of stale inbox records runs at receiver start, on every append, and at adapter start. After trial end plus
-  7 days, the receiver and adapter refuse to run and purge, **at start and while running**. If that erase date passes while the
-  receiver is already running, it stops accepting data at once: the next request is refused as `EXPIRED`, nothing is stored, inbox
-  and replay data are purged the same way as the start-time purge, a date-only erase line is written, and `serve_forever` exits
-  cleanly. A sleeping laptop therefore never keeps data past its limit by more than the time until GUPPI next starts, or, if it is
-  already running, the next request or accept tick.
+  7 days, the receiver and adapter refuse to run and purge, **at start and while running**. The trial+7 erase **always runs**, including
+  when a KILL file exists, and when the gate entry is expired, removed or closed, or the gate file is missing. KILL stops intake, never
+  deletion. If that erase date passes while the receiver is already running, it stops accepting data at once: the next request is
+  refused as `EXPIRED`, nothing is stored, inbox and replay data are purged the same way as the start-time purge, a date-only erase
+  line is written, and `serve_forever` exits cleanly, even if a KILL entry is already present. A sleeping laptop therefore never keeps
+  data past its limit by more than the time until GUPPI next starts, or, if it is already running, the next request or accept tick.
 - **Erase record.** Every purge or erase appends one counts-only line to `~/guppi-r0/erasures.log`: date, files removed, records
   removed, bytes. No content and no ids.
 - **Erasure is file-level.** The kernel ledger is append-only, so forgetting one reading is not supported. This is disclosed to the
@@ -329,7 +330,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | K2. GUPPI | Any entry named `KILL` in the trial directory (file, directory, symlink, unreadable or empty), or `r0 stop` | Receiver: drops every body `KILLED` and exits within 5 s. Adapter: stops reading the inbox. Answers: "R0 is stopped by the owner; no current reading", never the last reading as current | No (GUPPI code), and tested |
 | Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record | — |
 
-- Kill and erase stay separate.
+- Kill and erase stay separate. KILL stops intake, never deletion: the trial+7 erase still runs if a KILL entry is present.
 - If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
 - **Drills** (C13): K1, K2 and K3 once at the start and once at the end of the first session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
@@ -394,7 +395,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-TV-16 | Static: R0 receiver and adapter modules import no HTTP client, socket connect, DNS, websocket, HA library, `getattr`, `exec` or `importlib` | Passes; a mutation adding one fails |
 | R0-TV-17 | Runtime: the receiver under `unshare -rn` with a loopback test socket | Works; any outbound attempt raises |
 | R0-TV-18 | The response is the same for accept, drop and kill | Same status, empty body |
-| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d at start and while running | Exact files removed; refuse to run or refuse as EXPIRED mid-run; counts-only erase record written; serve_forever exits cleanly |
+| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d at start and while running, including when a KILL file exists | Exact files removed; refuse to run or refuse as EXPIRED mid-run; counts-only erase record written; serve_forever exits cleanly; KILL does not skip the erase |
 | R0-TV-20 | The receiver log and erase log | Counts only; no body, key, signature, entity id or state (scanned) |
 | R0-TV-21 | A secret-shaped string in the repo or fixtures | The CI secret scan fails |
 | R0-TV-22 | Registration that does not match the owner exception exactly; a registration from `tools/`; after expiry | Each fails CI |
@@ -428,7 +429,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | C2 | Network | VirtualBox host-only network only; no other VM attached; the receiver bound to its address (tested) |
 | C3 | TLS | None, under C2's conditions |
 | C4 | Heartbeat and currency | Every 5 min; a reading is current for 12 min after the last verified push **arrives** (GUPPI's clock, not HA's) |
-| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced at start and while running; no backups or sync |
+| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced at start and while running, including when a KILL file exists; no backups or sync |
 | C6 | Trial length | 14 days, then stop, run the drills, and decide |
 | C7 | Who can read answers | The owner only |
 | C8 | States | Store playing, paused, idle and buffering; anything else as "other"; the raw value only if the owner opts in |
