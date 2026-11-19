@@ -3,10 +3,11 @@
     python tests/device_intelligence/r0/optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME [--pip-python PY] [--out FILE]
 
 What it does, in order (run it offline, e.g. under `unshare -rn`):
-1. Refuses unless the whole worktree is clean (`git status --porcelain` with no path filter) and `git status --porcelain
-   --ignored` lists nothing under src/ or tests/.  It also hashes the check files, the requirements, the package, push.py,
-   ha_lint.py, defaults.py and this runner.  Pytest is run with PYTHONPYCACHEPREFIX in a fresh temp dir, so in-tree
-   __pycache__ is not loaded.
+1. Refuses unless the whole worktree is clean (`git status --porcelain -z` with no path filter) and `git status
+   --porcelain -z --ignored` lists no ignored path except the empty allow-list (none today).  It also hashes the check
+   files, the requirements, the package, push.py, ha_lint.py, defaults.py and this runner.  Pytest is run with
+   python -P (safe_path, so a planted module at the repo root is not imported) and PYTHONPYCACHEPREFIX in a fresh temp
+   dir, so in-tree __pycache__ is not loaded.
 2. Installs the three pinned packages from local wheels only: `pip install --no-index --require-hashes --find-links DIR
    --target <temp> -r requirements-r0-optional.txt`.  A hash mismatch or a missing wheel stops the run.
 3. Runs both check files with this interpreter's pytest and requires the summary to be exactly "145 passed" (no skip, xfail,
@@ -53,7 +54,7 @@ def sha256(path: Path) -> str:
 def format_record(*, commit, clean, ignored, hashes, pip_output, python, pytest_version, packages, summary, ran_by, when, ok) -> str:
     ignored_txt = "none" if not ignored else "NO " + ", ".join(ignored)
     lines = [f"## Run {when}: {'PASS' if ok else 'FAIL'}", "",
-             f"- Commit: `{commit}` (tree clean: {'yes' if clean else 'NO'}; ignored src/tests: {ignored_txt})",
+             f"- Commit: `{commit}` (tree clean: {'yes' if clean else 'NO'}; ignored: {ignored_txt})",
              f"- Ran by: {ran_by}",
              f"- Python: {python}",
              f"- pytest: {pytest_version}",
@@ -69,25 +70,52 @@ def _git(*args) -> str:
     return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
 
 
+IGNORED_ALLOWLIST: frozenset[str] = frozenset()  # empty: every ignored path is a refusal
+
+
+def _status_z(*extra: str) -> list[tuple[str, str]]:
+    """Parse `git status --porcelain -z` plus optional flags. Paths are unquoted; rename/copy yields two paths."""
+    raw = _git("status", "--porcelain", "-z", *extra)
+    entries: list[tuple[str, str]] = []
+    parts = raw.split("\0")
+    i = 0
+    while i < len(parts):
+        rec = parts[i]
+        i += 1
+        if rec == "":
+            continue
+        if len(rec) < 3 or rec[2] != " ":
+            raise ValueError(f"unexpected porcelain -z record: {rec!r}")
+        status, path = rec[:2], rec[3:]
+        if status[0] in "RC":
+            orig = parts[i] if i < len(parts) else ""
+            i += 1
+            entries.append((status, path))
+            if orig:
+                entries.append((status, orig))
+        else:
+            entries.append((status, path))
+    return entries
+
+
 def tree_is_clean() -> bool:
-    """True only when `git status --porcelain` (no path filter) is empty: any dirty or untracked file refuses the run."""
-    return _git("status", "--porcelain") == ""
+    """True only when `git status --porcelain -z` (no path filter) is empty: any dirty or untracked file refuses the run."""
+    return _status_z() == []
 
 
-def ignored_under_src_or_tests() -> list[str]:
-    """Ignored paths under src/ or tests/ (from `git status --porcelain --ignored`).  A stale .pyc there can change results."""
-    bad = []
-    for line in _git("status", "--porcelain", "--ignored").splitlines():
-        if line.startswith("!! "):
-            path = line[3:]
-            if path.startswith("src/") or path.startswith("tests/"):
-                bad.append(path)
-    return bad
+def refused_ignored() -> list[str]:
+    """Ignored paths not on the empty allow-list (from `git status --porcelain -z --ignored`)."""
+    return [path for status, path in _status_z("--ignored") if status == "!!" and path not in IGNORED_ALLOWLIST]
 
 
 def pytest_env(site: str, pyc: str) -> dict:
     """Pytest environment: packages from `site`, bytecode only under `pyc` (never in-tree __pycache__)."""
     return dict(os.environ, PYTHONPATH=site, PYTHONPYCACHEPREFIX=pyc)
+
+
+def pytest_argv() -> list[str]:
+    """python -P (safe_path) so a planted module at the repo root is not imported."""
+    return [sys.executable, "-P", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 
 def main(argv=None) -> int:
@@ -100,7 +128,7 @@ def main(argv=None) -> int:
 
     commit = _git("rev-parse", "HEAD")
     clean = tree_is_clean()
-    ignored = ignored_under_src_or_tests() if clean else []
+    ignored = refused_ignored() if clean else []
     hashes = {name: sha256(REPO / name) for name in HASHED}
     when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
     python = sys.version.split()[0]
@@ -111,7 +139,7 @@ def main(argv=None) -> int:
         pytest_version = "unavailable"
     packages, summary, pip_output = {}, "not run", "not run (tree dirty)"
     if clean and ignored:
-        pip_output = "not run (ignored files under src/ or tests/)"
+        pip_output = "not run (ignored files present)"
     pip_ok = False
     if clean and not ignored:
         with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
@@ -127,7 +155,7 @@ def main(argv=None) -> int:
                         packages[name] = dist.version
                 with tempfile.TemporaryDirectory(prefix="r0-pyc-") as pyc:
                     env = pytest_env(site, pyc)
-                    run = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *CHECKS],
+                    run = subprocess.run([*pytest_argv(), *CHECKS],
                                          cwd=REPO, env=env, capture_output=True, text=True)
                     tail = [ln for ln in run.stdout.splitlines() if ln.strip()]
                     summary = tail[-1].strip().strip("=").strip() if tail else f"no output (exit {run.returncode})"
