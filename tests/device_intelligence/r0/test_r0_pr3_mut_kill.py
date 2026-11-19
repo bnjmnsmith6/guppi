@@ -1,0 +1,323 @@
+"""Test-only operator-mutation pins for R0-PR3.  No product-src changes.
+
+These assert observable behavior that earlier unique mutants survived:
+currency and erase boundaries, expiry accounting, lock/error paths,
+ingest clock restore, and a few display/load helpers.  Authorizes nothing
+live.  Fixture exception only; never writes the live gate.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from guppi.r0 import currency as C
+from guppi.r0 import defaults as D
+from guppi.r0 import inbox as I
+from guppi.r0 import kill as K
+from guppi.r0 import receiver as R
+from guppi.r0.adapter import (
+    ERASED_ANSWER,
+    Adapter,
+    AdapterRefused,
+    TrialExpired,
+    _aware,
+    _second_epoch_dropped,
+    _write_ingested,
+)
+from guppi.r0.exception_check import OwnerExceptionError, load_entry, load_gate
+from guppi.r0.payload import SCHEMA, InboxParser, parse_utc
+from r0_adapter_util import DualClock, T0, _entry, fixture_gate, inbox_row, write_inbox
+
+CHICAGO = ZoneInfo("America/Chicago")
+
+
+def _tids(expl):
+    return [line.template for line in expl.lines]
+
+
+def _adapter(tmp_path, rows, *, now=None, clock=None, entry=None, start=True, **gate_extra):
+    trial = tmp_path / "trial"
+    trial.mkdir(parents=True, exist_ok=True)
+    write_inbox(trial, rows)
+    gate = fixture_gate(tmp_path / "gate.json", entry=entry, **gate_extra)
+    clock = clock or DualClock(now or T0)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    if start:
+        adapter.start()
+    return adapter, clock, trial
+
+
+def _last_erase(trial):
+    lines = [json.loads(ln) for ln in (trial / "erasures.log").read_text().splitlines() if ln.strip()]
+    erases = [ln for ln in lines if ln.get("kind") == "erase"]
+    assert erases, "expected at least one counts-only erase line"
+    return erases[-1]
+
+
+# --------------------------------------------------------------------------- currency and sleep boundaries
+
+
+def test_a_reading_is_still_current_at_exactly_twelve_minutes_but_not_a_second_later():
+    assert C.is_current(T0, T0 + D.CURRENT_FOR, None) is True
+    assert C.is_current(T0, T0 + D.CURRENT_FOR + timedelta(seconds=1), None) is False
+
+
+def test_exactly_sixty_seconds_of_wall_beyond_monotonic_is_a_sleep():
+    samples = [(T0, 1_000_000.0), (T0 + timedelta(seconds=60), 1_000_000.0)]
+    assert C.sleep_between(samples) == T0 + timedelta(seconds=60)
+    almost = [(T0, 1_000_000.0), (T0 + timedelta(seconds=59), 1_000_000.0)]
+    assert C.sleep_between(almost) is None
+
+
+# --------------------------------------------------------------------------- entry, aware, parse, load_entry
+
+
+def test_answer_refuses_a_naive_datetime(tmp_path):
+    adapter, _, _ = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    with pytest.raises(ValueError, match="timezone-aware"):
+        adapter.answer(now=datetime(2026, 11, 18, 20, 9, 0))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        _aware(datetime(2026, 11, 18, 20, 9, 0))
+
+
+def test_answer_still_works_on_the_expires_on_date(tmp_path):
+    """today == expires_on is still valid; the next Chicago day is refused (not yet erased)."""
+    on_expiry = datetime(2026, 12, 2, 12, 0, tzinfo=CHICAGO)
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    clock.set(on_expiry)
+    expl = adapter.answer()
+    assert "OBS_R0_MEDIA" in _tids(expl) or "UNK_R0_NO_CURRENT" in _tids(expl)
+    assert (trial / "r0-kernel.sqlite").exists()
+    next_day = datetime(2026, 12, 3, 12, 0, tzinfo=CHICAGO)
+    clock.set(next_day)
+    with pytest.raises(AdapterRefused):
+        adapter.answer()
+    assert (trial / "r0-kernel.sqlite").exists()
+
+
+def test_parse_utc_rejects_a_non_timestamp():
+    with pytest.raises(ValueError, match="not a UTC timestamp"):
+        parse_utc("yesterday")
+
+
+def test_declared_version_of_a_non_object_is_none_and_a_missing_schema_falls_back():
+    parser = InboxParser()
+    assert parser.declared_version(b"[1, 2]") is None
+    assert parser.declared_version(b'"playing"') is None
+    stamp = T0.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    assert parser.declared_version(json.dumps({"state": "playing", "received_at": stamp}).encode()) == SCHEMA
+
+
+def test_load_entry_returns_an_expired_entry_but_still_raises_on_any_other_defect(tmp_path):
+    today = date(2026, 12, 10)
+    expired = _entry(trial_end="2026-12-02", expires_on="2026-12-02")
+    gate_path = fixture_gate(tmp_path / "ok.json", entry=expired)
+    got = load_entry(load_gate(gate_path), today)
+    assert got["expires_on"] == "2026-12-02"
+
+    bad = dict(expired, source_id="not-the-exception")
+    bad_path = fixture_gate(tmp_path / "bad.json", entry=bad)
+    with pytest.raises(OwnerExceptionError):
+        load_entry(load_gate(bad_path), today)
+
+
+# --------------------------------------------------------------------------- init, close, open, start mkdir, lock
+
+
+def test_a_new_adapter_has_no_entry_and_close_is_idempotent(tmp_path):
+    adapter, _, _ = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0, start=False)
+    assert adapter._entry is None
+    assert adapter._kernel is None
+    adapter.close()
+    adapter.close()
+    assert adapter._kernel is None
+    adapter.start()
+    assert adapter._kernel is not None
+    same = adapter._kernel
+    adapter._open_kernel()
+    assert adapter._kernel is same
+    adapter.close()
+    assert adapter._kernel is None
+
+
+def test_start_creates_a_missing_trial_dir(tmp_path):
+    trial = tmp_path / "missing" / "trial"
+    assert not trial.exists()
+    gate = fixture_gate(tmp_path / "gate.json")
+    clock = DualClock(T0)
+    adapter = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=gate)
+    adapter.start()
+    assert trial.is_dir()
+    adapter.close()
+
+
+def test_trial_lock_returns_false_when_held_and_true_when_free(tmp_path):
+    adapter, _, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    assert adapter._with_trial_lock(lambda: None) is True
+    with R.trial_lock(trial):
+        assert adapter._with_trial_lock(lambda: None) is False
+
+
+def test_a_non_lock_refuse_to_start_from_trial_lock_is_raised(tmp_path, monkeypatch):
+    adapter, _, _ = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+
+    def boom(*_a, **_k):
+        raise R.RefuseToStart("bind")
+
+    monkeypatch.setattr(R, "trial_lock", boom)
+    with pytest.raises(R.RefuseToStart) as raised:
+        adapter._with_trial_lock(lambda: None)
+    assert raised.value.word == "bind"
+
+
+# --------------------------------------------------------------------------- expiry accounting and kernel close
+
+
+def test_expiry_erase_line_counts_inbox_receipts_and_db(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    inbox_size = (trial / "inbox.jsonl").stat().st_size
+    receipts_size = (trial / "ingested-receipts.json").stat().st_size
+    db_size = (trial / "r0-kernel.sqlite").stat().st_size
+    later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    clock.set(later)
+    with pytest.raises(TrialExpired) as raised:
+        adapter.answer()
+    assert ERASED_ANSWER in str(raised.value)
+    assert adapter._kernel is None
+    last = _last_erase(trial)
+    assert last["files_removed"] == 3
+    assert last["records_removed"] == 2
+    assert last["bytes"] == inbox_size + receipts_size + db_size
+    # 18:00 CT on 10 Dec is 00:00 UTC on the 11th; the erase line is date-only.
+    assert last["ts"] == "2026-12-11"
+    assert "playing" not in (trial / "erasures.log").read_text()
+
+
+def test_expiry_purge_counts_a_still_present_fresh_inbox(tmp_path):
+    """When I.purge keeps a fresh row, leftover inbox unlink still counts the file."""
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    fresh = later - timedelta(hours=1)
+    write_inbox(trial, [inbox_row("paused", fresh, seq=2)])
+    inbox_size = (trial / "inbox.jsonl").stat().st_size
+    receipts_size = (trial / "ingested-receipts.json").stat().st_size
+    db_size = (trial / "r0-kernel.sqlite").stat().st_size
+    clock.set(later)
+    adapter._purge_expired(later)
+    assert adapter._kernel is None
+    assert not (trial / "inbox.jsonl").exists()
+    assert not (trial / "ingested-receipts.json").exists()
+    assert not (trial / "r0-kernel.sqlite").exists()
+    last = _last_erase(trial)
+    assert last["files_removed"] == 3
+    assert last["records_removed"] == 1
+    assert last["bytes"] == inbox_size + receipts_size + db_size
+
+
+# --------------------------------------------------------------------------- ingest, answer-without-start, samples, second epoch
+
+
+def test_ingest_restores_the_injected_clock_after_a_row_at_a_different_time(tmp_path):
+    start_at = T0 + timedelta(minutes=5)
+    clock = DualClock(start_at)
+    adapter, clock, trial = _adapter(
+        tmp_path, [inbox_row("playing", T0)], clock=clock, now=start_at,
+    )
+    assert clock.wall == start_at
+
+
+def test_answer_without_start_still_starts_and_a_kill_file_is_honored(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0, start=False)
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    assert "OBS_R0_MEDIA" in _tids(expl)
+    adapter.close()
+
+    adapter2, clock, trial = _adapter(
+        tmp_path / "killed", [inbox_row("playing", T0)], now=T0, start=False,
+    )
+    (trial / "KILL").touch()
+    assert adapter2.answer(now=T0 + timedelta(seconds=10)) == K.STOPPED_ANSWER
+
+
+def test_a_malformed_row_is_recorded_in_receipts_and_not_answered_as_playing(tmp_path):
+    bad_at = T0
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("!!!", bad_at)], now=T0)
+    receipts = json.loads((trial / "ingested-receipts.json").read_text())
+    assert bad_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ") in receipts
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    assert "OBS_R0_MEDIA" not in _tids(expl)
+
+
+def test_ingest_refuses_when_receipts_become_a_symlink_after_start(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    receipts = trial / "ingested-receipts.json"
+    receipts.unlink()
+    outside = tmp_path / "outside.json"
+    outside.write_text('["keep"]')
+    receipts.symlink_to(outside)
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("paused", T0 + timedelta(seconds=5), seq=2)])
+    with pytest.raises(AdapterRefused, match="ingested-receipts"):
+        adapter._ingest()
+    assert outside.read_text() == '["keep"]'
+
+
+def test_write_ingested_does_not_follow_a_symlink(tmp_path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    outside = tmp_path / "outside.json"
+    outside.write_text('["keep"]')
+    path = trial / "ingested-receipts.json"
+    path.symlink_to(outside)
+    with pytest.raises(I.Refuse):
+        _write_ingested(trial, {"x"})
+    assert outside.read_text() == '["keep"]'
+
+
+def test_restart_treats_an_exact_sixty_second_wall_gap_in_saved_samples_as_a_sleep(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    adapter.close()
+    later = T0 + timedelta(seconds=60)
+    clock.set(later)
+    restarted = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=adapter.gate_path)
+    restarted.start()
+    assert restarted._woke_at == later
+    expl = restarted.answer(now=later + timedelta(seconds=1))
+    # pre-sleep playing is not current
+    assert "UNK_R0_NO_CURRENT" in _tids(expl)
+
+
+def test_second_epoch_is_not_told_for_a_non_counts_row_or_a_non_dict_dropped(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    log = trial / "receiver.log"
+    log.write_text(
+        json.dumps({"kind": "accept", "dropped": {"REPLAY_SECOND_EPOCH": 1}}) + "\n"
+        + json.dumps({"kind": "counts", "dropped": 3, "accepted": 1}) + "\n"
+    )
+    log.chmod(0o600)
+    assert _second_epoch_dropped(trial) is False
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    assert "NOTE_R0_SECOND_EPOCH" not in _tids(expl)
+
+
+def test_an_unreadable_receiver_log_is_not_a_second_epoch(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    log = trial / "receiver.log"
+    if log.exists():
+        log.unlink()
+    os.mkfifo(log)
+    os.chmod(log, 0o600)
+    assert _second_epoch_dropped(trial) is False
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    assert "NOTE_R0_SECOND_EPOCH" not in _tids(expl)
+    os.unlink(log)
+
+
+def test_two_suggests_inferences_carry_only_one_rule_of_thumb_note(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    expl = adapter.answer(now=T0 + timedelta(seconds=10))
+    notes = [t for t in _tids(expl) if t == "NOTE_RULE_OF_THUMB"]
+    assert len(notes) <= 1
