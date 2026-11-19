@@ -32,6 +32,8 @@ semantics, **no** command path and **no** new kernel writer.
    `#assumed` route (HA `assumed_state`, for example the hub's own guess after a command) is the hub's assumption, not a measurement.
    Wherever it appears (a conflict side, a freshness line, a change, a short answer) it is tagged `ESTIMATED`, worded "the hub
    assumes", and never tagged `OBSERVED` or worded "Observed" / "reported", even when it disagrees with a measured report.
+   The device freshness line names a "newest report" only when the newest item really is a measured report; when the newest item
+   is a hub assumption it says the newest item is the hub's assumption, tagged `ESTIMATED`, and never calls that assumption a report.
 2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
    Cast session gives a short answer that starts "Not known" and a labeled suggestion. A media-state change in "what changed" is
    described as a change in the media session, never as the TV turning on or off.
@@ -165,7 +167,11 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
    of its sources is, otherwise the verdict of a source that reported (`NO_REPORT` only if none did). Per device, over its routed
    entities: `CURRENT` only when every entity is `CURRENT`; `PARTLY_CURRENT` when some are; `NOT_CURRENT` when none are but at least one
    reported or was set aside; `NO_REPORTS` when none ever reported. The device line names every non-current source and
-   the newest observed time among its sources (displayed, never compared to a threshold).
+   the newest observed time among its sources (displayed, never compared to a threshold). It names that time as a "newest
+   report" (template `HH_FRESH_DEVICE`, tagged `FRESHNESS`) only when every source at that newest time is a measured report.
+   When the newest item is a hub assumption (any source at that time is not `MEASURED`, including an `#assumed` route), the
+   line says the newest item is the hub's assumption (template `HH_FRESH_DEVICE_ASSUMED`, tagged `ESTIMATED`). An assumption
+   is never called a report.
 
 ### 4.3 Conflicts (`household.conflicts`)
 
@@ -189,6 +195,7 @@ projection side it is `ASSUMED` when the projection is `ESTIMATED`, else `MEASUR
 `OBSERVED`. A side whose value the kernel could not type is shown as unreadable (tagged `UNKNOWN`), never as a value. A command
 recorded before the assumption changes none of this (M1 P2: a command is not evidence of its result). Freshness lines for an entity
 with both a measured and an `#assumed` route name which route each line is about, so no two freshness lines are identical.
+The device freshness line follows section 4.2: it never calls a hub assumption a "newest report".
 
 **Completeness.** A `SOURCES_DISAGREE` conflict lists every observation the kernel did not exclude (today the kernel places every
 contender of a dispute as `conflicting`; a side it placed `supporting` is listed too). A cross-check carrying both
