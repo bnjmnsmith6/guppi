@@ -51,12 +51,13 @@ the tree under `unshare -rn`. No mutant is listed as equivalent in the tool; eve
 
 | Run | Head | Unique killed | Raw killed |
 |---|---|---|---|
-| 1 | before `541b5e9` | 292/420 (raw 293/421) | 293/421 |
+| 1 | `9aa94ab`..`ad15b22` | not recorded (420 unique mutants) | 293/421 (69.60%) |
 | 2 | `541b5e9` | 375/418 (89.71%) | 376/419 (89.74%) |
 | 3 | `3a775ac` (after the main merge; reporting-only tool change) | **375/418 (89.71%)** | 376/419 (89.74%) |
 | 4 | `3160152` (post-code tests from run 3) | **388/418 (92.82%)** | **389/419 (92.84%)** |
 
-Run 1's unique-killed figure is derived (the tool then printed raw counts only; the one duplicate pair was killed). All 21
+Runs 1 and 2 were made by the earlier worker; the tool then printed raw kill counts only, so run 2's unique figure is taken from
+run 3, which ran the same production code and tests. All 21
 catalogue mutants are killed in runs 2..4.
 
 **Survivors at run 4 (30), not proven equivalent, so they stay counted as survivors:**
