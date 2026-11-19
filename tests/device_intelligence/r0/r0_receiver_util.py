@@ -92,16 +92,24 @@ def free_loopback_port() -> int:
     return port
 
 
+def _loopback_connects() -> bool:
+    """bind() to 127.0.0.1 succeeds even with lo DOWN; only a connect to a local listener proves loopback works."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        srv.bind((BIND, 0))
+        srv.listen(1)
+        with socket.create_connection(srv.getsockname()[:2], timeout=1.0):
+            return True
+    except OSError:
+        return False
+    finally:
+        srv.close()
+
+
 def ensure_loopback() -> None:
     """Bring up lo if we are in a fresh net namespace (unshare -rn).  No-op when loopback already works."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind((BIND, 0))
+    if _loopback_connects():
         return
-    except OSError:
-        pass
-    finally:
-        s.close()
     import subprocess
     subprocess.run(["ip", "link", "set", "lo", "up"], check=False, capture_output=True)
 
