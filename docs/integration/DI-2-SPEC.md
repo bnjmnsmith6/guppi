@@ -164,7 +164,8 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
 | in the latest accepted step, recognition quarantined the source's entity, or the route's device differs from the device recognition found | `SET_ASIDE` with M1's reason (takes precedence over the kernel placement) |
 
    A `SET_ASIDE` source keeps its kernel placement as `kernel_verdict`. When that is `CURRENT`, an earlier report received before the
-   entity was set aside still counts in the kernel's answer, and the staleness output says so (`HH_FRESH_HELD`); DI-2 does not hide it.
+   entity was set aside still counts in the kernel's answer, and the staleness output says so (`HH_FRESH_HELD`, or
+   `HH_FRESH_HELD_ASSUMED` for an `#assumed` source, section 4.4); DI-2 does not hide it.
 
    Awareness flags from the latest accepted step (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) are attached to the source's entity.
    `CURRENT` with `REPORT_REPEATED_UNCHANGED` is still `CURRENT` only if the kernel says so; the flag is shown beside it.
@@ -297,7 +298,8 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 - Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed
   as notes; commands recorded for those entities are listed as "command recorded; not evidence of its result" (M1 P2).
 - No change: `ROOM_NONE` ("No reported change ..."), always followed by `ROOM_CAVEAT`. `ROOM_CAVEAT` follows every room answer:
-  "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes".
+  "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes" (or
+  `ROOM_CAVEAT_ASSUMED` when a listed change is the hub's assumption, above; exactly one caveat, always last).
 - If any step in `(since, now]` was refused, `NOTE_REFUSED_IN_WINDOW` is added: a quiet window with a refused snapshot is never "no change".
   **Short line for that case (decision D-DI2-1, section 10):** a window with no listed change and at least one refused step opens
   with `ROOM_UNSURE` ("Not known whether anything changed in <room> ...; a snapshot in this window was refused"), never with
