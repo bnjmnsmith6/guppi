@@ -42,6 +42,7 @@
    - Any KILL entry means stop.
    - A trial folder that is renamed, moved, removed or replaced (a swap) after the receiver or adapter started on it counts as stopped, with
      no KILL entry needed (hidden set 3 C50; section 6).
+   - Neither the receiver nor the adapter starts on a trial folder that is itself a symlink (K-R0-8; section 6).
 8. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
 
 ## 1. Scope
@@ -183,8 +184,11 @@ trusted sender" (section 7).
 5. **Sign those exact bytes:** `sig = hmac.new(key, body, hashlib.sha256).hexdigest()`.
 6. **Send the same bytes:** a POST with headers `Content-Type: application/json` and `X-Guppi-R0-Sig: v1=<sig>`, timeout 5 s, no
    retry. A failure is a gap.
-7. **Stay quiet.** It prints nothing on stdout or stderr except one fixed word on failure (`argv`, `key`, `send`). It never prints
-   the key, the body, the signature or the URL.
+7. **Stay quiet.** It prints nothing on stdout or stderr except one fixed word on failure (`argv`, `key`, `config`, `seq`,
+   `entity`, `send`, `error`), one per exit code: argv 2, key 3, config 4, seq 5, entity 7, send 6, and `error` for any unexpected
+   failure (exit 1). It never prints the key, the body, the signature or the URL. *Correction (docs only, 2026-11-19):* earlier
+   revisions listed only `argv`, `key`, `send`; the code has always printed these seven words. Pinned by
+   `tests/device_intelligence/r0/test_r0_sender_failure_words.py`.
 
 **What HA can see, and where the key lives** (owner choice C10):
 
@@ -387,6 +391,10 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   on a fresh folder is a new run.
 - **Drills** (C13): K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
+- **A symlinked trial folder is refused (K-R0-8).** The receiver refuses to start (`config`) when the configured trial folder is
+  itself a symlink, dangling or not, like the adapter ("trial directory must not be a symlink"). It writes nothing through the
+  link (no `receiver.lock`, replay file or log line). It also opens the folder it holds with `O_NOFOLLOW`, so a swap to a
+  symlink between the check and the open is refused too. Fail closed: if the check itself errors, it refuses.
 
 ## 7. Threat model (R2, for this source)
 

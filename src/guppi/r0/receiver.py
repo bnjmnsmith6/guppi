@@ -398,10 +398,20 @@ def _acquire_lock(trial_dir: Path) -> int:
     return fd
 
 
+def _is_symlink(path: Path) -> bool:
+    """True if `path` itself is a symlink, or cannot be checked (fail closed)."""
+    try:
+        return stat.S_ISLNK(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 def _open_dir(trial_dir: Path) -> int:
     """A handle on the trial folder this run started in (for writes that must not land in a recreated folder)."""
     try:
-        return os.open(str(trial_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        return os.open(str(trial_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
     except OSError:
         raise RefuseToStart("config") from None
 
@@ -492,7 +502,8 @@ class Receiver:
         if not valid_bind(bind, cidrs=cidrs):
             raise RefuseToStart("bind")
         trial_dir = Path(doc["trial_dir"])
-        if not trial_dir.is_dir():
+        if _is_symlink(trial_dir) or not trial_dir.is_dir():
+            # K-R0-8: a symlinked trial folder is refused, like the adapter does.
             raise RefuseToStart("config")
         try:
             trial_end = datetime.combine(DT.parse_trial_end(doc["trial_end"]), datetime.min.time(),
