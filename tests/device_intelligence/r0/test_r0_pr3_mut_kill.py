@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -396,3 +396,56 @@ def test_a_list_inbox_is_treated_as_no_rows_when_explain_cannot_read_it(tmp_path
     # FIFO inbox is unreadable; carried flags from the file must not appear, but a current playing can still show.
     assert all("clock ahead" not in (getattr(line, "text", "") or "") for line in expl.lines)
     os.unlink(inbox)
+
+
+# --------------------------------------------------------------------------- Bedrock-rejected equivalents (must be killed)
+
+
+class _OffsetLess(tzinfo):
+    """A tzinfo that is present but reports no offset."""
+
+    def utcoffset(self, dt):
+        return None
+
+    def dst(self, dt):
+        return None
+
+    def tzname(self, dt):
+        return "offset-less"
+
+
+def test_aware_rejects_an_offset_less_tzinfo_with_value_error():
+    """_aware must raise ValueError (not TypeError) when tzinfo.utcoffset is None."""
+    now = datetime(2026, 11, 18, 20, 9, 0, tzinfo=_OffsetLess())
+    with pytest.raises(ValueError, match="timezone-aware"):
+        _aware(now)
+
+
+def test_persist_samples_refuses_a_fifo(tmp_path):
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    path = trial / "clock-samples.json"
+    path.unlink()
+    os.mkfifo(path)
+    os.chmod(path, 0o600)
+    adapter._sample()  # must refuse, not write a regular file over the FIFO
+    assert path.is_fifo()
+    os.unlink(path)
+
+
+def test_purge_writes_an_erase_line_when_only_receipts_are_removed(tmp_path):
+    """An And instead of Or in the erase-line guard would skip this write."""
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], now=T0)
+    adapter.close()
+    (trial / "inbox.jsonl").unlink()
+    for name in ("r0-kernel.sqlite", "r0-kernel.sqlite-wal", "r0-kernel.sqlite-shm", "clock-samples.json"):
+        path = trial / name
+        if path.exists():
+            path.unlink()
+    receipts = trial / "ingested-receipts.json"
+    assert receipts.is_file()
+    later = datetime(2026, 12, 10, 18, 0, tzinfo=CHICAGO)
+    adapter._purge_expired(later)
+    assert not receipts.exists()
+    last = _last_erase(trial)
+    assert last["files_removed"] >= 1
+    assert last["bytes"] >= 1
