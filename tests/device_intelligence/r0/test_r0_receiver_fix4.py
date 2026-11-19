@@ -318,3 +318,49 @@ def test_boundary_helper_does_not_swallow_a_bad_http_reply():
     finally:
         th.join(3.0)
         srv.close()
+
+
+# --- kill.is_killed with the held folder handle (added with the fix; the API is new) ---
+
+def test_is_killed_with_dir_fd_tracks_folder_identity(tmp_path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    fd = os.open(str(trial), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        assert K.is_killed(trial, dir_fd=fd) is False
+        (trial / K.KILL_NAME).touch()
+        assert K.is_killed(trial, dir_fd=fd) is True
+        os.unlink(trial / K.KILL_NAME)
+        assert K.is_killed(trial, dir_fd=fd) is False
+        os.rename(trial, tmp_path / "away")
+        assert K.is_killed(trial, dir_fd=fd) is True          # missing
+        trial.mkdir()
+        assert K.is_killed(trial, dir_fd=fd) is True          # a different folder at the same path
+        assert K.is_killed(trial) is False                    # the path-only form (adapter, erase-trial) is unchanged
+        os.rmdir(trial)
+        os.rename(tmp_path / "away", trial)
+        assert K.is_killed(trial, dir_fd=fd) is False         # the same folder back at the path
+        os.rmdir(trial)
+        trial.mkdir()
+        assert K.is_killed(trial, dir_fd=fd) is True          # held folder removed, new one created
+    finally:
+        os.close(fd)
+
+
+def test_is_killed_with_a_closed_dir_fd_fails_closed(tmp_path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    fd = os.open(str(trial), os.O_RDONLY | os.O_DIRECTORY)
+    os.close(fd)
+    assert K.is_killed(trial, dir_fd=fd) is True
+
+
+def test_kill_entry_in_the_held_folder_is_found_relative_to_the_handle(tmp_path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    fd = os.open(str(trial), os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.mkdir(trial / K.KILL_NAME)                         # any entry named KILL, even a folder
+        assert K.is_killed(trial, dir_fd=fd) is True
+    finally:
+        os.close(fd)

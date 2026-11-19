@@ -135,11 +135,11 @@ def test_kill_between_verify_and_append_does_not_store(tmp_path, monkeypatch):
     real = K.is_killed
     calls = {"n": 0}
 
-    def after_verify(path):
+    def after_verify(path, dir_fd=None):
         calls["n"] += 1
         if calls["n"] >= 2:
             return True
-        return real(path)
+        return real(path, dir_fd=dir_fd)
 
     monkeypatch.setattr(K, "is_killed", after_verify)
     result = rec.handle(*signed(), received_at=T0)

@@ -72,6 +72,28 @@ def parse_utc(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=timezone.utc)
 
 
+def _open_at(path: Path, flags: int, mode: int = 0o777, dir_fd: int | None = None) -> int:
+    """Open `path`, or only its final name relative to `dir_fd` (openat): with a held folder handle, a write never
+    lands in a different folder that has since been created at the same path."""
+    if dir_fd is None:
+        return os.open(str(path), flags, mode)
+    return os.open(path.name, flags, mode, dir_fd=dir_fd)
+
+
+def _lstat_at(path: Path, dir_fd: int | None = None) -> os.stat_result:
+    if dir_fd is None:
+        return os.lstat(path)
+    return os.lstat(path.name, dir_fd=dir_fd)
+
+
+def _present_at(path: Path, dir_fd: int | None = None) -> bool:
+    try:
+        _lstat_at(path, dir_fd)
+    except OSError:
+        return False
+    return True
+
+
 def _check_reg(fd, word: str) -> os.stat_result:
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077:
@@ -90,9 +112,10 @@ def require_regular_or_absent(path: Path, word: str) -> None:
     read_bytes(path, word, missing_ok=False, max_bytes=1)
 
 
-def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max_bytes: int | None = None) -> bytes:
+def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max_bytes: int | None = None,
+               dir_fd: int | None = None) -> bytes:
     try:
-        fd = os.open(str(path), OPEN_READ)
+        fd = _open_at(path, OPEN_READ, dir_fd=dir_fd)
     except FileNotFoundError:
         if missing_ok:
             return b""
@@ -107,9 +130,9 @@ def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max
         os.close(fd)
 
 
-def read_rows(path: Path) -> list:
+def read_rows(path: Path, *, dir_fd: int | None = None) -> list:
     """Return parsed lines. Missing is empty. A FIFO, symlink or unreadable file raises Refuse."""
-    raw = read_bytes(path, "inbox", missing_ok=True)
+    raw = read_bytes(path, "inbox", missing_ok=True, dir_fd=dir_fd)
     if not raw:
         return []
     rows = []
@@ -140,8 +163,11 @@ def list_accepted(path: Path) -> list[dict]:
     return listed
 
 
-def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
-    """Write `path` atomically. Never creates the parent folder: a missing trial folder (erase-trial) is a refusal."""
+def _atomic_write(path: Path, text: str, word: str = "inbox", *, dir_fd: int | None = None) -> None:
+    """Write `path` atomically. Never creates the parent folder: a missing trial folder (erase-trial) is a refusal.
+
+    With `dir_fd`, the temp file, the rename and the chmod are all relative to that held folder (openat-style), so a
+    folder erased and recreated at the same path is never written: the write fails closed instead."""
     raw = text.encode()
     fd = None
     tmp = None
@@ -149,7 +175,7 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
     for _ in range(8):
         candidate = path.with_name(path.name + "." + os.urandom(8).hex() + ".tmp")
         try:
-            fd = os.open(str(candidate), OPEN_NEW, 0o600)
+            fd = _open_at(candidate, OPEN_NEW, 0o600, dir_fd)
             tmp = candidate
             break
         except OSError as exc:
@@ -174,31 +200,45 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
         except OSError:
             pass
         if not wrote and tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+            _unlink_at(tmp, dir_fd)
     try:
-        os.replace(str(tmp), str(path))
-        os.chmod(path, 0o600)
+        if dir_fd is None:
+            os.replace(str(tmp), str(path))
+            os.chmod(path, 0o600)
+        else:
+            os.replace(tmp.name, path.name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            os.chmod(path.name, 0o600, dir_fd=dir_fd)
     except OSError as exc:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        _unlink_at(tmp, dir_fd)
         raise Refuse(word) from exc
 
 
-def write_rows(path: Path, rows: list[dict]) -> None:
+def _unlink_at(path: Path, dir_fd: int | None = None) -> None:
+    try:
+        if dir_fd is None:
+            os.unlink(path)
+        else:
+            os.unlink(path.name, dir_fd=dir_fd)
+    except OSError:
+        pass
+
+
+def write_rows(path: Path, rows: list[dict], *, dir_fd: int | None = None) -> None:
     if not rows:
-        if path.exists() or path.is_symlink():
+        if dir_fd is None:
+            if path.exists() or path.is_symlink():
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    raise Refuse("inbox") from exc
+        elif _present_at(path, dir_fd):
             try:
-                path.unlink()
+                os.unlink(path.name, dir_fd=dir_fd)
             except OSError as exc:
                 raise Refuse("inbox") from exc
         return
     text = "".join(json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n" for row in rows)
-    _atomic_write(path, text, "inbox")
+    _atomic_write(path, text, "inbox", dir_fd=dir_fd)
 
 
 def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, records_removed: int, nbytes: int) -> dict:
@@ -247,11 +287,11 @@ def _age(row, now: datetime, ahead_max=None):
     return now - when
 
 
-def purge_tmp(directory: Path) -> int:
-    """Unlink leftover *.tmp names in `directory` without following symlinks."""
+def purge_tmp(directory: Path, *, dir_fd: int | None = None) -> int:
+    """Unlink leftover *.tmp names in `directory` (or the held folder `dir_fd`) without following symlinks."""
     removed = 0
     try:
-        names = os.listdir(directory)
+        names = os.listdir(directory if dir_fd is None else dir_fd)
     except OSError:
         return 0
     for name in names:
@@ -259,20 +299,25 @@ def purge_tmp(directory: Path) -> int:
             continue
         path = directory / name
         try:
-            os.lstat(path)
-            os.unlink(path)
+            if dir_fd is None:
+                os.lstat(path)
+                os.unlink(path)
+            else:
+                os.lstat(name, dir_fd=dir_fd)
+                os.unlink(name, dir_fd=dir_fd)
             removed += 1
         except OSError:
             continue
     return removed
 
 
-def purge(inbox_path: Path, erasures_log: Path, now: datetime, retention=None) -> dict | None:
+def purge(inbox_path: Path, erasures_log: Path, now: datetime, retention=None, *,
+          dir_fd: int | None = None) -> dict | None:
     """Remove inbox records older than the retention window, future-dated rows, and non-object lines."""
     if retention is None:
         retention = D.INBOX_RETENTION
-    purge_tmp(inbox_path.parent)
-    rows = read_rows(inbox_path)
+    purge_tmp(inbox_path.parent, dir_fd=dir_fd)
+    rows = read_rows(inbox_path, dir_fd=dir_fd)
     if not rows:
         return None
     kept, removed_bytes = [], 0
@@ -289,15 +334,23 @@ def purge(inbox_path: Path, erasures_log: Path, now: datetime, retention=None) -
     removed = len(rows) - len(kept)
     if removed == 0:
         return None
-    existed = inbox_path.exists() or inbox_path.is_symlink()
-    write_rows(inbox_path, kept)
-    files_removed = 1 if existed and not inbox_path.exists() and not inbox_path.is_symlink() else 0
+    if dir_fd is None:
+        existed = inbox_path.exists() or inbox_path.is_symlink()
+        write_rows(inbox_path, kept)
+        files_removed = 1 if existed and not inbox_path.exists() and not inbox_path.is_symlink() else 0
+    else:
+        existed = _present_at(inbox_path, dir_fd)
+        write_rows(inbox_path, kept, dir_fd=dir_fd)
+        files_removed = 1 if existed and not _present_at(inbox_path, dir_fd) else 0
     return append_erase(erasures_log, now=now, files_removed=files_removed, records_removed=removed, nbytes=removed_bytes)
 
 
-def append_row(inbox_path: Path, row: dict, erasures_log: Path, now: datetime, retention=None) -> dict | None:
-    """Append one accepted reading, then purge.  Returns any erase record written by the purge."""
-    rows = [r for r in read_rows(inbox_path) if isinstance(r, dict)]
+def append_row(inbox_path: Path, row: dict, erasures_log: Path, now: datetime, retention=None, *,
+               dir_fd: int | None = None) -> dict | None:
+    """Append one accepted reading, then purge.  Returns any erase record written by the purge.
+
+    With `dir_fd` every read and write goes through the receiver's held trial folder, never by path."""
+    rows = [r for r in read_rows(inbox_path, dir_fd=dir_fd) if isinstance(r, dict)]
     rows.append(row)
-    write_rows(inbox_path, rows)
-    return purge(inbox_path, erasures_log, now, retention)
+    write_rows(inbox_path, rows, dir_fd=dir_fd)
+    return purge(inbox_path, erasures_log, now, retention, dir_fd=dir_fd)

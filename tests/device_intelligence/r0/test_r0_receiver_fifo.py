@@ -145,7 +145,11 @@ def test_receiver_and_inbox_opens_are_non_blocking():
                 flags = ast.unparse(n.args[1])
                 if "O_DIRECTORY" in flags:
                     continue
+                if path.name == "inbox.py" and flags == "flags":
+                    continue   # fix4: inside inbox._open_at; its call sites are checked below
                 opens.append((path.name, flags))
+            if isinstance(n, ast.Call) and ast.unparse(n.func) in ("_open_at", "I._open_at"):
+                opens.append((path.name, ast.unparse(n.args[1])))
     assert opens, "expected os.open calls in the receiver modules"
     named = {"OPEN_READ", "OPEN_APPEND", "OPEN_NEW", "I.OPEN_READ", "I.OPEN_APPEND", "I.OPEN_NEW"}
     missing = [item for item in opens if "O_NONBLOCK" not in item[1] and item[1] not in named]
