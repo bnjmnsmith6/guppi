@@ -434,3 +434,6 @@ Builder follow-up, not a change to the frozen #29 head. `#29` stays at `9bb747f`
 | (b) | Unambiguous paths | Record lines use `repr()` for ignored paths, index-flag paths and hashed file names | `test_fp1_record_uses_repr_for_paths` |
 | (c) | Hidden index flags | The runner refuses when `git ls-files -v -z` shows assume-unchanged or skip-worktree | `test_fp1_refuses_assume_unchanged_and_skip_worktree` |
 | (d) | WH-14 | `ha_lint` flags a 64-hex or long hex/base64 secret-looking string in a description, alias, or any string field | `test_wh14_*` |
+
+Fresh optional-check PASS at `40e0a78`, 2026-11-18 20:03 CST: 145 passed, Python 3.11.17, pytest 9.1.1, whole tree clean, ignored: none, index flags: none. The record's sha256 values equal the files at this branch's head (the record commit and later docs do not change those files).
+
