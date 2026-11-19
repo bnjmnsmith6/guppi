@@ -157,3 +157,82 @@ def test_a_db_swapped_under_a_running_adapter_is_refused(tmp_path):
     else:
         _no_reading(result)
     adapter.close()
+
+
+# --------------------------------------------------------------------------- blocker 2: no false sleep after a restart
+
+
+def _restart_after(tmp_path, gap_s, *, slept_s=0, path="answer"):
+    """First process answers at T0+10 s; a second process starts gap_s later with a push 20 s old.
+
+    Monotonic advances with the wall clock except for slept_s seconds of host sleep.
+    """
+    clock = DualClock(T0 + timedelta(seconds=10), mono=1000.0)
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], clock=clock, start=False)
+    adapter.answer()
+    gate = adapter.gate_path
+    adapter.close()
+    later = T0 + timedelta(seconds=10 + gap_s)
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=20), seq=2)])
+    clock2 = DualClock(later, mono=1000.0 + gap_s - slept_s)
+    restarted = Adapter(trial, clock=clock2, monotonic=clock2.monotonic, gate_path=gate)
+    if path == "start":
+        restarted.start()
+    expl = restarted.answer()
+    restarted.close()
+    return expl
+
+
+@pytest.mark.parametrize("gap_s", [30, 59, 61, 120, 600])
+@pytest.mark.parametrize("path", ["answer", "start"])
+def test_a_restart_with_no_sleep_and_a_fresh_push_shows_the_reading(tmp_path, gap_s, path):
+    expl = _restart_after(tmp_path, gap_s, path=path)
+    assert "UNK_R0_NO_CURRENT" not in _tids(expl), _texts(expl)
+    assert "HA still reports" in _texts(expl)[0]
+
+
+@pytest.mark.parametrize("path", ["answer", "start"])
+def test_a_real_nine_minute_sleep_across_a_restart_is_still_caught(tmp_path, path):
+    """9 min of sleep inside a 10 min gap: the 20 s old push is after the wake, so it is current, but a
+    push from before the sleep is not."""
+    clock = DualClock(T0 + timedelta(seconds=10), mono=1000.0)
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], clock=clock, start=False)
+    adapter.answer()
+    gate = adapter.gate_path
+    adapter.close()
+    later = T0 + timedelta(seconds=10 + 540)
+    clock2 = DualClock(later, mono=1000.0)  # monotonic did not move: the whole gap was sleep
+    restarted = Adapter(trial, clock=clock2, monotonic=clock2.monotonic, gate_path=gate)
+    if path == "start":
+        restarted.start()
+    expl = restarted.answer()
+    assert "UNK_R0_NO_CURRENT" in _tids(expl), _texts(expl)
+    assert "probably on" not in " ".join(_texts(expl)).lower()
+    restarted.close()
+
+
+def test_a_reboot_with_unknown_monotonic_still_shows_a_push_younger_than_the_sleep_threshold(tmp_path):
+    """After a reboot monotonic restarts, so the gap cannot be split into sleep and uptime.  A push younger
+    than 60 s cannot predate a 60 s sleep, so it is shown; an older one is not."""
+    clock = DualClock(T0 + timedelta(seconds=10), mono=50_000.0)
+    adapter, clock, trial = _adapter(tmp_path, [inbox_row("playing", T0)], clock=clock, start=False)
+    adapter.answer()
+    gate = adapter.gate_path
+    adapter.close()
+    later = T0 + timedelta(minutes=10)
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=20), seq=2)])
+    clock2 = DualClock(later, mono=30.0)
+    restarted = Adapter(trial, clock=clock2, monotonic=clock2.monotonic, gate_path=gate)
+    expl = restarted.answer()
+    assert "UNK_R0_NO_CURRENT" not in _tids(expl), _texts(expl)
+    restarted.close()
+    write_inbox(trial, [inbox_row("playing", T0), inbox_row("playing", later - timedelta(seconds=90), seq=2)])
+    clock3 = DualClock(later, mono=31.0)
+    again = Adapter(trial, clock=clock3, monotonic=clock3.monotonic, gate_path=gate)
+    (trial / "clock-samples.json").unlink()
+    (trial / "clock-samples.json").write_text(
+        '{"last_mono":50000.0,"last_wall":"2026-11-18T20:09:10.000000Z","woke_at":null}\n')
+    (trial / "clock-samples.json").chmod(0o600)
+    expl = again.answer()
+    assert "UNK_R0_NO_CURRENT" in _tids(expl), _texts(expl)
+    again.close()
