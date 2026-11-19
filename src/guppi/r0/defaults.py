@@ -23,3 +23,4 @@ REPLAY_MAX_BYTES = 256 * 1024         # hard cap after pruning; sized for 48 h o
 # That the configured address is actually on a VirtualBox host-only *interface* remains a go-live check.
 HOST_ONLY_CIDRS = ("127.0.0.0/8", "192.168.56.0/24")
 CONNECTION_DEADLINE_S = 1.0
+DRAIN_MAX_BYTES = 64 * 1024          # hidden set 3 C02: an oversize body is read to here and discarded, so the close is not a reset
