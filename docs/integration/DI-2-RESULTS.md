@@ -307,17 +307,19 @@ pinned classification in `test_di2_sweep3.py` and the spec at `a828512`).**
   set-aside entries that never reach the kernel (`ROOM_ASIDE`, `CONF_IDENTITY`); `REG_HINT_INFERRED` (registry fact, no value).
 - Vocabulary words: 3 checked, 2 fixed (verdict, re-sent flag); "observed after now" (a reason word) classified SELF; flagged
   for Bedrock as a judgment call.
-- M1 lines DI-2 shows verbatim: 22 checked; **5 reachable by an assumption** (`STALE`, `UNK_UNREADABLE`, `CROSSCHECK`,
-  `DISPUTED`, `NOTE_REPEATED`). **Not fixed**: DI-2 may not edit M1 (`explain.py` byte-identical, HH-44); listed in spec section
-  7 as a known limitation. The HH-21g checks cover DI-2's `HH_*` lines only. Two further M1 notes (`NOTE_UNKNOWN_REASON`,
-  `NOTE_TIME_MISSING`) are possible but not demonstrated, and are also named in section 7.
+- M1 lines DI-2 shows verbatim: 22 keyword templates checked; **5 reachable by an assumption** (`STALE`, `UNK_UNREADABLE`, `CROSSCHECK`,
+  `DISPUTED`, `NOTE_REPEATED`). One additional slot-filled rendered phrase: M1 `INF_CARRIED` `{carried}` can say "it comes from the
+  same device as the reading it is about" when a same-device inference is about a hub assumption (REACHABLE, HH-21g (3); the
+  template itself has none of the words). **Not fixed**: DI-2 may not edit M1 (`explain.py` byte-identical, HH-44); listed in spec
+  section 7 as a known limitation (`3c7da50`). The HH-21g checks cover DI-2's `HH_*` lines only. Two further M1 notes
+  (`NOTE_UNKNOWN_REASON`, `NOTE_TIME_MISSING`) are possible but not demonstrated, and are also named in section 7.
 - Spec section 4 lines with the words: 69 (DATA 15, VARIANT 4, RULE 44, NO_ASSUMED 6).
 
 The full wording-sweep tables (DI-2 templates, vocabulary words, M1 lines, and spec section 4 lines) are in
 `03-WORDING-SWEEP.md` and are copied under that heading at the end of this section.
 
-**Verification at the code head `efd4101`** (this docs commit changes only this file and adds the sweep table already
-recorded in the pack; production code is `c359d53`, which only changes the mutation tool, on top of `6d6fbc4`):
+**Verification at the code head `efd4101`** (production code is `c359d53`, which only changes the mutation tool, on top of
+`6d6fbc4`; later commits on this branch are docs and the merge of spec `3c7da50`):
 - Full offline suite under `unshare -rn` (loopback up), Python 3.13.5, pytest 9.1.1 (`/tmp/guppi-tools-venv`): **3851 passed**
   in 532.92s (2:01:55 to 2:10:48 AM CT Nov 19). The same suite at `ebe2b4d` (before post-code3 and the later tools/docs
   commits): 3844 passed (about 1:16 to 1:24 AM CT).
@@ -331,6 +333,7 @@ recorded in the pack; production code is `c359d53`, which only changes the mutat
   CI `test` on the red commit `0529d40` was **failure** as expected (https://github.com/bnjmnsmith6/guppi/actions/runs/44477481410, 1:09:48 to 1:20:19 AM CT).
   CI `test` on the amended red commit `a61b394` was **failure** as expected (https://github.com/bnjmnsmith6/guppi/actions/runs/44477850311, 1:12:39 to 1:23:21 AM CT).
   CI `test` success on the fix `a62ec30`: https://github.com/bnjmnsmith6/guppi/actions/runs/44477860162 (1:12:44 to 1:24:26 AM CT).
+  A wrap-up re-check of every template, vocabulary word, M1 line, and spec 4.x line containing report / reported / reading / observed / measured confirmed the counts above and found one missed rendered phrase: M1 `INF_CARRIED` `{carried}` ("the reading it is about") on a hub-assumption subject, demonstrated on the existing HH-21g (3) scene. Documented in the tables below and in spec section 7 (`3c7da50`, merged by `869068b`). No production-code change.
 
 **Mutation.** **Mutation, full DI-2 set, at the pushed code head `efd4101` (run 11; production code same as `6d6fbc4`, harness honesty fix `c359d53`),** under `unshare -rn`, `--jobs 3`, Python 3.13.5 (2:11:42 to 2:36:51 AM CT Nov 19). Honest classifier: a mutant is KILLED only when pytest exits 1 with a real FAILED test; GLOBAL (exit 2, import/collection, compile-time syntax, errors-only, tmp FileNotFoundError) and TIMEOUT are not counted as kills. Each worker had its own `--basetemp` and `TMPDIR`.
 
@@ -386,7 +389,7 @@ Run 10 at `6d6fbc4` (same production code, pre-honesty harness, 1:43 to 1:58 AM 
   headline is emitted only for an ESTIMATED point). A fresh-assumption scene already asserts `HH_SHORT_ASSUMED`
   (`test_di2_sweep3.py`). The other 14 are grouping labels, name-helper conjunctions, unused inference tags, or similar
   low-impact sites, not assumed-versus-observed wording or tags. No test was added just to raise the score.
-- **M1 limitation.** Five M1 lines can still word an assumption as a report or reading (above). Not fixed in DI-2.
+- **M1 limitation.** Five M1 templates plus the `INF_CARRIED` `{carried}` phrase can still word an assumption as a report or reading (above). Not fixed in DI-2.
 - **Set B** stays retired to regression only (section 9); a fresh hidden set is needed for any scored head. The builder
   who started this round verified `RND/recheck3.md` (sha256 `5b179449…`) and wrote HH-21f/21g from that text and the
   code. The completing builder, under `/workspace/pbca`, read only our own `INPUT/` folders (including `00-README.md`,
@@ -503,8 +506,9 @@ assumption', "re-sent the hub's assumed state ...", 're-sent its state ...') nam
 | `NOTE_REPEATED` | NOTE | Note: {entity} re-sent a report with an unchanged time; a repeated old reading is still old. | REACHABLE (HH-21g (7)): 're-sent a report' for a re-sent assumed entry (NOTE). Spec section 7 limitation. |
 | `NOTE_QUARANTINE` | NOTE | Note: reports from {entity} were set aside: {why}. | No value; set-aside entries are never ingested. Listed in spec section 7 with NOTE_REPEATED. |
 | `OWNER` | OWNER_REPORTED | The owner recorded {text} ({age}, {time}). An owner report is shown beside the readings and changes none of them. | owner record, not a hub value. |
+| `INF_CARRIED` `{carried}` slot | NOTE | Note: the line above carries forward: {carried}. (template itself has none of the words) | REACHABLE (HH-21g (3)): the slot can say "it comes from the same device as the reading it is about" when a same-device media or draw inference is about a hub assumption. Spec section 7 limitation (M1 frozen, HH-44). |
 
-M1 lines checked: 22; shown reachable by an assumption: 5 (STALE, UNK_UNREADABLE, CROSSCHECK, DISPUTED, NOTE_REPEATED), all listed as an M1 limitation in spec section 7; not fixed (DI-2 may not edit M1).
+M1 keyword templates checked: 22; one additional slot-filled rendered phrase checked (`INF_CARRIED` `{carried}`). Shown reachable by an assumption: 5 templates (STALE, UNK_UNREADABLE, CROSSCHECK, DISPUTED, NOTE_REPEATED) plus the `INF_CARRIED` phrase, all listed as an M1 limitation in spec section 7; not fixed (DI-2 may not edit M1).
 
 ### D. Spec section 4 lines (origin/agent/di2-spec, lines 111-313)
 
