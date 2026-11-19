@@ -61,7 +61,7 @@ not seen directly by GUPPI Lead. On that basis C1 to C14 are the spec's section 
 | Section 8.1 | `test_withheld_commitment_matches_the_spec` |
 
 **Test counts:**
-- 385 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`, 380 at `a93ba28`).
+- 393 R0 tests collected in CI (253 at `04cd4d3`, 329 at `4d20572`, 368 at `4503723`, 376 at `b217a9f`, 380 at `a93ba28`, 385 at `9bb747f`).
 - 145 local-only optional checks in `tests/device_intelligence/r0/optional/` (not collected in CI, see deviation 1). A previous
   recorded run at `9168a68` passed 144 (before the attribute-form negative control). The fresh PASS for 145 is recorded at
   `6e47f05` in [`R0-PR1-OPTIONAL-RUNS.md`](R0-PR1-OPTIONAL-RUNS.md); its sha256 values equal the files at the PR head.
@@ -423,3 +423,14 @@ items applied here:
 |---|---|---|---|
 | NB1 | Root-level ignored files must be refused | Every ignored path is a refusal (empty allow-list), including a planted `yaml.pyc` at the repo root. Pytest is invoked with `python -P` (safe_path) so a planted module at the root is not imported | `test_rc5_nb1_*` |
 | NB4 | Parse `git status --porcelain -z` | Dirty and ignored checks use `-z` and split on NUL, so a quoted or unusual name is kept as the raw path | `test_rc5_nb4_*` |
+
+## 12. Follow-up PR (stacked on `9bb747f`, does not move #29)
+
+Builder follow-up, not a change to the frozen #29 head. `#29` stays at `9bb747f`.
+
+| # | Item | What changed | Tests / evidence |
+|---|---|---|---|
+| (a) | `_git()` strip ValueError | `_git` uses `rstrip('\\n')`, so an unstaged tracked edit (` M path`) is parsed. A real-git test writes a FAIL record instead of raising | `test_fp1_git_keeps_leading_space_*`, `test_fp1_unstaged_tracked_edit_writes_fail_record_with_real_git` |
+| (b) | Unambiguous paths | Record lines use `repr()` for ignored paths, index-flag paths and hashed file names | `test_fp1_record_uses_repr_for_paths` |
+| (c) | Hidden index flags | The runner refuses when `git ls-files -v -z` shows assume-unchanged or skip-worktree | `test_fp1_refuses_assume_unchanged_and_skip_worktree` |
+| (d) | WH-14 | `ha_lint` flags a 64-hex or long hex/base64 secret-looking string in a description, alias, or any string field | `test_wh14_*` |
