@@ -10,6 +10,12 @@ recorded in the trial directory at first start so erase does not depend on the
 gate still holding the entry.  KILL stops collection; it never stops erasure.
 Reading and answering stay gated on a still-valid entry.
 
+The recorded trial end only ever moves earlier: a later gate entry never extends
+retention.  If no trial end can be read (gate entry gone and trial-end.json
+corrupt or missing) while adapter data exists, the erase runs now (fail toward
+erasing).  Erase lines go to ``~/guppi-r0/erasures.log`` (spec 316), outside the
+trial directory.
+
 After `r0 erase-trial`, the erase marker outside the trial directory stops the
 adapter for good: before every read and write it checks the marker, and that
 the trial directory and kernel DB are still the files it opened.  If not, it
@@ -113,20 +119,22 @@ GONE_ANSWER = "R0 is stopped; trial data erased; no current reading"
 
 
 class Adapter:
-    def __init__(self, trial_dir, *, clock=None, monotonic=None, gate_path: Path | None = None):
+    def __init__(self, trial_dir, *, clock=None, monotonic=None, gate_path: Path | None = None,
+                 erasures_log: Path | None = None):
         self.trial_dir = Path(trial_dir)
         self.clock = clock or (lambda: datetime.now(tz=timezone.utc))
         self._monotonic = monotonic or time.monotonic
         self.gate_path = Path(gate_path) if gate_path is not None else DEFAULT_GATE
         self.inbox_path = self.trial_dir / "inbox.jsonl"
         self.db_path = self.trial_dir / "r0-kernel.sqlite"
-        self.erasures_log = self.trial_dir / "erasures.log"
+        self.erasures_log = Path(erasures_log) if erasures_log is not None else Path.home() / "guppi-r0" / "erasures.log"
         self._kernel: EvidenceKernel | None = None
         self._samples: list[tuple[datetime, float]] = []
         self._samples_loaded = False
         self._entry: dict | None = None
         self._woke_at: datetime | None = None
         self._opened: tuple | None = None
+        self._first_receipt: datetime | None = None
         self._halted = False
 
     def _identity(self) -> tuple | None:
@@ -199,6 +207,9 @@ class Adapter:
             return
         woke = data.get("woke_at")
         last_wall = data.get("last_wall")
+        first = _receipt_time(data.get("first_receipt"))
+        if first is not None:
+            self._first_receipt = first
         try:
             if isinstance(woke, str):
                 self._woke_at = parse_utc(woke) if woke.endswith("Z") else datetime.fromisoformat(woke)
@@ -227,6 +238,7 @@ class Adapter:
             "woke_at": I.fmt_utc(self._woke_at) if self._woke_at is not None else None,
             "last_wall": I.fmt_utc(last_wall),
             "last_mono": last_mono,
+            "first_receipt": I.fmt_utc(self._first_receipt) if self._first_receipt is not None else None,
         }
         try:
             I.require_regular_or_absent(path, "samples")
@@ -259,6 +271,8 @@ class Adapter:
         return entry
 
     def _expired(self, entry: dict, now: datetime) -> bool:
+        if entry.get("trial_end") is None:
+            return True  # no readable trial end: fail toward erasing
         return now >= _trial_end_at(entry)
 
     def _trial_end_path(self) -> Path:
@@ -299,18 +313,37 @@ class Adapter:
         return {"trial_end": trial_end}
 
     def _entry_for_erase(self) -> dict:
-        """The gate entry if present, else the trial_end recorded at first start."""
+        """The earliest known trial end: the gate entry or the one recorded at first start.
+
+        The recorded date only moves earlier, never later, so a later gate entry never
+        extends retention.  With no readable date and adapter data on disk, erase now.
+        """
         recorded = self._recorded_trial_end()
         try:
             entry = self._present_entry()
         except AdapterRefused:
             entry = None
         if entry is not None:
-            self._persist_trial_end(entry)
-            return entry
+            if recorded is None or date.fromisoformat(entry["trial_end"]) < date.fromisoformat(recorded["trial_end"]):
+                self._persist_trial_end(entry)
+                return entry
+            return recorded
         if recorded is not None:
             return recorded
+        if self._has_adapter_data():
+            return {"trial_end": None}
         raise AdapterRefused("owner exception is missing or invalid")
+
+    def _has_adapter_data(self) -> bool:
+        for path in (self.db_path, _ingested_path(self.trial_dir)):
+            try:
+                os.lstat(path)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return True
+            return True
+        return False
 
     def _refuse_if_erased(self, now: datetime) -> dict:
         """Purge and refuse once the erase date has passed, even mid-run.
@@ -401,9 +434,23 @@ class Adapter:
             self._entry = self._require_live_entry()
         except AdapterRefused:
             raise
+        self._note_first_receipt(self._rows())
         self._with_trial_lock(lambda: self._purge_inbox(now))
         self._open_kernel()
         self._ingest()
+
+    def _rows(self) -> list[dict]:
+        try:
+            return I.read_rows(self.inbox_path)
+        except I.Refuse:
+            return []
+
+    def _note_first_receipt(self, rows: list[dict]) -> None:
+        """Remember the oldest receipt ever seen, so 'since' can tell when older rows were purged."""
+        oldest = _oldest_receipt(rows)
+        if oldest is not None and (self._first_receipt is None or oldest < self._first_receipt):
+            self._first_receipt = oldest
+            self._persist_samples()
 
     def _open_kernel(self) -> EvidenceKernel:
         if self._kernel is not None:
@@ -425,10 +472,8 @@ class Adapter:
             seen = _prune_receipts(_ingested_receipts(self.trial_dir), now)
         except I.Refuse as exc:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
-        try:
-            rows = I.read_rows(self.inbox_path)
-        except I.Refuse:
-            rows = []
+        rows = self._rows()
+        self._note_first_receipt(rows)
         for row in rows:
             receipt = row.get("received_at")
             if receipt in seen:
@@ -538,6 +583,23 @@ def _change_since(rows: list[dict], current_state: str | None) -> datetime | Non
     return change
 
 
+def _oldest_receipt(rows: list[dict]) -> datetime | None:
+    times = [t for t in (_receipt_time(row.get("received_at")) for row in rows if isinstance(row, dict)) if t is not None]
+    return min(times) if times else None
+
+
+def _since_is_a_lower_bound(rows: list[dict], change: datetime, first_receipt: datetime | None) -> bool:
+    """True when the run starts at the oldest kept row and an older row was seen and purged (48 h inbox).
+
+    Then the true change may be earlier, so the answer says "since at least".  Rows the
+    receiver purged before this adapter ever read the inbox cannot be seen (stated limit).
+    """
+    oldest = _oldest_receipt(rows)
+    if oldest is None or change != oldest:
+        return False
+    return first_receipt is None or first_receipt < oldest
+
+
 def _second_epoch_lines(adapter: "Adapter") -> list:
     if _second_epoch_dropped(adapter.trial_dir):
         return [ex._line("NOTE_R0_SECOND_EPOCH", (RESOURCE, PROPERTY))]
@@ -644,9 +706,13 @@ def _explain(adapter: Adapter, now: datetime):
         media = replace(media, uncertainties=tuple(sorted(set(media.uncertainties) | set(flags), key=str)))
     points = {media.target: media, power.target: power}
     inferences, notes = inf.infer(points, LINKS)
-    since = _change_since(rows, media.estimate) or _point_since(media)
+    change = _change_since(rows, media.estimate)
+    since = change or _point_since(media)
+    since_text = ex._time(since)
+    if change is not None and _since_is_a_lower_bound(rows, change, adapter._first_receipt):
+        since_text = "at least " + since_text
     lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
-                          value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=ex._time(since)))
+                          value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=since_text))
     lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
     lines.extend(_inference_lines(inferences, notes, name))
     lines.extend(_second_epoch_lines(adapter))

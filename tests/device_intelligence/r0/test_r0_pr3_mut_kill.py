@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -52,7 +53,7 @@ def _adapter(tmp_path, rows, *, now=None, clock=None, entry=None, start=True, **
 
 
 def _last_erase(trial):
-    lines = [json.loads(ln) for ln in (trial / "erasures.log").read_text().splitlines() if ln.strip()]
+    lines = [json.loads(ln) for ln in (Path.home() / "guppi-r0" / "erasures.log").read_text().splitlines() if ln.strip()]
     erases = [ln for ln in lines if ln.get("kind") == "erase"]
     assert erases, "expected at least one counts-only erase line"
     return erases[-1]
@@ -198,7 +199,7 @@ def test_expiry_erase_line_counts_inbox_receipts_and_db(tmp_path):
     assert not (trial / "clock-samples.json").exists()
     # 18:00 CT on 10 Dec is 00:00 UTC on the 11th; the erase line is date-only.
     assert last["ts"] == "2026-12-11"
-    assert "playing" not in (trial / "erasures.log").read_text()
+    assert "playing" not in (Path.home() / "guppi-r0" / "erasures.log").read_text()
 
 
 def test_expiry_purge_counts_a_still_present_fresh_inbox(tmp_path):
