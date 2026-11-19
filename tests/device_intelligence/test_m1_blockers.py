@@ -363,6 +363,22 @@ _SKIP_PARTS = {"tests", ".git", "__pycache__"}
 _RESERVED_NAMES = {
     "SourceMapping", "SOURCE_ID", "register_source", "register_sources",
     "__dict__", "__getattribute__", "eval", "exec",
+    # Bedrock re-check 4: the mapping governance writes are reserved too.
+    "propose_mapping", "approve_mapping",
+}
+_FROZEN_KERNEL_LIST = (
+    "src/guppi/kernel/__init__.py",
+    "src/guppi/kernel/contract.py",
+    "src/guppi/kernel/interpret.py",
+    "src/guppi/kernel/kernel.py",
+    "src/guppi/kernel/project.py",
+    "src/guppi/kernel/store.py",
+)
+# Within an allowed file, these names may appear only inside the named top-level
+# function or assignment (Bedrock re-check 4: no second propose/approve path in adapter.py).
+_SCOPED_ALLOW = {
+    ("src/guppi/r0/adapter.py", "propose_mapping"): {"_ensure_registered", "_register_exact"},
+    ("src/guppi/r0/adapter.py", "approve_mapping"): {"_ensure_registered", "_register_exact"},
 }
 _NAME_ALLOW = {
     "SourceMapping": {
@@ -385,6 +401,9 @@ _NAME_ALLOW = {
         "src/guppi/r0/adapter.py",
     },
     "register_sources": set(),
+    # adapter.py only inside _ensure_registered and _register_exact (see _SCOPED_ALLOW)
+    "propose_mapping": set(_FROZEN_KERNEL_LIST) | {"src/guppi/r0/adapter.py"},
+    "approve_mapping": set(_FROZEN_KERNEL_LIST) | {"src/guppi/r0/adapter.py"},
     "__dict__": {
         "src/guppi/everyday/state.py",
         "src/guppi/kernel/interpret.py",
@@ -406,6 +425,9 @@ _DYNAMIC_LOOKUP_ALLOW = {
     "__builtins__": set(),
     "builtins": set(),
     "compile": {"src/guppi/kernel/interpret.py"},   # the builtin; re.compile (an attribute) is not this
+    # Bedrock re-check 4 r4e/r4h (static leftovers; the runtime guard is what stops them)
+    "getmembers": set(),
+    "__replace__": set(),
 }
 _FROZEN_KERNEL = {
     "src/guppi/kernel/__init__.py",
@@ -465,10 +487,23 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
     except (SyntaxError, UnicodeDecodeError):
         return []
     hits = []
+    scopes = {}
+    for top in tree.body:
+        names = []
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [top.name]
+        elif isinstance(top, ast.Assign):
+            names = [t.id for t in top.targets if isinstance(t, ast.Name)]
+        for n in names:
+            scopes.setdefault(n, []).append((top.lineno, getattr(top, "end_lineno", top.lineno)))
 
     def _hit(lineno, name):
         allowed = _NAME_ALLOW.get(name, set())
         if rel not in allowed:
+            hits.append(f"{rel}:{lineno}: {name}")
+            return
+        scoped = _SCOPED_ALLOW.get((rel, name))
+        if scoped is not None and not any(lo <= lineno <= hi for n in scoped for lo, hi in scopes.get(n, ())):
             hits.append(f"{rel}:{lineno}: {name}")
 
     def _check_string(lineno, text):
@@ -476,7 +511,7 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
             return
         # Only registration names in strings: "evaluate"/"execute"/"__dict__" in
         # comments and mutation fixtures are not bypasses.
-        for name in ("register_source", "register_sources", "SourceMapping", "SOURCE_ID"):
+        for name in ("register_source", "register_sources", "SourceMapping", "SOURCE_ID", "propose_mapping", "approve_mapping"):
             if name in text:
                 _hit(lineno, name)
 
@@ -767,6 +802,9 @@ def exact_r0_registration_ok(hit: str, repo: Path = ROOT) -> bool:
     """A scan hit is allowed only in src/guppi/r0/ (never tools/) and only for the exact exception source."""
     rel = hit.split(":")[0]
     if rel.startswith("tools/") or "/tools/" in rel:
+        return False
+    # Re-check 4: a propose/approve hit is already outside its allowed scope; never waived.
+    if hit.rsplit(":", 1)[-1].strip() in ("propose_mapping", "approve_mapping"):
         return False
     if not rel.startswith("src/guppi/r0/"):
         return False
