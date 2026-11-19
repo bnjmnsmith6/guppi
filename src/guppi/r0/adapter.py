@@ -1,0 +1,599 @@
+"""R0-PR3 adapter: inbox -> a separate R0 kernel DB, answers only through the M1 choke point.
+
+Runtime refuses unless the live gate file holds a valid owner_exceptions entry.  Tests may
+point ``gate_path`` at a fixture copy; the default path is the live file and never a tests/
+fixture.  Authorizes nothing live.  Does not import tools/.  Does not call kernel.project.
+
+Purging is always allowed, including after the entry expires, after KILL, and when
+the gate entry is removed or closed or the gate file is missing.  trial_end is
+recorded in the trial directory at first start so erase does not depend on the
+gate still holding the entry.  KILL stops collection; it never stops erasure.
+Reading and answering stay gated on a still-valid entry.
+"""
+from __future__ import annotations
+
+import json
+import os
+import stat
+import time
+from dataclasses import replace
+from datetime import date, datetime, time as dtime, timezone
+from pathlib import Path
+
+from guppi.awareness import explain as ex
+from guppi.awareness import infer as inf
+from guppi.awareness import timeline as tl
+from guppi.kernel import (
+    ConformanceCase, EvidenceKernel, ExpectedObservation, PropertySpec, ResourceSpec, SourceMapping, TargetSpec, ValueType,
+)
+from guppi.kernel.contract import Status
+
+from . import currency as C
+from . import defaults as D
+from . import inbox as I
+from . import kill as K
+from . import receiver as R
+from .exception_check import (
+    CHICAGO, KERNEL_DB_PATH, PROPERTY, RESOURCE, SOURCE_ID, OwnerExceptionError,
+    load_entry, load_gate, today_chicago,
+)
+from .payload import NO_VALUE, SCHEMA, InboxParser, normalize_state, parse_utc
+
+ADAPTER_REF = "r0.inbox@v1"
+# Exact owner-exception scope (spec 4.3). These literals must appear in this module
+# so the repo-wide enrollment scan can see the registration is the exact exception.
+assert SOURCE_ID == "r0.ha_tv_readonly" and RESOURCE == "tv_media" and PROPERTY == "media_state"
+assert KERNEL_DB_PATH == "~/guppi-r0/trial-<START_DATE>/r0-kernel.sqlite"
+DISPLAY = "TV"
+DEFAULT_GATE = Path(__file__).resolve().parents[3] / "docs" / "integration" / "di-enrollment-gate.json"
+LINKS = (inf.Link("R-MEDIA-POWER", (RESOURCE, PROPERTY), (RESOURCE, "power")),)
+SPECS = {
+    (RESOURCE, PROPERTY): {"type": "enum", "values": ("playing", "paused", "idle", "buffering", "other")},
+    (RESOURCE, "power"): {"type": "enum", "values": ("on", "off")},
+}
+ACTOR = "r0-adapter"
+MEDIA_TTL = int(D.CURRENT_FOR.total_seconds())  # 720
+_CARRIED = {"CLOCK_AHEAD": "CLOCK_AHEAD", "SEQ_RESET": "SEQ_RESET", "POST_WAKE": "POST_WAKE"}
+_DISPLAYABLE = frozenset({"playing", "paused", "idle", "buffering", "other"})
+SAMPLES_NAME = "clock-samples.json"
+TRIAL_END_NAME = "trial-end.json"
+RECEIPTS_WORD = "receipts"
+
+
+class AdapterRefused(RuntimeError):
+    """The live (or supplied) gate has no valid owner exception; the adapter will not register or answer."""
+
+
+class TrialExpired(RuntimeError):
+    """Trial end plus 7 days has passed; the adapter refused to run and purged the trial DB."""
+
+
+def _aware(now: datetime) -> datetime:
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    return now
+
+
+def _payload(row: dict) -> bytes:
+    raw = row.get("state")
+    state = normalize_state(raw)
+    stored = state if state is not None else (raw if raw in NO_VALUE else None)
+    body = {"schema": SCHEMA, "state": stored, "received_at": row["received_at"]}
+    return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+
+
+def _trial_end_at(entry: dict) -> datetime:
+    """Chicago midnight of trial_end plus seven days.  UTC midnight is 6:00 PM CT the day before."""
+    day = date.fromisoformat(entry["trial_end"]) + D.DB_DELETE_AFTER_TRIAL
+    return datetime.combine(day, dtime.min, tzinfo=CHICAGO)
+
+
+def _unlink(path: Path) -> int:
+    """Unlink without following a symlink.  Returns the size of a regular file, else 0."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return 0
+    size = st.st_size if stat.S_ISREG(st.st_mode) else 0
+    try:
+        os.unlink(path)
+    except OSError:
+        return 0
+    return size
+
+
+ERASED_ANSWER = "R0 trial ended; data erased"
+
+
+class Adapter:
+    def __init__(self, trial_dir, *, clock=None, monotonic=None, gate_path: Path | None = None):
+        self.trial_dir = Path(trial_dir)
+        self.clock = clock or (lambda: datetime.now(tz=timezone.utc))
+        self._monotonic = monotonic or time.monotonic
+        self.gate_path = Path(gate_path) if gate_path is not None else DEFAULT_GATE
+        self.inbox_path = self.trial_dir / "inbox.jsonl"
+        self.db_path = self.trial_dir / "r0-kernel.sqlite"
+        self.erasures_log = self.trial_dir / "erasures.log"
+        self._kernel: EvidenceKernel | None = None
+        self._samples: list[tuple[datetime, float]] = []
+        self._samples_loaded = False
+        self._entry: dict | None = None
+        self._woke_at: datetime | None = None
+
+    def _now(self) -> datetime:
+        return _aware(self.clock())
+
+    def _today_date(self) -> date:
+        return today_chicago(now=self._now())
+
+    def _samples_path(self) -> Path:
+        return self.trial_dir / SAMPLES_NAME
+
+    def _load_samples(self) -> None:
+        """Restore wake time and last wall from disk.  Monotonic bases do not survive a restart."""
+        path = self._samples_path()
+        try:
+            raw = I.read_bytes(path, "samples", missing_ok=True)
+        except I.Refuse:
+            return
+        if not raw:
+            return
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return
+        if not isinstance(data, dict):
+            return
+        woke = data.get("woke_at")
+        last_wall = data.get("last_wall")
+        try:
+            if isinstance(woke, str):
+                self._woke_at = parse_utc(woke) if woke.endswith("Z") else datetime.fromisoformat(woke)
+            if isinstance(last_wall, str):
+                previous = parse_utc(last_wall) if last_wall.endswith("Z") else datetime.fromisoformat(last_wall)
+                now = self._now()
+                if now - previous >= C.SLEEP_JUMP:
+                    self._woke_at = now
+        except ValueError:
+            return
+
+    def _ensure_samples_loaded(self) -> None:
+        """Load persisted samples once per process, before any write."""
+        if not self._samples_loaded:
+            self._load_samples()
+            self._samples_loaded = True
+
+    def _persist_samples(self) -> None:
+        path = self._samples_path()
+        last_wall = self._samples[-1][0] if self._samples else self._now()
+        payload = {
+            "woke_at": I.fmt_utc(self._woke_at) if self._woke_at is not None else None,
+            "last_wall": I.fmt_utc(last_wall),
+        }
+        try:
+            I.require_regular_or_absent(path, "samples")
+            I._atomic_write(path, json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n", "samples")
+        except I.Refuse:
+            return
+
+    def _sample(self) -> None:
+        self._samples.append((self._now(), float(self._monotonic())))
+        woke = C.sleep_between(self._samples)
+        if woke is not None:
+            self._woke_at = woke
+        self._persist_samples()
+
+    def _present_entry(self):
+        """The structurally valid entry, even if it has expired.  Missing or invalid raises AdapterRefused."""
+        try:
+            gate = load_gate(self.gate_path)
+            return load_entry(gate, self._today_date())
+        except (OwnerExceptionError, OSError, ValueError, json.JSONDecodeError):
+            raise AdapterRefused("owner exception is missing or invalid") from None
+
+    def _require_live_entry(self) -> dict:
+        entry = self._present_entry()
+        if entry is None:
+            raise AdapterRefused("owner exception is missing or invalid")
+        expires = date.fromisoformat(entry["expires_on"])
+        if self._today_date() > expires:
+            raise AdapterRefused("owner exception is missing or invalid")
+        return entry
+
+    def _expired(self, entry: dict, now: datetime) -> bool:
+        return now >= _trial_end_at(entry)
+
+    def _trial_end_path(self) -> Path:
+        return self.trial_dir / TRIAL_END_NAME
+
+    def _persist_trial_end(self, entry: dict) -> None:
+        path = self._trial_end_path()
+        payload = json.dumps({"trial_end": entry["trial_end"]}, sort_keys=True, separators=(",", ":")) + "\n"
+        try:
+            I.require_regular_or_absent(path, "trial-end")
+            I._atomic_write(path, payload, "trial-end")
+        except I.Refuse:
+            return
+
+    def _recorded_trial_end(self) -> dict | None:
+        path = self._trial_end_path()
+        try:
+            raw = I.read_bytes(path, "trial-end", missing_ok=True)
+        except I.Refuse:
+            return None
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        trial_end = data.get("trial_end")
+        if not isinstance(trial_end, str):
+            return None
+        try:
+            date.fromisoformat(trial_end)
+        except ValueError:
+            return None
+        return {"trial_end": trial_end}
+
+    def _entry_for_erase(self) -> dict:
+        """The gate entry if present, else the trial_end recorded at first start."""
+        recorded = self._recorded_trial_end()
+        try:
+            entry = self._present_entry()
+        except AdapterRefused:
+            entry = None
+        if entry is not None:
+            self._persist_trial_end(entry)
+            return entry
+        if recorded is not None:
+            return recorded
+        raise AdapterRefused("owner exception is missing or invalid")
+
+    def _refuse_if_erased(self, now: datetime) -> dict:
+        """Purge and refuse once the erase date has passed, even mid-run.
+
+        Runs even if the gate entry is expired, removed or closed, the gate
+        file is missing, or a KILL file is present.  KILL never stops erasure.
+        """
+        entry = self._entry_for_erase()
+        if self._expired(entry, now):
+            self._purge_expired(now)
+            raise TrialExpired(ERASED_ANSWER)
+        return entry
+
+    def _with_trial_lock(self, fn) -> bool:
+        """Run fn while holding the receiver flock.  Return False if the lock is already held."""
+        try:
+            with R.trial_lock(self.trial_dir):
+                fn()
+            return True
+        except R.RefuseToStart as exc:
+            if getattr(exc, "word", None) == "lock":
+                return False
+            raise
+
+    def _purge_inbox(self, now: datetime) -> dict | None:
+        return I.purge(self.inbox_path, self.erasures_log, now)
+
+    def _purge_inbox_now(self, now: datetime, files: int, records: int, nbytes: int) -> tuple[int, int, int]:
+        erased = I.purge(self.inbox_path, self.erasures_log, now)
+        if erased:
+            files += int(erased.get("files_removed") or 0)
+            records += int(erased.get("records_removed") or 0)
+            nbytes += int(erased.get("bytes") or 0)
+        size = _unlink(self.inbox_path)
+        if size:
+            files += 1
+            nbytes += size
+        return files, records, nbytes
+
+    def _purge_expired(self, now: datetime) -> None:
+        files = 0
+        records = 0
+        nbytes = 0
+
+        def _inbox():
+            nonlocal files, records, nbytes
+            files, records, nbytes = self._purge_inbox_now(now, files, records, nbytes)
+
+        self._with_trial_lock(_inbox)
+        if self._kernel is not None:
+            self._kernel.close()
+            self._kernel = None
+        # Adapter-owned files are unlinked outside the receiver lock so a held
+        # lock cannot leave receipts, samples or the kernel DB behind.
+        owned = (
+            _ingested_path(self.trial_dir),
+            self._samples_path(),
+            self.db_path,
+            Path(str(self.db_path) + "-wal"),
+            Path(str(self.db_path) + "-shm"),
+        )
+        for path in owned:
+            size = _unlink(path)
+            if size:
+                files += 1
+                if path == self.db_path or str(path).startswith(str(self.db_path) + "-"):
+                    records += 1
+                nbytes += size
+        if files or records or nbytes:
+            try:
+                I.append_erase(self.erasures_log, now=now, files_removed=max(files, 1), records_removed=max(records, 1), nbytes=nbytes)
+            except I.Refuse:
+                pass
+
+    def start(self) -> None:
+        self.trial_dir.mkdir(parents=True, exist_ok=True)
+        self._ensure_samples_loaded()
+        self._sample()
+        now = self._now()
+        self._refuse_if_erased(now)
+        if K.adapter_must_stop(self.trial_dir):
+            return
+        try:
+            self._entry = self._require_live_entry()
+        except AdapterRefused:
+            raise
+        self._with_trial_lock(lambda: self._purge_inbox(now))
+        self._open_kernel()
+        self._ingest()
+
+    def _open_kernel(self) -> EvidenceKernel:
+        if self._kernel is not None:
+            return self._kernel
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        kernel = EvidenceKernel(self.db_path, self.clock, {ADAPTER_REF: InboxParser()})
+        _ensure_registered(kernel)
+        self._kernel = kernel
+        return kernel
+
+    def _ingest(self) -> None:
+        if K.adapter_must_stop(self.trial_dir):
+            return
+        now = self._now()
+        self._refuse_if_erased(now)
+        kernel = self._open_kernel()
+        try:
+            seen = _prune_receipts(_ingested_receipts(self.trial_dir), now)
+        except I.Refuse as exc:
+            raise AdapterRefused("ingested-receipts.json is unusable") from exc
+        try:
+            rows = I.read_rows(self.inbox_path)
+        except I.Refuse:
+            rows = []
+        for row in rows:
+            receipt = row.get("received_at")
+            if receipt in seen:
+                continue
+            raw = row.get("state")
+            state = normalize_state(raw)
+            if state is None and raw not in NO_VALUE:
+                seen.add(receipt)
+                continue
+            kernel.ingest(SOURCE_ID, _payload(row))
+            seen.add(receipt)
+        seen = _prune_receipts(seen, now)
+        try:
+            _write_ingested(self.trial_dir, seen)
+        except I.Refuse as exc:
+            raise AdapterRefused("ingested-receipts.json is unusable") from exc
+
+    def answer(self, now: datetime | None = None):
+        self._ensure_samples_loaded()
+        self._sample()
+        when = _aware(now) if now is not None else self._now()
+        self._refuse_if_erased(when)
+        if K.status_answer(self.trial_dir):
+            return K.STOPPED_ANSWER
+        self._require_live_entry()
+        if self._kernel is None:
+            self.start()
+            if K.status_answer(self.trial_dir):
+                return K.STOPPED_ANSWER
+        else:
+            self._ingest()
+        return _explain(self, when)
+
+    def close(self) -> None:
+        if self._kernel is not None:
+            self._kernel.close()
+            self._kernel = None
+
+
+def _ingested_path(trial_dir: Path) -> Path:
+    return trial_dir / "ingested-receipts.json"
+
+
+def _ingested_receipts(trial_dir: Path) -> set[str]:
+    path = _ingested_path(trial_dir)
+    raw = I.read_bytes(path, RECEIPTS_WORD, missing_ok=True)
+    if not raw:
+        return set()
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return set()
+    return set(data) if isinstance(data, list) else set()
+
+
+def _write_ingested(trial_dir: Path, seen: set[str]) -> None:
+    path = _ingested_path(trial_dir)
+    I.require_regular_or_absent(path, RECEIPTS_WORD)
+    I._atomic_write(path, json.dumps(sorted(seen), separators=(",", ":")), RECEIPTS_WORD)
+
+
+def _receipt_time(stamp: str) -> datetime | None:
+    if not isinstance(stamp, str):
+        return None
+    try:
+        return parse_utc(stamp) if stamp.endswith("Z") else datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+
+
+def _prune_receipts(seen: set[str], now: datetime) -> set[str]:
+    """Drop ingested receipt times older than the 48 h inbox retention."""
+    cutoff = now - D.INBOX_RETENTION
+    kept = set()
+    for stamp in seen:
+        when = _receipt_time(stamp)
+        if when is not None and when >= cutoff:
+            kept.add(stamp)
+    return kept
+
+
+def _change_since(rows: list[dict], current_state: str | None) -> datetime | None:
+    """The time the currently displayed state began (spec 4.1), not the last heartbeat."""
+    if current_state is None:
+        return None
+    change = None
+    previous = None
+    ordered = sorted(rows, key=lambda row: row.get("received_at") or "")
+    for row in ordered:
+        state = normalize_state(row.get("state"))
+        if state is None:
+            continue
+        if state == current_state and previous != current_state:
+            change = _receipt_time(row.get("received_at"))
+        previous = state
+    return change
+
+
+def _second_epoch_lines(adapter: "Adapter") -> list:
+    if _second_epoch_dropped(adapter.trial_dir):
+        return [ex._line("NOTE_R0_SECOND_EPOCH", (RESOURCE, PROPERTY))]
+    return []
+
+
+def _second_epoch_dropped(trial_dir: Path) -> bool:
+    """True when #31's counts log recorded a REPLAY_SECOND_EPOCH drop (spec 221)."""
+    path = trial_dir / "receiver.log"
+    try:
+        rows = I.read_rows(path)
+    except I.Refuse:
+        return False
+    for row in rows:
+        if not isinstance(row, dict) or row.get("kind") != "counts":
+            continue
+        dropped = row.get("dropped")
+        if not isinstance(dropped, dict):
+            continue
+        raw = dropped.get("REPLAY_SECOND_EPOCH")
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+            return True
+    return False
+
+
+def _ensure_registered(kernel: EvidenceKernel) -> None:
+    media = PropertySpec(ValueType.ENUM, enum_values=("playing", "paused", "idle", "buffering", "other"),
+                         max_ttl_seconds=MEDIA_TTL, consequential_values=("playing", "paused", "idle", "buffering", "other"))
+    power = PropertySpec(ValueType.ENUM, enum_values=("on", "off"), max_ttl_seconds=MEDIA_TTL, consequential_values=())
+    kernel.register_resource(ResourceSpec(RESOURCE, "media_player", DISPLAY, {"media_state": media, "power": power}), actor=ACTOR)
+    kernel.register_source(SOURCE_ID, "read-only HA TV media_state (R0 trial)", actor=ACTOR)
+    if kernel.events("mapping_approved"):
+        return
+    mapping = SourceMapping(
+        SOURCE_ID, SCHEMA, ADAPTER_REF,
+        {(RESOURCE, PROPERTY): TargetSpec(ttl_seconds=MEDIA_TTL, codes={s: s for s in ("playing", "paused", "idle", "buffering", "other")})},
+    )
+    mid = kernel.propose_mapping(mapping, actor=ACTOR)
+    cases = [_case(state) for state in ("playing", "paused", "idle", "buffering", "other")]
+    kernel.approve_mapping(mid, actor=ACTOR, rationale="synthetic fixture observations of the five stored states", cases=cases)
+
+
+def _case(state: str) -> ConformanceCase:
+    at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    payload = json.dumps({"schema": SCHEMA, "state": state, "received_at": at.strftime("%Y-%m-%dT%H:%M:%S.%fZ")},
+                         sort_keys=True, separators=(",", ":")).encode("ascii")
+    return ConformanceCase(payload, at, (ExpectedObservation(RESOURCE, PROPERTY, state, at),),
+                           provenance="synthetic fixture (R0-PR3 tests; no household data)")
+
+
+def _flags_for(adapter: Adapter, rows: list[dict], current_state: str | None, last_receipt: datetime | None) -> frozenset:
+    flags = set()
+    for row in rows:
+        if normalize_state(row.get("state")) != current_state:
+            continue
+        for raw in row.get("flags") or ():
+            if raw in _CARRIED:
+                flags.add(raw)
+    if last_receipt is not None and C.post_wake(last_receipt, adapter._woke_at):
+        flags.add("POST_WAKE")
+    return frozenset(flags)
+
+
+def _point_receipt(point) -> datetime | None:
+    if point.observed_window is not None:
+        return point.observed_window[1]
+    if point.last_observed is not None:
+        return point.last_observed[1]
+    return None
+
+
+def _point_since(point) -> datetime | None:
+    if point.observed_window is not None:
+        return point.observed_window[0]
+    if point.last_observed is not None:
+        return point.last_observed[1]
+    return None
+
+
+def _explain(adapter: Adapter, now: datetime):
+    inf.check_links(LINKS, SPECS)
+    kernel = adapter._kernel
+    name = '"TV"'
+    lines: list[ex.Line] = []
+    media = tl.observe(kernel, RESOURCE, PROPERTY, now=now, roots={SOURCE_ID: "tv_device"})
+    power = tl.observe(kernel, RESOURCE, "power", now=now, roots={SOURCE_ID: "tv_device"})
+    last_receipt = _point_receipt(media)
+    slept_at = adapter._woke_at
+    current = C.is_current(last_receipt, now, slept_at)
+    valued = media.status in (Status.KNOWN, Status.ESTIMATED) and media.estimate in _DISPLAYABLE
+    if not valued or not current:
+        stamp = slept_at if slept_at is not None and last_receipt is not None and slept_at >= last_receipt else last_receipt
+        lines.append(ex._line("UNK_R0_NO_CURRENT", (RESOURCE, PROPERTY), time=ex._time(stamp)))
+        lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
+        lines.extend(_second_epoch_lines(adapter))
+        return ex.Explanation(tuple(lines), None)
+
+    try:
+        rows = I.read_rows(adapter.inbox_path)
+    except I.Refuse:
+        rows = []
+    flags = _flags_for(adapter, rows, media.estimate, last_receipt)
+    if flags:
+        media = replace(media, uncertainties=tuple(sorted(set(media.uncertainties) | set(flags), key=str)))
+    points = {media.target: media, power.target: power}
+    inferences, notes = inf.infer(points, LINKS)
+    since = _change_since(rows, media.estimate) or _point_since(media)
+    lines.append(ex._line("OBS_R0_MEDIA", (RESOURCE, PROPERTY),
+                          value=ex._value(media.estimate), age=ex._age(last_receipt, now), since=ex._time(since)))
+    lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
+    lines.extend(_inference_lines(inferences, notes, name))
+    lines.extend(_second_epoch_lines(adapter))
+    return ex.Explanation(tuple(lines), inferences)
+
+
+def _inference_lines(infs, notes, name: str) -> list[ex.Line]:
+    out = []
+    rule_of_thumb = False
+    for i in infs:
+        if i.rule_id == "R-MEDIA-POWER":
+            out.append(ex._line("INF_MEDIA_ON", i.subject, name=name, value=ex._value(i.value)))
+        elif i.rule_id == "R-MEDIA-POWER-WEAK":
+            out.append(ex._line("INF_MEDIA_MAYBE", i.subject, name=name, value=ex._value(i.value)))
+        else:
+            continue
+        for code in i.uncertainties:
+            phrase = ex._phrase(code if isinstance(code, str) else getattr(code, "value", str(code)))
+            out.append(ex._line("INF_CARRIED", i.subject, carried=phrase))
+        if i.strength is inf.Strength.SUGGESTS and not rule_of_thumb:
+            out.append(ex._line("NOTE_RULE_OF_THUMB", i.subject))
+            rule_of_thumb = True
+    for n in notes:
+        if n.code == "MEDIA_SAYS_NOTHING":
+            out.append(ex._line("NOTE_MEDIA_SILENT", n.subject, name=name))
+    return out

@@ -56,7 +56,7 @@ from pathlib import Path  # noqa: E402
 
 FROZEN = Path(__file__).parent / "fixtures" / "m1" / "TEMPLATES.json"
 # Pinned here, not in a file beside the JSON (Bedrock #24 re-check ADV-79b): changing the wording means editing this line too.
-FROZEN_SHA256 = "b50195e004368075aef735518dda5f8d340cc61b82576f1f6e2f90d9206d9fe4"
+FROZEN_SHA256 = "8a45671cf199080fb546cff5b60d31429d48aafcb495ffb21a0ab6cf1f90decb"
 _RAW = FROZEN.read_bytes()
 if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
     raise AssertionError("TEMPLATES.json does not match the sha256 pinned in m1_answers.py")
@@ -70,6 +70,7 @@ SLOT_PATTERNS = {
     "name": QUOTED, "value": QUOTED, "entity": QUOTED, "text": QUOTED,
     "age": r"(?:\d+ (?:s|min|h) ago|age unknown)",
     "time": r"(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|time unknown)",
+    "since": r"(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z|time unknown)",
     "n": r"\d+", "roots": r"\d+", "watts": NUMBER, "threshold": NUMBER,
 }
 VOCAB_SLOTS = tuple(FROZEN_VOCAB)
