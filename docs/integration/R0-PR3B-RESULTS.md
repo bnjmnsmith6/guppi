@@ -44,15 +44,42 @@ claims in `R0-PR3-RESULTS.md` were corrected.
 
 Spec K2 does not allow a stop time on the stopped answer, so none was added.
 
-## Still in this follow-up
+## Mutation pass (against `677082d`)
 
-- A new mutation pass (unique and raw counts, including module-constant
-  mutation) using Bedrock's corrected exclusions: `_purge_expired:bool:253:And`,
-  `_persist_samples:del-stmt:163` and `_aware:bool:68` are not equivalent and
-  already have kill pins. The pass was started against `677082d` and will be
-  reported here when it finishes.
-- The fix2 pack at `/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` (bundle, diff from
-  `e7216c8`, test counts, CI link, mutation report and raw output, SHA256SUMS).
+`python tools/r0_pr3_mutation.py /workspace/guppi-r0-pr3` (positional REPO path,
+6 workers, each job under `unshare -rn` with loopback raised). Module-level
+string and bool constants were mutated. Scratch lived under
+`/workspace/guppi-lead/work/r0-pr3-fix2-mut/`.
+
+- raw: 801 candidates, 87 noops, 714 jobs; killed 600, survived 114, timeout 0
+  (600/714 = 84.03%)
+- unique: 702; killed 594, survived 108, timeout 0 (594/702 = 84.62%)
+- Unique is 0.38 points short of 85% (three unique kills). Both figures are
+  reported honestly; unique counting hides 6 raw survivors.
+- Bedrock's three rejected exclusions are killed:
+  `_purge_expired:bool:319:And`, `_persist_samples:del-stmt:175:Expr`,
+  `_aware:bool:72:And` (line numbers shifted after the re-check 2 edits).
+- 108 unique survivors are classified in the pack's mutation report: 4 module
+  docstrings, 13 other module string constants, 43 module assignment
+  deletions, and 48 function-level residuals. None of those 108 were dropped
+  from the denominator.
+
+## Tests and CI
+
+- Focused `tests/device_intelligence/r0` + `test_m1_blockers.py` at `bd87ee1`,
+  offline under `unshare -rn` with loopback raised: **753 passed**. `pyflakes`
+  on the touched r0, scan, and tools files: clean. `agentops ci-check` at
+  `677082d`: ok; kernel diff: none.
+- CI `test` at the #33 merge head `677082d`: run
+  [44441053954](https://github.com/bnjmnsmith6/guppi/actions/runs/44441053954)
+  succeeded.
+- CI `test` for this follow-up PR (head `bd87ee1` plus later commits): see the
+  PR checks.
+
+## Pack
+
+`/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` — bundle, the diff from `e7216c8`,
+test counts, the CI link, the mutation report and raw output, and SHA256SUMS.
 
 ## Left for #31
 
