@@ -353,7 +353,10 @@ with the receipt time shown. It never says only "unreadable (time unknown)".
   `CONFLICT`) when the reading is a hub assumption, `DISPUTED` ("sources disagree (n reports)", `CONFLICT`) when a contender is a hub
   assumption, and `NOTE_QUARANTINE` / `NOTE_REPEATED` ("reports from", "re-sent a report") for an entity whose entries are the hub's
   assumed state; `NOTE_UNKNOWN_REASON` / `NOTE_TIME_MISSING` ("a report for") could be about an assumed report too (not demonstrated).
-  They are listed in `DI-2-RESULTS.md` (wording sweep) and left to an M1 change.
+  The wording sweep also found M1's `INF_CARRIED` note, whose template has none of those words but whose `{carried}` slot can say
+  "it comes from the same device as the reading it is about" when a same-device inference is about a hub assumption (demonstrated
+  on the HH-21g (3) scene: assumed TV A power and a playing session). They are listed in `DI-2-RESULTS.md` (wording sweep) and left
+  to an M1 change.
 - **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
 
 ## 8. What remains unproven after DI-2 (even if every test passes)
