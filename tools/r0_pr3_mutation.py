@@ -45,6 +45,7 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovid
           "tests/device_intelligence/r0/test_r0_erase_trial.py",
           "tests/device_intelligence/r0/test_r0_adapter_recheck3.py",
           "tests/device_intelligence/r0/test_r0_adapter_recheck3_nb.py",
+          "tests/device_intelligence/r0/test_r0_adapter_recheck4.py",
           "tests/device_intelligence/test_m1_blockers.py"]
 TIMEOUT = 90
 OPEN_FLAGS = {"O_NONBLOCK", "O_NOFOLLOW", "O_EXCL", "O_CREAT", "O_APPEND", "O_RDONLY", "O_WRONLY", "O_RDWR"}
