@@ -5,8 +5,13 @@ Two sets, both reported in full:
   * OPERATORS: every mechanical operator mutant over src/guppi/awareness/household.py, answers.py (outside the frozen TEMPLATES / VOCAB
     literals) and timeline.observation_details: == / !=, < / <= / > / >=, and / or, dropping `not`, is / is not, in / not in,
     True / False, any / all, min / max, integer 0 / 1 / 2, and every code-like string literal replaced by "MUTATED".
-Counts are given raw (every generated mutant) and unique (distinct mutated file contents).  Every mutant runs in its own temporary copy
-of the working tree (.git not copied); the checkout is never modified.  Run under `unshare -rn` so no mutant can reach a network.
+Counts are given raw (every generated mutant), unique-by-label (one row per mutant name), and by-source (distinct mutated file
+contents; this is the tool's historic "unique").  Every mutant runs in its own temporary copy of the working tree (.git not copied);
+the checkout is never modified.  Each job gets its own ``--basetemp`` and ``TMPDIR`` inside that copy (both deleted afterwards) so
+workers cannot share or delete each other's pytest temp folders.  A mutant is KILLED only when pytest exits 1 with a real FAILED
+test.  Exit 2, import or collection errors, compile-time syntax errors, exit 1 with only ERRORs, and tmp-folder FileNotFoundError
+are reported as GLOBAL and are not counted as kills.  Timeouts are reported separately.  Run under `unshare -rn` so no mutant can
+reach a network.
 
     python3 tools/di2_mutation_check.py --list
     python3 tools/di2_mutation_check.py --only C05 O017
@@ -39,7 +44,7 @@ SUITE = ["tests/device_intelligence/test_di2_registry.py", "tests/device_intelli
          "tests/device_intelligence/test_di2_review2.py",                        # added after Bedrock re-check 2 of b8cab07
          "tests/device_intelligence/test_di2_review3.py",                        # added after Bedrock re-check 3 of 9102734
          "tests/device_intelligence/test_di2_sweep3.py",                         # post-code sweep pin (re-check 3)
-         "tests/device_intelligence/test_di2_postcode3.py"]                      # post-code tests added after run 9                         # re-check 3 wording sweep (post-code)
+         "tests/device_intelligence/test_di2_postcode3.py"]                      # post-code tests added after run 9
 
 CATALOGUE: list[tuple[str, str, str, str]] = [
     ("C01 group entities by name, not the registry device_id", A + "household.py",
@@ -187,6 +192,42 @@ def _copy(dest: Path) -> None:
     shutil.copytree(ROOT, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", "*.db"))
 
 
+_TMP_RACE = re.compile(
+    r"FileNotFoundError.*(pytest-of-|pytest-tmp|\.pytest-tmp|basetemp|/tmp/|pytest-current)",
+    re.I | re.S,
+)
+
+
+def _classify(returncode: int, stdout: str, stderr: str) -> tuple[str, str]:
+    """KILLED only when pytest exits 1 with a real FAILED test.
+
+    Exit 2, import/collection errors, exit 1 with only ERRORs, and tmp-folder
+    FileNotFoundError are GLOBAL. Exit 0 is SURVIVED.
+    """
+    if returncode == 0:
+        last = stdout.strip().splitlines()[-1] if stdout.strip() else "exit 0"
+        return "SURVIVED", last
+    failed = []
+    for line in stdout.splitlines():
+        if line.startswith("FAILED "):
+            rest = line[len("FAILED "):]
+            node, _, why = rest.partition(" - ")
+            failed.append((node.strip(), why))
+    errors = re.findall(r"^ERROR (\S+)", stdout, re.M)
+    if returncode != 1:
+        last = (stdout.strip() or stderr.strip() or f"exit {returncode}").splitlines()[-1]
+        kind = "import/collection" if (returncode == 2 or errors) else f"exit {returncode}"
+        return "GLOBAL", f"{kind}: {errors[0] if errors else last}"
+    if not failed:
+        last = (stdout.strip() or stderr.strip() or "exit 1, no FAILED").splitlines()[-1]
+        return "GLOBAL", f"exit 1, errors only: {errors[0] if errors else last}"
+    real = [n for n, why in failed if not _TMP_RACE.search(why or "")]
+    if not real:
+        names = ", ".join(n for n, _ in failed)
+        return "GLOBAL", f"tmp-folder FileNotFoundError only: {names}"
+    return "KILLED", real[0]
+
+
 def _run(name: str, rel: str, mutated: str | None, scratch: Path) -> tuple[str, str, str]:
     if mutated is None:
         return name, "PATTERN", f"the pattern does not apply exactly once in {rel}: the catalogue is stale"
@@ -197,12 +238,24 @@ def _run(name: str, rel: str, mutated: str | None, scratch: Path) -> tuple[str, 
         try:
             compile(mutated, rel, "exec")
         except SyntaxError as e:
-            return name, "KILLED", f"syntax error ({e.msg}) - counted as killed only by the interpreter"
-        r = subprocess.run(PYTEST + SUITE, cwd=work, capture_output=True, text=True, timeout=1800)
-        failed = re.findall(r"^(?:FAILED|ERROR) (\S+)", r.stdout, re.M)
-        if r.returncode == 0:
-            return name, "SURVIVED", r.stdout.strip().splitlines()[-1]
-        return name, "KILLED", failed[0] if failed else ((r.stdout.strip() or r.stderr.strip() or "no output").splitlines() or ["no output"])[-1]
+            return name, "GLOBAL", f"syntax error ({e.msg}) - compile-time, not a test failure"
+        basetemp = work / ".pytest-tmp"
+        tmpdir = work / ".tmp"
+        basetemp.mkdir()
+        tmpdir.mkdir()
+        env = os.environ.copy()
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["TMPDIR"] = str(tmpdir)
+        env.pop("PYTEST_ADDOPTS", None)  # must not inherit a shared parent basetemp
+        try:
+            r = subprocess.run(
+                PYTEST + ["--basetemp", str(basetemp)] + SUITE,
+                cwd=work, capture_output=True, text=True, timeout=1800, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            return name, "TIMEOUT", "timeout"
+        status, detail = _classify(r.returncode, r.stdout, r.stderr)
+        return name, status, detail
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -267,6 +320,8 @@ def main() -> int:
     expected = lambda n, s: s == ("SURVIVED" if eq(n) else "KILLED")                          # noqa: E731
     killed = sum(s == "KILLED" for _, s, _ in results)
     survived = [n for n, s, _ in results if s == "SURVIVED"]
+    globalled = [(n, d) for n, s, d in results if s == "GLOBAL"]
+    timeouts = [n for n, s, _ in results if s == "TIMEOUT"]
     bad = [(n, s) for n, s, _ in results if not expected(n, s)]
     key_of = {name: (rel, m) for name, rel, m in jobs}
     by_key: dict = {}
@@ -274,14 +329,25 @@ def main() -> int:
         if key_of[n][1] is not None:
             by_key.setdefault(key_of[n], s)
     u_killed = sum(s == "KILLED" for s in by_key.values())
-    print(f"\n{raw} raw mutants ({unique} unique): {killed} killed, {len(survived)} survived "
+    u_global = sum(s == "GLOBAL" for s in by_key.values())
+    labels = len(results)
+    print(f"\n{raw} raw mutants ({unique} unique by source, {labels} unique by label): "
+          f"{killed} killed, {len(survived)} survived, {len(globalled)} global, {len(timeouts)} timeout "
           f"({sum(eq(n) for n in survived)} listed equivalent), {len(bad)} unexpected")
-    print(f"unique: {u_killed}/{len(by_key)} killed ({100 * u_killed / max(1, len(by_key)):.2f}%); "
+    print(f"unique-by-label: {killed}/{labels} killed ({100 * killed / max(1, labels):.2f}%); "
+          f"by-source: {u_killed}/{len(by_key)} killed ({100 * u_killed / max(1, len(by_key)):.2f}%)"
+          f"{f', {u_global} global' if u_global else ''}; "
           f"raw: {killed}/{raw} killed ({100 * killed / max(1, raw):.2f}%)")
+    print("GLOBAL (exit 2, import/collection errors, compile-time syntax, errors-only, tmp FileNotFoundError) "
+          "and TIMEOUT are not counted as kills")
     for n in survived:
         print(f"  SURVIVED: {n}" + (f"  - EQUIVALENT: {EQUIVALENT[n.split(' ', 1)[1]]}" if eq(n) else ""))
+    for n, d in globalled:
+        print(f"  GLOBAL: {n}  - {d}")
+    for n in timeouts:
+        print(f"  TIMEOUT: {n}")
     for n, s in bad:
-        if s != "SURVIVED":
+        if s not in ("SURVIVED", "GLOBAL", "TIMEOUT"):
             print(f"  {s}: {n}")
     return 1 if bad else 0
 
