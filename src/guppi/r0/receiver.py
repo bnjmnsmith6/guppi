@@ -497,9 +497,10 @@ class Receiver:
         new_state = verdict.state
         try:
             save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when)
-        except (I.Refuse, OSError):
-            self._drop_count("replay")
-            return HandleResult(reason="replay")
+        except (I.Refuse, OSError) as exc:
+            reason = "WRITE_FAIL" if I._disk_full(exc) else "replay"
+            self._drop_count(reason)
+            return HandleResult(reason=reason)
         # Last kill check is after the durable replay write and immediately before the append, so a KILL
         # between this line and the append can still leave a stored digest without an inbox row (tiny window).
         if K.is_killed(self.trial_dir):
@@ -519,10 +520,11 @@ class Receiver:
                 "received_at": I.fmt_utc(reading.received_at),
                 "flags": list(reading.flags),
             }, self.erasures_log, self.clock())
-        except (I.Refuse, OSError):
+        except (I.Refuse, OSError) as exc:
+            reason = "WRITE_FAIL" if I._disk_full(exc) else "inbox"
             self._state = new_state
-            self._drop_count("inbox")
-            return HandleResult(reason="inbox")
+            self._drop_count(reason)
+            return HandleResult(reason=reason)
         self._state = new_state
         self.counts["accepted"] += 1
         return HandleResult(accepted=True)
@@ -611,7 +613,11 @@ class Receiver:
         except (OSError, ValueError, socket.timeout):
             _write_204(conn)
             return
-        self.handle(raw, headers)
+        try:
+            self.handle(raw, headers)
+        except (I.Refuse, OSError):
+            # Fail closed without logging the body, entity id, or signature.
+            pass
         _write_204(conn)
 
 
