@@ -35,7 +35,7 @@ def _partial_inbox_write(monkeypatch):
 
     def wrapped(fd, data):
         name = os.path.basename(_fd_path(fd))
-        if name.startswith("inbox.jsonl.") and name.endswith(".tmp"):
+        if seen["hits"] == 0 and name.startswith("inbox.jsonl.") and name.endswith(".tmp"):
             seen["hits"] += 1
             mid = max(1, len(data) // 2)
             real(fd, data[:mid])

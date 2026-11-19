@@ -7,6 +7,7 @@ content, no ids, no states, no time of day.
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -26,6 +27,36 @@ class Refuse(Exception):
     def __init__(self, word: str = "inbox"):
         super().__init__(word)
         self.word = word
+
+
+_DISK_FULL = {errno.ENOSPC}
+try:
+    _DISK_FULL.add(errno.EDQUOT)
+except AttributeError:
+    pass
+
+
+def _disk_full(exc: BaseException) -> bool:
+    """True for ENOSPC or EDQUOT, or a Refuse already labeled WRITE_FAIL."""
+    if isinstance(exc, Refuse) and exc.word == "WRITE_FAIL":
+        return True
+    cur = exc
+    seen = 0
+    while cur is not None and seen < 5:
+        if isinstance(cur, OSError) and cur.errno in _DISK_FULL:
+            return True
+        nxt = cur.__cause__ if isinstance(cur, BaseException) else None
+        if nxt is None and isinstance(cur, BaseException):
+            nxt = cur.__context__
+        cur = nxt
+        seen += 1
+    return False
+
+
+def _refuse_write(word: str, exc: OSError) -> Refuse:
+    """Disk-full writes are WRITE_FAIL so handle can count them without crashing."""
+    err = Refuse("WRITE_FAIL" if _disk_full(exc) else word)
+    raise err from exc
 
 
 def fmt_utc(when: datetime) -> str:
@@ -113,7 +144,7 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise Refuse(word) from exc
+        _refuse_write(word, exc)
     raw = text.encode()
     fd = None
     tmp = None
@@ -128,6 +159,8 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
             last = exc
             continue
     if fd is None or tmp is None:
+        if isinstance(last, OSError):
+            _refuse_write(word, last)
         raise Refuse(word) from last
     wrote = False
     try:
@@ -137,7 +170,7 @@ def _atomic_write(path: Path, text: str, word: str = "inbox") -> None:
             os.fsync(fd)
             wrote = True
         except OSError as exc:
-            raise Refuse(word) from exc
+            _refuse_write(word, exc)
     finally:
         try:
             os.close(fd)
@@ -184,13 +217,13 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
         erasures_log.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(str(erasures_log), OPEN_APPEND, 0o600)
     except OSError as exc:
-        raise Refuse("log") from exc
+        _refuse_write("log", exc)
     try:
         _check_reg(fd, "log")
         os.write(fd, line.encode())
         os.fsync(fd)
     except OSError as exc:
-        raise Refuse("log") from exc
+        _refuse_write("log", exc)
     finally:
         try:
             os.close(fd)
