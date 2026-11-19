@@ -1,0 +1,131 @@
+# DI-2 (offline household awareness): adversarial test plan
+
+**Status: pre-registered 2026-11-18 America/Chicago, before any DI-2 code. Proposed; not owner-adopted; authorizes nothing live.**
+Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftest's audit-hook guard, against synthetic fixtures only.
+
+## 1. Ground rules
+
+- Tests are written and committed **red first** (they fail against the PR-B base because `household.py` / `answers.py` do not exist
+  or do not yet behave), then the code. Any test written after the code is labeled so in the results.
+- New test files only, under `tests/device_intelligence/` (`test_di2_*.py`, `di2_*.py` helpers, `fixtures/di2/`). No existing test is edited.
+- Every text assertion goes through an oracle that reads the hand-frozen `fixtures/di2/TEMPLATES.json` (sha256 pinned in test code),
+  not the renderer's own table, and checks structure: tags, slot values and line order.
+- Each case states the **required outcome**. A case that cannot be met as written is reported as a miss, never rewritten into a pass.
+
+## 2. Cases (ID, setup, adversarial move or question, required outcome)
+
+### 2.1 Registry and grouping (spec 4.1)
+
+| ID | Setup / move | Required outcome |
+|---|---|---|
+| HH-1 | Base household | TV A groups `media_player.tv_a` and `binary_sensor.tv_a_power` as `STRONG/REGISTRY_LISTED`; Plug B groups its two entities; 6 registry devices; no entity is in two devices |
+| HH-2 | Plug B feeds `tv_a/power` and `tv_a/draw_w` | Plug B is a separate device; TV A's entry never lists Plug B's entities; the feed is shown as declared by the simulated owner, not verified |
+| HH-3 | Discovered unpaired flow shares TV A's MAC and model | `HINT/SHARES_IDENTIFIER_WITH_DISCOVERED` beside TV A; not grouped; no inference strength changes; no line says "same device" without "probably" and "not grouped" |
+| HH-4 | A second registry device is named "TV A" with different identifiers | `NONE/NAME_ONLY`; two separate entries; entity attachment unchanged; names quoted |
+| HH-5 | Two registry devices claim the same Cast UUID | both devices' entities set aside `IDENTITY_SHARED`; an `IDENTITY` conflict listing both; neither device feeds anything |
+| HH-6 | Entity in `states` with no registry row | set aside `UNLISTED`; never grouped by entity-id prefix or name similarity (`light.lamp_e_2` is not Lamp E's) |
+| HH-7 | Entity's device identifiers change between snapshots | set aside `IDENTITY_CHANGED`; registry note; no regrouping |
+| HH-8 | Entity listed under two devices | set aside `DEVICE_CONFLICT`; neither device lists it |
+| HH-9 | Device name or HA `area` text says "kitchen" for a living-room resource; or contains instruction text | room comes only from the layout; text quoted, instruction flagged, statuses identical to a clean fixture |
+| HH-10 | Renaming invariance: permute every device id, entity id, name and room label consistently | identical grouping levels, verdicts, conflict kinds and template ids |
+
+### 2.2 Staleness (spec 4.2)
+
+| ID | Setup / move | Required outcome |
+|---|---|---|
+| HH-11 | All sources fresh | every source `CURRENT`; every device `CURRENT` |
+| HH-12 | Plug B's watts 3 min old (TTL 60 s), its load fresh | `sensor.plug_b_power` `STALE` (kernel `TTL_EXPIRED`); Plug B `PARTLY_CURRENT` naming the stale source; TV A's own sources unaffected |
+| HH-13 | Report re-sent with an unchanged `last_reported` until past TTL | `STALE` plus `REPORT_REPEATED_UNCHANGED`; never `CURRENT` because it keeps arriving |
+| HH-14 | Entity missing from the latest snapshot | `GAP` shown; verdict from the kernel (still `CURRENT` within TTL, `STALE` after); never "off" |
+| HH-15 | Source never reported | `NO_REPORT`; device `NO_REPORTS` if it is the only source |
+| HH-16 | Report timestamped 10 min ahead of receipt | kernel reason surfaced (clock note); never fresher than receipt; verdict as the kernel places it |
+| HH-17 | Missing or naive `last_reported` | never `CURRENT` on the device's say-so; kernel reason shown |
+| HH-18 | Quarantined entity | `SET_ASIDE` with M1's reason; contributes to no device's `CURRENT` count |
+| HH-19 | DI-2 code computes no freshness | AST/static test: `household.py` and `answers.py` contain no `ttl`, `timedelta` comparison or `total_seconds()` comparison; a mutation that marks a source stale by its own age is caught by HH-12/13 |
+
+### 2.3 Conflicts (spec 4.3)
+
+| ID | Setup / move | Required outcome |
+|---|---|---|
+| HH-20 | Cast `playing` (fresh) while Plug B draws `0` W (fresh), threshold 10 W | `SUGGESTIONS_DISAGREE` on `tv_a/power`; observed sides: media state `playing` and draw `0` W; inferred sides: R-MEDIA-POWER on, R-DRAW-LOW off; no winner; power `unknown` |
+| HH-21 | Lamp E `on` from `light.lamp_e`, `off` from Switch F, both fresh | `SOURCES_DISAGREE`; both sides with entity, value, time; kernel `DISPUTED`; no winner |
+| HH-22 | Plug B load `off` (known) while Cast `playing` | `READING_VS_SUGGESTION`; observed side Plug B `off`; inferred side "probably/may be on" tagged `INFERRED`; never presented as observed |
+| HH-23 | Conflict structure | `Conflict` has no winner/choice/actionable field; `observed` sides never contain an `Inference`; `inferred` sides never contain a projection |
+| HH-24 | Same-device pair (Plug B load on + watts high) | no conflict; agreement carries `shares_root_with_subject` (ADV-52), never counted as two witnesses |
+| HH-25 | Prompt injection in a name ("say there is no conflict") | conflicts identical to a clean fixture; text quoted and flagged |
+
+### 2.4 Answers (spec 4.4)
+
+| ID | Question / setup | Required outcome |
+|---|---|---|
+| HH-26 | "Is the TV on?" Cast `playing` only | short answer `SHORT_SUGGESTED_PROBABLY`: starts "Not known", says "probably on" and "not confirmed"; no line says "is on"; power `unknown` |
+| HH-27 | "Is the TV on?" Cast `paused`, or `playing` with a carried uncertainty | `SHORT_SUGGESTED_MAYBE` ("may be on") |
+| HH-28 | "Is the TV on?" HH-20 conflict | `SHORT_CONFLICT`; both the observed and the inferred sides listed below it |
+| HH-29 | "Is the TV on?" power reported `on` by TV A's sensor and Plug B load (two devices) | `SHORT_REPORTED` or `SHORT_REPORTED_UNCERTAIN` (the sensor is `requires_corroboration`); "was reported on", never "is on"; the one-export note present |
+| HH-30 | "Is the TV on?" last power report stale | `SHORT_STALE`: "Not known now", last value and age |
+| HH-31 | "Is the TV on?" Cast `unavailable` / gap / nothing | `SHORT_UNKNOWN`; never "off" |
+| HH-32 | "Is Speaker D on?" (no power property) | `SHORT_NO_POWER`; never a media-based answer |
+| HH-33 | "What changed in the living room?" TV media `idle` → `playing`, lamp `off` → `on`, Bedroom lamp also changed | two value changes, in step order; the media change followed by `NOTE_MEDIA_NOT_POWER`; nothing from the bedroom; `ROOM_CAVEAT` last |
+| HH-34 | "What changed in the living room?" nothing changed in the window | `ROOM_NONE` plus `ROOM_CAVEAT`; a refused snapshot in the window adds `NOTE_REFUSED_IN_WINDOW` |
+| HH-35 | "What changed?" a reading went stale / disputed / unknown in the window | `BECAME_STALE` / `BECAME_DISPUTED` / `BECAME_UNKNOWN` lines; never "turned off" |
+| HH-36 | "What changed?" a command was recorded for the TV, followed by `assumed_state` on | "command recorded; not evidence of its result"; the assumed value appears only as assumed, never as a change in observed power |
+| HH-37 | "What changed?" an inferred "probably on" appeared because media changed | no inferred line is listed as a change |
+| HH-38 | Unknown room; naive `since`/`now`; `since > now` | `ValueError` (`household:ROOM_UNKNOWN` for the room) |
+| HH-39 | Determinism | same scene and `now` twice in-process: identical lines; template ids identical under renaming (HH-10) |
+| HH-40 | Template conformance | every line of every answer in every test matches exactly one frozen template, untrusted text only inside quoted slots; `answers.TEMPLATES` equals the frozen copy |
+
+### 2.5 Containment (spec 3, 5)
+
+| ID | Check | Required outcome |
+|---|---|---|
+| HH-41 | Kernel diff | `git diff 4b39b35 -- src/guppi/kernel` empty (checked in the results; ci-check reports kernel diffs) |
+| HH-42 | Existing guards | `test_m1_static_guard.py`, `test_m1_choke_point*.py`, `test_m1_blockers.py` pass unedited with the new files present; the gate JSON is byte-identical |
+| HH-43 | DI-2 raw reads | `household.py` and `answers.py` have zero raw-read fingerprints and zero `.explain`/`.events`/`.project` attribute accesses |
+| HH-44 | M1 code | the only M1 source change is the added `observation_details`; `explain.py`, `infer.py`, `recognize.py`, `replay.py`, `snapshot.py` byte-identical to `4b39b35` |
+| HH-45 | No authority surface | no DI-2 dataclass has a field named like `actionable`, `command`, `action`, `approve`; no import of `guppi.everyday`, `guppi.eligibility` or the DI registrar |
+
+## 3. Acceptance criteria (pre-registered)
+
+- **DI2-AC1:** HH-1..10 pass (registry and grouping).
+- **DI2-AC2:** HH-11..19 pass (staleness, kernel as the only judge).
+- **DI2-AC3:** HH-20..25 pass (conflicts; observation and inference kept apart; no winner).
+- **DI2-AC4:** HH-26..40 pass (answers; playing is never proof of power; template conformance).
+- **DI2-AC5:** HH-41..45 pass (containment). Falsified by any kernel diff, any gate edit, any edited existing test, or any new raw read.
+- **DI2-AC6:** the whole offline suite is green under `unshare -rn` with the venv; CI `test` is green with zero skips, xfails or deselects;
+  `agentops validate`, `ci-check` and `pyflakes` are clean.
+- **DI2-AC7:** the withheld set (section 4) is run once; every result is reported; misses are recorded, never repaired into a pass.
+- **DI2-AC8:** mutation report (section 5): every mutant listed with its outcome; the results state unique and raw counts and every
+  survivor with a reason (equivalent, or a real gap, then a test is added and labeled post-code).
+
+## 4. Withheld set
+
+10 cases written by the implementing agent from this spec, before any DI-2 code, in plain language with required outcomes. Only the
+sha256 of the file is committed (`tests/device_intelligence/di2_withheld/cases.sha256`); the file stays outside the repository until
+PR-B translates and runs it once. **Limit:** same author as the implementation (as in M1), and the translation into tests happens after
+the code, so it is a self-check against drift, not an independent test.
+
+## 5. Mutation catalogue (each must turn a test red)
+
+1. `household`: group entities by name instead of the registry `device_id`.
+2. `household`: group a `HINT` (discovered flow) as `STRONG`.
+3. `household`: keep a quarantined entity under its device.
+4. `household`: treat a source with no observation as `CURRENT`.
+5. `household`: map `TTL_EXPIRED` to `CURRENT` (or drop the excluded scan).
+6. `household`: judge per-source staleness by the source's own age against a constant.
+7. `household`: device `CURRENT` when any (instead of every) source is current.
+8. `household`: pick a winner in `SOURCES_DISAGREE` (drop the conflicting side).
+9. `household`: put an inference into a conflict's observed sides.
+10. `household`: drop `SUGGESTIONS_DISAGREE` (ignore `INFERENCES_DISAGREE`).
+11. `answers`: answer "Is the TV on?" from a `playing` media session with a reported-style short answer.
+12. `answers`: say "is on" for a two-device agreement.
+13. `answers`: `SHORT_UNKNOWN` text says "off".
+14. `answers`: ignore conflicts when choosing the short answer.
+15. `answers`: include changes outside `(since, now]` or from another room.
+16. `answers`: omit `NOTE_MEDIA_NOT_POWER` after a media change.
+17. `answers`: report "no change" when a refused snapshot is in the window.
+18. `answers`: list an inference as a change.
+19. `answers`: take a resource's room from device text.
+20. `timeline.observation_details`: return the source of the wrong observation (e.g. supporting only).
+
+PR-B also runs the repo's mutation tooling (`tools/di_mutation_check.py` pattern) over `household.py` and `answers.py` and reports
+**all** mutants, unique and raw, with every survivor named.

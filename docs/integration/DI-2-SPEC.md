@@ -1,0 +1,245 @@
+# DI-2 (offline household awareness): build spec
+
+**Status: proposed build spec, 2026-11-18 America/Chicago, written by the engineering lead (GUPPI Lead) for the overnight push.
+Not owner-adopted; not authorization for any real-world use.** Base: `bnjmnsmith6/guppi` `main` `4b39b35`.
+Companion: [`DI-2-ADVERSARIAL-TEST-PLAN.md`](DI-2-ADVERSARIAL-TEST-PLAN.md) (pre-registered cases, acceptance criteria, mutations).
+
+**Name.** "DI-2" collides with open owner decision **DI-2** in `DEVICE-INTELLIGENCE-PROPOSAL.md` section 12 ("first inventory source").
+This milestone does **not** decide that question: it uses synthetic snapshots only, as M1 did. Case ids here are `HH-*` (household)
+and `DI2-AC*`, so they cannot be confused with the proposal's decision ids or with M1's `M1-ADV-*` / `TCL-*`.
+
+**Authorization relied on.** The owner's DI-1 authorization (2026-11-17 16:21 CT, "You decide. You know the end goal. Work with bedrock
+and horizon and just BUILD!", recorded in `M1-AWARENESS-SPEC.md`) covers offline, simulated work only, and the overnight instruction
+relayed by the lead asks for DI-2 as draft PRs. Nothing here authorizes Home Assistant access, credentials, network access, devices,
+household data, enrollment, merges or approvals.
+
+## 0. What DI-2 adds, in one paragraph
+
+M1 answers questions about **one resource at a time** (the TV, the lamp). DI-2 answers questions about **a simulated household of
+several devices in several rooms**: which entities belong to which device and how sure that grouping is; where sources disagree;
+which sources and devices are out of date; and two plain-language questions, "is the TV on?" and "what changed in the living room?".
+It builds only on M1's existing layers (snapshot, recognition, replay, the `timeline.observe` choke point, inference and explanation)
+and on the frozen evidence kernel through its public observation API. It adds **no** kernel change, **no** authority or control
+semantics, **no** command path and **no** new kernel writer.
+
+## 1. Principles (testable; M1's six principles carry over unchanged)
+
+1. **Observation is not inference** (M1 P1). Every DI-2 line is tagged `OBSERVED`, `INFERRED`, `UNKNOWN`, `CONFLICT`, `NOTE`,
+   `REGISTRY` or `ANSWER`. An inferred side of a conflict is never shown as an observed side.
+2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
+   Cast session gives a short answer that starts "Not known" and a labeled suggestion. A media-state change in "what changed" is
+   described as a change in the media session, never as the TV turning on or off.
+3. **Grouping is the registry's word, never a name and never an inference.** Entities are grouped under one device only when the
+   snapshot's hub registry lists them under that device and M1 recognition does not quarantine them. Confidence is a closed, ordinal
+   label with its basis, never a number (M1 non-goal: no probabilistic confidence).
+4. **No winner.** A conflict lists every side and never chooses one, in structured output and in text.
+5. **The kernel is the only judge of freshness.** DI-2 computes no TTL, window or age threshold. Per-source staleness is the kernel's
+   own verdict on that source's latest observation (`supporting`, `conflicting`, or `excluded` with `TTL_EXPIRED`,
+   `FRESHNESS_UNCERTAIN`, `SUPERSEDED`, ...). Ages are displayed, never compared to anything.
+6. **Rooms are reviewed configuration, never device data.** A resource's room comes from a household layout supplied by the
+   (simulated) owner. HA `area` / `suggested_area` or any name text in a snapshot is never a room.
+7. **Explicit `now`; deterministic.** Every query takes a timezone-aware `now`. Same inputs, same output, byte for byte.
+8. **Unknown stays unknown.** Missing, unavailable, gap, set aside or no mapped source is never "off" and never "nothing changed".
+
+## 2. Inputs (all synthetic)
+
+| Input | Where it comes from | Trust |
+|---|---|---|
+| Snapshots (`guppi.sim-ha-snapshot/1`, `synthetic: true`) | test fixtures under `tests/device_intelligence/fixtures/di2/` | untrusted device data (M1 rules) |
+| Governance manifest | `fixtures/di2/governance.json`, built with the existing `m1_world.build` (test harness; unchanged) | simulated owner; every source `simulated_owner: true`, `di_enrolled: false` |
+| Household layout | `fixtures/di2/layout.json`: `{"rooms": {"<resource id>": "<room label>"}}` | simulated owner; reviewed configuration |
+| Inference links | `infer.Link` (M1), checked with `infer.check_links` | reviewed configuration |
+| M1 `Scene` | `explain.Scene(kernel, names, routes, links, steps, specs)` | as in M1 |
+
+**Synthetic household (placeholders only; no real id, no real network data, nothing from the R0 trial or the withheld R0 pack):**
+
+| Device (registry id) | Room (layout) | Entities | Feeds (resource / property) |
+|---|---|---|---|
+| `dev_tv_a` "TV A" (Cast UUID `...00aa`, MAC `02:00:00:00:00:0a`) | living room | `media_player.tv_a`, `binary_sensor.tv_a_power` | `tv_a/media_state`, `tv_a/power` (`requires_corroboration`) |
+| `dev_plug_b` "Plug B" (plug id, MAC `...0b`) | living room | `binary_sensor.plug_b_load`, `sensor.plug_b_power` | `tv_a/power`, `tv_a/draw_w` |
+| `dev_lamp_c` "Lamp C" | living room | `light.lamp_c` (measured + `#assumed`) | `lamp_c/power` |
+| `dev_spk_d` "Speaker D" (Cast UUID `...00dd`) | kitchen | `media_player.spk_d` | `spk_d/media_state` |
+| `dev_lamp_e` "Lamp E" | bedroom | `light.lamp_e` | `lamp_e/power` |
+| `dev_switch_f` "Switch F" | bedroom | `binary_sensor.switch_f_load` | `lamp_e/power` (second device; makes a two-device dispute possible) |
+| discovered flow `flow_r1` (unpaired remote integration, same MAC and model as TV A) | n/a | none | none |
+
+The household reuses M1's placeholder scheme (`02:00:00:00:00:xx` locally administered MACs, all-zero UUIDs) and M1's TV A / Plug B /
+Lamp C shapes, so M1's anchor behavior carries over. Room labels ("living room", "kitchen", "bedroom") are generic placeholders already
+used in `docs/VISION.md`; they describe no real home.
+
+## 3. Module layout
+
+```
+src/guppi/awareness/household.py   registry + grouping confidence, per-source / per-device staleness, conflicts (structured, no text)
+src/guppi/awareness/answers.py     closed templates: "is it on?", "what changed in <room>?", conflict / staleness / registry lines
+src/guppi/awareness/timeline.py    ONE additive read helper, observation_details(kernel, point) (section 4.2); nothing else changes
+```
+
+Why inside `guppi.awareness`: `test_m1_static_guard.py` fails any other `src/` layer that imports `guppi.awareness`, so a separate
+package would need a guard edit. Inside `awareness`, both new files fall under M1's static guard, choke-point guard
+(`test_m1_choke_point_v2.py`) and gate guards (`test_m1_blockers.py`) automatically, with no test edited.
+
+**Consequences, stated so a reviewer can check them:**
+- `household.py` and `answers.py` never access `.project`, `.explain`, `.events`, `.project_all`, `.actionable` or `kernel_actionable`.
+  Projections come only from `timeline.observe`, per-observation details only from `timeline.observation_details`, the M1
+  explanation only from `explain.explain` imported **by name** (`from .explain import explain as m1_explain`). Importing M1's
+  renderer by name is not a kernel read; it is disclosed here because a guard that matches the attribute name `.explain` would
+  otherwise be the reason for the import style.
+- No new entry in `di-enrollment-gate.json` `raw_read_allow`: DI-2 adds no raw read. `observation_details` reads `kernel.explain`,
+  which the gate's raw-read fingerprint does not count, and lives in `timeline.py`, which the choke-point guard already allows.
+- `replay.py` stays the only kernel writer; DI-2 never calls `ingest`, `register_*`, `propose_mapping`, `approve_mapping`,
+  `revoke_mapping` or `reinterpret` (static guard), and never builds a kernel.
+- No service-name strings, no network, process, file, pickle, yaml, importlib, eval/exec/open (static guard).
+- `explain.py`, `infer.py`, `recognize.py`, `replay.py`, `snapshot.py` and the frozen `fixtures/m1/TEMPLATES.json` are **not edited**.
+
+## 4. Behavior
+
+### 4.1 Device registry and grouping confidence (`household.registry`)
+
+Input: the latest accepted replay step's `Recognition`, the routes, and the layout. Output: `Registry(devices, set_aside, notes)`.
+
+- One `DeviceEntry` per registry device: device id, quoted display name, room(s) of the resources its routed sources feed, the
+  entities listed under it, each entity's `Grouping`, the resources it feeds (from routes), and DI pair links.
+- `Grouping(level, basis)`, closed values:
+
+| Level | Basis code | When | Effect |
+|---|---|---|---|
+| `STRONG` | `REGISTRY_LISTED` | the hub registry lists the entity under this device, the device has a strong identifier, recognition does not quarantine it | grouped under the device |
+| `HINT` | `SHARES_IDENTIFIER_WITH_DISCOVERED` | DI pair `SAME_ROOT_ONLY` (or `CORROBORATED`) between the device and a discovered, unpaired flow | shown beside the device; never grouped; adds no evidence and no inference strength (TCL-2) |
+| `NONE` | `NAME_ONLY` | DI `AMBIGUOUS` (shared name only) between two records | not grouped; both shown separately |
+| `NONE` | M1 quarantine reason (`DEVICE_CONFLICT`, `ORPHAN`, `UNLISTED`, `NO_STRONG_IDENTITY`, `IDENTITY_SHARED`, `IDENTITY_CHANGED`) | recognition quarantined the entity | listed under `set_aside` with the reason; feeds nothing |
+
+- "Several entities are one device" means exactly: `STRONG` entities under one registry device. It never means "fed the same
+  resource": Plug B feeds the TV's power and draw but is a **different device**, and the registry says so ("declared by the simulated
+  owner to feed TV A power; not verified").
+- `STRONG` is the hub registry's claim, read through one export. Text says "listed together by the hub's device registry", never
+  "confirmed" or "verified".
+
+### 4.2 Per-source and per-device staleness (`household.staleness`)
+
+For every routed source and its target, at `now`, with `upto_seq` of the last replay step:
+
+1. `p = timeline.observe(kernel, *target, now=now, roots=..., upto_seq=..., steps=...)`.
+2. `details = timeline.observation_details(kernel, p)`: for every observation id in `p.supporting`, `p.conflicting` and
+   `p.excluded`, the source id, the observed value and the observed time, as recorded by the kernel. **This is the one change to M1
+   code**: an additive read helper in the choke-point module, in the same style as `observation_reasons`.
+3. The source's verdict is the kernel's verdict on that source's newest observation (highest observation id) in `p`:
+
+| Kernel placement | Verdict |
+|---|---|
+| in `supporting` | `CURRENT` |
+| in `conflicting` | `DISPUTED` |
+| `excluded` with `TTL_EXPIRED` | `STALE` |
+| `excluded` with `FRESHNESS_UNCERTAIN` | `FRESHNESS_UNCERTAIN` |
+| `excluded` with `SUPERSEDED` | `SUPERSEDED` |
+| `excluded` with `INVALID` / `LATEST_INVALID` | `UNREADABLE` |
+| `excluded` with any other reason | `EXCLUDED` with the kernel reason |
+| no observation of this source in `p` | `NO_REPORT` |
+| replay skipped the source's entity in the latest accepted step (quarantine, unrouted, device mismatch) | `SET_ASIDE` with M1's reason |
+
+   Awareness flags from the latest accepted step (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) are attached to the source's entity.
+   `CURRENT` with `REPORT_REPEATED_UNCHANGED` is still `CURRENT` only if the kernel says so; the flag is shown beside it.
+
+4. **Per device:** `CURRENT` only when every routed source of the device is `CURRENT`; `PARTLY_CURRENT` when some are; `NOT_CURRENT`
+   when none are but at least one reported; `NO_REPORTS` when none ever reported. The device line names every non-current source and
+   the newest observed time among its sources (displayed, never compared to a threshold).
+
+### 4.3 Conflicts (`household.conflicts`)
+
+Scans every resource in the layout at `now`. Each `Conflict(kind, subject, observed, inferred)`, no `winner` field anywhere:
+
+| Kind | Source of truth | Observed sides | Inferred sides |
+|---|---|---|---|
+| `SOURCES_DISAGREE` | kernel `DISPUTED` for the subject | one side per conflicting / supporting observation: entity, source, value, time (from `observation_details`) | none |
+| `READING_VS_SUGGESTION` | M1 `R-CROSSCHECK` with `INFERENCE_DISAGREES_WITH_*` | the subject's own point (status and value) | each disagreeing inference: rule id, proposition, basis |
+| `SUGGESTIONS_DISAGREE` | M1 `R-CROSSCHECK` with `INFERENCES_DISAGREE` (e.g. Cast `playing` while the plug draws 0 W) | the basis points of each inference (e.g. media state `playing`; draw `0` W), as observed values | each inference |
+| `IDENTITY` | recognition: two registry devices share a strong identifier (`IDENTITY_SHARED`) | the two device ids | none |
+
+Inferences come from `infer.infer` over points from `timeline.observe`, exactly as `explain.explain` computes them (the same links,
+the same carried uncertainties, including `UNRECOGNIZED` from `observation_reasons`). Strength never combines (M1 D8). A conflict's
+text names the observed sides first, each tagged `OBSERVED`, then the inferred sides, each tagged `INFERRED` and worded "suggests".
+
+### 4.4 Plain-language answers (`answers.py`)
+
+All text comes from one closed template table, `answers.TEMPLATES`, frozen by hand in `tests/device_intelligence/fixtures/di2/TEMPLATES.json`
+with its sha256 pinned in the test code (M1 must-fix 6 pattern). Untrusted or configured text (names, room labels, entity ids)
+appears only JSON-quoted through `recognize.display`. Vocabulary slots come from a closed `VOCAB`.
+
+**"Is <resource> on?"** `answers.is_on(scene, layout, resource, *, now)` returns `Answer(short, lines)`:
+- `lines` = M1's explanation for the resource (verbatim, `explain.explain(..., prop="power")`), then every DI-2 conflict about the
+  resource, then the staleness line of every device feeding it.
+- `short` is chosen from M1's headline template and DI-2's conflicts, in this precedence: any conflict about the resource's power
+  → `SHORT_CONFLICT` ("unclear; GUPPI does not pick one"); `OBS_*` headline with no headline notes → `SHORT_REPORTED`; `OBS_*` with
+  notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("not known now; last reported ..."); `EST` → `SHORT_ASSUMED`;
+  `INF_*` "probably" → `SHORT_SUGGESTED_PROBABLY` ("not known; ... suggests it is probably on; not confirmed"); `INF_*` "may be"
+  → `SHORT_SUGGESTED_MAYBE`; anything else → `SHORT_UNKNOWN`.
+- Never "is on" / "is off" in any short answer: the strongest form is "was reported on", because every reading arrives through one
+  simulated hub export (M1 PR 4 must-fix 1).
+- A resource with no `power` property (e.g. Speaker D) gives `SHORT_NO_POWER` ("GUPPI has no power property for ..."), never a
+  media-based answer.
+
+**"What changed in <room>?"** `answers.changes(scene, layout, room, *, since, now)`:
+- Unknown room: `ValueError("household:ROOM_UNKNOWN")`; `since` or `now` naive, or `since > now`: `ValueError`.
+- Targets: every `(resource, property)` with a route, for resources the layout places in the room.
+- Changes: M1 `timeline.timeline(...)` changes whose step receipt time is in `(since, now]`, in step order, one line each:
+  `VALUE_CHANGED` ("reported X, then Y"), `RECOVERED`, `BECAME_STALE`, `BECAME_DISPUTED`, `BECAME_UNKNOWN`, `BECAME_INVALID`.
+- Each `media_state` change is followed by `NOTE_MEDIA_NOT_POWER`.
+- Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed
+  as notes; commands recorded for those entities are listed as "command recorded; not evidence of its result" (M1 P2).
+- No change: `ROOM_NONE` ("No reported change ..."), always followed by `ROOM_CAVEAT`. `ROOM_CAVEAT` follows every room answer:
+  "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes".
+- If any step in `(since, now]` was refused, `NOTE_REFUSED_IN_WINDOW` is added: a quiet window with a refused snapshot is never "no change".
+- Inferences are never listed as changes (an inferred "probably on" appearing is not "the TV turned on").
+
+## 5. Kernel and authority check
+
+- **Kernel code change needed: none.** `git diff 4b39b35 -- src/guppi/kernel` must be empty (DI2-AC6). If implementation finds a
+  need, stop and report; do not patch.
+- **Authority semantics change needed: none.** No capability, approval, registry, Everyday, eligibility or enrollment path is touched.
+  Nothing in DI-2 output is actionable; `Answer`, `Conflict`, `DeviceEntry` and `SourceFreshness` have no actionable field.
+  The enrollment gate `DI-ENROLL-GATE-1` stays open and unedited.
+- **M1 code change: one additive function** (`timeline.observation_details`). No M1 behavior changes; every M1 test passes unedited.
+- **Test placement:** new files only, under `tests/device_intelligence/` (Everyday F8 allows additions only there). No existing test
+  file is edited.
+
+## 6. Non-goals
+
+- No Home Assistant client, connection, token or credential; no WebSocket or REST code; no network scanning, mDNS/SSDP or pairing.
+- No device command of any kind, no new capability, no Everyday change, no actuator, no "suggested action".
+- No household data, no real identifiers, nothing from the R0 trial or `/workspace/pbca/guppi-r0/WITHHELD/`.
+- No enrollment wiring (DI stage 4), no change to `di-enrollment-gate.json`, no owner exception anywhere.
+- No probabilistic confidence numbers, calibration, LLM, UI or voice.
+- No people or presence ("empty room") reasoning: "what changed in the living room" covers device reports only.
+- No decision of proposal decision DI-2 (first inventory source).
+
+## 7. Known limitations carried forward (not papered over)
+
+- **DI-AC5** (DI-0) stays formally unmet as originally written.
+- **R3** (DI-0) stays the flagged, conservative behavior. **R4** (admission groups multiplied by config entries) and **R7** (aliased-list
+  sanitize cost) stay deferred limitations with blockers before any real data. DI-2 reads snapshots through M1's bounded JSON path
+  (no aliasing; node budget) but does not fix DI-0's loader.
+- **Kernel roots** (gate blocker 1): the kernel still has no device concept; DI-2 relies on M1's choke point and adds nothing that acts.
+- **Bedrock hole 8**: `m1_world.build()` still takes any manifest; DI-2's new manifest is a second unreviewed manifest of the same kind.
+- **M1 known limits** (`DI-1-M1-RESULTS.md` section 6) all still apply: the one-export note is a constant; the not-enrolled check is a
+  substring; the rules are uncalibrated; guards are AST scans that review can bypass; determinism is in-process only.
+- **Grouping is only as good as the registry.** `STRONG` means "one hub export said so". A compromised or confused hub registry can
+  list a foreign entity under a device; DI-2 detects identity sharing and identity changes (M1) but cannot detect a consistent lie.
+- **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
+
+## 8. What remains unproven after DI-2 (even if every test passes)
+
+- Anything about a real home, a real Home Assistant export, real Cast or plug behavior, real standby draw or real clock skew.
+- That the household templates are understood by the owner as intended (no user study).
+- That the grouping rules match how a real HA registry groups entities (synthetic registry only).
+- That more than ~6 devices, or realistic churn, behaves well (bounded by M1's snapshot limits; no load test).
+- Cross-process determinism (`PYTHONHASHSEED` variation needs a subprocess, which the offline guard forbids).
+- Independence: the withheld set (plan section 4) is written by the implementing agent before code, not by a separate author.
+
+## 9. PR split
+
+| PR | Branch | Contents |
+|---|---|---|
+| **PR-A** (this) | `agent/di2-spec` | this spec, `DI-2-ADVERSARIAL-TEST-PLAN.md`, the withheld-set hash `tests/device_intelligence/di2_withheld/cases.sha256` |
+| **PR-B** (stacked on PR-A) | `agent/di2-household` | `household.py`, `answers.py`, the `timeline.observation_details` helper, fixtures under `fixtures/di2/`, red-first tests `test_di2_*.py`, the withheld run, `docs/integration/DI-2-RESULTS.md` with the mutation report |
+
+Both are drafts. Neither is merged or approved by an agent. Every PR description ends "This PR authorizes nothing live."
