@@ -1,4 +1,9 @@
-"""Pins for three mutation survivors Bedrock spot-applied by hand at b3f0e7a (#201, #457, #514) and the N5 counts.
+"""Pins for three mutation survivors Bedrock spot-applied by hand at b3f0e7a (#457, #514, and the `last_own = -1 -> 0`
+gap) and the N5 counts.
+
+Label correction (fix4, Bedrock fix3 delta): the `last_own = -1 -> 0` gap was labelled "#201" in Bedrock's b3f0e7a
+recheck, but the mutator's own #201 is a different mutant (int+1 inside the -1, giving -2), which is an equivalent no-op.
+The real one-row gap at 0 is the one pinned here.
 
 Each test passes on the receiver and fails on the named hand-applied mutant. Throwaway keys; example entity only.
 """
@@ -33,8 +38,9 @@ def _erase_lines(path):
     return [json.loads(line) for line in path.read_text().splitlines() if line]
 
 
-def test_pin_201_restoring_the_first_start_file_after_exactly_one_push_refuses(tmp_path):
-    """#201 (`last_own = -1` -> 0): one foreign row at inbox index 0 must still count as newer than an empty file."""
+def test_pin_last_own_zero_restoring_the_first_start_file_after_exactly_one_push_refuses(tmp_path):
+    """`last_own = -1` -> 0 (formerly mislabelled "#201"): one foreign row at inbox index 0 must still count as newer
+    than an empty file. The mutator's #201 (-1 -> -2) is an equivalent no-op and needs no pin."""
     paths = make_trial(tmp_path)
     rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
     replay = paths["trial"] / R.REPLAY_NAME

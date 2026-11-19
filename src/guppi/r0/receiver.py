@@ -350,8 +350,10 @@ def load_replay(path: Path, key: bytes, trial_dir: Path, inbox_path: Path, log_p
     return state
 
 
-def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime) -> None:
-    """Persist replay state. If the compact file would exceed the cap, keep the newest suffix in one bounded search."""
+def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime, *, dir_fd: int | None = None) -> None:
+    """Persist replay state. If the compact file would exceed the cap, keep the newest suffix in one bounded search.
+
+    With `dir_fd` the file is written through the receiver's held trial folder, never by path."""
     payload = _payload_from_state(state, now)
 
     def _dump(seen_list):
@@ -376,7 +378,7 @@ def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime) -> 
         payload, text = _dump(seen[lo:])
         if len(text.encode()) > D.REPLAY_MAX_BYTES:
             raise I.Refuse("replay")
-    I._atomic_write(path, text, "replay")
+    I._atomic_write(path, text, "replay", dir_fd=dir_fd)
 
 
 def _acquire_lock(trial_dir: Path) -> int:
@@ -417,14 +419,17 @@ def _release_lock(fd: int | None) -> None:
         pass
 
 
-def _unlink_no_follow(path: Path) -> bool:
-    """Unlink a directory entry without following a symlink. Missing is a no-op."""
+def _unlink_no_follow(path: Path, dir_fd: int | None = None) -> bool:
+    """Unlink a directory entry without following a symlink. Missing is a no-op. With `dir_fd`, only in that folder."""
     try:
-        os.lstat(path)
+        I._lstat_at(path, dir_fd)
     except OSError:
         return False
     try:
-        os.unlink(path)
+        if dir_fd is None:
+            os.unlink(path)
+        else:
+            os.unlink(path.name, dir_fd=dir_fd)
         return True
     except OSError:
         return False
@@ -514,19 +519,19 @@ class Receiver:
             if rec._expired(clock()):
                 rec._apply_expiry(clock())
                 raise RefuseToStart("expired")
-            if K.is_killed(trial_dir):
+            if rec._killed():
                 raise RefuseToStart("killed")
             rec.purge()
             replay_path = trial_dir / REPLAY_NAME
             if not (replay_path.exists() or replay_path.is_symlink()):
                 if _history_present(trial_dir, rec.inbox_path, rec.log_path, rec.erasures_log):
                     raise RefuseToStart("replay")
-                save_replay(replay_path, V.ReplayState(), rec.key, clock())
+                save_replay(replay_path, V.ReplayState(), rec.key, clock(), dir_fd=rec._dir_fd)
             rec._state = load_replay(replay_path, rec.key, trial_dir, rec.inbox_path,
                                      rec.log_path, rec.erasures_log)
             if rec._state.epoch is not None or rec._state.seen or rec._state.resets:
                 try:
-                    save_replay(trial_dir / REPLAY_NAME, rec._state, rec.key, clock())
+                    save_replay(trial_dir / REPLAY_NAME, rec._state, rec.key, clock(), dir_fd=rec._dir_fd)
                 except I.Refuse as exc:
                     raise RefuseToStart(exc.word) from None
         except I.Refuse as exc:
@@ -550,6 +555,11 @@ class Receiver:
             except OSError:
                 pass
 
+    def _killed(self) -> bool:
+        """K2 for this run: a KILL entry, or the trial path missing or now naming a different folder than the one this
+        run started in (stop, erase-trial, mkdir in well under one idle tick must not revive the old run)."""
+        return K.is_killed(self.trial_dir, dir_fd=self._dir_fd)
+
     def _erase_at(self) -> datetime:
         """Chicago midnight of the trial_end calendar date plus seven days.
 
@@ -566,11 +576,12 @@ class Receiver:
         if self._expiry_purged:
             return
         when = now if now is not None else self.clock()
-        I.purge_tmp(self.trial_dir)
+        dfd = self._dir_fd
+        I.purge_tmp(self.trial_dir, dir_fd=dfd)
         records = 0
         nbytes = 0
         try:
-            rows = I.read_rows(self.inbox_path)
+            rows = I.read_rows(self.inbox_path, dir_fd=dfd)
         except I.Refuse:
             rows = []
         for row in rows:
@@ -583,15 +594,15 @@ class Receiver:
                 line = json.dumps(row, separators=(",", ":"), ensure_ascii=True) + "\n"
             nbytes += len(line.encode())
         files_removed = 0
-        if _unlink_no_follow(self.inbox_path):
+        if _unlink_no_follow(self.inbox_path, dfd):
             files_removed += 1
         replay = self.trial_dir / REPLAY_NAME
         try:
-            st = os.lstat(replay)
+            st = I._lstat_at(replay, dfd)
             replay_bytes = st.st_size if stat.S_ISREG(st.st_mode) else 0
         except OSError:
             replay_bytes = 0
-        if _unlink_no_follow(replay):
+        if _unlink_no_follow(replay, dfd):
             files_removed += 1
             nbytes += replay_bytes
         if files_removed or records:
@@ -633,8 +644,9 @@ class Receiver:
         return {"CLOCK_SKEW": int(dropped.get("CLOCK_SKEW", 0)), "RATE": int(dropped.get("RATE", 0))}
 
     def purge(self, now=None) -> dict | None:
-        I.purge_tmp(self.trial_dir)
-        return I.purge(self.inbox_path, self.erasures_log, now if now is not None else self.clock())
+        I.purge_tmp(self.trial_dir, dir_fd=self._dir_fd)
+        return I.purge(self.inbox_path, self.erasures_log, now if now is not None else self.clock(),
+                       dir_fd=self._dir_fd)
 
     def write_counts_line(self, now=None) -> None:
         when = now if now is not None else self.clock()
@@ -673,7 +685,7 @@ class Receiver:
         if self._apply_expiry(when):
             self._drop_count("EXPIRED")
             return HandleResult(reason="EXPIRED")
-        if K.is_killed(self.trial_dir):
+        if self._killed():
             self._drop_count("KILLED")
             return HandleResult(reason="KILLED")
         rate = V.requests_in_last_minute(self._times, when)
@@ -692,14 +704,14 @@ class Receiver:
             return HandleResult(reason="CLOCK_SKEW")
         new_state = verdict.state
         try:
-            save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when)
+            save_replay(self.trial_dir / REPLAY_NAME, new_state, self.key, when, dir_fd=self._dir_fd)
         except (I.Refuse, OSError) as exc:
             reason = "WRITE_FAIL" if I._disk_full(exc) else "replay"
             self._drop_count(reason)
             return HandleResult(reason=reason)
         # Last kill check is after the durable replay write and immediately before the append, so a KILL
         # between this line and the append can still leave a stored digest without an inbox row (tiny window).
-        if K.is_killed(self.trial_dir):
+        if self._killed():
             self._state = new_state
             self._drop_count("KILLED")
             return HandleResult(reason="KILLED")
@@ -715,7 +727,7 @@ class Receiver:
                 "sent_at": I.fmt_utc(reading.sent_at),
                 "received_at": I.fmt_utc(reading.received_at),
                 "flags": list(reading.flags),
-            }, self.erasures_log, self.clock())
+            }, self.erasures_log, self.clock(), dir_fd=self._dir_fd)
         except (I.Refuse, OSError) as exc:
             reason = "WRITE_FAIL" if I._disk_full(exc) else "inbox"
             self._state = new_state
@@ -764,7 +776,7 @@ class Receiver:
     def serve_forever(self) -> None:
         # Apply expiry even when a KILL entry is already present: KILL stops intake, never deletion.
         expired = self._apply_expiry(self.clock())
-        if expired or K.is_killed(self.trial_dir):
+        if expired or self._killed():
             self.write_counts_line(now=self.clock())
             return
         sock = self.bind_listen(self.bind_address, self.port)
@@ -773,7 +785,7 @@ class Receiver:
             ev.set()
         try:
             while not self._shutdown:
-                if self._apply_expiry(self.clock()) or K.is_killed(self.trial_dir):
+                if self._apply_expiry(self.clock()) or self._killed():
                     break
                 try:
                     conn, _addr = sock.accept()
@@ -797,7 +809,7 @@ class Receiver:
                         except OSError:
                             pass
                     break
-                if K.is_killed(self.trial_dir):
+                if self._killed():
                     try:
                         conn.close()
                     except OSError:
@@ -825,7 +837,7 @@ class Receiver:
         deadline = time.monotonic() + D.CONNECTION_DEADLINE_S
         try:
             raw, headers = _read_http(conn, deadline=deadline,
-                                      should_stop=lambda: self._shutdown or K.is_killed(self.trial_dir))
+                                      should_stop=lambda: self._shutdown or self._killed())
         except (OSError, ValueError, socket.timeout):
             _write_204(conn)
             return

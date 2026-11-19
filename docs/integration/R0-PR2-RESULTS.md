@@ -35,7 +35,7 @@ the shared limits in `src/guppi/r0/defaults.py`.
 
 | Spec id | Test(s) |
 |---|---|
-| R0-TV-14 | `test_r0_kill.py` (every KILL form, including unreadable; adapter and answer wording; handle drops and does not store; a stat error on the trial directory is treated as killed when the process cannot search it) |
+| R0-TV-14 | `test_r0_kill.py` (every KILL form, including unreadable; adapter and answer wording; handle drops and does not store; a stat error on the trial directory is treated as killed when the process cannot search it) and `test_r0_receiver_fix4.py` (a missing or replaced trial folder is K2 for the running receiver; writes go through the held folder) |
 | R0-TV-15 (receiver half) | `test_r0_receiver_start.py` (key and config loading, refuse-to-start) and `test_r0_receiver_http.py::test_r0_tv_15_accepted_signed_push_over_loopback_http` |
 | R0-TV-16 | `test_r0_receiver_guards.py` (no HTTP client, no HA lib, no dynamic loading, no `socket.connect`; a planted `connect` is caught) |
 | R0-TV-17 | `test_r0_receiver_http.py` (wildcard bind refused, constant 204, no outbound connect at runtime) |
@@ -47,10 +47,13 @@ the shared limits in `src/guppi/r0/defaults.py`.
 
 Follow-up tests in `test_r0_receiver_followup.py` also cover durable replay and epoch-reset, the 10-minute future bound, the required rate argument, 4096/4097 config size, the 7-day expiry edge, exact `files_removed`, and owner-only modes on the erase and replay files. Bedrock should-fixes S2 and S3 are in `test_r0_receiver_s2_s3.py` (always-present `CLOCK_SKEW` and `RATE` counts; the accepted-reading list, including while the lock is held). FIFO, bind-range, lock, HMAC replay, and KILL-at-start tests are in `test_r0_receiver_fifo.py` and `test_r0_receiver_bedrock_fix.py`.
 
+Fix4 tests in `test_r0_receiver_fix4.py` cover the erase-then-mkdir race (Bedrock fix3 delta B1 / K2): a missing or replaced trial folder is treated as killed, inbox and `replay.json` writes go through the held folder, a 10-loop `stop`, `erase-trial`, `mkdir`, then push leaves the new folder empty and the old run exits, and a second receiver after the reset is the only writer. They also pin that `_received_before` returns false when `saved_at` is missing, that the boundary helper does not swallow a timeout or a bad HTTP reply, and that an explicit `null` `host_only_cidrs` is a config refusal.
+
 ## 3. Tests run
 
-- `tests/device_intelligence/r0`: 492 collected and passed under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests, after Bedrock's must-fixes, S2/S3, and the merge of PR #29 at `a93ba28`.
-- Product suite excluding `tests/agent_ops` was last recorded at **2952 passed, 1 skipped** on the earlier head; CI (Python 3.11) is the authority for `tests/agent_ops` and the product suite on this head. `tests/agent_ops` fails in this Python 3.13 / pytest 9.2 environment the same way it fails on a clean `main`.
+- Full product suite at `6fc1809` (code head of fix4 is `6429aae`; later commits on this head are tests and docs only), under `unshare -rn` with loopback raised, Python 3.11, own TMPDIR: **4107 passed**, EXIT 0, 656.22 s. CI workflow `tests` (Python 3.11) at `6fc1809`: **4107 passed** in 431.70 s, success, [run 44477164582](https://github.com/bnjmnsmith6/guppi/actions/runs/44477164582), finished 2026-11-19 1:14 AM CT. A later docs-only commit on this branch does not change tests; its CI run is recorded on the PR and in the fix4 pack.
+- Combined local preview (never pushed) of receiver `e4cca3d` plus adapter `b78574e`: **4225 passed**, EXIT 0, 778 s. One conflict, in `R0-DECISION-LOG.md` (both sides appended at the end), resolved as a union. That preview does not include fix4 or later #35 commits and is only a rough signal.
+- Earlier figures of 4082 passed (fix3 at `e4cca3d`) and of 492 R0 tests / 2952 passed are superseded by the 4107-passed full suite above for this head.
 
 ## 4. Mutation pass
 
@@ -62,6 +65,51 @@ Of the 205 survivors, 74 are statement deletions, 34 if-false, 29 int+1, 21 rais
 
 The 48-hour heartbeat test is excluded from each mutant's pytest run for time; it is in the regular suite.
 
+**How "unique" is counted (Bedrock whole-branch recheck of `b3f0e7a`).** The `unique` count in the mutation runs up to `b3f0e7a` groups raw mutants **by label** (file, function, operator, line, detail), not by mutated source. A label can cover two different mutated files (for example two `Is` checks on one line), and two labels can produce the same file (a nested function visited twice). At `b3f0e7a`: **unique by label 726 / 827 (87.79%)**, **unique by mutated source 727 / 829 (87.70%)** (Bedrock's count), **raw 733 / 835 (87.78%)**. No survivor was hidden by the grouping: every label that merged two sources had the same status for both. From fix3 on, the mutator reports all three counts; see section 4a.
+
+## 4a. Mutation pass (fix3, head `e4cca3d`)
+
+Same mutator family as section 4, now also focusing `src/guppi/r0/dates.py` and running the fix3 and pin test files. The mutator reports three counts. No-ops (mutants that parse to the original) are excluded from both sides of every ratio. The 48-hour heartbeat test is still omitted from each mutant's pytest run for time; it is in the regular suite. 14 workers, 90 s timeout per mutant, each mutant under `unshare -rn`, per-worker TMPDIR. Run finished 2026-11-19 12:30 AM CT on `e4cca3d`.
+
+- **Unique by label** (file, function, operator, line, detail): **733 killed / 879** (83.39%). 142 survived, 4 timed out.
+- **Unique by mutated source**: **735 killed / 882** (83.33%). 143 survived, 4 timed out.
+- **Raw**: **741 killed / 888** (83.45%). 143 survived, 4 timed out. 82 no-ops were generated and excluded (970 candidates in total).
+
+By file, unique by label: `kill.py` 11/11 killed; `dates.py` 6/6 killed; `inbox.py` 179 killed / 12 survived; `receiver.py` 537 killed / 130 survived / 4 timed out.
+
+Of the 146 unique-by-label survivors and timeouts, 55 are statement deletions, 27 if-false, 21 int+1, 20 comparison swaps, 10 raise-to-pass, 7 boolean swaps, 4 return-bool, and 2 open-flag zeros. The densest functions are `_read_http` (19), `serve_forever` (15), `_expire_purge` (14), `load_replay` (10), and `save_replay` (8, including all 4 timeouts). The four timeouts are all in `save_replay`: `cmp:369:Lt`, `int+1:370:2`, `del-stmt:373:Assign`, `del-stmt:375:Assign`. This report does not claim the survivors are equivalent.
+
+Compared with `b3f0e7a` (726/827 unique by label, 87.79%), the ratio is lower for two reasons, not one. (1) **The old 87.79% was inflated by kills that came from the flaky serve test** that fix3 made honest: matched by function, operator and source text against `b3f0e7a`, 37 mutants went from killed to survived (10 went the other way). Bedrock hand-applied 4 of the 37 and confirmed they survive the fix3 test list; 3 of those 4 also survive at `b3f0e7a` with the old list, and the 4th (the shutdown flag) was killed only by the flaky test. (2) fix3 added new sites: `dates.py` and new receiver branches (no mkdir of the trial folder, MAC'd save time, strict `host_only_cidrs` / `trial_end`), 54 new keys, 43 killed and 11 survived. The denominator growth comes from those new sites, not from dropped kills. All sites are included; scores are not padded. The full survivor list is in the fix3 pack.
+
+
+## 4b. Mutation pass (fix4, head `6fc1809`, sources at `6429aae`)
+
+Same mutator family as section 4a, now also running `test_r0_receiver_fix4.py`. 12 workers, 90 s timeout per mutant, each mutant under `unshare -rn`, per-worker TMPDIR. Official run finished 2026-11-19 1:55 AM CT on `6fc1809`. Source sha256 of `kill.py`, `inbox.py`, `receiver.py`, and `dates.py` at that head match the branch (code last changed in `6429aae`).
+
+The mutator still labels any nonzero pytest exit as "killed". That is not the honest score. A kill is counted only when pytest exits 1 with a real `FAILED` test. Exit 2, import-time and collection errors, and tmp `FileNotFoundError` are reported as global or invalid and treated as survivors in the honest score. Timeouts stay timeouts (survivors). All 775 official "killed" rows were re-run with output captured to classify them.
+
+- **Honest unique by label**: **765 killed / 937** (81.64%). 164 survived, 2 global/invalid, 6 timed out.
+- **Honest unique by mutated source**: **767 killed / 941** (81.51%). 166 survived, 2 global/invalid, 6 timed out.
+- **Honest raw**: **773 killed / 947** (81.63%). 166 survived, 2 global/invalid, 6 timed out. 89 no-ops were generated and excluded (1036 candidates in total).
+
+The mutator's any-nonzero figures were 2 higher on each killed count (raw 775/947, label 767/937, source 769/941): both extras were exit 2 at collection, `NameError` from a module-level statement deletion (`inbox.py` `<module>:del-stmt:32:Assign` on `_DISK_FULL`, `receiver.py` `<module>:del-stmt:43:Assign` on `MAX_FILE`). No official kill was a tmp `FileNotFoundError` (per-worker TMPDIR held). Those 2 are survivors in the honest score.
+
+By file, unique by label, honest: `dates.py` 6/6 killed; `kill.py` 24 killed / 5 survived; `inbox.py` 197 killed / 29 survived / 1 global; `receiver.py` 538 killed / 130 survived / 1 global / 6 timed out.
+
+Of the 172 unique-by-label survivors, timeouts and global/invalid rows: 62 are statement deletions, 31 if-false, 25 int+1, 23 comparison swaps, 12 raise-to-pass, 10 boolean swaps, 6 return-bool, 2 open-flag zeros, and 1 not-drop. The densest functions are `_read_http` (19), `serve_forever` (16), `_expire_purge` (14), `purge` (10), `load_replay` (10), and `save_replay` (8, including 4 of the 6 timeouts). The six timeouts: `save_replay` `cmp:371:Lt`, `int+1:372:2`, `del-stmt:375:Assign`, `del-stmt:377:Assign` (the same four sites as fix3, line numbers shifted by the fix4 edits); plus `_apply_expiry:ret-bool:617` and `serve_forever:del-stmt:785:Expr`. This report does not claim the survivors are equivalent. The full list is in the fix4 pack.
+
+Five unique-by-label honest kills, chosen with a fixed seed (`0x31F4`) from the classified set, were hand-applied and each was killed by a behavioural test (pytest exit 1, a `FAILED` test, not a collection or import error):
+
+| Mutant | Test that killed it |
+|---|---|
+| `inbox.py` `_present_at:del-stmt:91:Expr` | `test_r0_receiver_followup.py::test_kept_records_do_not_write_an_erase_line_and_files_removed_is_exact` |
+| `receiver.py` `_cidrs_shape_ok:if-false:131:` | `test_r0_receiver_mut_kill.py::test_valid_bind_ipv6_and_non_strings_are_false_not_errors` |
+| `receiver.py` `save_replay:del-stmt:360:Assign` | `test_r0_kill.py::test_r0_tv_14_handle_drops_and_does_not_store` |
+| `receiver.py` `_read_http:if-false:871:` | `test_r0_receiver_mut_kill.py::test_read_http_defaults_complete_a_request_and_honor_should_stop` |
+| `receiver.py` `bind_listen:raise:753:pass` | `test_r0_receiver_http.py::test_getsockname_mismatch_refuses_and_does_not_listen` |
+
+Compared with fix3 at `e4cca3d` (733/879 unique by label, 83.39% official), the honest ratio is lower because fix4 added sites in `kill.py` (folder identity) and in inbox and receiver writes through the held folder. Scores are not padded. The old 87.79% at `b3f0e7a` was inflated by flaky-test kills, as recorded in section 4a.
+
 ## 5. Deviations from the spec
 
 1. **Future bound (CLOCK_SKEW).** Spec 3.3 step 11 accepted a `sent_at` any amount ahead and only flagged `CLOCK_AHEAD` past 60 s. A body dated days ahead would then replay on a fresh receiver after the 48 h hash window. The receiver drops `sent_at` more than 10 minutes ahead as `CLOCK_SKEW` and does not store it. Exactly 10 minutes ahead is still accepted and flagged `CLOCK_AHEAD`. This matches Bedrock's PR1 re-check must-fix 5 and the verifier change in PR #29. Recorded as a deviation, not a silent change.
@@ -71,9 +119,14 @@ The 48-hour heartbeat test is excluded from each mutant's pytest run for time; i
 5. **No kernel, and host-only bind is only partially checkable offline.** Tests bind on loopback only. The receiver refuses a wildcard, multicast, broadcast or network address, and any bind that is not loopback or a unicast address in the documented host-only range `192.168.56.0/24` (VirtualBox default; optional `host_only_cidrs` may only narrow that allow-list). This is the honest option for R0-TV-27 / C2 / spec 230: the code now enforces "host-only range", not merely "equals the config". That the configured address is on a real VirtualBox host-only *interface* (and not some other interface that happens to have an address in that range) remains a go-live check.
 
 6. **Tiny remaining kill window.** The last kill check runs after `save_replay` and immediately before the inbox append. A KILL that appears in that window can leave a stored digest without an inbox row. Starting with KILL set refuses to start; a slow client cannot hold the process past the 1 s connection deadline.
+7. **The receiver never creates the trial folder (fix3, Bedrock N1; corrected in fix4).** `r0 erase-trial` deletes the trial folder. A receiver that was still exiting used to recreate it to write its counts line, and the next start then refused (`replay`). Since fix3 no receiver write makes a folder: writes refuse when the folder is missing. **Correction:** up to fix3 this item said the receiver "writes nothing after an erase, even into a fresh folder the owner has already made at the same path". At fix3 (`e4cca3d`) that was true **only for the counts line**, which was opened relative to the folder the run started in. The inbox and `replay.json` were still written by path, and the kill check only looked for a KILL entry by path, so a fast `r0 stop && r0 erase-trial && mkdir <trial>` (well under the 0.25 s idle tick) left the old receiver running: it answered pushes and wrote `inbox.jsonl` and `replay.json` into the new folder (Bedrock fix3 delta, blocker B1; already present in `b3f0e7a`). Fixed in fix4, see item 10. From fix4 on the sentence holds for every receiver write.
+8. **First push of a new epoch whose inbox append fails (fix3, Bedrock N3).** `replay.json` now also carries its MAC'd save time. At start, an inbox row from another epoch after the file's own rows only counts as newer than the file when it was received at or after that save time. So a disk-full append (or a KILL in the tiny window) on the first push of a new epoch no longer causes a false `replay` refusal on the next start, while a restored older file is still refused. A file without the save time keeps the old, stricter rule.
+9. **Config reading (fix3, Bedrock N6, N7).** `host_only_cidrs` must be one CIDR string or a list of CIDR strings; anything else is `RefuseToStart("config")`, never a `TypeError`. **Behaviour change:** an explicit `"host_only_cidrs": null` is now refused too (before fix3 it was read as "key absent" and the default range applied). Leave the key out to use the default range. `trial_end` must be exactly `YYYY-MM-DD` in ASCII digits and is then read with `date.fromisoformat`, the reading the adapter uses on the gate entry (`guppi.r0.dates.parse_trial_end`). Texts like `2026-12-2` or `2026-1-02`, which the old `strptime` read and the adapter refuses, are now refused. **Follow-up for #35:** the adapter (and `exception_check`) should call the same `parse_trial_end`, and the receiver and adapter should check at start that their two dates agree (Bedrock N7). That needs adapter edits, so it is not done in #31.
+
+10. **A missing or replaced trial folder is K2 for the running receiver (fix4, Bedrock fix3 delta B1).** The receiver keeps a handle on the trial folder it started in (`dir_fd`). `kill.is_killed(trial_dir, dir_fd=...)` now counts as killed: a KILL entry (looked up in the held folder), a missing trial path, a trial path whose `st_dev`/`st_ino` differ from `fstat(dir_fd)`, or a held folder that has been removed. The receiver uses this at start, before and after verify in `handle`, in the serve loop and in the read deadline, so after `stop, erase-trial, mkdir` the old run drops pushes as `KILLED` and exits within one 0.25 s idle tick. Every inbox and `replay.json` read, write, rename, chmod and tmp clean-up, and the trial+7 expiry unlinks, go through that handle (openat-style, `O_NOFOLLOW` kept), never by path, so even a folder swap after the last check cannot land a file in the new folder: the write fails closed (`ENOENT` in the removed folder). A second receiver on the same unreplaced folder is still refused (`lock`); after a reset the new receiver is the only one that writes the new folder. The path-only form `kill.is_killed(trial_dir)` used by the adapter and `erase-trial` is unchanged. Not offline-provable: the identity check relies on the filesystem giving stable `st_dev`/`st_ino` for a held directory (true for local Linux filesystems; a network filesystem is out of scope for the trial).
 
 ## 6. What still needs the owner
 
-- Review and merge of PR #29, then of this stacked PR. #29 through Bedrock re-check 4 (POST pin for an absent `.method`, fresh pycache in the runner, shared `_leaks_paused` helper, S2/S3's receiver-side list and drop counts) is already merged into this branch at `73e3cad` (#29 head `a93ba28`).
-- The C14 gate-file `owner_exceptions` entry, in the owner's own words, before R0-PR3 can start.
-- A separate go-live sign-off, including that the configured bind address is actually on a host-only interface. This PR authorizes nothing live.
+- Merge of this stacked PR into `main` (currently `af93d98`, which already includes #29, #32, #30 and #28). Merge of adapter follow-up #35 into `agent/r0-tv-receiver`, then a combined #31, is the owner's call; a local combined preview of receiver `e4cca3d` plus adapter `b78574e` (never pushed) is recorded in section 3.
+- The C14 gate-file `owner_exceptions` entry, in the owner's own words, after the January 4 gate date, before R0-PR3 can start.
+- A separate go-live sign-off, including that the configured bind address is actually on a host-only interface. This PR authorizes nothing live. A passing test, a merge, or a mutation score is not authorization for real-world use.

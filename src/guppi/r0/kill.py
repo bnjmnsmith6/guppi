@@ -20,12 +20,39 @@ def _as_path(trial_dir) -> Path:
     return trial_dir if isinstance(trial_dir, Path) else Path(trial_dir)
 
 
-def is_killed(trial_dir) -> bool:
-    """True if a KILL entry exists or the check itself fails.  Never raises."""
+def _same_folder(path: Path, dir_fd: int) -> bool:
+    """True only when `path` still names the folder `dir_fd` was opened on (same st_dev and st_ino)."""
+    try:
+        held = os.fstat(dir_fd)
+        now = os.stat(path)
+    except OSError:
+        return False
+    if held.st_nlink == 0:   # the held folder was removed (erase-trial)
+        return False
+    return now.st_dev == held.st_dev and now.st_ino == held.st_ino
+
+
+def is_killed(trial_dir, dir_fd=None) -> bool:
+    """True if a KILL entry exists or the check itself fails.  Never raises.
+
+    With `dir_fd` (the receiver's handle on the folder it started in), a trial path that is missing or now names a
+    different folder also counts as killed: `r0 stop && r0 erase-trial && mkdir <trial>` must not revive the old run.
+    The KILL entry is then looked up in that same held folder.
+    """
     path = _as_path(trial_dir)
     try:
         os.lstat(path)
     except OSError:
+        return True
+    if dir_fd is not None:
+        if not _same_folder(path, dir_fd):
+            return True
+        try:
+            os.lstat(KILL_NAME, dir_fd=dir_fd)
+        except FileNotFoundError:
+            return not _same_folder(path, dir_fd)
+        except OSError:
+            return True
         return True
     try:
         os.lstat(path / KILL_NAME)
