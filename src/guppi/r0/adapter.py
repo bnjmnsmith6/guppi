@@ -38,6 +38,20 @@ reserved: ``_ensure_registered`` makes the one exact registration and then
 replaces them on that kernel instance with a refusal, so no later caller in
 the adapter, src or tools can reach them through it.  This does not change the
 frozen kernel; it wraps only the one instance the adapter opens.
+
+Re-check 5 (lead's should-fixes).  The trial end is also appended to an
+append-only ledger, ``~/guppi-r0/trial-ends.log`` (beside erasures.log, one
+JSON line per recorded end, keyed by the trial's real path), and each
+instance remembers the earliest end it has seen.  The earliest of the two
+trial-end files, the ledger and the remembered end wins, so deleting,
+corrupting or rewriting BOTH trial-end files and then adding a later gate entry
+never extends retention.  If no end is on record anywhere while adapter data
+exists and a gate entry is present, the adapter refuses (TRIAL_END_REFUSAL)
+instead of adopting the gate's date.  ~/guppi-r0 itself being a symlink, or a
+trial whose parent folder resolves through a symlink (also outside
+~/guppi-r0), is refused at start and before every answer.  Known limit: someone
+who rewrites both files AND the ledger consistently, between runs, can still
+move the end later; that needs three deliberate edits in the owner's home.
 """
 from __future__ import annotations
 
@@ -90,6 +104,8 @@ SAMPLES_NAME = "clock-samples.json"
 TRIAL_END_NAME = "trial-end.json"
 TRIAL_END_COPY_SUFFIX = ".trial-end.json"  # redundant copy next to the trial folder (D3)
 TRIAL_ROOT_NAME = "guppi-r0"
+TRIAL_END_LEDGER_NAME = "trial-ends.log"  # append-only, beside erasures.log (re-check 5)
+TRIAL_END_REFUSAL = "trial data exists but no trial end is on record"
 GUARD_REFUSAL = "the R0 kernel holds a source or mapping outside the owner exception"
 SYMLINK_REFUSAL = "trial directory must not be a symlink"
 IDENTITY_REFUSAL = "trial directory or kernel DB cannot be identified"
@@ -162,6 +178,7 @@ class Adapter:
         self._halted = False
         self._refusal: str | None = None
         self._real_dir: Path | None = None
+        self._earliest_end: dict | None = None
 
     def _identity(self) -> tuple | None:
         """(dir dev, dir ino, db dev, db ino) of the trial folder and kernel DB, or None if either is unusable."""
@@ -239,6 +256,7 @@ class Adapter:
             for part in rel.parts[:-1]:
                 cur = cur / part
                 checks.append(cur)
+        checks.append(root)
         for item in checks:
             try:
                 st = os.lstat(item)
@@ -248,7 +266,9 @@ class Adapter:
                 return True
             if stat.S_ISLNK(st.st_mode):
                 return True
-        return False
+        # Re-check 5: the trial's parent must not resolve through a symlink, also
+        # outside ~/guppi-r0 (erase-trial and the marker would act on another folder).
+        return os.path.realpath(path.parent) != str(path.parent)
 
     def _require_safe_path(self) -> None:
         """Refuse a symlinked trial path (matching erase-trial).  Remembers the real path for the marker and KILL."""
@@ -377,9 +397,65 @@ class Adapter:
         """Redundant copy outside the trial folder, so deleting trial-end.json never extends retention (D3)."""
         return self.trial_dir.parent / (self.trial_dir.name + TRIAL_END_COPY_SUFFIX)
 
+    def _ledger_path(self) -> Path:
+        return self.erasures_log.parent / TRIAL_END_LEDGER_NAME
+
+    def _ledger_key(self) -> str:
+        return str(self._real_dir if self._real_dir is not None else Path(os.path.realpath(self.trial_dir)))
+
+    def _read_ledger(self) -> dict | None:
+        """The earliest trial end in the append-only ledger for this trial, or None."""
+        try:
+            raw = I.read_bytes(self._ledger_path(), "trial-end", missing_ok=True)
+        except I.Refuse:
+            return None
+        best = None
+        key = self._ledger_key()
+        for line in raw.decode("utf-8", errors="replace").splitlines():
+            try:
+                data = json.loads(line)
+                if not isinstance(data, dict) or data.get("trial") != key:
+                    continue
+                day = date.fromisoformat(data["trial_end"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if best is None or day < best:
+                best = day
+        return {"trial_end": best.isoformat()} if best is not None else None
+
+    def _append_ledger(self, entry: dict) -> None:
+        """Append the end unless the ledger already holds this end or an earlier one."""
+        held = self._read_ledger()
+        if held is not None and date.fromisoformat(held["trial_end"]) <= date.fromisoformat(entry["trial_end"]):
+            return
+        line = json.dumps({"trial": self._ledger_key(), "trial_end": entry["trial_end"]},
+                          sort_keys=True, separators=(",", ":")) + "\n"
+        path = self._ledger_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(str(path), I.OPEN_APPEND, 0o600)
+        except OSError:
+            return
+        try:
+            I._check_reg(fd, "trial-end")
+            os.write(fd, line.encode())
+            os.fsync(fd)
+        except (OSError, I.Refuse):
+            pass
+        finally:
+            os.close(fd)
+
+    def _remember_end(self, entry: dict | None) -> None:
+        if entry is None or entry.get("trial_end") is None:
+            return
+        if self._earliest_end is None or date.fromisoformat(entry["trial_end"]) < date.fromisoformat(self._earliest_end["trial_end"]):
+            self._earliest_end = {"trial_end": entry["trial_end"]}
+
     def _persist_trial_end(self, entry: dict) -> None:
         if not self._folder_ok():
             return
+        self._remember_end(entry)
+        self._append_ledger(entry)
         payload = json.dumps({"trial_end": entry["trial_end"]}, sort_keys=True, separators=(",", ":")) + "\n"
         for path in (self._trial_end_path(), self._trial_end_copy_path()):
             try:
@@ -396,12 +472,15 @@ class Adapter:
                 return
 
     def _recorded_trial_end(self) -> dict | None:
-        """The earliest readable recorded trial end, in the trial folder or the copy beside it."""
-        found = [r for r in (self._read_trial_end(self._trial_end_path()), self._read_trial_end(self._trial_end_copy_path()))
+        """The earliest readable recorded trial end: the trial folder, the copy beside it, the ledger, or this instance's memory."""
+        found = [r for r in (self._read_trial_end(self._trial_end_path()), self._read_trial_end(self._trial_end_copy_path()),
+                             self._read_ledger(), self._earliest_end)
                  if r is not None]
         if not found:
             return None
-        return min(found, key=lambda r: date.fromisoformat(r["trial_end"]))
+        earliest = min(found, key=lambda r: date.fromisoformat(r["trial_end"]))
+        self._remember_end(earliest)
+        return earliest
 
     def _read_trial_end(self, path: Path) -> dict | None:
         try:
@@ -444,6 +523,10 @@ class Adapter:
         except AdapterRefused:
             entry = None
         if entry is not None:
+            if recorded is None and self._has_adapter_data():
+                # Re-check 5: every record of the end is gone while trial data exists.  Never
+                # adopt the gate's (possibly later) date; refuse instead.
+                self._refuse(TRIAL_END_REFUSAL)
             if recorded is None or date.fromisoformat(entry["trial_end"]) < date.fromisoformat(recorded["trial_end"]):
                 self._persist_trial_end(entry)
                 return entry
