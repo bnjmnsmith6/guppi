@@ -20,11 +20,30 @@ After `r0 erase-trial`, the erase marker outside the trial directory stops the
 adapter for good: before every read and write it checks the marker, and that
 the trial directory and kernel DB are still the files it opened.  If not, it
 closes the kernel and refuses, and never recreates the trial directory.
+
+Re-check 4.  A symlinked trial path, or a symlinked folder between
+``~/guppi-r0`` and the trial path, is refused at start and before every
+answer, as erase-trial refuses it.  If the opened folder or DB cannot be
+identified (``_identity()`` is None) at kernel open or at any later check, the
+adapter fails closed.  The erase marker and KILL are also checked at the real
+path.
+
+Runtime guard (re-check 4).  At kernel open, after any proposal, before each
+ingest and before each answer, the adapter reads the kernel's own ledger
+(``EvidenceKernel.events``, read-only) and refuses unless the only registered
+source is SOURCE_ID, the only resource is tv_media, and every proposed mapping
+targets only (tv_media, media_state).  On the adapter's kernel the governance
+writes (mapping propose and approve, source and resource registration) are
+reserved: ``_ensure_registered`` makes the one exact registration and then
+replaces them on that kernel instance with a refusal, so no later caller in
+the adapter, src or tools can reach them through it.  This does not change the
+frozen kernel; it wraps only the one instance the adapter opens.
 """
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import stat
 import time
 from dataclasses import replace
@@ -69,6 +88,11 @@ _CARRIED = {"CLOCK_AHEAD": "CLOCK_AHEAD", "SEQ_RESET": "SEQ_RESET", "POST_WAKE":
 _DISPLAYABLE = frozenset({"playing", "paused", "idle", "buffering", "other"})
 SAMPLES_NAME = "clock-samples.json"
 TRIAL_END_NAME = "trial-end.json"
+TRIAL_END_COPY_SUFFIX = ".trial-end.json"  # redundant copy next to the trial folder (D3)
+TRIAL_ROOT_NAME = "guppi-r0"
+GUARD_REFUSAL = "the R0 kernel holds a source or mapping outside the owner exception"
+SYMLINK_REFUSAL = "trial directory must not be a symlink"
+IDENTITY_REFUSAL = "trial directory or kernel DB cannot be identified"
 RECEIPTS_WORD = "receipts"
 
 
@@ -136,6 +160,8 @@ class Adapter:
         self._opened: tuple | None = None
         self._first_receipt: datetime | None = None
         self._halted = False
+        self._refusal: str | None = None
+        self._real_dir: Path | None = None
 
     def _identity(self) -> tuple | None:
         """(dir dev, dir ino, db dev, db ino) of the trial folder and kernel DB, or None if either is unusable."""
@@ -160,16 +186,85 @@ class Adapter:
 
         Checked before every read and write.  Closes the kernel and stays True
         for the rest of this instance.  The erase marker also stops a restart.
+        An open kernel whose folder or DB cannot be identified fails closed.
         """
         if self._halted:
             return True
-        if E.is_erased(self.trial_dir):
+        if E.is_erased(self.trial_dir) or (self._real_dir is not None and E.is_erased(self._real_dir)):
             self._halt()
             return True
-        if self._opened is not None and self._identity() != self._opened:
-            self._halt()
-            return True
+        if self._kernel is not None or self._opened is not None:
+            current = self._identity()
+            if current is None or self._opened is None or current != self._opened:
+                self._halt()
+                return True
         return False
+
+    def _killed(self) -> bool:
+        """KILL at the given path or at the real path (fail closed)."""
+        if K.adapter_must_stop(self.trial_dir):
+            return True
+        return self._real_dir is not None and K.adapter_must_stop(self._real_dir)
+
+    def _refuse(self, why: str):
+        """Fail closed for the rest of this instance: close the kernel and refuse."""
+        self._refusal = why
+        if self._kernel is not None:
+            try:
+                self._kernel.close()
+            except Exception:
+                pass
+            self._kernel = None
+        self._opened = None
+        raise AdapterRefused(why)
+
+    def _check_refused(self) -> None:
+        if self._refusal is not None:
+            raise AdapterRefused(self._refusal)
+
+    def _trial_root(self) -> Path:
+        return Path(os.path.abspath(Path.home() / TRIAL_ROOT_NAME))
+
+    def _symlinked_path(self) -> bool:
+        """True if the trial path, or any folder between ~/guppi-r0 and it, is a symlink (or cannot be checked)."""
+        path = Path(os.path.abspath(self.trial_dir))
+        checks = [path]
+        root = self._trial_root()
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            rel = None
+        if rel is not None:
+            cur = root
+            for part in rel.parts[:-1]:
+                cur = cur / part
+                checks.append(cur)
+        for item in checks:
+            try:
+                st = os.lstat(item)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return True
+            if stat.S_ISLNK(st.st_mode):
+                return True
+        return False
+
+    def _require_safe_path(self) -> None:
+        """Refuse a symlinked trial path (matching erase-trial).  Remembers the real path for the marker and KILL."""
+        self._check_refused()
+        self._real_dir = Path(os.path.realpath(self.trial_dir))
+        if self._symlinked_path():
+            self._refuse(SYMLINK_REFUSAL)
+
+    def _guard(self) -> None:
+        """Runtime guard: refuse unless the kernel ledger holds only the exact R0 exception."""
+        self._check_refused()
+        if self._kernel is None:
+            return
+        problem = guard_problem(self._kernel)
+        if problem is not None:
+            self._refuse(GUARD_REFUSAL + ": " + problem)
 
     def _folder_ok(self) -> bool:
         """Writes never create the trial folder; they need it to exist already and not be erased."""
@@ -278,19 +373,37 @@ class Adapter:
     def _trial_end_path(self) -> Path:
         return self.trial_dir / TRIAL_END_NAME
 
+    def _trial_end_copy_path(self) -> Path:
+        """Redundant copy outside the trial folder, so deleting trial-end.json never extends retention (D3)."""
+        return self.trial_dir.parent / (self.trial_dir.name + TRIAL_END_COPY_SUFFIX)
+
     def _persist_trial_end(self, entry: dict) -> None:
         if not self._folder_ok():
             return
-        path = self._trial_end_path()
         payload = json.dumps({"trial_end": entry["trial_end"]}, sort_keys=True, separators=(",", ":")) + "\n"
-        try:
-            I.require_regular_or_absent(path, "trial-end")
-            I._atomic_write(path, payload, "trial-end")
-        except I.Refuse:
-            return
+        for path in (self._trial_end_path(), self._trial_end_copy_path()):
+            try:
+                I.require_regular_or_absent(path, "trial-end")
+                I._atomic_write(path, payload, "trial-end")
+            except I.Refuse:
+                continue
+
+    def _heal_trial_end(self, recorded: dict) -> None:
+        """Rewrite either copy that is missing, unreadable or later than the earliest recorded end."""
+        for path in (self._trial_end_path(), self._trial_end_copy_path()):
+            if self._read_trial_end(path) != recorded:
+                self._persist_trial_end(recorded)
+                return
 
     def _recorded_trial_end(self) -> dict | None:
-        path = self._trial_end_path()
+        """The earliest readable recorded trial end, in the trial folder or the copy beside it."""
+        found = [r for r in (self._read_trial_end(self._trial_end_path()), self._read_trial_end(self._trial_end_copy_path()))
+                 if r is not None]
+        if not found:
+            return None
+        return min(found, key=lambda r: date.fromisoformat(r["trial_end"]))
+
+    def _read_trial_end(self, path: Path) -> dict | None:
         try:
             raw = I.read_bytes(path, "trial-end", missing_ok=True)
         except I.Refuse:
@@ -317,7 +430,14 @@ class Adapter:
 
         The recorded date only moves earlier, never later, so a later gate entry never
         extends retention.  With no readable date and adapter data on disk, erase now.
+
+        D3 (re-check 4): the date is also kept in a copy beside the trial folder, and
+        the earliest readable copy wins, so deleting or corrupting trial-end.json and
+        then adding a later gate entry never extends retention.  With no gate entry
+        and trial-end.json unreadable while adapter data exists, erase now (fail
+        toward erasing), even if the copy is readable.
         """
+        inside = self._read_trial_end(self._trial_end_path())
         recorded = self._recorded_trial_end()
         try:
             entry = self._present_entry()
@@ -327,11 +447,13 @@ class Adapter:
             if recorded is None or date.fromisoformat(entry["trial_end"]) < date.fromisoformat(recorded["trial_end"]):
                 self._persist_trial_end(entry)
                 return entry
+            self._heal_trial_end(recorded)
             return recorded
-        if recorded is not None:
-            return recorded
-        if self._has_adapter_data():
+        if inside is None and self._has_adapter_data():
             return {"trial_end": None}
+        if recorded is not None:
+            self._heal_trial_end(recorded)
+            return recorded
         raise AdapterRefused("owner exception is missing or invalid")
 
     def _has_adapter_data(self) -> bool:
@@ -421,14 +543,16 @@ class Adapter:
                 pass
 
     def start(self) -> None:
+        self._require_safe_path()
         if self._gone():
             return
         self.trial_dir.mkdir(parents=True, exist_ok=True)
+        self._require_safe_path()
         self._ensure_samples_loaded()
         self._sample()
         now = self._now()
         self._refuse_if_erased(now)
-        if K.adapter_must_stop(self.trial_dir):
+        if self._killed():
             return
         try:
             self._entry = self._require_live_entry()
@@ -455,19 +579,28 @@ class Adapter:
     def _open_kernel(self) -> EvidenceKernel:
         if self._kernel is not None:
             return self._kernel
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._require_safe_path()
+        if not self._folder_ok():
+            self._refuse(IDENTITY_REFUSAL)
         kernel = EvidenceKernel(self.db_path, self.clock, {ADAPTER_REF: InboxParser()})
-        _ensure_registered(kernel)
         self._kernel = kernel
         self._opened = self._identity()
+        if self._opened is None:
+            self._refuse(IDENTITY_REFUSAL)
+        self._guard()  # before writing anything to an existing ledger
+        _ensure_registered(kernel, self._refuse)
+        self._guard()
+        if self._identity() != self._opened:
+            self._refuse(IDENTITY_REFUSAL)
         return kernel
 
     def _ingest(self) -> None:
-        if self._gone() or K.adapter_must_stop(self.trial_dir):
+        if self._gone() or self._killed():
             return
         now = self._now()
         self._refuse_if_erased(now)
         kernel = self._open_kernel()
+        self._guard()
         try:
             seen = _prune_receipts(_ingested_receipts(self.trial_dir), now)
         except I.Refuse as exc:
@@ -494,24 +627,33 @@ class Adapter:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
 
     def answer(self, now: datetime | None = None):
+        self._check_refused()
         if self._gone():
             return GONE_ANSWER
+        self._require_safe_path()
         self._ensure_samples_loaded()
         self._sample()
         when = _aware(now) if now is not None else self._now()
         self._refuse_if_erased(when)
-        if K.status_answer(self.trial_dir):
+        if self._killed():
             return K.STOPPED_ANSWER
         self._require_live_entry()
-        if self._kernel is None:
-            self.start()
-            if K.status_answer(self.trial_dir):
-                return K.STOPPED_ANSWER
-        else:
-            self._ingest()
-        if self._gone() or self._kernel is None:
-            return GONE_ANSWER
-        return _explain(self, when)
+        try:
+            if self._kernel is None:
+                self.start()
+                if self._killed():
+                    return K.STOPPED_ANSWER
+            else:
+                self._ingest()
+            if self._gone() or self._kernel is None:
+                return GONE_ANSWER
+            self._guard()
+            return _explain(self, when)
+        except sqlite3.Error:
+            # An erase landing mid-scan: report the stop, not a database error.
+            if self._gone():
+                return GONE_ANSWER
+            raise
 
     def close(self) -> None:
         if self._kernel is not None:
@@ -625,7 +767,64 @@ def _second_epoch_dropped(trial_dir: Path) -> bool:
     return False
 
 
-def _ensure_registered(kernel: EvidenceKernel) -> None:
+def guard_problem(kernel: EvidenceKernel) -> str | None:
+    """Why the kernel ledger is outside the R0 exception, or None.
+
+    Reads only the kernel's read-only audit view (``events``).  Fails closed if
+    the ledger cannot be read or a record has an unexpected shape.
+    """
+    try:
+        sources = kernel.events("source_registered")
+        resources = kernel.events("resource_registered")
+        proposed = kernel.events("mapping_proposed")
+    except Exception:
+        return "the kernel ledger cannot be read"
+    for event in sources:
+        if event.get("source_id") != SOURCE_ID:
+            return "a source other than the R0 exception is registered"
+    for event in resources:
+        body = event.get("body")
+        spec = body.get("spec") if isinstance(body, dict) else None
+        if not isinstance(spec, dict) or spec.get("resource_id") != RESOURCE:
+            return "a resource other than tv_media is registered"
+    for event in proposed:
+        body = event.get("body")
+        mapping = body.get("mapping") if isinstance(body, dict) else None
+        if event.get("source_id") != SOURCE_ID or not isinstance(mapping, dict) or mapping.get("source_id") != SOURCE_ID:
+            return "a mapping for another source was proposed"
+        targets = mapping.get("targets")
+        if not isinstance(targets, list) or not targets:
+            return "a mapping with no readable targets was proposed"
+        for target in targets:
+            if not isinstance(target, dict) or (target.get("resource_id"), target.get("property")) != (RESOURCE, PROPERTY):
+                return "a mapping targets something other than tv_media.media_state"
+    return None
+
+
+def _ensure_registered(kernel: EvidenceKernel, on_refuse=None) -> None:
+    """The one exact R0 registration, then the governance writes on this kernel instance are reserved.
+
+    After this returns, any call to them through this kernel object is refused
+    (``on_refuse`` fails the adapter closed).  A caller that goes around the
+    instance, through the class, is caught by the runtime guard before the next
+    ingest or answer.
+    """
+    try:
+        _register_exact(kernel)
+    finally:
+        def _reserved(*_args, **_kwargs):
+            if on_refuse is not None:
+                on_refuse("governance writes are reserved on the R0 kernel")
+            raise AdapterRefused("governance writes are reserved on the R0 kernel")
+
+        kernel.propose_mapping = _reserved
+        kernel.approve_mapping = _reserved
+        kernel.register_source = _reserved
+        kernel.register_resource = _reserved
+        kernel.revoke_mapping = _reserved
+
+
+def _register_exact(kernel: EvidenceKernel) -> None:
     media = PropertySpec(ValueType.ENUM, enum_values=("playing", "paused", "idle", "buffering", "other"),
                          max_ttl_seconds=MEDIA_TTL, consequential_values=("playing", "paused", "idle", "buffering", "other"))
     power = PropertySpec(ValueType.ENUM, enum_values=("on", "off"), max_ttl_seconds=MEDIA_TTL, consequential_values=())
