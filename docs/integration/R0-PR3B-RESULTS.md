@@ -648,6 +648,19 @@ Bedrock ran hidden set 3 once on the frozen heads (#35 `c0398f0`, #31 `282f451`)
 - pyflakes clean; `agentops validate` ok; `agentops ci-check` (tools from main `af93d98`) ok against `af93d98`, `282f451` and `c0398f0`: **kernel diff none**. Expected warning: oracle change in `tests/device_intelligence/fixtures/m1/TEMPLATES.json` and `tests/device_intelligence/m1_answers.py` (the C28 template; only the owner's review stops these).
 - Hand-applied mutants (no full mutation run; disk tight), each restored by sha256: getattr restored at L572 and at L1015 (each fails the C45 scan), the C28 `other` branch forced false (5 failed), the C02 drain call removed (7 failed), the C02 drain loop disabled (7 failed). 5/5 killed with exit 1 and real FAILED tests. Focused baseline 57 passed.
 
+## Hidden set 3 fixes, round 2 (fix round 8)
+
+GUPPI Lead's round 2. The same read rule held: only the published hidden set 3 results file and the two previous INPUT packs were read; no hidden case, harness, other RND file, scratch, hidden or withheld path was opened, and no Bedrock code was copied.
+
+| Item | Change | Evidence |
+|---|---|---|
+| **M1 freeze (HH-44)** | Fix round 7 changed `src/guppi/awareness/explain.py`, `tests/device_intelligence/fixtures/m1/TEMPLATES.json` and the hash pin in `tests/device_intelligence/m1_answers.py` for C28. M1 is frozen under HH-44, so all three are restored byte-for-byte to `c0398f0` by a forward commit (`d349896`), and the adapter's unlisted-state line is back to its `c0398f0` form | sha256 at `c0398f0` and at this head: `explain.py` `90daedde…0fe2`, `TEMPLATES.json` `8a45671c…decb`, `m1_answers.py` `f46c6ae8…40c3`. Pin `test_hh_44_m1_files_are_byte_identical_to_c0398f0`. `agentops ci-check --base c0398f0`: no warnings, kernel diff none |
+| **C28** (spec 1.1) | **Reopened, not fixed.** The wording cannot be shown by an R0-owned line: every adapter answer line is checked against M1's frozen template oracle (`m1_answers.conforms`, called by the existing `test_r0_adapter.py::test_r0_tv_3_unlisted_states_are_stored_as_other_with_no_raw_value`), so a line with an R0 template id fails it (tried: `KeyError: 'R0_MEDIA_OTHER'`, 7 failures). Showing it needs an M1 change or an edit of that test (a test-oracle change); neither is authorized. An unlisted state still reads `HA still reports "other" (…)`, never "TV off", never the raw value. Spec 1.1 and the decision log ("Correction to K-R0-7") say so | Round 7's C28 tests replaced by `test_c28_open_…` (current behavior pinned) |
+| **K-R0-8** (spec 0.7, 6) | Receiver (#31) refuses to start (`config`) when the trial folder itself is a symlink, dangling or not, before writing anything; the held folder is opened with `O_NOFOLLOW` | `test_r0_receiver_symlink_trial.py`: red 2 of 4 at `c06af7a` (on `856e833` code), green at `345ec4c`. Closes the K-R0-7 C51 open item. The receiver does not check the parent or `~/guppi-r0` (the adapter does) |
+| **Spec 3.2 step 7** (docs only) | Lists all seven printed words: `argv`, `key`, `config`, `seq`, `entity`, `send`, `error` | `test_r0_sender_failure_words.py` drives each failure and pins the words against the spec text and `push.py` |
+
+Hand-applied mutants at `166dede`, each restored by sha256: symlink check removed (1 failed), `O_NOFOLLOW` removed from the held-folder open (1 failed), round 7's template line re-added to `explain.py` (the HH-44 pin failed), `error` dropped from the step 7 spec list (1 failed). 4/4 killed. The two C28 mutants the lead named (force the C28 branch false, break the R0 C28 string) do not apply: with C28 reopened there is no C28 branch and no R0 C28 string.
+
 ## Pack
 
 Current: `/workspace/pbca/guppi-r0-pr3-fix6/INPUT/` (fix round 6,
