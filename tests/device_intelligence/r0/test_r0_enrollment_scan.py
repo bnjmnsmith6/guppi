@@ -62,9 +62,8 @@ def test_a_non_exact_file_under_r0_is_not_ok():
 def test_allowed_registration_rejects_an_otherwise_exact_tools_file(tmp_path):
     planted = tmp_path / "tools_like.py"
     planted.write_text(
-        "SOURCE_ID = 'r0.ha_tv_readonly'\n"
-        "RESOURCE = 'tv_media'\n"
-        "PROPERTY = 'media_state'\n"
+        # Re-check 3: the fail-closed scan accepts SOURCE_ID only from the plain import.
+        "from guppi.r0.exception_check import SOURCE_ID, RESOURCE, PROPERTY\n"
         "def g(k):\n"
         "    k.register_source(SOURCE_ID, 'd', actor='a')\n"
     )
@@ -89,9 +88,8 @@ def test_a_tools_subdir_under_r0_is_never_ok(tmp_path):
     path = tmp_path / "src" / "guppi" / "r0" / "tools" / "evil.py"
     path.parent.mkdir(parents=True)
     path.write_text(
-        "SOURCE_ID = 'r0.ha_tv_readonly'\n"
-        "RESOURCE = 'tv_media'\n"
-        "PROPERTY = 'media_state'\n"
+        # Re-check 3: the fail-closed scan accepts SOURCE_ID only from the plain import.
+        "from guppi.r0.exception_check import SOURCE_ID, RESOURCE, PROPERTY\n"
         "def g(k):\n"
         "    k.register_source(SOURCE_ID, 'd', actor='a')\n"
     )
