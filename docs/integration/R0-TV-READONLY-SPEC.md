@@ -3,7 +3,7 @@
 **Status: proposed build spec, revision 2, 2026-11-18 America/Chicago, for the owner's review. Spec only: no code.**
 **This document authorizes nothing live.** Going live needs a separate, explicit final sign-off from the owner (section 11).
 
-- **Authorization.** On 2026-11-18 the owner answered "Yes!" to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
+- **Authorization.** On 2026-11-18 the owner answered "Yes!" (Ben, directly in GUPPI Lead's chat, Nov 18 2026 12:37 PM CT) to a one-screen ask: let GUPPI *read* the TCL TV's playing, paused or
   idle status from his Home Assistant, read-only, with no control, built as PRs. That authorizes this spec and offline PRs against
   synthetic fixtures. It does not authorize any connection, credential, network access, touching the owner's Mac or VM, real
   household data, or any control path.
@@ -23,7 +23,7 @@
 ## 0. Principles (each one is tested)
 
 1. **One entity, one property, read-only.**
-   - The entity is the TV's Cast media player, owner-reported as `media_player.smart_tv_pro`.
+   - The entity is the TV's Cast media player. The real entity id is owner data and never enters this repo; tests, fixtures, and example YAML use the placeholder `media_player.example_tv` only.
    - The property is its media state.
    - Nothing else is accepted.
 2. **GUPPI never holds a Home Assistant credential.** HA pushes out (the package's Pattern P). GUPPI makes no outbound connection for
@@ -266,8 +266,25 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 
 - **No `tools/` command.** Revision 1's owner-run registration command under `tools/` is withdrawn: it would escape the guard by
   location.
-- **The owner records the exception, not this spec and no agent.** R0 can register its source only after the owner adds an
-  `owner_exceptions` entry to `docs/integration/di-enrollment-gate.json` **in his own words, dated**. The entry names:
+- **The owner records the exception, not this spec (Path A).** An agent may open a one-file pull request that changes only
+  `docs/integration/di-enrollment-gate.json`, quoting the owner's words verbatim, with a required `owner_words_source` field: who
+  said them, whether they came directly or were relayed, and the date and time in America/Chicago
+  (`<who and channel>, YYYY-MM-DD HH:MM CT`). Only the owner approves and merges it.
+  - **Merge rule, stated honestly.** `guppi-grokbot` has the Write role, so GitHub would technically let it press merge once the
+    pull request has the owner's approval and a green `test`. What stops it is GUPPI Lead's standing rule never to merge, not a
+    GitHub setting.
+  - **Suggestion only (this PR changes no setting):** the owner could add a second branch ruleset targeting `main` with the
+    **Restrict updates** rule ("only users with bypass permissions can push to matching branches") and only himself (the
+    Repository admin role) on its bypass list, so only he can update `main`, merges included. The existing `Main` ruleset keeps
+    its empty bypass list. ASSUMPTION: not tested on this repository; after adding it, check that the owner's own merge still
+    works and that `guppi-grokbot` cannot merge.
+  - **Order.** No entry pull request opens before `.github/CODEOWNERS` lists the gate file on `main` (this PR). The owner never
+    pushes to the entry branch and never opens the entry pull request himself: his push would be the latest push, and the
+    ruleset would then need another approver, which could only be `guppi-grokbot`.
+  - A merged entry pull request is not the setup yes and not the first live session yes (section 11). Once the entry expires,
+    `test` is red on `main` and on every pull request until a removal pull request lands.
+- R0 can register its source only after that entry is on `main` in `docs/integration/di-enrollment-gate.json`, **in the owner's
+  own words, dated**. The entry names:
   - exactly one non-DI, read-only source
   - the exact source id, resource and property `media_state`
   - "no consumer, never actionable"
@@ -280,7 +297,8 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
      `gate_may_close` ignores `owner_exceptions`).
   3. **Repo-wide scan.** The enrollment scan of `test_m1_blockers.py` widens from `src/` to every Python file outside `tests/`
      (which includes `tools/` and any script). Any registration that is not the exact exception fails.
-  4. **Expiry.** CI fails on any date after the exception's expiry. A second trial needs a new owner entry.
+  4. **Expiry.** CI fails on any date after the exception's expiry, and R0-PR3's runtime checks `expires_on` itself rather than
+     relying on CI. A second trial needs a new owner entry.
   5. **The 7 raw readers never open the R0 DB.** Those are the non-choke-point modules in `raw_read_allow`.
      - Static check: none of them imports the R0 modules or the R0 config.
      - Runtime check: `sqlite3.connect` is hooked during the R0 tests and the readers' own tests, and the R0 DB path is opened only
