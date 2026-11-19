@@ -180,14 +180,161 @@ identity checks behind the erase marker), display helpers, `restart_wake`'s
 `>=` on equal monotonic, and `erase_trial`'s symlink branch (also refused by
 the not-a-directory check).
 
+## Re-check 4 fixes (fix round 4)
+
+Source (read-only, not in this repo): `/workspace/pbca/guppi-r0-pr3-fix3/RND/recheck4.md`
+(sha256 `6ea226c5db4dd9e5528e0e74c422c05a6bcf78425be88c1effef6e835c8ab6ec`) and
+`recheck4-errata.md` (sha256 `7d361b78e9dc9a7ed5ca5d6f5cc9867e319aebc9d4c302045f9e0bbab90a2818`).
+Red tests first. Every red test fails on behaviour (a missing refusal, a reading
+shown, or a shape passing the scan), not on a missing name. Evidence is in
+`red/08-red-first-check.txt` (copied into the fix4 pack). Locally, under
+`unshare -rn` with lo up:
+
+- `1773f59` (all re-check 4 reds together): 37 failed, 4 passed. Failure
+  reasons: 25 DID NOT RAISE AdapterRefused, 2 DID NOT RAISE TrialExpired,
+  1 start on a symlinked trial path was not refused, 1 Explanation(...),
+  1 empty list, and 7 "passed the scan" (planted propose/approve and two
+  static shapes).
+- `2f4f714` (B1, B4 runtime/reserve, and D3 fixed; scan leftovers still red):
+  8 failed, 33 passed, all 8 "passed the scan".
+- `a198f72` (scan reserves propose/approve): 41 passed.
+- `5dadf1c` (red for Bedrock's 9 shapes as uncalled helpers): 8 failed, 44
+  passed (r4a–r4g and r4i passed the scan at `b569fa6`; r4h already failed it).
+- `b78574e` (scan flags the remaining shapes): 52 passed.
+- Mid-scan pins at `b569fa6`, run against the `a4d014c` source: 1 failed, 1
+  passed. The failure is `sqlite3.OperationalError: no such table: ledger`
+  raised to the caller instead of GONE. The fix was already in `2f4f714`;
+  this pin was written after it.
+
+In CI, the `1773f59` run (https://github.com/bnjmnsmith6/guppi/actions/runs/44466005160)
+stopped at pyflakes because of an unused `json` import, removed in `2f4f714`.
+So that CI red is lint, not the tests. The `3343197` run
+(https://github.com/bnjmnsmith6/guppi/actions/runs/44466698743) failed only
+because `tests/device_intelligence/r0/test_r0_receiver_loopback_util.py`
+(from the #31 base) skipped on CI; the base fixed that at `e4cca3d`, which
+is merged into this branch at 4d1e854.
+
+| Item | Red | Fix | Tests |
+|---|---|---|---|
+| B1: a symlinked trial path fails closed | `1773f59` | `2f4f714` | `test_r0_adapter_recheck4.py`: start on a symlink refused, with no DB opened; Bedrock's SYMLINK-TRIAL (stop and erase the real folder, then the same instance never answers); answer without start; a symlinked folder under `~/guppi-r0`; a symlink swapped in after start; `_identity()` None at kernel open and after it |
+| B4: runtime guard over the kernel ledger, plus reserved governance writes | `1773f59` | `2f4f714` | each of Bedrock's 9 shapes run for real, both around the wrapper (through the class, so the guard refuses at the next answer and on restart) and through the adapter's kernel (refused at the call, nothing reaches the ledger); each reserved method refuses; a media-only revision 2 that the kernel itself would approve is still refused |
+| B4 static side: propose/approve reserved in the scan | `1773f59` | `a198f72` | planted propose/approve calls in src/, tools/ and a second call inside adapter.py fail the scan |
+| B4 static leftovers: Bedrock's 9 shapes as uncalled helpers | `5dadf1c` (8 of 9 passed the scan at `b569fa6`) | `b78574e` | all 9 now fail the scan |
+| D3: deleting trial-end.json never extends retention | `1773f59` | `2f4f714` | deleted, or corrupt, then a later gate entry: the trial still erases on the original date |
+| An sqlite error from an erase mid-scan answers GONE | (pin `b569fa6`; fails on behaviour against the `a4d014c` source) | `2f4f714` | other sqlite errors still raise |
+
+What changed, in plain terms:
+
+1. **B1 — symlinked trial path.** The adapter refuses at start and before every
+   answer if the trial path is a symlink, or if any folder between
+   `~/guppi-r0` and the trial path is one. This matches erase-trial. It also
+   fails closed if it cannot identify the folder or the kernel DB
+   (`_identity()` is None), whether at kernel open or at any later check. The
+   old check skipped the identity test whenever `_opened` was None. The erase
+   marker and KILL are now also checked at the real path. A symlinked
+   `~/guppi-r0` itself is not refused: the marker sits next to the trial folder
+   and is found either way.
+2. **B4 — runtime guard.** The guard reads the kernel's own read-only ledger view
+   (`EvidenceKernel.events`), with no raw SQL and no kernel change. It runs at
+   kernel open (before anything is written to an existing ledger, and again
+   after registration), before each ingest, before each answer, and after any
+   reserved call. It refuses unless every registered source is SOURCE_ID,
+   every registered resource is tv_media, and every proposed mapping (not just
+   the approved ones) targets only (tv_media, media_state). A refusal closes
+   the kernel and refuses for the rest of that instance. A restart on the same
+   DB refuses at open.
+3. **B4 — reserved governance writes.** `_ensure_registered` makes the one exact
+   registration through `_register_exact`. It then replaces `propose_mapping`,
+   `approve_mapping`, `register_source`, `register_resource` and
+   `revoke_mapping` on that kernel instance with a refusal that fails the
+   adapter closed. Calling the kernel class directly gets around this instance
+   wrapper (Python has no private methods), but the guard then catches the
+   result before the next ingest or answer. The frozen kernel files are
+   unchanged.
+4. **B4 — scan.** `propose_mapping` and `approve_mapping` are reserved names. In
+   adapter.py they are allowed only inside `_ensure_registered` and
+   `_register_exact`, and such a hit is never waived. Repo-wide, the scan now
+   also flags: `getmembers`, `__replace__`, `__setattr__` (outside the two
+   frozen-dataclass files that already use it), `getattr`, `setattr` or `chr`
+   passed as a value, `type(x)(...)`, and `replace(..., targets=...)` or
+   `replace(..., **...)`. Dynamic-lookup hits inside adapter.py are no longer
+   waived. The scan still can't catch every shape; the runtime guard is the
+   control that matters.
+5. **D3.** The recorded trial end is also written to
+   `<trial>.trial-end.json`, next to the trial folder (a date only), and the
+   earliest readable copy wins. Deleting or corrupting `trial-end.json` and
+   then adding a later gate entry no longer extends retention. A missing or
+   stale copy is rewritten with the earliest date. The re-check 3 rule is
+   unchanged: with no gate entry, and `trial-end.json` unreadable while
+   adapter data exists, the erase runs at once.
+6. **Mid-scan erase.** An sqlite error during an answer returns GONE if the
+   trial was erased, and otherwise raises.
+
+**Known limits (not fixed here):**
+- The MID-WRITE race. An erase landing between `_folder_ok()` and a write can
+  recreate the folder with one file, because `inbox._atomic_write` creates
+  parent folders. That is receiver code (#31), and the answers stay GONE.
+- The MID-EXPLAIN race: one answer that is already in flight can show the
+  reading.
+- A clock stepped back by about the length of a sleep can hide that sleep.
+- The wording "since time unknown".
+- `erase.py`'s `.ERASED` suffix is not pinned.
+- `<trial>.trial-end.json` is left in place after erase-trial, as the marker
+  is. To reuse a trial path, the owner removes both.
+- The guard can't stop code from calling the kernel class directly; it stops
+  that code's result from being used.
+- WH-05 (Ben's call) and WH-14 part d (sender lint, #29/#34) are outside #35.
+
+### Mutation pass (fix round 4)
+
+Official run at `4d1e854` (12:38–12:50 AM CT America/Chicago), after merging
+`agent/r0-tv-receiver` at `e4cca3d`. Adapter mutation targets are identical to
+`b78574e`. 6 workers, each job under `unshare -rn` (the parent is not). Fixed
+mutator (top-level replacement applied; AST-identical = noop). Survivors: none.
+
+- unique-by-label (file + mutator label; what `tools/r0_pr3_mutation.py` prints
+  as "unique"): **1017/1017 killed**, 0 survived, 0 timeout
+- unique-by-source (distinct sha256 of the mutated file contents; a source
+  counts as killed if any raw copy of it was killed): **1031/1031 killed**, 0
+  survived, 0 timeout
+- raw: 1163 candidates, 127 noops, 1036 jobs; **killed 1036**, survived 0,
+  timeout 0 (1019 exit 1, 17 exit 2 — the exit-2 jobs are import-time kills)
+
+Unique-by-label collapses 19 raw jobs that share a label with another job
+(1036 − 1017). Unique-by-source collapses 5 raw jobs that produce the same
+mutated file as another job (1036 − 1031). A first run at this head that set
+`PYTHONNOUSERSITE=1` is discarded: the mutator uses `/usr/bin/python3`, whose
+pytest lives in the user site, so every job exited 1 on a missing pytest
+(false kills). The official run did not set that variable, took ~12 minutes,
+and the raw (file, index, label, status, code) rows match the `b78574e` run,
+including the 17 exit-2 import kills.
+
+Local full suite at `4d1e854`, under `unshare -rn` with lo up, venv pytest
+9.1.1: **4225 passed** in 542.43s, 0 failed, 0 skipped. CI `test` on the same
+commit: **4225 passed** in 617.95s, success,
+https://github.com/bnjmnsmith6/guppi/actions/runs/44471905519 (started 2026-11-19
+12:24:16 AM CT America/Chicago, completed 12:34:51 AM CT). pyflakes clean
+(`src tests tools`). agentops validate ok. ci-check against `e4cca3d`: ok; 27
+commit(s); kernel diff: none (oracle-change warning on the same 4 existing
+test files as in fix round 3).
+
 ## Pack
 
-`/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` — bundle, the diff from `e7216c8`,
-test counts, the CI link, the mutation report and raw output, and SHA256SUMS.
+Current: `/workspace/pbca/guppi-r0-pr3-fix4/INPUT/` (fix round 4): a
+self-contained bundle, the diffs since `a4d014c`, test counts, the CI link,
+the mutation report and raw output, a README mapping B1, B4 and the D3
+retention fix to commits and tests, and SHA256SUMS. Earlier rounds:
+`/workspace/pbca/guppi-r0-pr3-fix3/INPUT/` (fix round 3) and
+`/workspace/pbca/guppi-r0-pr3-fix2/INPUT/` (the re-check 2 pack). This section
+used to name only the fix2 pack, which was stale after round 3.
 
 ## Left for #31
 
-- The receiver's UTC-vs-Chicago midnight mismatch (receiver UTC, adapter
-  Chicago). Some matching #31 work (KILL still erases; a mid-run
-  `REPLAY_SECOND_EPOCH` counts line) has already landed on
-  `agent/r0-tv-receiver` and is in this branch via the merge of `76559d1`.
+- The receiver's UTC-vs-Chicago midnight mismatch is on this branch via the
+  merge of `agent/r0-tv-receiver` at `e4cca3d` (Chicago midnight, `dates.py`,
+  decision log). A fresh whole-branch check of #31 is still #31 work, not this
+  follow-up.
+- Some earlier #31 work (KILL still erases; a mid-run `REPLAY_SECOND_EPOCH`
+  counts line) was already in this branch via the merge of `76559d1`.
+- The MID-WRITE race (`inbox._atomic_write` makes parent folders) remains
+  receiver code.
