@@ -23,3 +23,10 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Rationale.** Fail closed, so TV data cannot outlive the trial just because intake was already stopped or the gate is no longer in force. A KILL file is a stop switch, not a waiver of the retention limit. "since" follows the written spec so an answer does not treat a heartbeat as a state change.
 - **Where it is written.** This log; spec sections 5 and 6, C5, and R0-TV-19 in `R0-TV-READONLY-SPEC.md`; receiver behavior and tests in PR #31. Decision (2) is an answers/adapter change (PR #33), recorded here so the same delegation is in one place.
 
+## 2026-11-18 — Receiver erase instant is Chicago midnight, same as the adapter
+
+- **Decision.** The trial+7 erase instant on the receiver is Chicago midnight of the `trial_end` date plus 7 days, the same instant the adapter already uses. UTC midnight is 6:00 PM CT the day before and must not erase yet. For `trial_end` 2026-11-18, the cutoff is 2026-11-25 00:00 America/Chicago (06:00 UTC).
+- **Who decided.** GUPPI Lead, under the 19:44 CT delegation ("Yes, you decide small GUPPI technical calls like these and just tell me"), to close the 6-hour gap Bedrock flagged between the receiver (UTC midnight) and the adapter (Chicago midnight).
+- **Rationale.** One cutoff for both sides, in the owner's timezone, so data is not kept 6 hours past the adapter's erase, and is not erased 6 hours early on the receiver.
+- **Where it is written.** Spec section 5, C5, and R0-TV-19; receiver behavior and tests in PR #31. Adapter files were not edited.
+
