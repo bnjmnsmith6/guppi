@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 A = "src/guppi/awareness/"
 SUITE = ["tests/device_intelligence/test_di2_registry.py", "tests/device_intelligence/test_di2_staleness.py",
          "tests/device_intelligence/test_di2_conflicts.py", "tests/device_intelligence/test_di2_answers.py",
-         "tests/device_intelligence/test_di2_containment.py", "tests/device_intelligence/test_di2_withheld.py"]
+         "tests/device_intelligence/test_di2_containment.py", "tests/device_intelligence/test_di2_withheld.py",
+         "tests/device_intelligence/test_di2_postcode.py"]                       # post-code tests added after run 1
 
 CATALOGUE: list[tuple[str, str, str, str]] = [
     ("C01 group entities by name, not the registry device_id", A + "household.py",
@@ -56,7 +57,7 @@ CATALOGUE: list[tuple[str, str, str, str]] = [
      "        kv, reason, at = _kernel_verdict([d for d in details[route.target] if d.source_id == route.source_id])\n"
      "        if at is not None and (now - at).total_seconds() < 600:\n            kv, reason = \"CURRENT\", None\n"),
     ("C07 a device is CURRENT when any source is", A + "household.py",
-     "\"CURRENT\" if all(v == \"CURRENT\" for v in vs)", "\"CURRENT\" if any(v == \"CURRENT\" for v in vs)"),
+     "    if all(v == \"CURRENT\" for v in vs):\n", "    if any(v == \"CURRENT\" for v in vs):\n"),
     ("C08 a dispute keeps only one side (a winner)", A + "household.py",
      "if d.placement in (\"supporting\", \"conflicting\"))", "if d.placement in (\"supporting\",))"),
     ("C09 an inference is put among the observed sides", A + "household.py",
@@ -222,8 +223,8 @@ def main() -> int:
     raw = len(jobs)
     unique = len({(rel, m) for _, rel, m in jobs if m is not None})
     if args.list:
-        for name, rel, _ in jobs:
-            print(f"{name}  [{rel}]")
+        for name, rel, m in jobs:
+            print(f"{name}  [{rel}]" + ("  PATTERN-STALE" if m is None else ""))
         print(f"{raw} raw mutants, {unique} unique (distinct mutated files)")
         return 0
     scratch = Path(tempfile.mkdtemp(prefix="guppi-di2-mutants-"))
@@ -255,14 +256,15 @@ def main() -> int:
                 print(f"{status:8} {name}\n         {detail}", flush=True)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    expected = lambda n, s: s == ("SURVIVED" if n.split()[0] in EQUIVALENT else "KILLED")      # noqa: E731
+    eq = lambda n: n.split(" ", 1)[1] in EQUIVALENT                                         # noqa: E731  keyed by the description
+    expected = lambda n, s: s == ("SURVIVED" if eq(n) else "KILLED")                          # noqa: E731
     killed = sum(s == "KILLED" for _, s, _ in results)
     survived = [n for n, s, _ in results if s == "SURVIVED"]
     bad = [(n, s) for n, s, _ in results if not expected(n, s)]
     print(f"\n{raw} raw mutants ({unique} unique): {killed} killed, {len(survived)} survived "
-          f"({sum(n.split()[0] in EQUIVALENT for n in survived)} listed equivalent), {len(bad)} unexpected")
+          f"({sum(eq(n) for n in survived)} listed equivalent), {len(bad)} unexpected")
     for n in survived:
-        print(f"  SURVIVED: {n}" + (f"  - EQUIVALENT: {EQUIVALENT[n.split()[0]]}" if n.split()[0] in EQUIVALENT else ""))
+        print(f"  SURVIVED: {n}" + (f"  - EQUIVALENT: {EQUIVALENT[n.split(' ', 1)[1]]}" if eq(n) else ""))
     for n, s in bad:
         if s != "SURVIVED":
             print(f"  {s}: {n}")

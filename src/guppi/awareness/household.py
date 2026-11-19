@@ -212,21 +212,30 @@ def staleness(scene, *, now: datetime) -> Freshness:
     by_entity: dict = {}
     for s in sources.values():
         by_entity.setdefault(s.entity_id, []).append(s.verdict)
-    entities = {}
-    for eid, verdicts in sorted(by_entity.items()):
-        reported = [v for v in verdicts if v != "NO_REPORT"]
-        entities[eid] = ("CURRENT" if "CURRENT" in verdicts else
-                         next((v for v in _ENTITY_ORDER if v in reported), "NO_REPORT"))
+    entities = {eid: _entity_verdict(verdicts) for eid, verdicts in sorted(by_entity.items())}
     devices = {}
     for did in sorted({s.device_id for s in sources.values()}):
         mine = sorted({s.entity_id for s in sources.values() if s.device_id == did})
         ev = tuple((e, entities[e]) for e in mine)
         times = [s.observed_at for s in sources.values() if s.device_id == did and s.observed_at is not None]
-        vs = [v for _, v in ev]
-        verdict = ("NO_REPORTS" if all(v == "NO_REPORT" for v in vs) else "CURRENT" if all(v == "CURRENT" for v in vs)
-                   else "PARTLY_CURRENT" if "CURRENT" in vs else "NOT_CURRENT")
-        devices[did] = DeviceFreshness(did, verdict, ev, max(times) if times else None)
+        devices[did] = DeviceFreshness(did, _device_verdict([v for _, v in ev]), ev, max(times) if times else None)
     return Freshness(sources, entities, devices)
+
+
+def _entity_verdict(verdicts) -> str:
+    """One entity from its sources' verdicts: CURRENT if any source is; else the first of _ENTITY_ORDER present; else NO_REPORT."""
+    if "CURRENT" in verdicts:
+        return "CURRENT"
+    return next((v for v in _ENTITY_ORDER if v in verdicts), "NO_REPORT")
+
+
+def _device_verdict(vs) -> str:
+    """One device from its entities' verdicts (spec 4.2)."""
+    if all(v == "NO_REPORT" for v in vs):
+        return "NO_REPORTS"
+    if all(v == "CURRENT" for v in vs):
+        return "CURRENT"
+    return "PARTLY_CURRENT" if "CURRENT" in vs else "NOT_CURRENT"
 
 
 # --------------------------------------------------------------------------- 4.3 conflicts
