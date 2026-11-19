@@ -40,7 +40,8 @@
    - There are two switches outside GUPPI code and one inside it.
    - The one inside stops the receiver, the adapter and live answers.
    - Any KILL entry means stop.
-   - Neither the receiver nor the adapter starts on a trial folder that is itself a symlink (K-R0-8; section 6).
+   - Neither the receiver nor the adapter starts on a trial folder that is itself a symlink (K-R0-8), or when `~/guppi-r0` or
+     any parent of the trial folder is a symlink (K-R0-9; section 6).
 8. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
 
 ## 1. Scope
@@ -365,6 +366,10 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   itself a symlink, dangling or not, like the adapter ("trial directory must not be a symlink"). It writes nothing through the
   link (no `receiver.lock`, replay file or log line). It also opens the folder it holds with `O_NOFOLLOW`, so a swap to a
   symlink between the check and the open is refused too. Fail closed: if the check itself errors, it refuses.
+- **A symlinked root or parent is refused (K-R0-9).** The receiver applies the adapter's rule: it refuses to start (`config`)
+  if `~/guppi-r0` itself is a symlink (whatever the trial path), if any folder between `~/guppi-r0` and the trial folder is a
+  symlink, or if the trial folder's parent resolves through a symlink (also for a trial outside `~/guppi-r0`). A missing
+  `~/guppi-r0` is not a refusal. The check runs before anything is written, and if it errors the receiver refuses.
 
 ## 7. Threat model (R2, for this source)
 
