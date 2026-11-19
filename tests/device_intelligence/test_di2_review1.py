@@ -1,5 +1,5 @@
 """DI-2 (offline household awareness): tests added after Bedrock's red-team of PR-B 02d15ae (critique sha cd08dd96...), written
-before the fixes they check.  Not pre-code cases: plan rows HH-3b, HH-16b, HH-21b, HH-21c, HH-34 (amended by decision D-DI2-1),
+before the fixes they check.  Not pre-code cases: plan rows HH-3b, HH-16b, HH-21b, HH-21c, HH-21d, HH-34 (amended by decision D-DI2-1),
 HH-36b and HH-36c, plus the named mutation survivors.  Synthetic fixtures only.  Two tests use monkeypatches (stated in each)."""
 from __future__ import annotations
 
@@ -331,3 +331,50 @@ def test_an_excluded_assumed_route_is_labelled_as_the_hubs_assumption(tmp_path, 
     mine = [x for x in lines if x.template.startswith("HH_FRESH_SOURCE_EXCLUDED")]
     assert [x.template for x in mine] == ["HH_FRESH_SOURCE_EXCLUDED_ASSUMED"]
     assert "the hub's assumed state (not measured): not used:" in mine[0].text
+
+
+# --------------------------------------------------------------------------- HH-21d: the device freshness line never calls an assumption a report
+# Written before the fix (red first). An assumption must never be called a "newest report".
+
+
+def _lamp_c_device_line(lines):
+    """The one per-device freshness line for Lamp C (HH_FRESH_DEVICE or HH_FRESH_DEVICE_ASSUMED)."""
+    mine = [x for x in lines if x.template.startswith("HH_FRESH_DEVICE") and '"Lamp C"' in x.text]
+    assert len(mine) == 1, [x.text for x in lines if "Lamp C" in x.text or x.template.startswith("HH_FRESH_DEVICE")]
+    return mine[0]
+
+
+def _lamp_c_freshness(sc, now):
+    dev = hh.staleness(sc, now=now).devices["dev_lamp_c"]
+    lines = answers.freshness_lines(sc, now=now)
+    oracle.lines_ok(lines)
+    return dev, _lamp_c_device_line(lines)
+
+
+def test_hh21d_when_the_newest_item_is_an_assumption_the_device_line_is_estimated_never_newest_report(tmp_path):
+    """HH-21d setups (1), (2) and (4): the newest item is a hub assumption, so the device line must not say "newest report"."""
+    cases = {
+        "assumption_newer": _assumed_after_measured(tmp_path / "newer", command=False),  # (1) HH-21b
+        "only_assumption": h.scene(tmp_path / "only", [(h.at(10), h.snap([h.st("light.lamp_c", "on", h.at(8), assumed=True)]))]),  # (2)
+        "same_time": h.scene(tmp_path / "same", [(h.at(10), h.snap([h.st("light.lamp_c", "off", h.at(8))])),  # (4)
+                                                (h.at(12), h.snap([h.st("light.lamp_c", "on", h.at(8), assumed=True)], sid="s2"))]),
+    }
+    nows = {"assumption_newer": h.at(50), "only_assumption": h.at(20), "same_time": h.at(20)}
+    for name, sc in cases.items():
+        dev, line = _lamp_c_freshness(sc, nows[name])
+        assert "newest report" not in line.text, (name, line)
+        assert "newest item is the hub's assumption" in line.text, (name, line)
+        assert line.kind == "ESTIMATED", (name, line)
+        assert line.template == "HH_FRESH_DEVICE_ASSUMED", (name, line)
+        assert getattr(dev, "newest_basis", None) == "ASSUMED", (name, dev)
+
+
+def test_hh21d_when_the_newest_item_is_a_measured_report_the_device_line_says_newest_report(tmp_path):
+    """HH-21d setup (3): an earlier assumption, then a later measured report; the device line may say "newest report"."""
+    sc = h.scene(tmp_path, [(h.at(10), h.snap([h.st("light.lamp_c", "off", h.at(8), assumed=True)])),
+                            (h.at(40), h.snap([h.st("light.lamp_c", "on", h.at(38))], sid="s2"))])
+    dev, line = _lamp_c_freshness(sc, h.at(50))
+    assert line.template == "HH_FRESH_DEVICE" and line.kind == "FRESHNESS", line
+    assert "newest report" in line.text and "hub's assumption" not in line.text, line
+    assert getattr(dev, "newest_basis", None) == "MEASURED", dev
+    assert line.text == '"Lamp C": 0 of 1 reporting entities current; newest report 12 s ago (2026-11-01T20:00:38Z).'
