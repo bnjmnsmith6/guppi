@@ -275,7 +275,8 @@ def _device_verdict(vs) -> str:
 def _side_of_point(p, target: tuple, details: tuple = ()) -> ObservedSide:
     """A projection side (spec 4.3 "Side basis"): its basis is that of the observation behind its value, failing closed to ASSUMED.
     KNOWN / ESTIMATED: the kernel's status states it.  STALE: every excluded observation with the ``last_observed`` value and time
-    (from ``details``) must be a measured report, else ASSUMED (a stale hub assumption, or a tie DI-2 does not break).  Else ASSUMED."""
+    (from ``details``) must be a measured report, else ASSUMED (a stale hub assumption, or a tie DI-2 does not break).  DISPUTED (no
+    value): MEASURED only when every contender (supporting or conflicting) is a measured report (re-check 3 sweep).  Else ASSUMED."""
     if p.status in (Status.KNOWN, Status.ESTIMATED):
         value, at = p.estimate, p.observed_window[1] if p.observed_window else None
         basis = "MEASURED" if p.status is Status.KNOWN else "ASSUMED"
@@ -283,9 +284,23 @@ def _side_of_point(p, target: tuple, details: tuple = ()) -> ObservedSide:
         value, at = p.last_observed[0], p.last_observed[1]
         behind = [d for d in details if d.placement == "excluded" and d.observed_at == at and d.value == value]
         basis = "MEASURED" if behind and all(_basis(d) == "MEASURED" for d in behind) else "ASSUMED"
+    elif p.status is Status.DISPUTED:
+        contenders = [d for d in details if d.placement in ("supporting", "conflicting")]
+        value, at = None, None
+        basis = "MEASURED" if contenders and all(_basis(d) == "MEASURED" for d in contenders) else "ASSUMED"
     else:
         value, at, basis = None, None, "ASSUMED"
     return ObservedSide(target, None, None, p.status, value, at, basis)
+
+
+def point_basis(scene, p, target: tuple) -> str:
+    """Spec 4.4 "Basis of a change": the basis of the value behind point ``p`` (any replay horizon), by the section 4.3 side rule;
+    for INVALID, the basis of the excluded INVALID / LATEST_INVALID observations behind it.  MEASURED or ASSUMED; fails closed."""
+    details = tl.observation_details(scene.kernel, p)
+    if p.status is Status.INVALID:
+        behind = [d for d in details if d.placement == "excluded" and d.reason in (Reason.INVALID, Reason.LATEST_INVALID)]
+        return "MEASURED" if behind and all(_basis(d) == "MEASURED" for d in behind) else "ASSUMED"
+    return _side_of_point(p, target, details).basis
 
 
 def _point_side(scene, target: tuple, now: datetime) -> ObservedSide:

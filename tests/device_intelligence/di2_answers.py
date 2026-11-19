@@ -14,7 +14,7 @@ from pathlib import Path
 import m1_answers as m1
 
 FROZEN = Path(__file__).parent / "fixtures" / "di2" / "TEMPLATES.json"
-FROZEN_SHA256 = "1047d1f5e445764e3663b89c3324ecd667e7c240b8a7158671b10fef49812c03"      # amended for HH-21d (see the file's _amended)
+FROZEN_SHA256 = "dd8267e4dcbc0cd8ffdee69c7248a0ad205ef6fbede3a6deae41faeeb37bf9dc"      # amended for HH-21d, then HH-21f/21g (see _amended)
 _RAW = FROZEN.read_bytes()
 if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
     raise AssertionError("fixtures/di2/TEMPLATES.json does not match the sha256 pinned in di2_answers.py")
@@ -37,10 +37,13 @@ ALLOWED = {"HH_SHORT_PROBABLY": [r"nothing has confirmed"], "HH_SHORT_MAYBE": [r
            "HH_SIDE_INFERRED": [r"not confirmed"], "HH_NOTE_MEDIA": [r"turned on or off"],
            "HH_REG_FEEDS": [r"not verified"],             # added after the code (disclosed): a negated phrase, not a claim
            "HH_REG_HINT_INFERRED": [r"not confirmed"]}    # added after Bedrock review (B-S3): the inference moved to its own line
-CONFLICT_HEADS = ("HH_CONF_SOURCES", "HH_CONF_READING", "HH_CONF_SUGGESTIONS")
+CONFLICT_HEADS = ("HH_CONF_SOURCES", "HH_CONF_READING", "HH_CONF_SUGGESTIONS",
+                  "HH_CONF_SOURCES_ASSUMED", "HH_CONF_READING_ASSUMED")                        # last two: after Bedrock re-check 3
 SIDES = ("HH_SIDE_REPORT", "HH_SIDE_POINT", "HH_SIDE_POINT_DISPUTED", "HH_SIDE_INFERRED",
-         "HH_SIDE_POINT_NONE", "HH_SIDE_ASSUMED", "HH_SIDE_POINT_ASSUMED", "HH_SIDE_UNREADABLE")      # last four: after Bedrock review
-CHANGES = ("HH_CHG_FIRST", "HH_CHG_VALUE", "HH_CHG_ASSUMED", "HH_CHG_RECOVERED", "HH_CHG_STALE", "HH_CHG_DISPUTED", "HH_CHG_UNKNOWN", "HH_CHG_INVALID")
+         "HH_SIDE_POINT_NONE", "HH_SIDE_ASSUMED", "HH_SIDE_POINT_ASSUMED", "HH_SIDE_UNREADABLE",      # last four: after Bedrock review
+         "HH_SIDE_POINT_DISPUTED_ASSUMED")                                                           # after Bedrock re-check 3
+CHANGES = ("HH_CHG_FIRST", "HH_CHG_VALUE", "HH_CHG_ASSUMED", "HH_CHG_RECOVERED", "HH_CHG_STALE", "HH_CHG_DISPUTED", "HH_CHG_UNKNOWN", "HH_CHG_INVALID",
+           "HH_CHG_VALUE_ASSUMED", "HH_CHG_STALE_ASSUMED", "HH_CHG_UNKNOWN_ASSUMED", "HH_CHG_INVALID_ASSUMED")    # last four: re-check 3
 M1_PROBABLY = ("INF_MEDIA_ON", "INF_DRAW_ON", "INF_DRAW_OFF")
 M1_MAYBE = ("INF_MEDIA_MAYBE", "INF_DRAW_MAYBE_ON", "INF_DRAW_MAYBE_OFF")
 
@@ -86,7 +89,7 @@ def line_ok(line) -> dict:
         if line.template == "HH_REG_DEVICE":
             assert int(g["n"]) == len(re.findall(Q, g["entities"])) >= 1, line.text
         if line.template in ("HH_SHORT_PROBABLY", "HH_SHORT_MAYBE", "HH_SHORT_REPORTED", "HH_SHORT_REPORTED_UNCERTAIN",
-                             "HH_SHORT_STALE", "HH_SHORT_ASSUMED"):
+                             "HH_SHORT_STALE", "HH_SHORT_ASSUMED", "HH_SHORT_STALE_ASSUMED"):
             assert g["value"] in ('"on"', '"off"'), line.text
         return g
     assert line.template in m1.FROZEN_TEMPLATES, line.template
@@ -122,25 +125,28 @@ def is_on_ok(ans) -> None:
     conflict = any(t in CONFLICT_HEADS for t in tids) or any(t in ("DISPUTED", "CROSSCHECK") for t in tids)
     s = ans.short.template
     if s != "HH_SHORT_NO_POWER":
-        assert (s == "HH_SHORT_CONFLICT") == conflict, (s, tids)
+        assert (s in ("HH_SHORT_CONFLICT", "HH_SHORT_CONFLICT_ASSUMED")) == conflict, (s, tids)
     if s == "HH_SHORT_PROBABLY":
         assert any(t in M1_PROBABLY for t in tids), tids
     if s == "HH_SHORT_MAYBE":
         assert any(t in M1_MAYBE for t in tids) and not any(t in M1_PROBABLY for t in tids), tids
     if s in ("HH_SHORT_REPORTED", "HH_SHORT_REPORTED_UNCERTAIN"):
         assert any(t in ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE") for t in tids), tids
-    if s == "HH_SHORT_STALE":
+    if s in ("HH_SHORT_STALE", "HH_SHORT_STALE_ASSUMED"):
         assert "STALE" in tids, tids
 
 
 def changes_ok(ans) -> None:
     line_ok(ans.short)
-    assert ans.short.template in ("HH_ROOM_HEAD", "HH_ROOM_NONE", "HH_ROOM_UNSURE")
+    assert ans.short.template in ("HH_ROOM_HEAD", "HH_ROOM_HEAD_ASSUMED", "HH_ROOM_NONE", "HH_ROOM_UNSURE")
     lines_ok(ans.lines)
     tids = [x.template for x in ans.lines]
-    assert tids and tids[-1] == "HH_ROOM_CAVEAT" and tids.count("HH_ROOM_CAVEAT") == 1, tids
+    # after Bedrock re-check 3 (spec 4.4): heading and caveat name the hub's assumptions when any change line is ESTIMATED
+    assumed = any(x.template in CHANGES and x.kind == "ESTIMATED" for x in ans.lines)
+    caveat = "HH_ROOM_CAVEAT_ASSUMED" if assumed else "HH_ROOM_CAVEAT"
+    assert tids and tids[-1] == caveat and sum(t.startswith("HH_ROOM_CAVEAT") for t in tids) == 1, tids
     changed, refused = any(t in CHANGES for t in tids), "HH_ROOM_REFUSED" in tids
     # decision D-DI2-1 (spec section 10, after Bedrock review): a quiet window with a refused snapshot is never "no change"
-    expected = "HH_ROOM_HEAD" if changed else "HH_ROOM_UNSURE" if refused else "HH_ROOM_NONE"
+    expected = ("HH_ROOM_HEAD_ASSUMED" if assumed else "HH_ROOM_HEAD") if changed else "HH_ROOM_UNSURE" if refused else "HH_ROOM_NONE"
     assert ans.short.template == expected, (ans.short.template, tids)
     assert not any(t.startswith("INF_") or t == "HH_SIDE_INFERRED" for t in tids), tids
