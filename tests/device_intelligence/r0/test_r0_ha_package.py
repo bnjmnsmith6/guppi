@@ -392,3 +392,29 @@ def test_wh14_lint_allows_short_hex_and_short_non_hex():
     d = copy.deepcopy(DOC)
     auto(d)["description"] = "note " + "Zz+/" * 9  # 36 characters, under 40
     assert not any("secret" in p.lower() for p in problems(d))
+
+
+def test_wh14_lint_flags_a_secret_used_as_a_dict_key():
+    """A 64-hex secret used as a dict key (not only as a value) must be flagged, and the value must not be echoed."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = {_WH14_HEX64: 1}
+    msgs = problems(d)
+    assert any("secret" in p.lower() and "description" in p for p in msgs)
+    assert _WH14_HEX64 not in "\n".join(msgs)
+
+
+def test_wh14_lint_messages_do_not_echo_the_offending_value():
+    """Unexpected-key and action messages name the field and the value's length or kind, not the value itself."""
+    d = copy.deepcopy(DOC)
+    auto(d)[_WH14_HEX64] = 1
+    msgs = problems(d)
+    joined = "\n".join(msgs)
+    assert _WH14_HEX64 not in joined
+    assert any("unexpected keys" in p and "length" in p for p in msgs)
+
+    d = copy.deepcopy(DOC)
+    auto(d)["actions"][0]["default"][0]["action"] = _WH14_HEX64
+    msgs = problems(d)
+    joined = "\n".join(msgs)
+    assert _WH14_HEX64 not in joined
+    assert any("action" in p and "length" in p and "not one of the two R0 shell commands" in p for p in msgs)

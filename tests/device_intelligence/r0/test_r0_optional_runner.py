@@ -339,3 +339,41 @@ def test_fp1_refuses_assume_unchanged_and_skip_worktree(monkeypatch, tmp_path):
     assert "FAIL" in rec and "tree clean: yes" in rec
     assert "defaults.py" in rec and "verify.py" in rec
     assert "not run" in rec
+
+
+def test_fp1_show_untracked_files_no_does_not_hide_untracked_conftest(tmp_path, monkeypatch):
+    """status.showUntrackedFiles=no must not hide an untracked conftest.py; the runner records FAIL and does not start pytest."""
+    import di_offline_guard
+
+    R = _runner()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for rel in R.HASHED:
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("placeholder\n")
+    (repo / "README").write_text("x\n")
+    env = {**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+    saved = di_offline_guard._state["active"]
+    di_offline_guard._state["active"] = None
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, env=env, capture_output=True)
+        subprocess.run(["git", "add", "-A"], cwd=repo, check=True, env=env, capture_output=True)
+        subprocess.run(["git", "commit", "-qm", "init"], cwd=repo, check=True, env=env, capture_output=True)
+        subprocess.run(["git", "config", "--local", "status.showUntrackedFiles", "no"],
+                       cwd=repo, check=True, env=env, capture_output=True)
+        planted = repo / "tests" / "device_intelligence" / "r0" / "optional" / "conftest.py"
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.write_text("marker = True\n")
+        monkeypatch.setattr(R, "REPO", repo)
+        out = tmp_path / "record.md"
+        rc = R.main(["--wheels", str(tmp_path / "wheels"), "--ran-by", "tester", "--out", str(out)])
+    finally:
+        di_offline_guard._state["active"] = saved
+    assert rc == 1
+    rec = out.read_text()
+    assert "FAIL" in rec and "tree clean: NO" in rec and "PASS" not in rec
+    assert "not run" in rec
+    assert planted.exists()
