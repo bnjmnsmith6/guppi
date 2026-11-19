@@ -14,7 +14,7 @@ from pathlib import Path
 import m1_answers as m1
 
 FROZEN = Path(__file__).parent / "fixtures" / "di2" / "TEMPLATES.json"
-FROZEN_SHA256 = "dd8267e4dcbc0cd8ffdee69c7248a0ad205ef6fbede3a6deae41faeeb37bf9dc"      # amended for HH-21d, then HH-21f/21g (see _amended)
+FROZEN_SHA256 = "e68620ac3716616f47af951713239f2e18cf0dfb8f3dcd51bf272b411148ad40"      # amended for HH-21d, HH-21f/21g, then HH-21h (see _amended)
 _RAW = FROZEN.read_bytes()
 if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
     raise AssertionError("fixtures/di2/TEMPLATES.json does not match the sha256 pinned in di2_answers.py")
@@ -130,10 +130,18 @@ def is_on_ok(ans) -> None:
         assert any(t in M1_PROBABLY for t in tids), tids
     if s == "HH_SHORT_MAYBE":
         assert any(t in M1_MAYBE for t in tids) and not any(t in M1_PROBABLY for t in tids), tids
+    # after Bedrock re-check 4 (HH-21h, D-DI2-5): when a supporting value is not measured, DI-2's measured-only line replaces M1's OBS_*
     if s in ("HH_SHORT_REPORTED", "HH_SHORT_REPORTED_UNCERTAIN"):
-        assert any(t in ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE") for t in tids), tids
-    if s in ("HH_SHORT_STALE", "HH_SHORT_STALE_ASSUMED"):
+        assert any(t in ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE", "HH_M1_OBS_MEASURED") for t in tids), tids
+    if s == "HH_SHORT_STALE":
         assert "STALE" in tids, tids
+    if s == "HH_SHORT_STALE_ASSUMED":                   # HH-21h: a stale hub assumption is never shown with M1's OBSERVED STALE line
+        assert "HH_M1_STALE_ASSUMED" in tids, tids
+    for i, t in enumerate(tids):                        # HH-21h: the assumption line sits directly under its measured-only line
+        if t == "HH_M1_OBS_ASSUMED":
+            assert i > 0 and tids[i - 1] in ("HH_M1_OBS_MEASURED", "HH_M1_OBS_MEDIA_MEASURED"), tids
+        if t in ("HH_M1_OBS_MEASURED", "HH_M1_OBS_MEDIA_MEASURED"):
+            assert i + 1 < len(tids) and tids[i + 1] == "HH_M1_OBS_ASSUMED", tids
 
 
 def changes_ok(ans) -> None:

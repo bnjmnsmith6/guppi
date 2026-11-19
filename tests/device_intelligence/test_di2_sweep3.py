@@ -66,6 +66,11 @@ SWEEP = {
     "HH_CHG_INVALID_ASSUMED": ("SELF", "the hub's latest assumed value; not measured"),
     "HH_ROOM_ASIDE": ("NO_ASSUMED", "no value slot; set-aside entries are never ingested (replay: quarantined -> skipped)"),
     "HH_ROOM_CAVEAT": ("VARIANT", "HH_ROOM_CAVEAT_ASSUMED"),
+    # after Bedrock re-check 4 (HH-21h, D-DI2-5): DI-2 lines that replace M1 STALE / OBS_* lines when the basis is not measured
+    "HH_M1_STALE_ASSUMED": ("SELF", "the hub last assumed; not measured (replaces M1 STALE)"),
+    "HH_M1_OBS_MEASURED": ("NO_ASSUMED", "counts and times the measured supporting observations only (replaces M1 OBS_*)"),
+    "HH_M1_OBS_MEDIA_MEASURED": ("NO_ASSUMED", "as HH_M1_OBS_MEASURED (replaces M1 OBS_MEDIA)"),
+    "HH_M1_OBS_ASSUMED": ("SELF", "the hub's assumption; not measured, not counted as a source"),
 }
 VOCAB_SWEEP = {
     ("verdict", "replaced by a newer report"): ("VARIANT", "replaced by a newer assumption"),
