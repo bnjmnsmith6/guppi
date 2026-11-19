@@ -34,7 +34,8 @@ SLOT_PATTERNS = {
 M1_VOCAB_SLOTS = {"why": "why", "reason": "reason"}
 BANNED = m1.BANNED
 ALLOWED = {"HH_SHORT_PROBABLY": [r"nothing has confirmed"], "HH_SHORT_MAYBE": [r"nothing has confirmed"],
-           "HH_SIDE_INFERRED": [r"not confirmed"], "HH_NOTE_MEDIA": [r"turned on or off"]}
+           "HH_SIDE_INFERRED": [r"not confirmed"], "HH_NOTE_MEDIA": [r"turned on or off"],
+           "HH_REG_FEEDS": [r"not verified"]}             # added after the code (disclosed): a negated phrase, not a claim
 CONFLICT_HEADS = ("HH_CONF_SOURCES", "HH_CONF_READING", "HH_CONF_SUGGESTIONS")
 SIDES = ("HH_SIDE_REPORT", "HH_SIDE_POINT", "HH_SIDE_POINT_DISPUTED", "HH_SIDE_INFERRED")
 CHANGES = ("HH_CHG_FIRST", "HH_CHG_VALUE", "HH_CHG_ASSUMED", "HH_CHG_RECOVERED", "HH_CHG_STALE", "HH_CHG_DISPUTED", "HH_CHG_UNKNOWN", "HH_CHG_INVALID")

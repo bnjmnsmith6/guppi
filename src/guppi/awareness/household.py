@@ -1,0 +1,277 @@
+"""DI-2 (offline household awareness): registry and grouping confidence, per-source and per-device staleness, and cross-source
+conflicts for a simulated household (docs/integration/DI-2-SPEC.md, section 4).  Structured output only; ``answers.py`` words it.
+
+Built on M1 only: recognition from the latest accepted replay step, projections from ``timeline.observe`` (the choke point),
+per-observation details from ``timeline.observation_details``, inferences from M1's own explanation (``explain`` imported by
+name).  Nothing here writes to the kernel, registers anything, reads the wall clock, judges freshness (the kernel's placement is the
+only verdict) or picks a winner.  No field anywhere is actionable.  Grouping is the hub registry's word, never a name; rooms come only
+from the reviewed layout, never from device text."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Mapping
+
+from guppi.kernel import Reason, Status
+
+from . import timeline as tl
+from .explain import explain as m1_explain
+from .recognize import SHARED_IDENTITY_LINKS, DisplayText
+
+LAYOUT_INVALID = "household:LAYOUT_INVALID"
+RESOURCE_UNKNOWN = "household:RESOURCE_UNKNOWN"
+ROOM_MAX = 64
+HINT_LINKS = ("SAME_ROOT_ONLY", "CORROBORATED")
+_EXCLUDED = {Reason.TTL_EXPIRED: "STALE", Reason.FRESHNESS_UNCERTAIN: "FRESHNESS_UNCERTAIN", Reason.SUPERSEDED: "SUPERSEDED",
+             Reason.INVALID: "UNREADABLE", Reason.LATEST_INVALID: "UNREADABLE"}
+# when no source of an entity is CURRENT, the entity shows the first of these its sources have (fixed order, not a ranking of truth)
+_ENTITY_ORDER = ("DISPUTED", "STALE", "FRESHNESS_UNCERTAIN", "SUPERSEDED", "UNREADABLE", "EXCLUDED", "SET_ASIDE")
+
+
+@dataclass(frozen=True)
+class Grouping:
+    level: str                         # STRONG | HINT | NONE (ordinal, never a number)
+    basis: str                         # REGISTRY_LISTED | SHARES_IDENTIFIER_WITH_DISCOVERED | NAME_ONLY | an M1 quarantine reason
+
+
+@dataclass(frozen=True)
+class EntityEntry:
+    entity_id: str
+    device_id: str | None
+    grouping: Grouping
+    reasons: tuple
+
+
+@dataclass(frozen=True)
+class DeviceEntry:
+    device_id: str
+    name: DisplayText | None
+    rooms: tuple                       # rooms (from the layout) of the resources its grouped entities feed
+    entities: tuple                    # EntityEntry, STRONG only
+    hints: tuple                       # ((discovered record id, DI pair status), ...): shown, never grouped
+    name_only: tuple                   # other registry device ids that share only a name
+    feeds: tuple                       # ((source id, (resource, property)), ...) declared by the simulated owner, not verified
+
+
+@dataclass(frozen=True)
+class Registry:
+    snapshot_id: str | None
+    devices: dict                      # device id -> DeviceEntry
+    set_aside: tuple                   # EntityEntry with level NONE and an M1 quarantine reason
+
+
+@dataclass(frozen=True)
+class SourceFreshness:
+    source_id: str
+    entity_id: str
+    device_id: str                     # the declared device (route)
+    target: tuple
+    verdict: str                       # CURRENT | DISPUTED | STALE | FRESHNESS_UNCERTAIN | SUPERSEDED | UNREADABLE | EXCLUDED | NO_REPORT | SET_ASIDE
+    kernel_verdict: str                # the kernel's placement alone (differs from verdict only when SET_ASIDE)
+    reason: Any                        # kernel exclusion Reason, or the M1 set-aside reason, or None
+    observed_at: datetime | None       # observed time of the observation behind the verdict (display only)
+    flags: tuple                       # GAP | DROPPED | REPORT_REPEATED_UNCHANGED from the latest accepted step
+
+
+@dataclass(frozen=True)
+class DeviceFreshness:
+    device_id: str
+    verdict: str                       # CURRENT | PARTLY_CURRENT | NOT_CURRENT | NO_REPORTS
+    entities: tuple                    # ((entity id, entity verdict), ...)
+    newest: datetime | None            # newest observed time among its sources (display only, never compared)
+
+
+@dataclass(frozen=True)
+class Freshness:
+    sources: dict                      # source id -> SourceFreshness
+    entities: dict                     # entity id -> entity verdict
+    devices: dict                      # device id -> DeviceFreshness
+
+
+@dataclass(frozen=True)
+class ObservedSide:
+    target: tuple                      # (resource, property) the observation is about
+    entity_id: str | None              # set for one source's report; None for a whole projection
+    source_id: str | None
+    status: Status | None              # the projection's status for a projection side; None for one report
+    value: Any
+    observed_at: datetime | None
+
+
+@dataclass(frozen=True)
+class Conflict:
+    kind: str                          # SOURCES_DISAGREE | READING_VS_SUGGESTION | SUGGESTIONS_DISAGREE | IDENTITY
+    subject: tuple | None              # (resource, property); None for IDENTITY
+    observed: tuple                    # ObservedSide, never an inference
+    inferred: tuple                    # infer.Inference, never a projection
+    devices: tuple = ()                # IDENTITY: the two registry device ids
+
+
+def check_now(now) -> None:
+    if not isinstance(now, datetime) or now.utcoffset() is None:
+        raise ValueError("now must be a timezone-aware datetime")
+
+
+def resources(scene) -> set:
+    return {r for r, _ in scene.specs} | {r.target[0] for r in scene.routes.values()}
+
+
+def check_layout(scene, rooms) -> dict:
+    """The reviewed layout: resource id -> room label.  Refused as a whole when any entry is malformed or names an undeclared resource."""
+    known = resources(scene)
+    if not isinstance(rooms, Mapping):
+        raise ValueError(LAYOUT_INVALID)
+    for k, v in rooms.items():
+        if not (isinstance(k, str) and k in known and isinstance(v, str) and v.strip() and len(v) <= ROOM_MAX):
+            raise ValueError(LAYOUT_INVALID)
+    return dict(rooms)
+
+
+def latest_step(scene):
+    accepted = [s for s in scene.steps if s.refused is None]
+    return accepted[-1] if accepted else None
+
+
+def roots_of(scene) -> dict:
+    return {r.source_id: r.device_id for r in scene.routes.values()}
+
+
+def point(scene, target: tuple, now: datetime):
+    return tl.observe(scene.kernel, *target, now=now, roots=roots_of(scene), upto_seq=scene.steps[-1].last_seq if scene.steps else None,
+                      steps=scene.steps)
+
+
+# --------------------------------------------------------------------------- 4.1 registry and grouping
+
+def registry(scene, rooms) -> Registry:
+    layout = check_layout(scene, rooms)
+    step = latest_step(scene)
+    if step is None:
+        return Registry(None, {}, ())
+    rec = step.recognition
+    grouped: dict = {}
+    aside = []
+    for eid in sorted(rec.entities):
+        view = rec.entities[eid]
+        if view.quarantined:
+            aside.append(EntityEntry(eid, view.device_id, Grouping("NONE", view.quarantine_reasons[0]), tuple(view.quarantine_reasons)))
+        elif view.device_id in rec.devices:
+            grouped.setdefault(view.device_id, []).append(EntityEntry(eid, view.device_id, Grouping("STRONG", "REGISTRY_LISTED"), ()))
+        else:
+            aside.append(EntityEntry(eid, view.device_id, Grouping("NONE", "ORPHAN"), ("ORPHAN",)))
+    devices = {}
+    for did in sorted(rec.devices):
+        dv = rec.devices[did]
+        mine = tuple(grouped.get(did, ()))
+        members = {e.entity_id for e in mine}
+        feeds = tuple(sorted((r.source_id, r.target) for (eid, _), r in scene.routes.items() if r.device_id == did and eid in members))
+        rooms_of = tuple(sorted({layout[t[0]] for _, t in feeds if t[0] in layout}))
+        hints = tuple(sorted((o, s) for o, s in dv.links if not o.startswith("dev:") and s in HINT_LINKS))
+        name_only = tuple(sorted(o[4:] for o, s in dv.links if o.startswith("dev:") and s == "AMBIGUOUS"))
+        devices[did] = DeviceEntry(did, dv.name, rooms_of, mine, hints, name_only, feeds)
+    return Registry(step.snapshot_id, devices, tuple(aside))
+
+
+# --------------------------------------------------------------------------- 4.2 staleness
+
+def _kernel_verdict(mine: list) -> tuple:
+    if not mine:
+        return "NO_REPORT", None, None
+    for placement, verdict in (("supporting", "CURRENT"), ("conflicting", "DISPUTED")):
+        hit = [d for d in mine if d.placement == placement]
+        if hit:
+            return verdict, None, max(hit, key=lambda d: d.obs_id).observed_at
+    copies = [d for d in mine if d.reason is not Reason.DUPLICATE]     # a re-delivered copy defers to its original's placement
+    newest = max(copies or mine, key=lambda d: d.obs_id)
+    return _EXCLUDED.get(newest.reason, "EXCLUDED"), newest.reason, newest.observed_at
+
+
+def staleness(scene, *, now: datetime) -> Freshness:
+    check_now(now)
+    step = latest_step(scene)
+    rec = step.recognition if step is not None else None
+    flags: dict = {}
+    if step is not None:
+        for i, eid, kind in tl.timeline(scene.kernel, scene.steps, (), roots_of(scene)).flags:
+            if i == step.index:
+                flags.setdefault(eid, []).append(kind)
+    details = {}
+    for target in sorted({r.target for r in scene.routes.values()}):
+        details[target] = tl.observation_details(scene.kernel, point(scene, target, now))
+    sources = {}
+    for (eid, _), route in sorted(scene.routes.items()):
+        kv, reason, at = _kernel_verdict([d for d in details[route.target] if d.source_id == route.source_id])
+        verdict = kv
+        view = rec.entities.get(eid) if rec is not None else None
+        if view is not None and view.quarantined:
+            verdict, reason = "SET_ASIDE", view.quarantine_reasons[0]
+        elif view is not None and view.device_id != route.device_id:
+            verdict, reason = "SET_ASIDE", "DEVICE_MISMATCH"
+        sources[route.source_id] = SourceFreshness(route.source_id, eid, route.device_id, route.target, verdict, kv, reason, at,
+                                                   tuple(sorted(set(flags.get(eid, ())))))
+    by_entity: dict = {}
+    for s in sources.values():
+        by_entity.setdefault(s.entity_id, []).append(s.verdict)
+    entities = {}
+    for eid, verdicts in sorted(by_entity.items()):
+        reported = [v for v in verdicts if v != "NO_REPORT"]
+        entities[eid] = ("CURRENT" if "CURRENT" in verdicts else
+                         next((v for v in _ENTITY_ORDER if v in reported), "NO_REPORT"))
+    devices = {}
+    for did in sorted({s.device_id for s in sources.values()}):
+        mine = sorted({s.entity_id for s in sources.values() if s.device_id == did})
+        ev = tuple((e, entities[e]) for e in mine)
+        times = [s.observed_at for s in sources.values() if s.device_id == did and s.observed_at is not None]
+        vs = [v for _, v in ev]
+        verdict = ("NO_REPORTS" if all(v == "NO_REPORT" for v in vs) else "CURRENT" if all(v == "CURRENT" for v in vs)
+                   else "PARTLY_CURRENT" if "CURRENT" in vs else "NOT_CURRENT")
+        devices[did] = DeviceFreshness(did, verdict, ev, max(times) if times else None)
+    return Freshness(sources, entities, devices)
+
+
+# --------------------------------------------------------------------------- 4.3 conflicts
+
+def _side_of_point(p, target: tuple) -> ObservedSide:
+    if p.status in (Status.KNOWN, Status.ESTIMATED):
+        value, at = p.estimate, p.observed_window[1] if p.observed_window else None
+    elif p.status is Status.STALE and p.last_observed:
+        value, at = p.last_observed[0], p.last_observed[1]
+    else:
+        value, at = None, None
+    return ObservedSide(target, None, None, p.status, value, at)
+
+
+def conflicts(scene, rooms, *, now: datetime) -> tuple:
+    """Every conflict in the household at ``now``: all declared resources are scanned (a resource missing from the layout is still
+    scanned, so a layout gap cannot hide a conflict)."""
+    check_now(now)
+    check_layout(scene, rooms)
+    entity_of = {r.source_id: eid for (eid, _), r in scene.routes.items()}
+    routed = sorted({r.target for r in scene.routes.values()})
+    out = []
+    for res in sorted(resources(scene)):
+        for target in (t for t in routed if t[0] == res):
+            p = point(scene, target, now)
+            if p.status is Status.DISPUTED:
+                sides = tuple(ObservedSide(target, entity_of.get(d.source_id), d.source_id, None, d.value, d.observed_at)
+                              for d in tl.observation_details(scene.kernel, p) if d.placement in ("supporting", "conflicting"))
+                out.append(Conflict("SOURCES_DISAGREE", target, sides, ()))
+        if not any(link.subject[0] == res for link in scene.links):
+            continue
+        infs = m1_explain(scene, res, now=now).inferences
+        for cross in (i for i in infs if i.rule_id == "R-CROSSCHECK"):
+            group = sorted((i for i in infs if i.subject == cross.subject and i.rule_id != "R-CROSSCHECK"), key=lambda i: i.rule_id)
+            if "INFERENCES_DISAGREE" in cross.assumptions:
+                basis = sorted({b for i in group for b in i.basis})
+                observed = tuple(_side_of_point(point(scene, b, now), b) for b in basis)
+                out.append(Conflict("SUGGESTIONS_DISAGREE", cross.subject, observed, tuple(group)))
+            elif any(a.startswith("INFERENCE_DISAGREES_WITH_") for a in cross.assumptions):
+                side = _side_of_point(point(scene, cross.subject, now), cross.subject)
+                against = tuple(i for i in group if side.value is None or i.proposition != side.value)
+                out.append(Conflict("READING_VS_SUGGESTION", cross.subject, (side,), against))
+    step = latest_step(scene)
+    if step is not None:
+        pairs = sorted({tuple(sorted((did, o[4:]))) for did, dv in step.recognition.devices.items() for o, s in dv.links
+                        if o.startswith("dev:") and s in SHARED_IDENTITY_LINKS})
+        out += [Conflict("IDENTITY", None, (), (), pair) for pair in pairs]
+    return tuple(out)

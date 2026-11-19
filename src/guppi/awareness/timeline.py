@@ -11,11 +11,12 @@ Bedrock's PR #21 containment: ``observe`` is the single choke point.  Roots coun
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
 from guppi.awareness.replay import verified_roots
 from guppi.kernel import Reason, Status
+from guppi.kernel.contract import dec_value
 
 _VALUED = (Status.KNOWN, Status.ESTIMATED)
 _BECAME = {Status.STALE: "BECAME_STALE", Status.DISPUTED: "BECAME_DISPUTED", Status.UNKNOWN: "BECAME_UNKNOWN",
@@ -142,3 +143,35 @@ def observation_reasons(kernel, point: Point) -> tuple[frozenset, tuple]:
 def source_descriptions(kernel) -> dict:
     """source id -> the description the (simulated) owner registered it with, read from the kernel ledger."""
     return {e["source_id"]: e["body"].get("description") for e in kernel.events("source_registered")}
+
+
+@dataclass(frozen=True)
+class ObservationDetail:
+    obs_id: int
+    source_id: str
+    value: Any                         # the observed value as the kernel recorded it (None when it could not be typed)
+    observed_at: datetime | None       # the latest time the kernel accepts for the event (UTC); None when it has no usable time
+    placement: str                     # 'supporting' | 'conflicting' | 'excluded', as the projection placed it
+    reason: Reason | str | None        # the exclusion reason ('excluded' only); an unrecognized code stays a string
+
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def observation_details(kernel, point: Point) -> tuple:
+    """DI-2 (offline household awareness, spec 4.2): for every observation ``point`` considered, the source, value and observed time
+    the kernel recorded, and where the projection placed it.  Read here so the choke point stays the only kernel reader; DI-2 uses it
+    to show each source's own kernel verdict without judging freshness itself.  Sorted by observation id."""
+    placed = {i: ("supporting", None) for i in point.supporting}
+    placed.update({i: ("conflicting", None) for i in point.conflicting})
+    placed.update({i: ("excluded", r) for i, r in point.excluded})
+    out = []
+    for oid in sorted(placed):
+        obs = kernel.explain(oid).observation
+        us = obs.get("observed_latest_us")             # never the device's raw claim: a clock-ahead report has none
+        try:
+            value = dec_value(obs["value"]) if isinstance(obs.get("value"), str) else None
+        except (ValueError, KeyError, TypeError):
+            value = None
+        out.append(ObservationDetail(oid, obs["source_id"], value, None if us is None else _EPOCH + timedelta(microseconds=us), *placed[oid]))
+    return tuple(out)

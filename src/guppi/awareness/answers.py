@@ -1,0 +1,345 @@
+"""DI-2 (offline household awareness): plain-language answers from a closed template table (docs/integration/DI-2-SPEC.md, 4.4).
+
+"Is <resource> on?" (``is_on``) and "what changed in <room>?" (``changes``), plus registry, staleness and conflict lines.  Every DI-2
+line is one registered template with typed slots, filled in one pass; untrusted or configured text appears only JSON-quoted.  M1's
+own explanation lines are included verbatim.  Playing is never proof of power: a media session never yields a power answer, and a
+media-state change is never described as the device turning on or off.  No answer says "is on" / "is off"; the strongest form is
+"was reported".  Nothing here writes, reads the wall clock, judges freshness or picks a winner.
+
+M1's renderer and formatting helpers are imported by name (``explain as m1_explain``; ``_q``, ``_time``, ``_age``, ``_value``,
+``_line`` for M1's own NOTE_INSTRUCTION, ``_PROP``, ``_WHY``, ``_phrase``) so DI-2 reads exactly like M1 and the choke-point guard,
+which matches the attribute ``.explain``, stays simple.  This couples DI-2 to M1's private helpers by choice (spec section 3)."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import datetime
+
+from guppi.kernel import Status
+
+from . import household as hh
+from . import timeline as tl
+from .explain import VOCAB as M1_VOCAB
+from .explain import Explanation, Line, _age, _line, _phrase, _PROP, _q, _time, _value, _WHY
+from .explain import explain as m1_explain
+
+TEMPLATES = {
+    'HH_SHORT_REPORTED': ('ANSWER', '{name} power was reported {value}; the readings are below.'),
+    'HH_SHORT_REPORTED_UNCERTAIN': ('ANSWER', '{name} power was reported {value}, with an uncertainty noted below.'),
+    'HH_SHORT_CONFLICT': ('ANSWER', 'Unclear. Readings about {name} power point different ways, and GUPPI does not pick one.'),
+    'HH_SHORT_STALE': ('ANSWER', 'Not known now. The last power report for {name} said {value}, but it is too old to describe now.'),
+    'HH_SHORT_ASSUMED': ('ANSWER', 'Not measured. The hub assumes {value} for {name} power; nothing measured it.'),
+    'HH_SHORT_PROBABLY': ('ANSWER', 'Not known. Nothing current reports {name} power; other readings suggest it is probably {value}, but nothing has confirmed it.'),
+    'HH_SHORT_MAYBE': ('ANSWER', 'Not known. Nothing current reports {name} power; other readings suggest it may be {value}, but nothing has confirmed it.'),
+    'HH_SHORT_UNKNOWN': ('ANSWER', 'Not known. GUPPI has no current reading of {name} power and nothing that suggests a value.'),
+    'HH_SHORT_NO_POWER': ('ANSWER', 'Not known. GUPPI has no power property for {name}; a media session is not a power reading.'),
+    'HH_CONF_SOURCES': ('CONFLICT', 'Conflict about {name} {prop}: sources report different values, and GUPPI does not pick one.'),
+    'HH_CONF_READING': ('CONFLICT', 'Conflict about {name} {prop}: a reading and a suggestion point different ways, and GUPPI does not pick one.'),
+    'HH_CONF_SUGGESTIONS': ('CONFLICT', 'Conflict about {name} {prop}: suggestions from different readings point different ways, and GUPPI does not pick one.'),
+    'HH_CONF_IDENTITY': ('CONFLICT', 'Conflict: devices {device} and {other} share a strong identifier, so reports from both are set aside.'),
+    'HH_SIDE_REPORT': ('OBSERVED', 'Observed: {entity} reported {value} for {name} {prop} ({age}, {time}).'),
+    'HH_SIDE_POINT': ('OBSERVED', 'Observed: {name} {prop} reported {value} ({age}, {time}).'),
+    'HH_SIDE_POINT_DISPUTED': ('OBSERVED', 'Observed: the sources for {name} {prop} disagree.'),
+    'HH_SIDE_INFERRED': ('INFERRED', 'Inferred, not observed: {basis} suggests {name} {prop} {strength} {value}; not confirmed.'),
+    'HH_FRESH_DEVICE': ('FRESHNESS', '{device}: {current} of {total} reporting entities current; newest report {age} ({time}).'),
+    'HH_FRESH_DEVICE_NONE': ('FRESHNESS', '{device}: no reports yet.'),
+    'HH_FRESH_SOURCE': ('FRESHNESS', '{entity}: {verdict} (last report {age}, {time}).'),
+    'HH_FRESH_SOURCE_EXCLUDED': ('FRESHNESS', '{entity}: not used: {reason} (last report {age}, {time}).'),
+    'HH_FRESH_SOURCE_NONE': ('FRESHNESS', '{entity}: no report yet.'),
+    'HH_FRESH_SOURCE_ASIDE': ('FRESHNESS', '{entity}: set aside: {why}.'),
+    'HH_FRESH_HELD': ('NOTE', "Note: an earlier report from {entity}, received before it was set aside, still counts in the kernel's answer."),
+    'HH_FRESH_FLAG': ('NOTE', 'Note: {entity} {flag}.'),
+    'HH_REG_DEVICE': ('REGISTRY', '{device}: {n} entities listed under it by the hub registry: {entities}.'),
+    'HH_REG_FEEDS': ('REGISTRY', '{device} feeds {name} {prop}, as declared by the simulated owner; not verified.'),
+    'HH_REG_HINT': ('REGISTRY', '{device} shares a strong identifier with an unpaired discovered integration; it is probably the same device, but it is not grouped and adds no evidence.'),
+    'HH_REG_NAME_ONLY': ('REGISTRY', '{device} and {other} share only a name; they are not grouped.'),
+    'HH_REG_ASIDE': ('REGISTRY', '{entity} is not grouped with any device: {why}.'),
+    'HH_REG_BASIS': ('NOTE', "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."),
+    'HH_ROOM_HEAD': ('ANSWER', 'Reported changes in {room} after {since} up to {now}:'),
+    'HH_ROOM_NONE': ('ANSWER', 'No reported change in {room} after {since} up to {now}.'),
+    'HH_CHG_FIRST': ('OBSERVED', '{name} {prop}: first reading {after} ({time}).'),
+    'HH_CHG_VALUE': ('OBSERVED', '{name} {prop}: reported {before}, then {after} ({time}).'),
+    'HH_CHG_RECOVERED': ('OBSERVED', '{name} {prop}: a current reading returned: {after} ({time}).'),
+    'HH_CHG_ASSUMED': ('ESTIMATED', '{name} {prop}: the hub now assumes {after}; not measured ({time}).'),
+    'HH_CHG_STALE': ('OBSERVED', '{name} {prop}: the last reading became too old to describe now ({time}).'),
+    'HH_CHG_DISPUTED': ('CONFLICT', '{name} {prop}: sources began to disagree, and no value is chosen ({time}).'),
+    'HH_CHG_UNKNOWN': ('UNKNOWN', '{name} {prop}: no current reading any more ({time}); this is not the same as off.'),
+    'HH_CHG_INVALID': ('UNKNOWN', '{name} {prop}: the latest reading could not be read ({time}).'),
+    'HH_NOTE_MEDIA': ('NOTE', 'Note: a media-state change is a change in the media session, not proof that {name} turned on or off.'),
+    'HH_ROOM_FLAG': ('NOTE', 'Note: {entity} {flag} ({time}).'),
+    'HH_ROOM_ASIDE': ('NOTE', 'Note: reports from {entity} were set aside: {why} ({time}).'),
+    'HH_ROOM_COMMAND': ('COMMAND_RECORDED', 'A command was recorded for {entity} ({time}); a command is not evidence of its result.'),
+    'HH_ROOM_REFUSED': ('NOTE', 'Note: a snapshot in this window was refused, so a change may have been missed.'),
+    'HH_ROOM_CAVEAT': ('NOTE', 'Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes.'),
+}
+
+VOCAB = {
+    'prop': ('media state', 'power', 'power draw'),
+    'strength': ('is probably', 'may be'),
+    'basis': ('the media session', 'the power draw'),
+    'verdict': ('current', 'disputed', 'freshness uncertain', 'replaced by a newer report', 'too old to describe now', 'unreadable'),
+    'flag': ('had its latest state entry dropped', 're-sent a report with an unchanged time', 'was missing from the latest snapshot'),
+    "why": M1_VOCAB["why"],
+    "reason": M1_VOCAB["reason"],
+}
+
+ROOM_UNKNOWN = "household:ROOM_UNKNOWN"
+_STRONG_RULES = ("R-MEDIA-POWER", "R-DRAW-POWER", "R-DRAW-LOW")
+_WEAK_RULES = ("R-MEDIA-POWER-WEAK", "R-DRAW-POWER-WEAK", "R-DRAW-LOW-WEAK")
+_OBS = ("OBS_REPORTED", "OBS_AGREE", "OBS_SAME_DEVICE")
+_INF = ("INF_MEDIA_ON", "INF_MEDIA_MAYBE", "INF_DRAW_ON", "INF_DRAW_OFF", "INF_DRAW_MAYBE_ON", "INF_DRAW_MAYBE_OFF")
+_CONFLICT_HEAD = {"SOURCES_DISAGREE": "HH_CONF_SOURCES", "READING_VS_SUGGESTION": "HH_CONF_READING",
+                  "SUGGESTIONS_DISAGREE": "HH_CONF_SUGGESTIONS"}
+_VERDICT = {"CURRENT": "current", "DISPUTED": "disputed", "STALE": "too old to describe now", "FRESHNESS_UNCERTAIN": "freshness uncertain",
+            "SUPERSEDED": "replaced by a newer report", "UNREADABLE": "unreadable"}
+_FLAG = {"GAP": "was missing from the latest snapshot", "DROPPED": "had its latest state entry dropped",
+         "REPORT_REPEATED_UNCHANGED": "re-sent a report with an unchanged time"}
+_CHANGE = {"BECAME_STALE": "HH_CHG_STALE", "BECAME_DISPUTED": "HH_CHG_DISPUTED", "BECAME_UNKNOWN": "HH_CHG_UNKNOWN",
+           "BECAME_INVALID": "HH_CHG_INVALID"}
+
+
+@dataclass(frozen=True)
+class Answer:
+    short: Line                        # the ANSWER line
+    lines: tuple                       # everything below it, in order
+    conflicts: tuple = ()              # household.Conflict behind any conflict line
+    explanation: Explanation | None = None     # M1's explanation, when the answer includes it
+
+
+def line(tid: str, subject=None, **slots) -> Line:
+    kind, text = TEMPLATES[tid]
+    for k, v in slots.items():
+        if k in VOCAB and v not in VOCAB[k]:
+            raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
+    if set(re.findall(r"\{(\w+)\}", text)) != set(slots):
+        raise ValueError(f"{tid}: slots {sorted(slots)} do not match the template")
+    rendered = re.sub(r"\{(\w+)\}", lambda m: slots[m.group(1)], text)        # one pass: slot text is never re-substituted
+    return Line(kind, tid, tuple(sorted(slots.items())), rendered, subject)
+
+
+def _name(scene, resource: str) -> str:
+    return _q(scene.names.get(resource, resource))
+
+
+def _device(scene, did: str) -> str:
+    step = hh.latest_step(scene)
+    dv = step.recognition.devices.get(did) if step is not None else None
+    return dv.name.quoted if dv is not None and dv.name is not None else _q(did)
+
+
+def _why(code: str) -> str:
+    return _WHY.get(code, _WHY["DEVICE_CONFLICT"]) if code in _WHY else _WHY["DEVICE_CONFLICT"]
+
+
+def _parse(text) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return t if t is not None and t.utcoffset() is not None else None
+
+
+# --------------------------------------------------------------------------- registry, staleness and conflict lines
+
+def registry_lines(scene, rooms) -> tuple:
+    reg = hh.registry(scene, rooms)
+    out = []
+    instruction = False
+    for did, dev in reg.devices.items():
+        name = dev.name.quoted if dev.name is not None else _q(did)
+        instruction = instruction or (dev.name is not None and dev.name.instruction_like)
+        if dev.entities:
+            out.append(line("HH_REG_DEVICE", None, device=name, n=str(len(dev.entities)),
+                            entities=", ".join(_q(e.entity_id) for e in dev.entities)))
+        for target in dict.fromkeys(t for _, t in dev.feeds):                 # source order, each target once
+            out.append(line("HH_REG_FEEDS", target, device=name, name=_name(scene, target[0]), prop=_PROP[target[1]]))
+        if dev.hints:
+            out.append(line("HH_REG_HINT", None, device=name))
+        for other in dev.name_only:
+            if did < other:
+                out.append(line("HH_REG_NAME_ONLY", None, device=name, other=_device(scene, other)))
+    for e in reg.set_aside:
+        out.append(line("HH_REG_ASIDE", None, entity=_q(e.entity_id), why=_why(e.reasons[0])))
+    if instruction:
+        out.append(_line("NOTE_INSTRUCTION"))
+    out.append(line("HH_REG_BASIS"))
+    return tuple(out)
+
+
+def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
+    f = hh.staleness(scene, now=now)
+    out = []
+    for did, dev in f.devices.items():
+        if devices is not None and did not in devices:
+            continue
+        name = _device(scene, did)
+        if dev.verdict == "NO_REPORTS":
+            out.append(line("HH_FRESH_DEVICE_NONE", None, device=name))
+        else:
+            out.append(line("HH_FRESH_DEVICE", None, device=name, current=str(sum(v == "CURRENT" for _, v in dev.entities)),
+                            total=str(len(dev.entities)), age=_age(dev.newest, now), time=_time(dev.newest)))
+        flagged = set()
+        for s in (x for x in f.sources.values() if x.device_id == did):
+            ent = _q(s.entity_id)
+            if s.verdict == "NO_REPORT":
+                if f.entities[s.entity_id] == "NO_REPORT" and s.source_id == min(x.source_id for x in f.sources.values()
+                                                                                 if x.entity_id == s.entity_id):
+                    out.append(line("HH_FRESH_SOURCE_NONE", s.target, entity=ent))
+            elif s.verdict == "SET_ASIDE":
+                out.append(line("HH_FRESH_SOURCE_ASIDE", s.target, entity=ent, why=_why(s.reason)))
+                if s.kernel_verdict == "CURRENT":
+                    out.append(line("HH_FRESH_HELD", s.target, entity=ent))
+            elif s.verdict == "EXCLUDED":
+                out.append(line("HH_FRESH_SOURCE_EXCLUDED", s.target, entity=ent, reason=_phrase(getattr(s.reason, "value", str(s.reason))),
+                                age=_age(s.observed_at, now), time=_time(s.observed_at)))
+            else:
+                out.append(line("HH_FRESH_SOURCE", s.target, entity=ent, verdict=_VERDICT[s.verdict], age=_age(s.observed_at, now),
+                                time=_time(s.observed_at)))
+            for flag in s.flags:
+                if (s.entity_id, flag) not in flagged:
+                    flagged.add((s.entity_id, flag))
+                    out.append(line("HH_FRESH_FLAG", s.target, entity=ent, flag=_FLAG[flag]))
+    return tuple(out)
+
+
+def _side_lines(scene, c, now) -> list:
+    out = []
+    for s in c.observed:
+        name, prop = _name(scene, s.target[0]), _PROP[s.target[1]]
+        if s.entity_id is not None:
+            out.append(line("HH_SIDE_REPORT", s.target, entity=_q(s.entity_id), value=_value(s.value), name=name, prop=prop,
+                            age=_age(s.observed_at, now), time=_time(s.observed_at)))
+        elif s.status is Status.DISPUTED or s.value is None:
+            out.append(line("HH_SIDE_POINT_DISPUTED", s.target, name=name, prop=prop))
+        else:
+            out.append(line("HH_SIDE_POINT", s.target, name=name, prop=prop, value=_value(s.value), age=_age(s.observed_at, now),
+                            time=_time(s.observed_at)))
+    for i in c.inferred:
+        out.append(line("HH_SIDE_INFERRED", i.subject, basis="the media session" if i.rule_id.startswith("R-MEDIA") else "the power draw",
+                        name=_name(scene, i.subject[0]), prop=_PROP[i.subject[1]],
+                        strength="may be" if i.rule_id.endswith("-WEAK") else "is probably", value=_value(i.proposition)))
+    return out
+
+
+def conflict_lines(scene, rooms, *, now: datetime, resource: str | None = None, found: tuple | None = None) -> tuple:
+    confs = hh.conflicts(scene, rooms, now=now) if found is None else found
+    out = []
+    for c in confs:
+        if c.kind == "IDENTITY":
+            if resource is None:
+                out.append(line("HH_CONF_IDENTITY", None, device=_device(scene, c.devices[0]), other=_device(scene, c.devices[1])))
+            continue
+        if resource is not None and c.subject[0] != resource:
+            continue
+        out.append(line(_CONFLICT_HEAD[c.kind], c.subject, name=_name(scene, c.subject[0]), prop=_PROP[c.subject[1]]))
+        if not c.observed and not c.inferred:
+            out.append(line("HH_SIDE_POINT_DISPUTED", c.subject, name=_name(scene, c.subject[0]), prop=_PROP[c.subject[1]]))
+        out += _side_lines(scene, c, now)
+    return tuple(out)
+
+
+# --------------------------------------------------------------------------- "is <resource> on?"
+
+def _short(scene, resource: str, expl: Explanation, confs: tuple, now: datetime) -> Line:
+    name, subject = _name(scene, resource), (resource, "power")
+    tids = [x.template for x in expl.lines]
+    if confs or "DISPUTED" in tids or "CROSSCHECK" in tids:
+        return line("HH_SHORT_CONFLICT", subject, name=name)
+    head = expl.headline.template if expl.headline is not None else None
+    p = hh.point(scene, subject, now)
+    if head in _OBS and p.status in (Status.KNOWN, Status.ESTIMATED):
+        tid = "HH_SHORT_REPORTED" if not expl.headline_notes else "HH_SHORT_REPORTED_UNCERTAIN"
+        return line(tid, subject, name=name, value=_value(p.estimate))
+    if head == "STALE" and p.last_observed:
+        return line("HH_SHORT_STALE", subject, name=name, value=_value(p.last_observed[0]))
+    if head == "EST" and p.status is Status.ESTIMATED:
+        return line("HH_SHORT_ASSUMED", subject, name=name, value=_value(p.estimate))
+    if head in _INF:
+        infs = [i for i in expl.inferences if i.subject == subject]
+        strong = [i for i in infs if i.rule_id in _STRONG_RULES]
+        weak = [i for i in infs if i.rule_id in _WEAK_RULES]
+        if strong:
+            return line("HH_SHORT_PROBABLY", subject, name=name, value=_value(strong[0].proposition))
+        if weak:
+            return line("HH_SHORT_MAYBE", subject, name=name, value=_value(weak[0].proposition))
+    return line("HH_SHORT_UNKNOWN", subject, name=name)
+
+
+def is_on(scene, rooms, resource: str, *, now: datetime) -> Answer:
+    hh.check_now(now)
+    hh.check_layout(scene, rooms)
+    if resource not in hh.resources(scene):
+        raise ValueError(hh.RESOURCE_UNKNOWN)
+    props = {p for r, p in scene.specs if r == resource} | {r.target[1] for r in scene.routes.values() if r.target[0] == resource}
+    confs = tuple(c for c in hh.conflicts(scene, rooms, now=now) if c.subject is not None and c.subject[0] == resource)
+    feeding = {r.device_id for r in scene.routes.values() if r.target[0] == resource}
+    if "power" not in props:
+        expl = m1_explain(scene, resource, now=now)
+        short = line("HH_SHORT_NO_POWER", (resource, None), name=_name(scene, resource))
+    else:
+        expl = m1_explain(scene, resource, now=now, prop="power")
+        short = _short(scene, resource, expl, confs, now)
+    lines = (*expl.lines, *conflict_lines(scene, rooms, now=now, resource=resource, found=confs),
+             *freshness_lines(scene, now=now, devices=feeding))
+    return Answer(short, tuple(lines), confs, expl)
+
+
+# --------------------------------------------------------------------------- "what changed in <room>?"
+
+def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answer:
+    hh.check_now(since)
+    hh.check_now(now)
+    if since > now:
+        raise ValueError("since must not be after now")
+    layout = hh.check_layout(scene, rooms)
+    if not isinstance(room, str) or room not in layout.values():
+        raise ValueError(ROOM_UNKNOWN)
+    members = {res for res, r in layout.items() if r == room}
+    targets = sorted({r.target for r in scene.routes.values() if r.target[0] in members})
+    entities = {eid for (eid, _), r in scene.routes.items() if r.target[0] in members}
+    steps = tuple(s for s in scene.steps if s.received_at <= now)
+    window = {s.index: s for s in steps if since < s.received_at}
+    timeline = tl.timeline(scene.kernel, steps, targets, hh.roots_of(scene))
+    out = []
+    for c in timeline.changes:
+        if c.step not in window:
+            continue
+        name, prop, at = _name(scene, c.target[0]), _PROP[c.target[1]], _time(window[c.step].received_at)
+        after_status, after = c.after
+        if c.kind in ("VALUE_CHANGED", "RECOVERED") and after_status is Status.ESTIMATED:
+            out.append(line("HH_CHG_ASSUMED", c.target, name=name, prop=prop, after=_value(after), time=at))
+        elif c.kind == "RECOVERED":
+            out.append(line("HH_CHG_RECOVERED", c.target, name=name, prop=prop, after=_value(after), time=at))
+        elif c.kind == "VALUE_CHANGED" and c.before[1] is None:
+            out.append(line("HH_CHG_FIRST", c.target, name=name, prop=prop, after=_value(after), time=at))
+        elif c.kind == "VALUE_CHANGED":
+            out.append(line("HH_CHG_VALUE", c.target, name=name, prop=prop, before=_value(c.before[1]), after=_value(after), time=at))
+        else:
+            out.append(line(_CHANGE[c.kind], c.target, name=name, prop=prop, time=at))
+        if c.target[1] == "media_state":
+            out.append(line("HH_NOTE_MEDIA", c.target, name=name))
+    changed = bool(out)
+    for i, eid, kind in timeline.flags:
+        if i in window and eid in entities:
+            out.append(line("HH_ROOM_FLAG", None, entity=_q(eid), flag=_FLAG[kind], time=_time(window[i].received_at)))
+    seen = set()
+    for s in window.values():
+        for eid, why in s.skipped:
+            code = why.split(":", 1)[1].split("+")[0] if why.startswith("QUARANTINED:") else why
+            if eid in entities and code in _WHY and (eid, code) not in seen:
+                seen.add((eid, code))
+                out.append(line("HH_ROOM_ASIDE", None, entity=_q(eid), why=_why(code), time=_time(s.received_at)))
+    commands = set()
+    for s in window.values():
+        for cmd in s.commands:
+            if cmd.target in entities and (cmd.target, cmd.at) not in commands:
+                commands.add((cmd.target, cmd.at))
+                out.append(line("HH_ROOM_COMMAND", None, entity=_q(cmd.target), time=_time(_parse(cmd.at))))
+    if any(s.refused is not None for s in window.values()):
+        out.append(line("HH_ROOM_REFUSED"))
+    out.append(line("HH_ROOM_CAVEAT"))
+    slots = dict(room=_q(room), since=_time(since), now=_time(now))
+    short = line("HH_ROOM_HEAD" if changed else "HH_ROOM_NONE", None, **slots)
+    return Answer(short, tuple(out))
+
+

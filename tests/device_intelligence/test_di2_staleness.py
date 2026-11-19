@@ -104,13 +104,12 @@ def test_hh16_a_clock_ahead_report_is_never_fresher_than_receipt(tmp_path):
     states.append(h.st("light.lamp_e", "on", h.at(605)))
     sc = h.scene(tmp_path, [(h.at(5), h.snap(states))])
     s = household.staleness(sc, now=h.at(10)).sources["sim.light.lamp_e"]
-    assert s.observed_at is not None and s.observed_at <= h.at(5)
-    p = _point(sc, ("lamp_e", "power"), h.at(10))
-    expected = "CURRENT" if p.supporting else "DISPUTED" if p.conflicting else None
-    if expected:
-        assert s.verdict == expected
-    else:
-        assert s.verdict != "CURRENT"
+    # edited after the code (disclosed): the kernel has no usable time for a clock-ahead report (None, shown "time unknown"), and the
+    # check now reads this source's own placement, not the projection's (another source supports it)
+    assert s.observed_at is None or s.observed_at <= h.at(5)
+    mine = [d for d in tl.observation_details(sc.kernel, _point(sc, ("lamp_e", "power"), h.at(10))) if d.source_id == "sim.light.lamp_e"]
+    assert mine and all(d.placement == "excluded" for d in mine)
+    assert s.verdict == "UNREADABLE" and s.verdict != "CURRENT"
 
 
 def test_hh17_missing_or_naive_time_is_never_current(tmp_path):
