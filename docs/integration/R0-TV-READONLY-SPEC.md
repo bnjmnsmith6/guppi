@@ -40,6 +40,8 @@
    - There are two switches outside GUPPI code and one inside it.
    - The one inside stops the receiver, the adapter and live answers.
    - Any KILL entry means stop.
+   - A trial folder that is renamed, moved, removed or replaced (a swap) after the receiver or adapter started on it counts as stopped, with
+     no KILL entry needed (hidden set 3 C50; section 6).
 8. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
 
 ## 1. Scope
@@ -59,6 +61,9 @@
 | `buffering` | `buffering` | as above. M1's rule says only "may be on" |
 | `unavailable`, `unknown` | no value | "no current reading", with the reason |
 | anything else (`off`, `standby`, `on`, or any unlisted string) | `other` (the raw string is **not** stored unless the owner opts in, C8) | "the media app reports a state other than playing, paused or idle"; **never "TV off"** |
+
+The "anything else" wording is the answer template `OBS_R0_MEDIA_OTHER` ("HA says the media app reports a state other than
+playing, paused or idle (last heard ...; since ...); that is not a power state."), added red-first after hidden set 3 C28.
 
 **No attributes, anywhere.** The sender reads only the state string, and the receiver refuses any body that carries more.
 
@@ -112,8 +117,8 @@ a template would put the secret into the rendered template, and so into traces, 
 
 ```yaml
 shell_command:
-  guppi_r0_change:    "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}"
-  guppi_r0_heartbeat: "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}"
+  guppi_r0_change:    "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states('media_player.example_tv') }}"
+  guppi_r0_heartbeat: "python3 -I -S /config/guppi_r0/push.py heartbeat media_player.example_tv {{ states('media_player.example_tv') }}"
 
 automation:
   - id: guppi_r0_tv_push
@@ -156,8 +161,13 @@ extra time. Extra pushes are rate-limited and harmless.
 trusted sender" (section 7).
 
 **The script (`push.py`)** uses the Python 3 standard library only, about 80 lines, and is shipped in R0-PR1 with its tests.
-1. **Check argv.** It must be exactly `[kind, state]`: `kind` is `change` or `heartbeat`, and `state` matches `^[a-z_]{1,32}$`.
-   Otherwise exit 2, sending nothing. A state with spaces or odd characters is refused at the source.
+1. **Check argv.** It must be exactly `[kind, entity, state]`: `kind` is `change` or `heartbeat`, `entity` matches
+   `^media_player\.[a-z0-9_]{1,64}$`, and `state` matches `^[a-z_]{1,32}$`. Otherwise exit 2 (`argv`), sending nothing. A state
+   with spaces or odd characters is refused at the source. After the key and config are read (step 2), `entity` must equal the
+   config's entity id, or exit 7 (`entity`), sending nothing. Check order: argv (exit 2), key (exit 3), config (exit 4), entity
+   (exit 7). *Correction (hidden set 3 C48/C47, 2026-11-19):* earlier revisions said `[kind, state]`; the code and the shipped HA
+   package (`src/guppi/r0/ha/guppi_r0_package.yaml`) have always used the three-argument form shown above, with `-I -S`. The
+   spec text was fixed; the code is unchanged.
 2. **Read config and key from files:**
    - `/config/guppi_r0/config.json`: receiver URL, entity id, mode 600
    - `/config/guppi_r0/r0.key`: 32 random bytes, mode 600
@@ -219,6 +229,10 @@ are **not sent**: HA does not move `last_updated` when nothing changed, so it ca
     - An identical body hash within 48 h.
     - A new epoch is accepted with the flag `SEQ_RESET`, at most once per receiver run. A second new epoch in the same run is
       dropped and the owner is told.
+    - *How the owner is told (hidden set 3 C52).* Through GUPPI's own answers, nowhere else (no message, mail or notification):
+      at the drop the receiver at once appends a counts line to `<trial>/receiver.log` with `dropped.REPLAY_SECOND_EPOCH` above
+      zero, and from then on every adapter explanation (a reading, or "no current reading since T") carries the note
+      `NOTE_R0_SECOND_EPOCH`: "Note: a second new epoch was dropped; recovery is a manual r0 erase-trial, not a silent reset."
 11. `CLOCK_SKEW`: `sent_at` more than 10 min before receipt. A `sent_at` more than 60 s **after** receipt is accepted and flagged
     `CLOCK_AHEAD`; receipt time is used.
 
@@ -240,6 +254,13 @@ snapshot it while the receiver is running (Bedrock #29 re-check 3 should-fix S3)
 - **Network.** The receiver listens only on the VirtualBox host-only interface's address, never `0.0.0.0` and never the LAN.
   - No other VM may be attached to that host-only network.
   - A bind-address test refuses to start the receiver on any other address, or if the configured address is not a real VirtualBox host-only interface (R0-TV-27; an R0-PR2 test).
+  - *Offline-checkable range (hidden set 3 C53).* The receiver starts only on an IPv4 unicast address in `192.168.56.0/24`
+    (VirtualBox's default host-only network), not its network or broadcast address (`.0`, `.255`), or on loopback
+    `127.0.0.0/8` (used by the offline tests; HA in a VM cannot reach the Mac's loopback, so nothing would arrive). The optional
+    receiver config key `host_only_cidrs` (one CIDR string or a list of them) may only narrow this to subnets inside those
+    ranges. Anything else refuses to start (`bind`; a malformed `host_only_cidrs` is `config`). The ranges are
+    `HOST_ONLY_CIDRS` in `src/guppi/r0/defaults.py`. Whether the address is on a real VirtualBox host-only *interface* cannot
+    be checked offline and stays a go-live check.
   - The go-live check lists the network's attached VMs.
   - ASSUMPTION: a host-only network reaches only the host and VMs on it.
 - **No TLS** under these conditions. HMAC covers integrity, and the network's isolation covers secrecy.
@@ -351,10 +372,19 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | K1. HA | The owner turns off the automation (one toggle) | Nothing is sent | **Yes** |
 | K3. Key | The owner deletes or rotates `/config/guppi_r0/r0.key` or the receiver key | The sender exits, or every body fails `BAD_SIG`; the receiver refuses to start without a key | **Yes** on the HA side |
 | K2. GUPPI | Any entry named `KILL` in the trial directory (file, directory, symlink, unreadable or empty), or `r0 stop` | Receiver: drops every body `KILLED` and exits within 5 s. Adapter: stops reading the inbox. Answers: "R0 is stopped by the owner; no current reading", never the last reading as current | No (GUPPI code), and tested |
-| Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record | — |
+| Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record. Without a prior K2 (no KILL entry) it refuses and does not stop first | — |
 
 - Kill and erase stay separate. KILL stops intake, never deletion: the trial+7 erase still runs if a KILL entry is present.
 - If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
+- **Erase without a prior K2 (hidden set 3 C49).** `r0 erase-trial` refuses: exit 2 with "r0 erase-trial requires K2 first (a
+  KILL entry)". Nothing is deleted, no KILL entry is created, no erase marker and no erase line are written. It never stops
+  first; the owner runs `r0 stop`, then `r0 erase-trial`.
+- **A moved or swapped folder counts as stopped (hidden set 3 C50).** If the trial folder that the receiver or adapter started on
+  is renamed, moved, removed or replaced (a swap), that counts as stopped, with no KILL entry needed. The receiver checks the
+  folder it holds open (`st_dev`/`st_ino`), drops every body as `KILLED` and exits within one 0.25 s idle tick; its writes go
+  through the held folder, never the new one. The adapter answers "R0 is stopped; trial data erased; no current reading" for the
+  rest of that instance and never reads the new folder (that fixed text is also used when the folder was only moved). A restart
+  on a fresh folder is a new run.
 - **Drills** (C13): K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
 

@@ -79,3 +79,23 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Rationale.** Re-check 6 of #35 and the #31 fix4 delta already covered the product code at that merge. Repeating a full combined check after test-only pins would not change what was already reviewed.
 - **Scope.** This is a review-procedure call only. Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
 - **Where it is written.** This log.
+
+## 2026-11-19 — K-R0-7: hidden set 3 fixes
+
+- **Decision.** K-R0-7 (Nov 19, 2026): hidden set 3 fixes C45, C47/C48 (spec drift fixed in spec), C28, C02, C49–C53. Decided by Bedrock under Ben's delegation; adopted by GUPPI Lead.
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided.** Bedrock, under that delegation, in its hidden set 3 results for the frozen R0 heads (#35 `c0398f0`, #31 `282f451`; advisory only, not approval); adopted by GUPPI Lead.
+- **What it covers.**
+  - C45 (spec 4.3): the two `getattr` uses in `adapter.py` are replaced by direct attribute access and an explicit mapping; a static test scans every R0 module.
+  - C47/C48 (spec 3.2 step 1): the sender's argv is `[kind, entity, state]`, as the code and the shipped HA package always had. The spec text was fixed; the code is unchanged.
+  - C28 (spec 1.1): an unlisted state is shown as "a state other than playing, paused or idle", with a new frozen template, red-first.
+  - C02 (spec 3.3): an oversize body could end in a TCP reset after the 204. That was a product behavior, fixed on the receiver by a bounded drain (64 KiB, within the 1 s deadline), with the limit stated in spec 3.3.
+  - C49 (spec 6): `r0 erase-trial` without a prior K2 refuses and does not stop first.
+  - C50 (spec 0.7 and 6): a trial folder that is renamed, moved, removed or replaced counts as stopped, with no KILL entry needed.
+  - C51 (clarifies decision (b) of the 2026-11-19 entry "Trial end kept in an append-only ledger; symlinked trial root or parent refused"; that entry is left as written): the adapter also refuses, at start and before every answer, when the trial folder itself is a symlink, as it does for `~/guppi-r0` and a symlinked parent. Open item, not changed here: the receiver (#31) starts on a symlinked trial folder (it then works only through the folder it holds open); that is recorded for Bedrock and the lead, not decided.
+  - C52 (spec 3.3 step 10): the owner is told about a second new epoch through GUPPI's answers only (`NOTE_R0_SECOND_EPOCH`), from the counts line the receiver writes at once to `<trial>/receiver.log`.
+  - C53 (spec 3.4): the offline-checkable bind range is `192.168.56.0/24` (not `.0` or `.255`) plus loopback `127.0.0.0/8`, narrowable by `host_only_cidrs`; the real host-only interface stays a go-live check.
+- **Effect on review.** Product code changed (receiver C02; adapter C45 and C28; one new template in `explain.py`), so K-R0-6's byte-identical condition no longer holds from this round: Bedrock's planned regression run of set 3 plus a fresh set 4 applies.
+- **Scope.** Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions. This entry authorizes nothing live.
+- **Where it is written.** This log; `R0-TV-READONLY-SPEC.md` sections 0.7, 1.1, 3.2, 3.3, 3.4 and 6; tests `tests/device_intelligence/r0/test_r0_hidden3_fixes.py` (#35) and `test_r0_receiver_hidden3.py` (#31).

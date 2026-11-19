@@ -166,8 +166,9 @@ def test_c48_spec_3_2_commands_match_the_shipped_package():
     shipped = json.loads(PACKAGE.read_text())["shell_command"]
     for name, command in shipped.items():
         assert f'{name}: "{command}"' in re.sub(r":\s+\"", ': "', section), (name, command)
-        argv = command.split("push.py ", 1)[1].split(" ")
-        assert len(argv) == 3 and argv[1] == "media_player.example_tv"
+        # argv after push.py: kind, entity, and the single rendered states(...) template (one argument once rendered)
+        assert re.fullmatch(r"python3 -I -S /config/guppi_r0/push\.py (change|heartbeat) media_player\.example_tv "
+                            r"\{\{ states\('media_player\.example_tv'\) \}\}", command), command
 
 
 # --------------------------------------------------------------------------- C28: spec 1.1 wording for an unlisted state
