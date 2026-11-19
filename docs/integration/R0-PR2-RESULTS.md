@@ -49,8 +49,9 @@ Follow-up tests in `test_r0_receiver_followup.py` also cover durable replay and 
 
 ## 3. Tests run
 
-- `tests/device_intelligence/r0`: 492 collected and passed under `unshare -rn` with loopback raised for the `r0_loopback` HTTP tests, after Bedrock's must-fixes, S2/S3, and the merge of PR #29 at `a93ba28`.
-- Product suite excluding `tests/agent_ops` was last recorded at **2952 passed, 1 skipped** on the earlier head; CI (Python 3.11) is the authority for `tests/agent_ops` and the product suite on this head. `tests/agent_ops` fails in this Python 3.13 / pytest 9.2 environment the same way it fails on a clean `main`.
+- Full product suite at `e4cca3d` (the code head of fix3), under `unshare -rn` with loopback raised, Python 3.11, own TMPDIR: **4082 passed**, EXIT 0, 821 s. CI workflow `tests` (Python 3.11) at the same commit: **4082 passed** in 430 s, success, [run 44467601500](https://github.com/bnjmnsmith6/guppi/actions/runs/44467601500), finished 2026-11-18 11:55 PM CT. A later docs-only commit on this branch does not change tests; its CI run is recorded on the PR and in the fix3 pack.
+- Combined local preview (never pushed) of receiver `e4cca3d` plus adapter `b78574e`: **4225 passed**, EXIT 0, 778 s. One conflict, in `R0-DECISION-LOG.md` (both sides appended at the end), resolved as a union.
+- Earlier figures of 492 R0 tests and 2952 passed / 1 skipped (product suite excluding `tests/agent_ops`, on a previous head) are superseded by the 4082-passed full suite above.
 
 ## 4. Mutation pass
 
@@ -62,6 +63,22 @@ Of the 205 survivors, 74 are statement deletions, 34 if-false, 29 int+1, 21 rais
 
 The 48-hour heartbeat test is excluded from each mutant's pytest run for time; it is in the regular suite.
 
+**How "unique" is counted (Bedrock whole-branch recheck of `b3f0e7a`).** The `unique` count in the mutation runs up to `b3f0e7a` groups raw mutants **by label** (file, function, operator, line, detail), not by mutated source. A label can cover two different mutated files (for example two `Is` checks on one line), and two labels can produce the same file (a nested function visited twice). At `b3f0e7a`: **unique by label 726 / 827 (87.79%)**, **unique by mutated source 727 / 829 (87.70%)** (Bedrock's count), **raw 733 / 835 (87.78%)**. No survivor was hidden by the grouping: every label that merged two sources had the same status for both. From fix3 on, the mutator reports all three counts; see section 4a.
+
+## 4a. Mutation pass (fix3, head `e4cca3d`)
+
+Same mutator family as section 4, now also focusing `src/guppi/r0/dates.py` and running the fix3 and pin test files. The mutator reports three counts. No-ops (mutants that parse to the original) are excluded from both sides of every ratio. The 48-hour heartbeat test is still omitted from each mutant's pytest run for time; it is in the regular suite. 14 workers, 90 s timeout per mutant, each mutant under `unshare -rn`, per-worker TMPDIR. Run finished 2026-11-19 12:30 AM CT on `e4cca3d`.
+
+- **Unique by label** (file, function, operator, line, detail): **733 killed / 879** (83.39%). 142 survived, 4 timed out.
+- **Unique by mutated source**: **735 killed / 882** (83.33%). 143 survived, 4 timed out.
+- **Raw**: **741 killed / 888** (83.45%). 143 survived, 4 timed out. 82 no-ops were generated and excluded (970 candidates in total).
+
+By file, unique by label: `kill.py` 11/11 killed; `dates.py` 6/6 killed; `inbox.py` 179 killed / 12 survived; `receiver.py` 537 killed / 130 survived / 4 timed out.
+
+Of the 146 unique-by-label survivors and timeouts, 55 are statement deletions, 27 if-false, 21 int+1, 20 comparison swaps, 10 raise-to-pass, 7 boolean swaps, 4 return-bool, and 2 open-flag zeros. The densest functions are `_read_http` (19), `serve_forever` (15), `_expire_purge` (14), `load_replay` (10), and `save_replay` (8, including all 4 timeouts). The four timeouts are all in `save_replay`: `cmp:369:Lt`, `int+1:370:2`, `del-stmt:373:Assign`, `del-stmt:375:Assign`. This report does not claim the survivors are equivalent.
+
+Compared with `b3f0e7a` (726/827 unique by label, 87.79%), the ratio is lower because fix3 added `dates.py` and new receiver branches (no mkdir of the trial folder, MAC'd save time, strict `host_only_cidrs` / `trial_end`). Those new sites are included; scores are not padded. The full survivor list is in the fix3 pack.
+
 ## 5. Deviations from the spec
 
 1. **Future bound (CLOCK_SKEW).** Spec 3.3 step 11 accepted a `sent_at` any amount ahead and only flagged `CLOCK_AHEAD` past 60 s. A body dated days ahead would then replay on a fresh receiver after the 48 h hash window. The receiver drops `sent_at` more than 10 minutes ahead as `CLOCK_SKEW` and does not store it. Exactly 10 minutes ahead is still accepted and flagged `CLOCK_AHEAD`. This matches Bedrock's PR1 re-check must-fix 5 and the verifier change in PR #29. Recorded as a deviation, not a silent change.
@@ -71,9 +88,12 @@ The 48-hour heartbeat test is excluded from each mutant's pytest run for time; i
 5. **No kernel, and host-only bind is only partially checkable offline.** Tests bind on loopback only. The receiver refuses a wildcard, multicast, broadcast or network address, and any bind that is not loopback or a unicast address in the documented host-only range `192.168.56.0/24` (VirtualBox default; optional `host_only_cidrs` may only narrow that allow-list). This is the honest option for R0-TV-27 / C2 / spec 230: the code now enforces "host-only range", not merely "equals the config". That the configured address is on a real VirtualBox host-only *interface* (and not some other interface that happens to have an address in that range) remains a go-live check.
 
 6. **Tiny remaining kill window.** The last kill check runs after `save_replay` and immediately before the inbox append. A KILL that appears in that window can leave a stored digest without an inbox row. Starting with KILL set refuses to start; a slow client cannot hold the process past the 1 s connection deadline.
+7. **The receiver never creates the trial folder (fix3, Bedrock N1).** `r0 erase-trial` deletes the trial folder. A receiver that was still exiting used to recreate it to write its counts line, and the next start then refused (`replay`). Now no receiver write makes a folder: the inbox and `replay.json` writes refuse when the folder is missing, and the counts line is opened relative to the folder this run started in, so it writes nothing after an erase, even into a fresh folder the owner has already made at the same path.
+8. **First push of a new epoch whose inbox append fails (fix3, Bedrock N3).** `replay.json` now also carries its MAC'd save time. At start, an inbox row from another epoch after the file's own rows only counts as newer than the file when it was received at or after that save time. So a disk-full append (or a KILL in the tiny window) on the first push of a new epoch no longer causes a false `replay` refusal on the next start, while a restored older file is still refused. A file without the save time keeps the old, stricter rule.
+9. **Config reading (fix3, Bedrock N6, N7).** `host_only_cidrs` must be one CIDR string or a list of CIDR strings; anything else is `RefuseToStart("config")`, never a `TypeError`. `trial_end` must be exactly `YYYY-MM-DD` in ASCII digits and is then read with `date.fromisoformat`, the reading the adapter uses on the gate entry (`guppi.r0.dates.parse_trial_end`). Texts like `2026-12-2` or `2026-1-02`, which the old `strptime` read and the adapter refuses, are now refused. **Follow-up for #35:** the adapter (and `exception_check`) should call the same `parse_trial_end`, and the receiver and adapter should check at start that their two dates agree (Bedrock N7). That needs adapter edits, so it is not done in #31.
 
 ## 6. What still needs the owner
 
-- Review and merge of PR #29, then of this stacked PR. #29 through Bedrock re-check 4 (POST pin for an absent `.method`, fresh pycache in the runner, shared `_leaks_paused` helper, S2/S3's receiver-side list and drop counts) is already merged into this branch at `73e3cad` (#29 head `a93ba28`).
-- The C14 gate-file `owner_exceptions` entry, in the owner's own words, before R0-PR3 can start.
-- A separate go-live sign-off, including that the configured bind address is actually on a host-only interface. This PR authorizes nothing live.
+- Merge of this stacked PR into `main` (currently `af93d98`, which already includes #29, #32, #30 and #28). Merge of adapter follow-up #35 into `agent/r0-tv-receiver`, then a combined #31, is the owner's call; a local combined preview of receiver `e4cca3d` plus adapter `b78574e` (never pushed) is recorded in section 3.
+- The C14 gate-file `owner_exceptions` entry, in the owner's own words, after the January 4 gate date, before R0-PR3 can start.
+- A separate go-live sign-off, including that the configured bind address is actually on a host-only interface. This PR authorizes nothing live. A passing test, a merge, or a mutation score is not authorization for real-world use.
