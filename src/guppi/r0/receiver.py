@@ -903,7 +903,30 @@ def _read_http(conn, *, deadline=None, should_stop=None) -> tuple[bytes, list[st
         if not chunk:
             break
         body += chunk
+    if content_length > len(body):
+        # Hidden set 3 C02: read the rest of the declared body (bounded) and discard it, so closing the connection is a normal
+        # close and the client sees the same 204 as every other drop, not a TCP reset from unread bytes.
+        _discard(conn, min(content_length, D.DRAIN_MAX_BYTES) - len(body), deadline=deadline, should_stop=should_stop)
     return body[:want] if content_length > cap else body[:content_length], sigs
+
+
+def _discard(conn, count: int, *, deadline: float, should_stop) -> None:
+    """Read and drop up to `count` more bytes.  Stops quietly at EOF, the connection deadline, a stop, or an error."""
+    left = count
+    while left > 0:
+        if should_stop() or time.monotonic() >= deadline:
+            return
+        remaining = deadline - time.monotonic()
+        conn.settimeout(max(0.05, min(0.25, remaining)))
+        try:
+            chunk = conn.recv(min(4096, left))
+        except socket.timeout:
+            continue
+        except OSError:
+            return
+        if not chunk:
+            return
+        left -= len(chunk)
 
 
 def _write_204(conn) -> None:

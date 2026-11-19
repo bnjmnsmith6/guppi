@@ -222,6 +222,11 @@ are **not sent**: HA does not move `last_updated` when nothing changed, so it ca
 11. `CLOCK_SKEW`: `sent_at` more than 10 min before receipt. A `sent_at` more than 60 s **after** receipt is accepted and flagged
     `CLOCK_AHEAD`; receipt time is used.
 
+**Constant reply, including oversize bodies (hidden set 3, C02).** The reply is the same `204` bytes followed by a normal close.
+For a body over 1024 bytes the receiver reads and discards the rest of the declared body, up to 64 KiB and within the 1 s
+connection deadline, so the close is not a TCP reset. Limit: a body declared larger than 64 KiB, or still arriving at the
+deadline, may end in a reset; that reveals only its size, never a verification outcome.
+
 Drops are counted by reason, including `CLOCK_SKEW` separately, in memory and in counts-only daily lines. The counts line
 always includes the `CLOCK_SKEW` and `RATE` drop counts, including zero, so the owner can see both (R0-PR2/PR3; Bedrock
 #29 re-check 3 should-fix S2). Dropped bodies are never stored.
