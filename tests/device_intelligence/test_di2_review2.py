@@ -92,3 +92,23 @@ def test_a_stale_side_whose_observation_cannot_be_found_fails_closed_to_assumed(
                                   last_observed=("off", h.at(8), 197))
     side = hh._side_of_point(stale, TV)
     assert (side.status, side.value, side.observed_at, side.basis) == (Status.STALE, "off", h.at(8), "ASSUMED")
+
+
+# --------------------------------------------------------------------------- post-code (after mutation run 7 at 85a1dde; labelled)
+
+def test_post_code_an_older_assumption_does_not_change_the_basis_of_a_newer_stale_measured_report(tmp_path):
+    """Post-code (run 7 survivors O141, O143): only the observation behind ``last_observed`` (same value and time) sets the basis.
+    The hub assumed "off" at t+4 s; a measured "off" at t+8 s is the newest; both go stale.  The side is the old measured report."""
+    sc = _scene(tmp_path, [h.st(POWER, "off", h.at(4), assumed=True)], first_at=6,
+                extra=((h.at(10), h.snap([h.st(POWER, "off", h.at(8))], sid="s-measured")),))
+    p = hh.point(sc, TV, h.at(205))
+    assert p.status is Status.STALE and p.last_observed[1] == h.at(8)
+    assert {d.basis for d in hh.tl.observation_details(sc.kernel, p)} == {"measured", "estimated"}
+    assert _reading_sides(sc, h.at(205)) == [(Status.STALE, "off", "MEASURED")]
+
+
+def test_post_code_a_side_with_no_value_carries_basis_assumed():
+    """Post-code (run 7 survivor O151): a side with no value (here UNKNOWN) fails closed to the basis value ASSUMED itself."""
+    unknown = types.SimpleNamespace(status=Status.UNKNOWN, estimate=None, observed_window=None, last_observed=None)
+    side = hh._side_of_point(unknown, TV)
+    assert (side.value, side.observed_at, side.basis) == (None, None, "ASSUMED")
