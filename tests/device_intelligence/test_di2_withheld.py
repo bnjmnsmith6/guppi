@@ -157,4 +157,4 @@ def test_the_withheld_file_matches_the_hash_committed_before_the_code_and_every_
     assert hashlib.sha256((d / "cases.json").read_bytes()).hexdigest() == want
     ids = [c["id"] for c in json.loads((d / "cases.json").read_text())["cases"]]
     translated = sorted(n for n in globals() if n.startswith("test_w2_"))
-    assert [f"W2-{n[7:9]}" for n in translated] == ids
+    assert [f"W2-{n[8:10]}" for n in translated] == ids
