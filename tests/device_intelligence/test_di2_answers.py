@@ -134,7 +134,8 @@ def test_hh34_a_quiet_window_says_no_reported_change_and_a_refused_snapshot_is_n
     bad = json.loads(h.snap(h.fresh_all(h.at(62)), sid="s3"))
     bad["synthetic"] = False
     ans2, _ = room(tmp_path / "r", sched + [(h.at(68), json.dumps(bad).encode())], "living room", since=h.at(30), now=h.at(70))
-    assert ans2.short.template == "HH_ROOM_NONE"
+    # amended after Bedrock review by decision D-DI2-1 (spec section 10; plan HH-34 amended): was HH_ROOM_NONE
+    assert ans2.short.template == "HH_ROOM_UNSURE"
     assert [x.template for x in ans2.lines] == ["HH_ROOM_REFUSED", "HH_ROOM_CAVEAT"]
 
 

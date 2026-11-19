@@ -124,7 +124,9 @@ def test_hints_are_discovered_records_with_a_hint_status_never_registry_devices(
     rec = types.SimpleNamespace(entities={}, devices={"dev_a": types.SimpleNamespace(name=None, links=links)})
     sc = types.SimpleNamespace(steps=(types.SimpleNamespace(refused=None, recognition=rec, snapshot_id="s"),), routes={}, specs={})
     dev = household.registry(sc, {}).devices["dev_a"]
-    assert dev.hints == (("flow:f1", "CORROBORATED"), ("flow:f2", "SAME_ROOT_ONLY"))
+    # amended after Bedrock review (A-S2, spec 4.1 HINT form): hints are Hint(record_id, link, grouping) entries
+    assert [(x.record_id, x.link) for x in dev.hints] == [("flow:f1", "CORROBORATED"), ("flow:f2", "SAME_ROOT_ONLY")]
+    assert {x.grouping for x in dev.hints} == {household.Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED")}
     assert dev.name_only == ("dev_c",)
 
 

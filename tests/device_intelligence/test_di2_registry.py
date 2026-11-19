@@ -53,7 +53,9 @@ def test_hh2_a_plug_feeding_the_tv_is_a_separate_device_declared_not_verified(tm
 def test_hh3_a_discovered_flow_sharing_the_mac_is_a_hint_never_grouped_and_adds_nothing(tmp_path):
     sc, reg = _reg(tmp_path)
     tv = reg.devices["dev_tv_a"]
-    assert tv.hints == (("flow:flow_r1", "SAME_ROOT_ONLY"),)
+    # amended after Bedrock review (A-S2, spec 4.1 HINT form): hints are Hint(record_id, link, grouping) entries
+    assert [(x.record_id, x.link, x.grouping) for x in tv.hints] == [
+        ("flow:flow_r1", "SAME_ROOT_ONLY", household.Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED"))]
     assert all(e.grouping.level == "STRONG" for e in tv.entities) and len(tv.entities) == 2
     lines = answers.registry_lines(sc, h.layout())
     hint = [x for x in lines if x.template == "HH_REG_HINT"]

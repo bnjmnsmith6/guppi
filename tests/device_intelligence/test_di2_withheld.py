@@ -65,7 +65,10 @@ def test_w2_04_a_refused_snapshot_in_a_quiet_window_is_noted(tmp_path):
                             (h.at(65), h.snap(h.fresh_all(h.at(60)), sid="s3"))])
     ans = answers.changes(sc, h.layout(), "living room", since=h.at(30), now=h.at(70))
     oracle.changes_ok(ans)
-    assert ans.short.template == "HH_ROOM_NONE"
+    # AMENDED after the one run (disclosed): the case text above asks for ROOM_NONE, and that is what it got at 02d15ae (PASS as
+    # run, recorded in DI-2-RESULTS.md).  Decision D-DI2-1 (spec section 10, after Bedrock review A-S1/B-S1) supersedes it: a quiet
+    # window with a refused snapshot opens ROOM_UNSURE, never ROOM_NONE.  cases.json and its hash are unchanged.
+    assert ans.short.template == "HH_ROOM_UNSURE"
     assert "HH_ROOM_REFUSED" in [x.template for x in ans.lines]
 
 
