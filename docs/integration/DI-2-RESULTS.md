@@ -58,6 +58,8 @@ the tree under `unshare -rn`. No mutant is listed as equivalent in the tool; eve
 | 4 | `3160152` (post-code tests from run 3) | **388/418 (92.82%)** | **389/419 (92.84%)** |
 | 5 | `92028fa` (review fix; section 7) | 433/460 (94.13%); 3 catalogue patterns stale, counted as not killed | 434/464 (93.53%) |
 | 6 | `f7b3e43` (post-code tests from run 5; C02/C06/C08 retargeted) | **442/463 (95.46%)** | **443/464 (95.47%)** |
+| 7 | `85a1dde` (R2-B1 fix + HH-21e; section 9) | by source 463/487 (95.07%) | 464/488 (95.08%) |
+| 8 | `5c1f858` (post-code tests from run 7; section 9) | by source **466/487 (95.69%)**; unique by label 467/488 | **467/488 (95.70%)** |
 
 Runs 1 and 2 were made by the earlier worker; the tool then printed raw kill counts only, so run 2's unique figure is taken from
 run 3, which ran the same production code and tests. All 21
@@ -176,3 +178,91 @@ DI-2 mutation was not re-run this round; the last full run remains run 6 at `f7b
   (labelled "added before the fix"; not a pre-code case).
 - No kernel change. `di-enrollment-gate.json` untouched. No authority, capability or command surface added.
 - The 21 mutation survivors from run 6 are unchanged.
+
+
+## 9. Fix after Bedrock's re-check 2 of `b8cab07` (R2-B1; 2026-11-18/19 America/Chicago)
+
+Re-check: `/workspace/pbca/guppi-di2-impl/RND/recheck2.md` (sha256 `6cc46d7cd0202e64a75a1577a184a455ccf9379129f17970cb9911ad68c27fdb`,
+verified), verdict MERGE AFTER FIXES for #36 and #38 (one blocker each); advisory only. Round-1 blockers: B-BL1 closed for
+report sides, B-BL2 closed, A-BL1 partly closed. Named survivors from round 1 confirmed killed by Bedrock's hand check.
+Kernel diff empty. Bedrock reproduced mutation at `b8cab07`: by source 453/474, raw 454/475, 21 survivors at the same sites
+as run 6 (run 6 was at `f7b3e43`, not the then-head).
+
+Order (no rebase, no force-push): spec+plan `61f8e55` on `agent/di2-spec` (R2-A1, HH-21e pre-registered, section 7 known
+limitation, D-DI2-3), merged here by `b3ec287`; red tests `a4bfb39` (3 failed on behaviour: basis `MEASURED` where `ASSUMED`
+is required; CI red as expected, run https://github.com/bnjmnsmith6/guppi/actions/runs/44467604009, 11:47 to 11:59 PM CT
+Nov 18); fix `1c2edd1`; mutation suite gains the new file `85a1dde`; post-code tests after mutation run 7 `5c1f858`.
+
+| Finding | Fix | Tests |
+|---|---|---|
+| **R2-B1** a stale hub assumption is shown as `Observed: "TV A" power reported "off"`: the `READING_VS_SUGGESTION` side was `(STALE, "off", MEASURED)` | `household._side_of_point` takes the basis of the observation behind the value (spec 4.3 as amended): `KNOWN`/`ESTIMATED` from the kernel status (unchanged); `STALE` is `MEASURED` only when every excluded observation with the `last_observed` value and observed time was recorded `measured`, else `ASSUMED`; anything else `ASSUMED`. Callers pass `timeline.observation_details` for the point (`_point_side`). The renderer was already right for an `ASSUMED` point side (`HH_SIDE_POINT_ASSUMED`, tagged `ESTIMATED`). | `test_di2_review2.py` (HH-21e, from the recheck2.md text only): main case (stale assumption → `ASSUMED`, `HH_SIDE_POINT_ASSUMED`, no DI-2 line tagged `OBSERVED` or worded "Observed"/"reported" carries it), (a) fresh assumption stays `ESTIMATED`, (b) stale measured report stays `HH_SIDE_POINT` `OBSERVED`, (c) measured/assumed tie fails closed, unit: a stale side with no detail fails closed; post-code: older assumption vs newer measured (O141, O143), no-value side basis (O151) |
+
+HH-21e uses a test-local copy of the DI-2 manifest (`di2_world.manifest_with_assumed`) that adds an `#assumed` route for
+`binary_sensor.tv_a_power`, with both routes marked `same_root`; the shipped `governance.json` is unchanged. M1's own `STALE`
+line in `is_on` still says "last reported" for the stale assumption (M1 code; spec section 7 known limitation; the HH-21e
+checks cover DI-2's `HH_*` lines only).
+
+**Verification at `5c1f858`** (the code and test head; the docs commit after it changes only this file):
+- Full offline suite under `unshare -rn` (loopback up), Python 3.13.5, pytest 9.1.1 (`/tmp/guppi-tools-venv`): **3826 passed**
+  in 495.24s (12:24 to 12:32 AM CT Nov 19). The same suite at `85a1dde` (before the two post-code tests): 3824 passed
+  (11:53 PM Nov 18 to 12:04 AM CT Nov 19).
+- pyflakes 4.0.1 clean on src, tests, tools; `agentops validate` ok; `agentops ci-check` ok, kernel diff: none, against `main`
+  and `agent/di2-spec` (`61f8e55`). `git diff af93d98` and `git diff 4b39b35` of `src/guppi/kernel`: empty.
+- CI `test` success on `5c1f858`: https://github.com/bnjmnsmith6/guppi/actions/runs/44471910182 (12:24:18 to 12:33:45 AM CT).
+  CI `test` on the red commit `a4bfb39` was **failure** as expected (https://github.com/bnjmnsmith6/guppi/actions/runs/44467604009).
+  CI `test` success on the fix `1c2edd1`: https://github.com/bnjmnsmith6/guppi/actions/runs/44467689636 (11:48 to 11:55 PM CT Nov 18).
+  CI `test` success on #36 `61f8e55`: https://github.com/bnjmnsmith6/guppi/actions/runs/44467512410 (11:46:57 to 11:57:42 PM CT Nov 18).
+
+**Mutation, full DI-2 set, at the pushed code head `5c1f858` (run 8),** under `unshare -rn`, `--jobs 3`, Python 3.13.5
+(12:24 to 12:34 AM CT Nov 19): **raw 467/488 killed (95.70%)**; **by source (the tool's "unique", distinct mutated file
+contents) 466/487 (95.69%)**; **unique by label 467/488 (95.70%)**. Labels are all distinct here, so unique by label equals
+raw. 21 survivors, 0 listed equivalent. The 21 sites are the same carried survivors as run 7 (and the same sites Bedrock
+reproduced at `b8cab07` / run 6).
+
+Run 7 at `85a1dde` (fix plus test file, before the post-code tests): 24 survivors, by source 463/487 (95.07%), raw 464/488
+(95.08%): the 21 carried survivors plus 3 new ones in the new `_side_of_point` code (O141, O143 `and`->`or` in the "behind"
+filter; O151 the no-value basis literal). Two post-code tests (labelled) kill all three (focused run 3/3).
+
+**Survivors at run 8 (21), not proven equivalent, so they stay counted as survivors:**
+
+- O050 `household.py:178:67` `"NONE"`→`"MUTATED"`
+- O051 `household.py:178:75` `"ORPHAN"`→`"MUTATED"`
+- O052 `household.py:178:87` `"ORPHAN"`→`"MUTATED"`
+- O162 `household.py:317:15` `any`→`all`
+- O185 `answers.py:100:37` `"OBS_SAME_DEVICE"`→`"MUTATED"`
+- O190 `answers.py:101:74` `"INF_DRAW_MAYBE_ON"`→`"MUTATED"`
+- O191 `answers.py:101:95` `"INF_DRAW_MAYBE_OFF"`→`"MUTATED"`
+- O224 `answers.py:138:44` `and`→`or`
+- O228 `answers.py:142:77` `"DEVICE_CONFLICT"`→`"MUTATED"`
+- O244 `answers.py:171:19` `<`→`<=`
+- O271 `answers.py:200:77` `min`→`max`
+- O341 `answers.py:265:30` `not`→`''`
+- O342 `answers.py:266:28` `"HH_SIDE_POINT_DISPUTED"`→`"MUTATED"`
+- O343 `answers.py:266:93` `0`→`1`
+- O344 `answers.py:266:119` `1`→`0`
+- O345 `answers.py:266:119` `1`→`2`
+- O363 `answers.py:283:23` `and`→`or`
+- O368 `answers.py:285:21` `and`→`or`
+- O380 `answers.py:303:69` `1`→`0`
+- O382 `answers.py:303:115` `0`→`1`
+- O440 `answers.py:358:34` `1`→`2`
+
+**Correction (run-6 head).** Round 1's hand-off to the reviewer reported run 6 (442/463 unique) as if it were at the PR head.
+Run 6 was at `f7b3e43`; the head was `b8cab07` (code `235d6f1`). Bedrock's own run at `b8cab07` gave 453/474 by source,
+454/475 raw, the same 21 survivor sites. Every number in this section is from a run at the commit named.
+
+**Disclosures for this round:**
+- **Integrity incident (round 1).** The round-1 PR-B review pack contained `probes/test_bedrock_p3b.py` and
+  `probes/test_bedrock_o346b.py`, byte-identical to files in Bedrock's private `RND/scratch` (Bedrock re-check 2). Bedrock had
+  not sent them. Bedrock's scratch folder also held its hidden set B; GUPPI Lead's round-1 statement that set B "was not seen
+  or run here" (section 7) therefore cannot be verified, and Bedrock has **retired set B to regression only**. A fresh hidden
+  set is needed for any scored head. This round read nothing under `/workspace/pbca` except `RND/recheck2.md` and
+  `RND/critique.md`, and wrote only the two `INPUT/` folders. The two probe files are not in the new pack; HH-21e and the
+  post-code tests were written from the recheck2.md text and the code.
+- Bedrock's B-15 re-run: PASS at `b8cab07` (one run, 11:36 PM CT Nov 18). Not a scored blind result.
+- No kernel change. `di-enrollment-gate.json` untouched. No authority, capability or command surface added. No monkeypatches
+  in `test_di2_review2.py`.
+- First suite and mutation attempts at `85a1dde` failed on the box's inode exhaustion (`No space left on device`), not on
+  code; they were discarded (the void mutation log is kept in the work folder) and re-run.
+- The offline suite and the mutation tool run the repo's own `test_di2_withheld.py` (W2 set, written by the implementing
+  agent), as before; its case files were not opened this round.
