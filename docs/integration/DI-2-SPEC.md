@@ -38,6 +38,12 @@ semantics, **no** command path and **no** new kernel writer.
    "not known now; the hub last assumed ...", a change whose before value was an assumption says "the hub assumed X", and a
    conflict head, a room heading or a note about an assumption names it as the hub's assumption. Each such line takes its basis
    from the same rule as a conflict side (section 4.3 "Side basis") and fails closed to `ASSUMED`; section 4.4 lists the variants.
+   It holds for M1's own value lines inside an `is_on` answer too (added after Bedrock re-check 4, R4-A1, decision D-DI2-5): when
+   the value behind M1's `STALE`, `OBS_REPORTED`, `OBS_AGREE`, `OBS_SAME_DEVICE` or `OBS_MEDIA` line is not (only) measured, DI-2
+   replaces that line with its own lines (section 4.4, "the one exception to verbatim"), so no line of the answer, DI-2's or M1's,
+   tags an assumed value `OBSERVED`, counts an assumption as a reporting source, or gives an assumption's time as an observation
+   time. The M1 lines DI-2 still shows verbatim and that can mention an assumption (section 7) show no value and are not tagged
+   `OBSERVED`; they are named wording limitations, not observations.
    The device freshness line names a "newest report" only when the newest item really is a measured report; when the newest item
    is a hub assumption it says the newest item is the hub's assumption, tagged `ESTIMATED`, and never calls that assumption a report.
 2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
@@ -235,9 +241,24 @@ with its sha256 pinned in the test code (M1 must-fix 6 pattern). Untrusted or co
 appears only JSON-quoted through `recognize.display`. Vocabulary slots come from a closed `VOCAB`.
 
 **"Is <resource> on?"** `answers.is_on(scene, layout, resource, *, now)` returns `Answer(short, lines)`:
-- `lines` = M1's explanation for the resource (verbatim, `explain.explain(..., prop="power")`), then every DI-2 conflict about the
+- `lines` = M1's explanation for the resource (verbatim, `explain.explain(..., prop="power")`, except the M1 value lines whose value is
+  not measured, which DI-2 replaces: see "the one exception to verbatim" below, D-DI2-5), then every DI-2 conflict about the
   resource (any property of it, not only power: wider than "about its power" below, and the safer side; A-S3), then the staleness
   line of every device feeding it.
+- **The one exception to verbatim** (added after Bedrock re-check 4, R4-B1 / R4-B2, decision D-DI2-5; `explain.py` stays
+  byte-identical, HH-44). DI-2 replaces an M1 value line, in place, when the value behind it is not measured:
+  - M1 `STALE` whose stale value's basis (section 4.3 "Side basis", the same rule `SHORT_STALE` uses) is not `MEASURED` →
+    `HH_M1_STALE_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub last assumed {value} {age} ({time}); it was not measured, and it is
+    too old to describe now.").
+  - M1 `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` when any supporting observation's recorded basis is not `measured` →
+    `HH_M1_OBS_MEASURED` (`OBSERVED`; "{name} {prop} reported {value} ({age}, {time}); measured sources counted: {n}."), where `n`
+    counts distinct measured supporting sources only and `{age}` / `{time}` are those of the newest measured supporting observation;
+    M1 `OBS_MEDIA` in the same case → `HH_M1_OBS_MEDIA_MEASURED` (same rule, M1's media-session wording). Each is directly followed
+    by `HH_M1_OBS_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub's assumption {value} ({age}, {time}) agrees; it was not measured and
+    is not counted as a source."), with the newest assumed supporting observation's age and time. No "same device" / "different
+    devices" corroboration wording is kept for such a point; M1's following notes (for example `NOTE_ONE_EXPORT`) stay.
+  - Every other M1 line is shown verbatim. `Answer.explanation` carries the same lines (its headline is the replacement line when
+    M1's headline was replaced). For a point whose values are all measured nothing is replaced, so the answer equals M1's output.
 - `short` is chosen from M1's headline template and DI-2's conflicts, in this precedence: any conflict about the resource's power
   → `SHORT_CONFLICT` ("unclear; GUPPI does not pick one"); `OBS_*` headline with no headline notes → `SHORT_REPORTED`; `OBS_*` with
   notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("not known now; last reported ...") when the stale value's
@@ -251,7 +272,9 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
   value or is `DISPUTED`).
 - `OBS_*` headlines occur only for a `KNOWN` power projection (M1 `explain._observation`), and the kernel gives `KNOWN` only when at
   least one supporting claim is measured (kernel `project.py` rule 6), so `SHORT_REPORTED` / `SHORT_REPORTED_UNCERTAIN` never
-  carry an assumption alone. `INF_*` heads occur only when power is not `KNOWN`, `ESTIMATED`, `STALE` or `DISPUTED` (M1 headline
+  carry an assumption alone. A `KNOWN` point can still include an agreeing assumption among its supporting claims (Bedrock
+  re-check 4, R4-B2: V20, V21), which is why M1's `OBS_*` line for such a point is replaced as above; the short answer rests on
+  the measured report. `INF_*` heads occur only when power is not `KNOWN`, `ESTIMATED`, `STALE` or `DISPUTED` (M1 headline
   rank), and M1 inferences read only `KNOWN` media and draw points (`infer.infer`), so `SHORT_PROBABLY` / `SHORT_MAYBE` ("other
   readings suggest") never rest on an assumption.
 - Never "is on" / "is off" in any short answer: the strongest form is "was reported on", because every reading arrives through one
@@ -344,19 +367,21 @@ with the receipt time shown. It never says only "unreadable (time unknown)".
   substring; the rules are uncalibrated; guards are AST scans that review can bypass; determinism is in-process only.
 - **Grouping is only as good as the registry.** `STRONG` means "one hub export said so". A compromised or confused hub registry can
   list a foreign entity under a device; DI-2 detects identity sharing and identity changes (M1) but cannot detect a consistent lie.
-- **M1's own stale line for a hub assumption** (Bedrock re-check 2, non-blocker): when the newest value of a property came from an
-  `#assumed` route and has gone stale, M1's explanation line (template `STALE`, tagged `OBSERVED`) still says "last reported". DI-2's
-  own lines (conflict side, freshness lines) call it the hub's assumption, but DI-2 may not edit M1 (`explain.py` stays byte-identical,
-  HH-44), so `is_on` shows M1's line verbatim. A fix belongs to an M1 change, reviewed on its own. The re-check 3 sweep found the
-  same class in three more M1 lines that `is_on` shows verbatim (none tagged `OBSERVED` except `STALE`): `UNK_UNREADABLE` ("The
-  latest report ... could not be read", `UNKNOWN`) for an unreadable hub assumption, `CROSSCHECK` ("these readings and suggestions",
-  `CONFLICT`) when the reading is a hub assumption, `DISPUTED` ("sources disagree (n reports)", `CONFLICT`) when a contender is a hub
-  assumption, and `NOTE_QUARANTINE` / `NOTE_REPEATED` ("reports from", "re-sent a report") for an entity whose entries are the hub's
-  assumed state; `NOTE_UNKNOWN_REASON` / `NOTE_TIME_MISSING` ("a report for") could be about an assumed report too (not demonstrated).
-  The wording sweep also found M1's `INF_CARRIED` note, whose template has none of those words but whose `{carried}` slot can say
-  "it comes from the same device as the reading it is about" when a same-device inference is about a hub assumption (demonstrated
-  on the HH-21g (3) scene: assumed TV A power and a playing session). They are listed in `DI-2-RESULTS.md` (wording sweep) and left
-  to an M1 change.
+- **M1 lines DI-2 still shows verbatim that can mention a hub assumption** (re-check 2 and 3 sweeps; amended after Bedrock re-check
+  4, R4-A1, decision D-DI2-5). M1's `STALE`, `OBS_REPORTED`, `OBS_AGREE`, `OBS_SAME_DEVICE` and `OBS_MEDIA` lines are **no longer**
+  in this list: when their value is not (only) measured, DI-2 replaces them (section 4.4, "the one exception to verbatim"), so no
+  assumed value is tagged `OBSERVED`, counted as a source, or dated as an observation. The lines below stay verbatim, because DI-2
+  may not edit M1 (`explain.py` stays byte-identical, HH-44). Each shows no value, none is tagged `OBSERVED`, and each sits beside a
+  DI-2 line that names the hub's assumption (Bedrock re-check 4 ruling: acceptable as named limitations): `UNK_UNREADABLE` ("The
+  latest report ... could not be read", `UNKNOWN`) for an unreadable hub assumption; `CROSSCHECK` ("these readings and suggestions",
+  `CONFLICT`) when the reading is a hub assumption; `DISPUTED` ("sources disagree (n reports)", `CONFLICT`) when a contender is a hub
+  assumption; `NOTE_QUARANTINE` / `NOTE_REPEATED` ("reports from", "re-sent a report") for an entity whose entries are the hub's
+  assumed state; `NOTE_UNKNOWN_REASON` / `NOTE_TIME_MISSING` ("a report for") could be about an assumed report too (not
+  demonstrated); and M1's `INF_CARRIED` note, whose template has none of those words but whose `{carried}` slot can say "it comes
+  from the same device as the reading it is about" when a same-device inference is about a hub assumption. That phrase was shown on
+  a fresh variant of the HH-21g (3) scene (assumed TV A power `off` and a playing session, both at t+8 s); in the exact HH-21g (3)
+  scene (stale assumption, Cast at t+198 s) the slot says "meaning uncorroborated" (correction after Bedrock re-check 4). They are
+  listed in `DI-2-RESULTS.md` (wording sweep) and left to an M1 change, which is the owner's unfreeze decision.
 - **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
 
 ## 8. What remains unproven after DI-2 (even if every test passes)
@@ -385,3 +410,4 @@ Both are drafts. Neither is merged or approved by an agent. Every PR description
 | **D-DI2-2** | An `#assumed` side is never `OBSERVED` (principle 1, section 4.3 "Side basis"). | GUPPI Lead, same delegation | Bedrock blocker A-BL1. This narrows what may be called observed; it adds no authority. |
 | **D-DI2-4** | Every DI-2 line that words a value or an item as a report or reading has an assumed-basis variant, or is shown (code reference or test) never to receive an assumed value; the basis comes from section 4.3 "Side basis" and fails closed to `ASSUMED`. A `DISPUTED` projection side is `MEASURED` only when every contender is measured. Section 4.4 lists the variants. | GUPPI Lead, same delegation | Bedrock re-check 3 blockers R3-A1 / R3-B1 and its request to sweep every template. Narrows what may be called observed or reported; adds no authority. |
 | **D-DI2-3** | A projection side's basis is the basis of the observation behind its value, failing closed to `ASSUMED` (section 4.3); for `STALE`, a measured report tied with an assumption at the same observed time is `ASSUMED`. DI-2 does not re-implement the kernel's presentational tie-break to pick one. | GUPPI Lead, same delegation | Bedrock re-check 2 blocker R2-A1. Narrows what may be called observed; adds no authority. |
+| **D-DI2-5** | D-DI2-5 (Nov 19, 2026): M1 lines for non-measured basis replaced on DI-2 side; explain.py unchanged; HH-44 holds. In `answers.is_on`, M1 `STALE` for a non-measured stale value becomes `HH_M1_STALE_ASSUMED` (`ESTIMATED`); M1 `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` / `OBS_MEDIA` with any non-measured supporting observation become a measured-only line (`OBSERVED`, measured sources counted, newest measured time) followed by `HH_M1_OBS_ASSUMED` (`ESTIMATED`). Spec principle 1, section 4.4 ("the one exception to verbatim") and section 7 amended to match (R4-A1). | Decided by Bedrock under Ben's delegation for small technical calls; adopted by GUPPI Lead. | Bedrock re-check 4 (R4-B1, R4-B2, R4-A1; recheck4.md sha256 6b1f3639...). No M1 unfreeze. If the fix had needed an `explain.py` edit, that would have been Ben's unfreeze decision. Adds no authority. |
