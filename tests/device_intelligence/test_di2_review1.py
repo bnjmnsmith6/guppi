@@ -46,7 +46,8 @@ def test_hh21b_assumed_side_after_a_command_is_estimated_never_observed(tmp_path
         assert sides == [("sim.light.lamp_c", "MEASURED", False), ("sim.light.lamp_c#assumed", "ASSUMED", True)], sides
         ans = answers.is_on(sc, h.layout(), "lamp_c", now=h.at(50))
         oracle.is_on_ok(ans)
-        assert ans.short.template == "HH_SHORT_CONFLICT"
+        # amended after Bedrock re-check 3 (plan HH-21g (2), pre-registered before that fix): one side is the hub's assumption
+        assert ans.short.template == "HH_SHORT_CONFLICT_ASSUMED"
         side_lines = [x for x in ans.lines if x.template.startswith("HH_SIDE")]
         assert [(x.template, x.kind) for x in side_lines] == [("HH_SIDE_REPORT", "OBSERVED"), ("HH_SIDE_ASSUMED", "ESTIMATED")]
         assert side_lines[0].text == 'Observed: "light.lamp_c" reported "off" for "Lamp C" power (42 s ago, 2026-11-01T20:00:08Z).'

@@ -48,7 +48,7 @@ def test_hh21e_a_stale_hub_assumption_is_never_shown_as_observed(tmp_path):
     assert _reading_sides(sc, h.at(205)) == [(Status.STALE, "off", "ASSUMED")]
     ans = answers.is_on(sc, h.layout(), "tv_a", now=h.at(205))
     oracle.is_on_ok(ans)
-    assert ans.short.template == "HH_SHORT_CONFLICT"
+    assert ans.short.template == "HH_SHORT_CONFLICT_ASSUMED"     # amended after Bedrock re-check 3 (plan HH-21e as amended, HH-21g (3))
     side = [x for x in ans.lines if x.template.startswith("HH_SIDE_POINT")]
     assert [(x.template, x.kind) for x in side] == [("HH_SIDE_POINT_ASSUMED", "ESTIMATED")], side
     assert side[0].text == 'Assumed, not measured: the hub assumes "off" for "TV A" power (3 min ago, 2026-11-01T20:00:08Z).'

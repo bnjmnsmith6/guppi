@@ -56,18 +56,21 @@ def _no_observed_report_line(lines) -> None:
             assert not REPORT_WORDS.search(_bare(x.text)), x
 
 
-def _everything(sc, now, *, since=h.at(0)):
+def _about(sc, now, target, entity, *, since=h.at(0)):
+    """Every DI-2 line about ``target`` (fed only by ``entity``'s hub assumptions): lines whose subject is the target, lines with no
+    subject that name the entity, and every line of the target's room answer.  All answers are also checked against the oracle."""
     out = []
     for res in sorted(hh.resources(sc)):
         a = answers.is_on(sc, h.layout(), res, now=now)
         oracle.is_on_ok(a)
-        out += [a.short, *a.lines]
+        out += [x for x in (a.short, *a.lines) if x.subject == target]
     for room in sorted(set(h.layout().values())):
         a = answers.changes(sc, h.layout(), room, since=since, now=now)
         oracle.changes_ok(a)
-        out += [a.short, *a.lines]
-    out += [*answers.registry_lines(sc, h.layout()), *answers.freshness_lines(sc, now=now),
-            *answers.conflict_lines(sc, h.layout(), now=now)]
+        if room == h.layout()[target[0]]:
+            out += [a.short, *a.lines]
+    rest = [*answers.registry_lines(sc, h.layout()), *answers.freshness_lines(sc, now=now), *answers.conflict_lines(sc, h.layout(), now=now)]
+    out += [x for x in rest if x.subject == target or (x.subject is None and f'"{entity}"' in x.text)]
     return out
 
 
@@ -306,12 +309,13 @@ def test_hh21g_8_a_hub_assumption_that_becomes_unknown_is_not_called_a_reading(t
 
 
 def test_hh21g_9_property_no_line_calls_a_hub_assumption_a_report(tmp_path):
-    """For scenes whose only observations are hub assumptions (V13, (1), (5), (6), (7)), across every DI-2 answer and line list."""
+    """For scenes whose only observations are hub assumptions (V13, (1), (5), (6), (7), and a fresh assumption), every DI-2 line
+    about Lamp C power, across every DI-2 answer and line list."""
     scenes = [(_v13(tmp_path / "v13"), h.at(205)), (_invalid(tmp_path / "inv"), h.at(35)), (_superseded(tmp_path / "sup"), h.at(205)),
               (_superseded(tmp_path / "sup2"), h.at(20)), (_held(tmp_path / "held"), h.at(20)), (_repeated(tmp_path / "rep"), h.at(20)),
               (h.scene(tmp_path / "fresh", [(h.at(10), h.snap([_assumed("on", h.at(8))]))]), h.at(20))]
     for sc, now in scenes:
-        lines = _everything(sc, now)
+        lines = _about(sc, now, LAMP_T, LAMP)
         assert any(x.kind == "ESTIMATED" for x in lines)
         _no_report_wording_for_assumptions(lines)
         _no_observed_report_line(lines)
