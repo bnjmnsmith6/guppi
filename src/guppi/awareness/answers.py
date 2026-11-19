@@ -46,6 +46,7 @@ TEMPLATES = {
     'HH_SIDE_UNREADABLE': ('UNKNOWN', '{entity} sent a value for {name} {prop} that could not be read ({age}, {time}).'),
     'HH_SIDE_INFERRED': ('INFERRED', 'Inferred, not observed: {basis} suggests {name} {prop} {strength} {value}; not confirmed.'),
     'HH_FRESH_DEVICE': ('FRESHNESS', '{device}: {current} of {total} reporting entities current; newest report {age} ({time}).'),
+    'HH_FRESH_DEVICE_ASSUMED': ('ESTIMATED', "{device}: {current} of {total} reporting entities current; newest item is the hub's assumption {age} ({time})."),
     'HH_FRESH_DEVICE_NONE': ('FRESHNESS', '{device}: no reports yet.'),
     'HH_FRESH_SOURCE': ('FRESHNESS', '{entity}: {verdict} (last report {age}, {time}).'),
     'HH_FRESH_SOURCE_EXCLUDED': ('FRESHNESS', '{entity}: not used: {reason} (last report {age}, {time}).'),
@@ -187,7 +188,9 @@ def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
         if dev.verdict == "NO_REPORTS":
             out.append(line("HH_FRESH_DEVICE_NONE", None, device=name))
         else:
-            out.append(line("HH_FRESH_DEVICE", None, device=name, current=str(sum(v == "CURRENT" for _, v in dev.entities)),
+            # "newest report" only when the newest item is a measured report; an assumption is never called a report (HH-21d)
+            tid = "HH_FRESH_DEVICE_ASSUMED" if dev.newest_basis == "ASSUMED" else "HH_FRESH_DEVICE"
+            out.append(line(tid, None, device=name, current=str(sum(v == "CURRENT" for _, v in dev.entities)),
                             total=str(len(dev.entities)), age=_age(dev.newest, now), time=_time(dev.newest)))
         flagged, aside = set(), set()
         for s in (x for x in f.sources.values() if x.device_id == did):

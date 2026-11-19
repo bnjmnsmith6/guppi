@@ -1256,9 +1256,9 @@
      "\"Lamp C\" power assumed \"on\" by the hub, not measured (10 s ago, 2026-11-01T20:00:00Z)."
     ],
     [
-     "FRESHNESS",
-     "HH_FRESH_DEVICE",
-     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+     "ESTIMATED",
+     "HH_FRESH_DEVICE_ASSUMED",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest item is the hub's assumption 10 s ago (2026-11-01T20:00:00Z)."
     ],
     [
      "FRESHNESS",
@@ -1272,9 +1272,9 @@
    "args": 10,
    "lines": [
     [
-     "FRESHNESS",
-     "HH_FRESH_DEVICE",
-     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+     "ESTIMATED",
+     "HH_FRESH_DEVICE_ASSUMED",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest item is the hub's assumption 10 s ago (2026-11-01T20:00:00Z)."
     ],
     [
      "FRESHNESS",

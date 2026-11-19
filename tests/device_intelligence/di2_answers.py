@@ -14,7 +14,7 @@ from pathlib import Path
 import m1_answers as m1
 
 FROZEN = Path(__file__).parent / "fixtures" / "di2" / "TEMPLATES.json"
-FROZEN_SHA256 = "7156d16a6fa1f651d66f7ce8506dda6422bbaeb6f4307bf27295a111539a3132"      # amended after Bedrock review (see the file's _amended)
+FROZEN_SHA256 = "1047d1f5e445764e3663b89c3324ecd667e7c240b8a7158671b10fef49812c03"      # amended for HH-21d (see the file's _amended)
 _RAW = FROZEN.read_bytes()
 if hashlib.sha256(_RAW).hexdigest() != FROZEN_SHA256:
     raise AssertionError("fixtures/di2/TEMPLATES.json does not match the sha256 pinned in di2_answers.py")
@@ -81,7 +81,7 @@ def line_ok(line) -> dict:
         m = template_regex(line.template).fullmatch(line.text)
         assert m, line.text
         g = m.groupdict()
-        if line.template == "HH_FRESH_DEVICE":
+        if line.template in ("HH_FRESH_DEVICE", "HH_FRESH_DEVICE_ASSUMED"):
             assert 0 <= int(g["current"]) <= int(g["total"]) and int(g["total"]) >= 1, line.text
         if line.template == "HH_REG_DEVICE":
             assert int(g["n"]) == len(re.findall(Q, g["entities"])) >= 1, line.text

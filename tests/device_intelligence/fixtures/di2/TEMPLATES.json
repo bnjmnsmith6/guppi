@@ -1,6 +1,6 @@
 {
   "_note": "DI-2 (offline household awareness): the closed template table, frozen by hand before any DI-2 code. answers.TEMPLATES must equal 'templates' exactly; the sha256 of this file is pinned in di2_answers.py. Untrusted or configured text appears only in quoted slots.",
-  "_amended": "2026-11-18 America/Chicago, after Bedrock review of PR-B 02d15ae and before the fixes: added HH_SIDE_POINT_NONE, HH_SIDE_ASSUMED, HH_SIDE_POINT_ASSUMED, HH_SIDE_UNREADABLE, HH_FRESH_SOURCE_ASSUMED, HH_FRESH_SOURCE_EXCLUDED_ASSUMED, HH_FRESH_SOURCE_CLOCK, HH_REG_HINT_INFERRED, HH_ROOM_UNSURE; HH_REG_HINT reworded to drop the inference (now in HH_REG_HINT_INFERRED). Spec 4.1, 4.3, 4.4 and decision D-DI2-1.",
+  "_amended": "2026-11-18 America/Chicago, after Bedrock review of PR-B 02d15ae and before those fixes: added HH_SIDE_POINT_NONE, HH_SIDE_ASSUMED, HH_SIDE_POINT_ASSUMED, HH_SIDE_UNREADABLE, HH_FRESH_SOURCE_ASSUMED, HH_FRESH_SOURCE_EXCLUDED_ASSUMED, HH_FRESH_SOURCE_CLOCK, HH_REG_HINT_INFERRED, HH_ROOM_UNSURE; HH_REG_HINT reworded. Later the same day: added HH_FRESH_DEVICE_ASSUMED (HH-21d: the device line never calls a hub assumption a report; tagged ESTIMATED). Spec 4.1, 4.2, 4.3, 4.4 and decision D-DI2-1.",
   "templates": {
     "HH_SHORT_REPORTED": ["ANSWER", "{name} power was reported {value}; the readings are below."],
     "HH_SHORT_REPORTED_UNCERTAIN": ["ANSWER", "{name} power was reported {value}, with an uncertainty noted below."],
@@ -24,6 +24,7 @@
     "HH_SIDE_UNREADABLE": ["UNKNOWN", "{entity} sent a value for {name} {prop} that could not be read ({age}, {time})."],
     "HH_SIDE_INFERRED": ["INFERRED", "Inferred, not observed: {basis} suggests {name} {prop} {strength} {value}; not confirmed."],
     "HH_FRESH_DEVICE": ["FRESHNESS", "{device}: {current} of {total} reporting entities current; newest report {age} ({time})."],
+    "HH_FRESH_DEVICE_ASSUMED": ["ESTIMATED", "{device}: {current} of {total} reporting entities current; newest item is the hub's assumption {age} ({time})."],
     "HH_FRESH_DEVICE_NONE": ["FRESHNESS", "{device}: no reports yet."],
     "HH_FRESH_SOURCE": ["FRESHNESS", "{entity}: {verdict} (last report {age}, {time})."],
     "HH_FRESH_SOURCE_EXCLUDED": ["FRESHNESS", "{entity}: not used: {reason} (last report {age}, {time})."],

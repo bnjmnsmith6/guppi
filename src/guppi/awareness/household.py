@@ -94,6 +94,7 @@ class DeviceFreshness:
     verdict: str                       # CURRENT | PARTLY_CURRENT | NOT_CURRENT | NO_REPORTS
     entities: tuple                    # ((entity id, entity verdict), ...)
     newest: datetime | None            # newest observed time among its sources (display only, never compared)
+    newest_basis: str | None           # MEASURED only when every source at that time is MEASURED; else ASSUMED; None if no time
 
 
 @dataclass(frozen=True)
@@ -243,8 +244,13 @@ def staleness(scene, *, now: datetime) -> Freshness:
     for did in sorted({s.device_id for s in sources.values()}):
         mine = sorted({s.entity_id for s in sources.values() if s.device_id == did})
         ev = tuple((e, entities[e]) for e in mine)
-        times = [s.observed_at for s in sources.values() if s.device_id == did and s.observed_at is not None]
-        devices[did] = DeviceFreshness(did, _device_verdict([v for _, v in ev]), ev, max(times) if times else None)
+        mine_src = [s for s in sources.values() if s.device_id == did]
+        times = [s.observed_at for s in mine_src if s.observed_at is not None]
+        newest = max(times) if times else None
+        # MEASURED only when every source at the newest time is a measured report; otherwise a hub assumption (fails closed)
+        at_newest = [s for s in mine_src if s.observed_at == newest] if newest is not None else []
+        newest_basis = ("MEASURED" if at_newest and all(s.basis == "MEASURED" for s in at_newest) else "ASSUMED") if newest is not None else None
+        devices[did] = DeviceFreshness(did, _device_verdict([v for _, v in ev]), ev, newest, newest_basis)
     return Freshness(sources, entities, devices)
 
 
