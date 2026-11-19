@@ -117,6 +117,42 @@ def test_handle_refuses_expired_and_purges_when_the_clock_crosses_the_erase_date
     rec.close()
 
 
+def _post_at_boundary(rec, port, raw, sig):
+    """POST at the erase instant: the receiver must answer 204 and count EXPIRED."""
+    status, body_out, _ = http_post(BIND, port, raw, sig)
+    assert status == 204 and body_out == b""
+    assert rec.counts["dropped"].get("EXPIRED", 0) >= 1
+
+
+@pytest.mark.r0_loopback
+def test_serve_forever_boundary_post_after_the_idle_loop_already_exited(tmp_path):
+    """Bedrock N4: the idle loop checks expiry every 0.25 s and may purge and exit before the boundary POST connects.
+
+    Forces that ordering (the loop is allowed to exit first). The data must be purged and the thread gone either way.
+    """
+    ensure_loopback()
+    port = free_loopback_port()
+    paths = make_trial(tmp_path, trial_end=TRIAL_END, port=port)
+    clock = Clock(JUST_BEFORE)
+    rec = R.Receiver.from_config(paths["cfg_path"], clock=clock)
+    thread = _start(rec)
+    try:
+        first, first_sig = _signed(1, JUST_BEFORE)
+        status, _body, _ = http_post(BIND, port, first, first_sig)
+        assert status == 204 and rec.inbox_count() == 1
+        clock.t = BOUNDARY
+        thread.join(3.0)
+        assert not thread.is_alive(), "serve_forever must exit on its own at the erase instant"
+        later, later_sig = _signed(2, BOUNDARY)
+        _post_at_boundary(rec, port, later, later_sig)
+        assert rec.inbox_count() == 0
+        _assert_purged(paths, raw=later)
+    finally:
+        if thread.is_alive():
+            _stop(rec, thread)
+        rec.close()
+
+
 @pytest.mark.r0_loopback
 def test_serve_forever_exits_cleanly_when_the_clock_crosses_the_erase_date(tmp_path):
     """Loopback: the POST that lands on the erase instant is refused, data is wiped, and the thread exits."""
@@ -135,9 +171,7 @@ def test_serve_forever_exits_cleanly_when_the_clock_crosses_the_erase_date(tmp_p
 
         clock.t = BOUNDARY
         later, later_sig = _signed(2, BOUNDARY)
-        status, body_out, _ = http_post(BIND, port, later, later_sig)
-        assert status == 204 and body_out == b""
-        assert rec.counts["dropped"].get("EXPIRED", 0) >= 1
+        _post_at_boundary(rec, port, later, later_sig)
         assert rec.inbox_count() == 0
         _assert_purged(paths, raw=later)
 
