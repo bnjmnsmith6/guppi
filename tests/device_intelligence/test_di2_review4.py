@@ -200,3 +200,18 @@ def test_hh21h_supporting_details_are_the_points_supporting_observations(tmp_pat
     got = hh.supporting_details(sc, p)
     assert sorted(d.obs_id for d in got) == sorted(p.supporting)
     assert sorted((d.source_id, hh._basis(d)) for d in got) == [("sim.light.lamp_c", "MEASURED"), ("sim.light.lamp_c#assumed", "ASSUMED")]
+
+
+# --------------------------------------------------------------------------- post-code (after mutation run 12; disclosed)
+
+def test_hh21h_post_code_newest_time_is_the_latest_and_skips_missing_times():
+    """Post-code (run 12 survivor O495, `_newest` max -> min): with two measured supporting observations the measured-only line
+    must show the newer time; a detail with no usable time is skipped, and none at all gives None ("time unknown")."""
+    import types
+    from datetime import timedelta
+    d = [types.SimpleNamespace(observed_at=h.at(8)), types.SimpleNamespace(observed_at=None), types.SimpleNamespace(observed_at=h.at(3))]
+    assert answers._newest(d) == h.at(8)
+    assert answers._newest(d[::-1]) == h.at(8)
+    assert answers._newest([types.SimpleNamespace(observed_at=None)]) is None
+    assert answers._newest([]) is None
+    assert answers._newest([types.SimpleNamespace(observed_at=h.at(1) + timedelta(seconds=1))]) == h.at(2)
