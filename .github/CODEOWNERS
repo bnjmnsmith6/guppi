@@ -5,6 +5,11 @@
 # or the frozen evidence kernel also requires the owner's review:
 # /tools/di_mutation_check.py, /docs/agent-ops/, /docs/STATUS.md,
 # and /src/guppi/kernel/.
+# The R0 gate exception (PR #32, Path A) adds its files explicitly, so a pull
+# request that changes the gate file, its checker, the checker's tests, the
+# spec, the gate-exception guide, the preview workflow, or this file needs the
+# owner's code-owner review. /.github/ and /tests/ already cover two of them;
+# they are listed again so the coverage is explicit.
 # Only @bnjmnsmith6 is named.
 
 /.github/ @bnjmnsmith6
@@ -19,3 +24,10 @@
 /docs/agent-ops/ @bnjmnsmith6
 /docs/STATUS.md @bnjmnsmith6
 /src/guppi/kernel/ @bnjmnsmith6
+/docs/integration/di-enrollment-gate.json @bnjmnsmith6
+/tools/r0_gate_exception.py @bnjmnsmith6
+/tests/device_intelligence/test_r0_owner_exceptions.py @bnjmnsmith6
+/docs/integration/R0-TV-READONLY-SPEC.md @bnjmnsmith6
+/docs/integration/R0-TV-GATE-EXCEPTION.md @bnjmnsmith6
+/docs/integration/r0-gate-exception-readonly.workflow.yml @bnjmnsmith6
+/.github/CODEOWNERS @bnjmnsmith6
