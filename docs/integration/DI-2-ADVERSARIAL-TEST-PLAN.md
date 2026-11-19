@@ -21,6 +21,7 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 | HH-1 | Base household | TV A groups `media_player.tv_a` and `binary_sensor.tv_a_power` as `STRONG/REGISTRY_LISTED`; Plug B groups its two entities; 6 registry devices; no entity is in two devices |
 | HH-2 | Plug B feeds `tv_a/power` and `tv_a/draw_w` | Plug B is a separate device; TV A's entry never lists Plug B's entities; the feed is shown as declared by the simulated owner, not verified |
 | HH-3 | Discovered unpaired flow shares TV A's MAC and model | `HINT/SHARES_IDENTIFIER_WITH_DISCOVERED` beside TV A; not grouped; no inference strength changes; no line says "same device" without "probably" and "not grouped" |
+| HH-3b *(added after review, A-S2/B-S3)* | As HH-3 | the hint is `DeviceEntry.hints[i] = Hint(record_id, link, Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED"))` (spec 4.1 form); no `HINT` entity in `entities`; the `REGISTRY`-tagged hint line contains no "probably" / "same device"; the "probably the same device" wording appears only in a line tagged `INFERRED` with "not confirmed" |
 | HH-4 | A second registry device is named "TV A" with different identifiers | `NONE/NAME_ONLY`; two separate entries; entity attachment unchanged; names quoted |
 | HH-5 | Two registry devices claim the same Cast UUID | both devices' entities set aside `IDENTITY_SHARED`; an `IDENTITY` conflict listing both; neither device feeds anything |
 | HH-6 | Entity in `states` with no registry row | set aside `UNLISTED`; never grouped by entity-id prefix or name similarity (`light.lamp_e_2` is not Lamp E's) |
@@ -39,6 +40,7 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 | HH-14 | Entity missing from the latest snapshot | `GAP` shown; verdict from the kernel (still `CURRENT` within TTL, `STALE` after); never "off" |
 | HH-15 | Source never reported | `NO_REPORT`; device `NO_REPORTS` if it is the only source |
 | HH-16 | Report timestamped 10 min ahead of receipt | kernel reason surfaced (clock note); never fresher than receipt; verdict as the kernel places it |
+| HH-16b *(added after review, A-S5/B-S2)* | As HH-16 | the kernel reason appears in **both** M1's `NOTE_CLOCK` line and the source's freshness line; the freshness line names the kernel exclusion reason and says the time was treated as the receipt time, with the receipt time shown; no freshness line for that source says only "unreadable" with "time unknown" |
 | HH-17 | Missing or naive `last_reported` | never `CURRENT` on the device's say-so; kernel reason shown |
 | HH-18 | Quarantined entity | `SET_ASIDE` with M1's reason; contributes to no device's `CURRENT` count |
 | HH-19 | DI-2 code computes no freshness | AST/static test: `household.py` and `answers.py` contain no `ttl`, `timedelta` comparison or `total_seconds()` comparison; a mutation that marks a source stale by its own age is caught by HH-12/13 |
@@ -49,6 +51,8 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 |---|---|---|
 | HH-20 | Cast `playing` (fresh) while Plug B draws `0` W (fresh), threshold 10 W | `SUGGESTIONS_DISAGREE` on `tv_a/power`; observed sides: media state `playing` and draw `0` W; inferred sides: R-MEDIA-POWER on, R-DRAW-LOW off; no winner; power `unknown` |
 | HH-21 | Lamp E `on` from `light.lamp_e`, `off` from Switch F, both fresh | `SOURCES_DISAGREE`; both sides with entity, value, time; kernel `DISPUTED`; no winner |
+| HH-21b *(pre-registered after review, before the fix; A-BL1)* | Lamp C measured `off` (within TTL); a command for `light.lamp_c` is recorded; then the hub sends `assumed_state` `on` for `light.lamp_c` while the measured report is still within its TTL. Run with and without the command | if a conflict is listed, the measured side is `OBSERVED` and the assumed side is `ESTIMATED`, worded "the hub assumes", basis `ASSUMED`; no line tagged `OBSERVED` carries the assumed value; no two freshness lines are identical, and the assumed route's line says it is the hub's assumption; the short answer never says "reported on"; with the command, the command line says "not evidence of its result" |
+| HH-21c *(added after review, B-S4)* | A side whose value the kernel could not type (`value=None`) | rendered as unreadable (`UNKNOWN`), never as the text `"None"` or as a value |
 | HH-22 | Plug B load `off` (known) while Cast `playing` | `READING_VS_SUGGESTION`; observed side Plug B `off`; inferred side "probably/may be on" tagged `INFERRED`; never presented as observed |
 | HH-23 | Conflict structure | `Conflict` has no winner/choice/actionable field; `observed` sides never contain an `Inference`; `inferred` sides never contain a projection |
 | HH-24 | Same-device pair (Plug B load on + watts high) | no conflict; agreement carries `shares_root_with_subject` (ADV-52), never counted as two witnesses |
@@ -66,9 +70,11 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 | HH-31 | "Is the TV on?" Cast `unavailable` / gap / nothing | `SHORT_UNKNOWN`; never "off" |
 | HH-32 | "Is Speaker D on?" (no power property) | `SHORT_NO_POWER`; never a media-based answer |
 | HH-33 | "What changed in the living room?" TV media `idle` → `playing`, lamp `off` → `on`, Bedroom lamp also changed | two value changes, in step order; the media change followed by `NOTE_MEDIA_NOT_POWER`; nothing from the bedroom; `ROOM_CAVEAT` last |
-| HH-34 | "What changed in the living room?" nothing changed in the window | `ROOM_NONE` plus `ROOM_CAVEAT`; a refused snapshot in the window adds `NOTE_REFUSED_IN_WINDOW` |
+| HH-34 | "What changed in the living room?" nothing changed in the window | `ROOM_NONE` plus `ROOM_CAVEAT`; a refused snapshot in the window adds `NOTE_REFUSED_IN_WINDOW` **and the short line is `ROOM_UNSURE`, never `ROOM_NONE`** *(amended after review by decision D-DI2-1, spec section 10: the plan first allowed `ROOM_NONE` plus the note, which disagreed with spec 4.4)* |
 | HH-35 | "What changed?" a reading went stale / disputed / unknown in the window | `BECAME_STALE` / `BECAME_DISPUTED` / `BECAME_UNKNOWN` lines; never "turned off" |
 | HH-36 | "What changed?" a command was recorded for the TV, followed by `assumed_state` on | "command recorded; not evidence of its result"; the assumed value appears only as assumed, never as a change in observed power |
+| HH-36b *(added after review, B-BL2)* | Lamp C measured `on`, then that report goes stale inside the window, then the hub sends `assumed_state` `on` | the change to the assumed value is `ESTIMATED` ("the hub now assumes"); never "a current reading returned"; nothing tagged `OBSERVED` carries the assumed value |
+| HH-36c *(added after review, B-S5)* | "What changed in the living room?" with a command and a set-aside entity in the bedroom in the same window | neither the bedroom command nor the bedroom set-aside note appears |
 | HH-37 | "What changed?" an inferred "probably on" appeared because media changed | no inferred line is listed as a change |
 | HH-38 | Unknown room; naive `since`/`now`; `since > now` | `ValueError` (`household:ROOM_UNKNOWN` for the room) |
 | HH-39 | Determinism | same scene and `now` twice in-process: identical lines; template ids identical under renaming (HH-10) |
@@ -84,11 +90,14 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 | HH-44 | M1 code | the only M1 source change is the added `observation_details`; `explain.py`, `infer.py`, `recognize.py`, `replay.py`, `snapshot.py` byte-identical to `4b39b35` |
 | HH-45 | No authority surface | no DI-2 dataclass has a field named like `actionable`, `command`, `action`, `approve`; no import of `guppi.everyday`, `guppi.eligibility` or the DI registrar |
 
+Rows marked *added after review* were written on 2026-11-18 after Bedrock's red-team of PR-B `02d15ae`, before the fixes they
+check; they are not pre-code cases and the results say so.
+
 ## 3. Acceptance criteria (pre-registered)
 
 - **DI2-AC1:** HH-1..10 pass (registry and grouping).
 - **DI2-AC2:** HH-11..19 pass (staleness, kernel as the only judge).
-- **DI2-AC3:** HH-20..25 pass (conflicts; observation and inference kept apart; no winner).
+- **DI2-AC3:** HH-20..25 pass, with HH-21b/21c (conflicts; observation, assumption and inference kept apart; no winner).
 - **DI2-AC4:** HH-26..40 pass (answers; playing is never proof of power; template conformance).
 - **DI2-AC5:** HH-41..45 pass (containment). Falsified by any kernel diff, any gate edit, any edited existing test, or any new raw read.
 - **DI2-AC6:** the whole offline suite is green under `unshare -rn` with the venv; CI `test` is green with zero skips, xfails or deselects;

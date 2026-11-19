@@ -2,6 +2,8 @@
 
 **Status: proposed build spec, 2026-11-18 America/Chicago, written by the engineering lead (GUPPI Lead) for the overnight push.
 Not owner-adopted; not authorization for any real-world use.** Base: `bnjmnsmith6/guppi` `main` `4b39b35`.
+(The PR base is `main` `af93d98`; every kernel and M1 file is byte-identical at both commits, so either diff below must be empty.
+Amended after Bedrock review, A-S4.)
 Companion: [`DI-2-ADVERSARIAL-TEST-PLAN.md`](DI-2-ADVERSARIAL-TEST-PLAN.md) (pre-registered cases, acceptance criteria, mutations).
 
 **Name.** "DI-2" collides with open owner decision **DI-2** in `DEVICE-INTELLIGENCE-PROPOSAL.md` section 12 ("first inventory source").
@@ -25,7 +27,11 @@ semantics, **no** command path and **no** new kernel writer.
 ## 1. Principles (testable; M1's six principles carry over unchanged)
 
 1. **Observation is not inference** (M1 P1). Every DI-2 line is tagged `OBSERVED`, `INFERRED`, `UNKNOWN`, `CONFLICT`, `NOTE`,
-   `REGISTRY`, `FRESHNESS`, `COMMAND_RECORDED` or `ANSWER`. An inferred side of a conflict is never shown as an observed side.
+   `REGISTRY`, `FRESHNESS`, `COMMAND_RECORDED`, `ESTIMATED` or `ANSWER`. An inferred side of a conflict is never shown as an observed side.
+   **An `#assumed` side is never observed** (added after Bedrock review, A-BL1): a value that reached GUPPI through an entity's
+   `#assumed` route (HA `assumed_state`, for example the hub's own guess after a command) is the hub's assumption, not a measurement.
+   Wherever it appears (a conflict side, a freshness line, a change, a short answer) it is tagged `ESTIMATED`, worded "the hub
+   assumes", and never tagged `OBSERVED` or worded "Observed" / "reported", even when it disagrees with a measured report.
 2. **Playing is never proof the TV is on.** A media session (`media_state`) never yields a power answer. "Is the TV on?" with only a
    Cast session gives a short answer that starts "Not known" and a labeled suggestion. A media-state change in "what changed" is
    described as a change in the media session, never as the TV turning on or off.
@@ -108,7 +114,7 @@ declare, or a room label that is not a non-empty string of at most 64 characters
 | Level | Basis code | When | Effect |
 |---|---|---|---|
 | `STRONG` | `REGISTRY_LISTED` | the hub registry lists the entity under this device, the device has a strong identifier, recognition does not quarantine it | grouped under the device |
-| `HINT` | `SHARES_IDENTIFIER_WITH_DISCOVERED` | DI pair `SAME_ROOT_ONLY` (or `CORROBORATED`) between the device and a discovered, unpaired flow | shown beside the device; never grouped; adds no evidence and no inference strength (TCL-2) |
+| `HINT` | `SHARES_IDENTIFIER_WITH_DISCOVERED` | DI pair `SAME_ROOT_ONLY` (or `CORROBORATED`) between the device and a discovered, unpaired flow | shown beside the device in `DeviceEntry.hints`; never grouped; adds no evidence and no inference strength (TCL-2) |
 | `NONE` | `NAME_ONLY` | DI `AMBIGUOUS` (shared name only) between two records | not grouped; both shown separately |
 | `NONE` | M1 quarantine reason (`DEVICE_CONFLICT`, `ORPHAN`, `UNLISTED`, `NO_STRONG_IDENTITY`, `IDENTITY_SHARED`, `IDENTITY_CHANGED`) | recognition quarantined the entity | listed under `set_aside` with the reason; feeds nothing |
 
@@ -117,6 +123,12 @@ declare, or a room label that is not a non-empty string of at most 64 characters
   owner to feed TV A power; not verified").
 - `STRONG` is the hub registry's claim, read through one export. Text says "listed together by the hub's device registry", never
   "confirmed" or "verified".
+- **HINT form (the contract; added after Bedrock review, A-S2).** A hint is not an entity, so it is never in `DeviceEntry.entities`.
+  `DeviceEntry.hints` is a tuple of `Hint(record_id, link, grouping)`, one per discovered unpaired record, where `link` is the DI
+  pair status (`SAME_ROOT_ONLY` or `CORROBORATED`) and `grouping` is always `Grouping("HINT", "SHARES_IDENTIFIER_WITH_DISCOVERED")`.
+  In text, the shared identifier is a `REGISTRY` fact ("shares a strong identifier with an unpaired discovered integration; it is not
+  grouped and adds no evidence"); "probably the same device" is an inference, so it is a separate line tagged `INFERRED`, worded
+  "suggests ... probably ...; not confirmed", and never tagged `REGISTRY`.
 
 ### 4.2 Per-source and per-device staleness (`household.staleness`)
 
@@ -161,14 +173,26 @@ Scans every resource in the layout at `now`. Each `Conflict(kind, subject, obser
 
 | Kind | Source of truth | Observed sides | Inferred sides |
 |---|---|---|---|
-| `SOURCES_DISAGREE` | kernel `DISPUTED` for the subject | one side per conflicting / supporting observation: entity, source, value, time (from `observation_details`) | none |
+| `SOURCES_DISAGREE` | kernel `DISPUTED` for the subject | one side per conflicting / supporting observation: entity, source, value, time and basis (from `observation_details`) | none |
 | `READING_VS_SUGGESTION` | M1 `R-CROSSCHECK` with `INFERENCE_DISAGREES_WITH_*` | the subject's own point (status and value) | each disagreeing inference: rule id, proposition, basis |
 | `SUGGESTIONS_DISAGREE` | M1 `R-CROSSCHECK` with `INFERENCES_DISAGREE` (e.g. Cast `playing` while the plug draws 0 W) | the basis points of each inference (e.g. media state `playing`; draw `0` W), as observed values | each inference |
 | `IDENTITY` | recognition: two registry devices share a strong identifier (`IDENTITY_SHARED`) | none (the two device ids are the conflict's `devices`; their entities are set aside) | none |
 
 Inferences come from `infer.infer` over points from `timeline.observe`, exactly as `explain.explain` computes them (the same links,
 the same carried uncertainties, including `UNRECOGNIZED` from `observation_reasons`). Strength never combines (M1 D8). A conflict's
-text names the observed sides first, each tagged `OBSERVED`, then the inferred sides, each tagged `INFERRED` and worded "suggests".
+text names the observed sides first, then the inferred sides, each tagged `INFERRED` and worded "suggests".
+
+**Side basis (added after Bedrock review, A-BL1).** Every non-inferred side (`ObservedSide`) carries `basis`, closed values
+`MEASURED` and `ASSUMED`. For a report side it is the basis the kernel recorded for that observation (`measured` / `assumed`); for a
+projection side it is `ASSUMED` when the projection is `ESTIMATED`, else `MEASURED`. A `MEASURED` side is tagged `OBSERVED` ("Observed:
+... reported ..."). An `ASSUMED` side is tagged `ESTIMATED` and worded "the hub assumes ...; not measured"; it is never tagged
+`OBSERVED`. A side whose value the kernel could not type is shown as unreadable (tagged `UNKNOWN`), never as a value. A command
+recorded before the assumption changes none of this (M1 P2: a command is not evidence of its result). Freshness lines for an entity
+with both a measured and an `#assumed` route name which route each line is about, so no two freshness lines are identical.
+
+**Completeness.** A `SOURCES_DISAGREE` conflict lists every observation the kernel did not exclude (today the kernel places every
+contender of a dispute as `conflicting`; a side it placed `supporting` is listed too). A cross-check carrying both
+`INFERENCES_DISAGREE` and an `INFERENCE_DISAGREES_WITH_*` assumption yields both conflicts.
 
 ### 4.4 Plain-language answers (`answers.py`)
 
@@ -178,7 +202,8 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 
 **"Is <resource> on?"** `answers.is_on(scene, layout, resource, *, now)` returns `Answer(short, lines)`:
 - `lines` = M1's explanation for the resource (verbatim, `explain.explain(..., prop="power")`), then every DI-2 conflict about the
-  resource, then the staleness line of every device feeding it.
+  resource (any property of it, not only power: wider than "about its power" below, and the safer side; A-S3), then the staleness
+  line of every device feeding it.
 - `short` is chosen from M1's headline template and DI-2's conflicts, in this precedence: any conflict about the resource's power
   → `SHORT_CONFLICT` ("unclear; GUPPI does not pick one"); `OBS_*` headline with no headline notes → `SHORT_REPORTED`; `OBS_*` with
   notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("not known now; last reported ..."); `EST` → `SHORT_ASSUMED`;
@@ -200,7 +225,15 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 - No change: `ROOM_NONE` ("No reported change ..."), always followed by `ROOM_CAVEAT`. `ROOM_CAVEAT` follows every room answer:
   "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes".
 - If any step in `(since, now]` was refused, `NOTE_REFUSED_IN_WINDOW` is added: a quiet window with a refused snapshot is never "no change".
+  **Short line for that case (decision D-DI2-1, section 10):** a window with no listed change and at least one refused step opens
+  with `ROOM_UNSURE` ("Not known whether anything changed in <room> ...; a snapshot in this window was refused"), never with
+  `ROOM_NONE`. A window with listed changes and a refused step keeps `ROOM_HEAD` plus the note.
 - Inferences are never listed as changes (an inferred "probably on" appearing is not "the TV turned on").
+
+**Clock-ahead reports (added after Bedrock review, A-S5).** For a report whose own time is ahead of its receipt (HH-16), the kernel
+reason is surfaced in two places: M1's `NOTE_CLOCK` in the explanation, and the source's freshness line, which names the kernel's
+exclusion reason (for example "latest invalid") and says the report's clock looks wrong so its time was treated as the receipt time,
+with the receipt time shown. It never says only "unreadable (time unknown)".
 
 ## 5. Kernel and authority check
 
@@ -254,3 +287,10 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 | **PR-B** (stacked on PR-A) | `agent/di2-household` | `household.py`, `answers.py`, the `timeline.observation_details` helper, fixtures under `fixtures/di2/`, red-first tests `test_di2_*.py`, the withheld run, `docs/integration/DI-2-RESULTS.md` with the mutation report |
 
 Both are drafts. Neither is merged or approved by an agent. Every PR description ends "This PR authorizes nothing live."
+
+## 10. Decisions recorded after review
+
+| Id | Decision | By | Basis |
+|---|---|---|---|
+| **D-DI2-1** | Refused snapshot in a quiet "what changed" window: section 4.4 governs over plan HH-34 as first written. The short line is `ROOM_UNSURE` ("Not known whether anything changed ..."), never `ROOM_NONE`; `NOTE_REFUSED_IN_WINDOW` and `ROOM_CAVEAT` still follow. Chosen because it is the conservative reading: "no reported change" over a window GUPPI could not fully read would overstate what is known (principle 8). HH-34 is amended to match. | GUPPI Lead (engineering lead), 2026-11-18 America/Chicago | Owner delegation for small GUPPI technical calls, relayed verbatim: "Yes, you decide small GUPPI technical calls like these and just tell me" (2026-11-18 7:44 PM CT). Bedrock review A-S1 / B-S1. Not an owner adoption of the spec. |
+| **D-DI2-2** | An `#assumed` side is never `OBSERVED` (principle 1, section 4.3 "Side basis"). | GUPPI Lead, same delegation | Bedrock blocker A-BL1. This narrows what may be called observed; it adds no authority. |
