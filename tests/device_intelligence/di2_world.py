@@ -98,3 +98,17 @@ def fresh_all(t: datetime, *, media="playing", draw="80", load="on", tv_power=No
         if val is not None:
             out.append(st(eid, val, t))
     return out
+
+
+def manifest_with_assumed(source_id: str) -> dict:
+    """The DI-2 manifest plus an ``#assumed`` route for one measured source (HH-21e; test-local, the shipped fixture is unchanged).
+    Both routes are marked ``same_root``, as for Lamp C, so the manifest passes ``check_manifest``."""
+    m = manifest()
+    why = "one entity; measured and assumed reports go to separate sources and never both count"
+    base = next(s for s in m["sources"] if s["source_id"] == source_id)
+    base.update(same_root=True, same_root_why=why)
+    extra = json.loads(json.dumps(base))
+    extra.update(source_id=source_id + "#assumed", assumed=True)
+    extra["target"] = dict(extra["target"], basis="estimated")
+    m["sources"].append(extra)
+    return m
