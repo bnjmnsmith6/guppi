@@ -31,10 +31,19 @@ the merged head:
 3. Samples are loaded before they are written, so a 9-minute sleep is detected
    on the `answer()` path across a restart. A 30-second gap on the `start()`
    path is not sleep (same 60 s threshold as the in-process detector).
-4. The enrollment scan is an allow-list and fails CI on alias imports, a
-   mapping table in a variable, a local SOURCE_ID near-miss, a near-miss
-   default argument, `__dict__` / `__getattribute__` / `eval` / `exec`, and a
-   new file under `src/guppi/kernel/`.
+   **Correction (re-check 3):** at `677082d` any restart gap of 60 s or more
+   was treated as sleep, even with no sleep and a fresh push (Bedrock
+   GAP-SWEEP: 61 s, 2 min and 10 min gaps said "no current reading"). Fixed in
+   this follow-up; see below.
+4. The enrollment scan fails CI on alias imports, a mapping table in a
+   variable, a local SOURCE_ID near-miss, a near-miss default argument,
+   `__dict__` / `__getattribute__` / `eval` / `exec`, and a new file under
+   `src/guppi/kernel/`. **Correction (re-check 3):** at `677082d` it listed
+   shapes rather than failing closed, and four more shapes inside
+   `adapter.py` passed (power key in a variable, a `**{}` unpack,
+   `dict([...])`, a near-miss SOURCE_ID inside `if True:`), plus two
+   `tools/` shapes (`vars` + `join`, `__import__` + `vars`). Fixed in this
+   follow-up; see below.
 
 Also in that head: `since` is the time of the change (spec 4.1);
 `python -m guppi.r0 erase-trial` (after K2) and `r0 stop`; the withheld runner
@@ -75,6 +84,101 @@ string and bool constants were mutated. Scratch lived under
   succeeded.
 - CI `test` for this follow-up PR (head `bd87ee1` plus later commits): see the
   PR checks.
+
+## Re-check 3 fixes (fix round 3)
+
+Source (read-only, not in this repo): `/workspace/pbca/guppi-r0-pr3-fix2/RND/recheck3.md`
+(sha256 `971e227f57eea97c8e72fec61c89ebdc8f58c5e1e376a544880e3c29df03e127`).
+Each fix has a red test commit first. The red commits failed locally under
+`unshare -rn`; in CI the blocker 1 red commit (`86ce024`) and its fix
+(`cef11fe`) stopped at pyflakes (an unused `pytest` import, used from
+`5247921` on), so their CI red is lint, not the tests.
+
+| Item | Red | Fix | Tests |
+|---|---|---|---|
+| B1 erase-trial stops a running adapter | `86ce024` | `cef11fe` | `test_r0_adapter_recheck3.py` (7: same instance, no answer in between, marker outside the folder, restart, receiver-recreated folder, folder deleted, DB swapped) |
+| B2 no false sleep after a restart gap of 61 s or more | `5247921`, `1df1e74` | `9a2b231` | `test_r0_adapter_recheck3.py` (gaps 30/59/61/120/600 s on both paths, real 9 min sleep, reboot with unknown monotonic) |
+| B3 an outage row resets "since" | `cefbd42` | `d4b69da` | `test_r0_adapter_recheck3.py` (unavailable, unknown, none, null) |
+| B4 the registration scan fails closed | `3113029` | `81cac35` | `test_r0_adapter_recheck3.py` (r3a-r3d, the two tools/ shapes, more) |
+| Erase record after the deletes; failure line | `78a1162` | `45102a7` | `test_r0_adapter_recheck3_nb.py` |
+| Adapter erase lines in `~/guppi-r0/erasures.log` | `78a1162` | `a79bd39` | same |
+| Erase with no gate entry and trial-end.json missing or corrupt | `78a1162` | `a79bd39` | same |
+| Recorded trial end only moves earlier | `78a1162` | `a79bd39` | same; decision log `9af1fd5` |
+| "since" older than the 48 h window says "since at least" | `78a1162` | `a79bd39` | same |
+
+What changed, in plain terms:
+
+1. **Erase stops a running adapter for good.** `r0 erase-trial` writes a
+   persistent `<trial>.ERASED` marker next to the trial folder, outside what
+   it deletes, before deleting anything. If the marker cannot be written,
+   nothing is deleted. The adapter checks the marker, and that the folder and
+   kernel DB are the same files it opened, before every read and write; if
+   not, it closes the kernel and answers "R0 is stopped; trial data erased; no
+   current reading". Writes never create the trial folder. Removing the
+   marker is an owner action.
+2. **Restart sleep.** Samples save the monotonic clock with the wall clock.
+   Across a restart on the same boot, sleep = wall gap minus monotonic gap, so
+   a long time not running is not sleep. After a reboot (monotonic unknown or
+   lower), a push younger than 60 s is shown; older pushes are not.
+   ASSUMPTION: monotonic is shared by processes on one boot.
+3. **"since" across an outage.** An unavailable, unknown or null row resets
+   the change time.
+4. **Fail-closed scan.** In `adapter.py`, SOURCE_ID, RESOURCE, PROPERTY,
+   SourceMapping and TargetSpec must come from the plain import and are never
+   rebound in any block; a SourceMapping takes one literal table with literal
+   2-tuple keys (no `**`, `*`, `dict()`, `getattr`, `vars`, `join`).
+   Repo-wide, `vars`, `globals`, `locals`, `__import__`, `importlib`,
+   `builtins` and `compile` fail outside a short allow-list, and `''.join` of
+   constants counts as a spelled name. Two older scan tests in
+   `test_r0_enrollment_scan.py` now plant the import form, since a
+   module-level SOURCE_ID literal is rejected by the new rule first.
+5. **Non-blockers.** The erase record is written after the deletes with what
+   was removed; a failed delete writes an `erase_failed` counts line and keeps
+   the marker. The adapter writes erase lines to `~/guppi-r0/erasures.log`
+   (spec 316), and the r0 tests use a test HOME. With the gate entry gone and
+   `trial-end.json` missing or corrupt while adapter data exists, the trial+7
+   erase runs at once (fail toward erasing). A later gate entry never moves the
+   recorded trial end later; an earlier one moves it earlier (GUPPI Lead's
+   call under Ben's 19:44 CT delegation; see `R0-DECISION-LOG.md`). When the
+   change time is the oldest kept row and the adapter had seen an older receipt
+   (so rows were purged by the 48 h window), "since" says "since at least
+   <time>": the true change may be older. Stated limit: rows purged before the
+   adapter first read the inbox cannot be seen, so that case still shows the
+   oldest kept row without "at least".
+
+**Still not claimed:** the receiver side of "erase-trial while the receiver is
+up" (it can recreate the folder for its counts log; the adapter now ignores a
+recreated folder because of the marker), the UTC/Chicago check, the flaky
+receiver serve test and MF8 single-sourcing stay with #31 or later. No receiver
+file was edited here. The tools/ allow-list does not cover every dynamic
+lookup Python allows; CODEOWNERS review still applies.
+
+### Mutation pass (fix round 3)
+
+The mutator fix in `0099246` (Bedrock re-check 3): a replaced top-level
+statement used to be thrown away, so 43 module "del-stmt survivors" at
+`677082d` were the unchanged original; and the noop check compared unparsed
+text with the source, which never matched. Now the replacement is applied and
+an AST-identical mutant is a noop. The same commit adds `erase.py` and the two
+re-check 3 test files to the run, so the denominator changed from `677082d`.
+
+Both mutators were run on the same source (`a805712`, product src equal to
+`0099246`), 6 workers, each job under `unshare -rn`:
+
+| Mutator | unique killed/total | raw killed/jobs |
+|---|---:|---:|
+| fixed (`0099246`) | 778/889 = **87.51%** | 787/904 = 87.06% |
+| old (fix reverted, same targets and tests) | 733/889 = 82.45% | 742/904 = 82.08% |
+| for reference: `677082d`, old mutator, old targets | 594/702 = 84.62% | 600/714 = 84.03% |
+
+Before the test-only pins in `a805712`, the fixed mutator gave 764/889
+(85.94%) unique and 771/904 (85.29%) raw at `0099246`. The old mutator's 45
+module del-stmt survivors are all unchanged originals; the fixed mutator has
+none. 111 unique survivors remain, none dropped from the denominator: 17
+module strings, and residuals in redundant defenses (`_gone`/`_halt`
+identity checks behind the erase marker), display helpers, `restart_wake`'s
+`>=` on equal monotonic, and `erase_trial`'s symlink branch (also refused by
+the not-a-directory check).
 
 ## Pack
 
