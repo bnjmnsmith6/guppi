@@ -272,14 +272,25 @@ def _device_verdict(vs) -> str:
 
 # --------------------------------------------------------------------------- 4.3 conflicts
 
-def _side_of_point(p, target: tuple) -> ObservedSide:
+def _side_of_point(p, target: tuple, details: tuple = ()) -> ObservedSide:
+    """A projection side (spec 4.3 "Side basis"): its basis is that of the observation behind its value, failing closed to ASSUMED.
+    KNOWN / ESTIMATED: the kernel's status states it.  STALE: every excluded observation with the ``last_observed`` value and time
+    (from ``details``) must be a measured report, else ASSUMED (a stale hub assumption, or a tie DI-2 does not break).  Else ASSUMED."""
     if p.status in (Status.KNOWN, Status.ESTIMATED):
         value, at = p.estimate, p.observed_window[1] if p.observed_window else None
+        basis = "MEASURED" if p.status is Status.KNOWN else "ASSUMED"
     elif p.status is Status.STALE and p.last_observed:
         value, at = p.last_observed[0], p.last_observed[1]
+        behind = [d for d in details if d.placement == "excluded" and d.observed_at == at and d.value == value]
+        basis = "MEASURED" if behind and all(_basis(d) == "MEASURED" for d in behind) else "ASSUMED"
     else:
-        value, at = None, None
-    return ObservedSide(target, None, None, p.status, value, at, "ASSUMED" if p.status is Status.ESTIMATED else "MEASURED")
+        value, at, basis = None, None, "ASSUMED"
+    return ObservedSide(target, None, None, p.status, value, at, basis)
+
+
+def _point_side(scene, target: tuple, now: datetime) -> ObservedSide:
+    p = point(scene, target, now)
+    return _side_of_point(p, target, tl.observation_details(scene.kernel, p))
 
 
 def _basis(detail) -> str:
@@ -310,10 +321,10 @@ def conflicts(scene, rooms, *, now: datetime) -> tuple:
             group = sorted((i for i in infs if i.subject == cross.subject and i.rule_id != "R-CROSSCHECK"), key=lambda i: i.rule_id)
             if "INFERENCES_DISAGREE" in cross.assumptions:
                 basis = sorted({b for i in group for b in i.basis})
-                observed = tuple(_side_of_point(point(scene, b, now), b) for b in basis)
+                observed = tuple(_point_side(scene, b, now) for b in basis)
                 out.append(Conflict("SUGGESTIONS_DISAGREE", cross.subject, observed, tuple(group)))
             if any(a.startswith("INFERENCE_DISAGREES_WITH_") for a in cross.assumptions):     # not elif: both conflicts if both
-                side = _side_of_point(point(scene, cross.subject, now), cross.subject)
+                side = _point_side(scene, cross.subject, now)
                 against = tuple(i for i in group if side.value is None or i.proposition != side.value)
                 out.append(Conflict("READING_VS_SUGGESTION", cross.subject, (side,), against))
     step = latest_step(scene)
