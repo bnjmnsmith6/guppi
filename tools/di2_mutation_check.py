@@ -261,8 +261,16 @@ def main() -> int:
     killed = sum(s == "KILLED" for _, s, _ in results)
     survived = [n for n, s, _ in results if s == "SURVIVED"]
     bad = [(n, s) for n, s, _ in results if not expected(n, s)]
+    key_of = {name: (rel, m) for name, rel, m in jobs}
+    by_key: dict = {}
+    for n, s, _ in results:
+        if key_of[n][1] is not None:
+            by_key.setdefault(key_of[n], s)
+    u_killed = sum(s == "KILLED" for s in by_key.values())
     print(f"\n{raw} raw mutants ({unique} unique): {killed} killed, {len(survived)} survived "
           f"({sum(eq(n) for n in survived)} listed equivalent), {len(bad)} unexpected")
+    print(f"unique: {u_killed}/{len(by_key)} killed ({100 * u_killed / max(1, len(by_key)):.2f}%); "
+          f"raw: {killed}/{raw} killed ({100 * killed / max(1, raw):.2f}%)")
     for n in survived:
         print(f"  SURVIVED: {n}" + (f"  - EQUIVALENT: {EQUIVALENT[n.split(' ', 1)[1]]}" if eq(n) else ""))
     for n, s in bad:
