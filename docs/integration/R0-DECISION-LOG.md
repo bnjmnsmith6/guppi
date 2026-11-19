@@ -48,3 +48,14 @@ Dated product decisions for the read-only TV trial, recorded here so they are no
 - **Who decided.** GUPPI Lead, under that delegation. Bedrock proposed this reading in its whole-branch recheck of #31 (b3f0e7a, 2026-11-18 about 11:30 PM CT); that advice is advisory only, not approval.
 - **Rationale.** The code already matches K2. Naming a stop time would mean trusting a file timestamp anyone with folder access can set. What matters for WH-11 is that a stopped R0 never shows a reading as current and records nothing new.
 - **Where it is written.** Spec K2 in `R0-TV-READONLY-SPEC.md`; `src/guppi/r0/kill.py` (`STOPPED_ANSWER`); receiver PR #31. No code change.
+
+## 2026-11-19 — Trial end kept in an append-only ledger; symlinked trial root or parent refused
+
+- **Decision.** (a) The adapter also appends the recorded trial end to `~/guppi-r0/trial-ends.log` (one JSON line per end, keyed by the trial's real path, mode 0600, never followed through a symlink) and each running instance remembers the earliest end it has seen. The earliest of `trial-end.json`, `<trial>.trial-end.json`, the ledger and that memory wins, so deleting, corrupting or rewriting BOTH trial-end files and then adding a later gate entry never extends retention. If no end is on record anywhere while adapter data exists and a gate entry is present, the adapter refuses ("trial data exists but no trial end is on record") instead of adopting the gate's date. The end still only moves earlier. (b) The adapter refuses at start, and before every answer, if `~/guppi-r0` itself is a symlink or if the trial folder's parent resolves through a symlink (also for a trial outside `~/guppi-r0`).
+- **Ben's words (verbatim):** "Yes, you decide small GUPPI technical calls like these and just tell me"
+- **Source:** Ben's words relayed by Bedrock, 2026-11-18 19:44 CT
+- **Who decided.** GUPPI Lead, under that delegation, closing two non-blocking residuals Bedrock reported in its re-check 5 of #35 (advisory only, not approval).
+- **Rationale.** Retention is a promise to the household; two deliberate file edits should not be enough to keep TV data longer. A symlinked root or parent would send the erase marker, KILL check and erase lines to a different folder than the one being read.
+- **Known limit.** Someone who rewrites both trial-end files AND the ledger consistently between runs can still move the end later. That needs three deliberate edits in the owner's home folder.
+- **Scope.** Adapter side (PR #35 on `agent/r0-tv-adapter`). Merges, go-live, gate entries, deletions of owner data, the WH-05 trade and MF12 stay Ben's decisions.
+- **Where it is written.** This log; `src/guppi/r0/adapter.py` (module docstring, `_entry_for_erase`, `_symlinked_path`); tests in `tests/device_intelligence/r0/test_r0_adapter_recheck5.py`.
