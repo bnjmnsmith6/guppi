@@ -306,9 +306,12 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   - inbox records: **48 hours**
   - trial kernel DB: deleted whole **7 days after trial end**
   - no backups: excluded from Time Machine and cloud sync
-- **No scheduler.** Purge runs at receiver start, on every append, and at adapter start. After trial end plus 7 days, the receiver
-  and adapter refuse to run and purge. A sleeping laptop therefore never keeps data past its limit by more than the time until GUPPI
-  next starts.
+- **No scheduler.** Purge of stale inbox records runs at receiver start, on every append, and at adapter start. After trial end plus
+  7 days, the receiver and adapter refuse to run and purge, **at start and while running**. If that erase date passes while the
+  receiver is already running, it stops accepting data at once: the next request is refused as `EXPIRED`, nothing is stored, inbox
+  and replay data are purged the same way as the start-time purge, a date-only erase line is written, and `serve_forever` exits
+  cleanly. A sleeping laptop therefore never keeps data past its limit by more than the time until GUPPI next starts, or, if it is
+  already running, the next request or accept tick.
 - **Erase record.** Every purge or erase appends one counts-only line to `~/guppi-r0/erasures.log`: date, files removed, records
   removed, bytes. No content and no ids.
 - **Erasure is file-level.** The kernel ledger is append-only, so forgetting one reading is not supported. This is disclosed to the
@@ -391,7 +394,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-TV-16 | Static: R0 receiver and adapter modules import no HTTP client, socket connect, DNS, websocket, HA library, `getattr`, `exec` or `importlib` | Passes; a mutation adding one fails |
 | R0-TV-17 | Runtime: the receiver under `unshare -rn` with a loopback test socket | Works; any outbound attempt raises |
 | R0-TV-18 | The response is the same for accept, drop and kill | Same status, empty body |
-| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d | Exact files removed; refuse to run; counts-only erase record written |
+| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d at start and while running | Exact files removed; refuse to run or refuse as EXPIRED mid-run; counts-only erase record written; serve_forever exits cleanly |
 | R0-TV-20 | The receiver log and erase log | Counts only; no body, key, signature, entity id or state (scanned) |
 | R0-TV-21 | A secret-shaped string in the repo or fixtures | The CI secret scan fails |
 | R0-TV-22 | Registration that does not match the owner exception exactly; a registration from `tools/`; after expiry | Each fails CI |
@@ -425,7 +428,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | C2 | Network | VirtualBox host-only network only; no other VM attached; the receiver bound to its address (tested) |
 | C3 | TLS | None, under C2's conditions |
 | C4 | Heartbeat and currency | Every 5 min; a reading is current for 12 min after the last verified push **arrives** (GUPPI's clock, not HA's) |
-| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced whenever GUPPI starts; no backups or sync |
+| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced at start and while running; no backups or sync |
 | C6 | Trial length | 14 days, then stop, run the drills, and decide |
 | C7 | Who can read answers | The owner only |
 | C8 | States | Store playing, paused, idle and buffering; anything else as "other"; the raw value only if the owner opts in |
