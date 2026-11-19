@@ -44,7 +44,8 @@ SUITE = ["tests/device_intelligence/test_di2_registry.py", "tests/device_intelli
          "tests/device_intelligence/test_di2_review2.py",                        # added after Bedrock re-check 2 of b8cab07
          "tests/device_intelligence/test_di2_review3.py",                        # added after Bedrock re-check 3 of 9102734
          "tests/device_intelligence/test_di2_sweep3.py",                         # post-code sweep pin (re-check 3)
-         "tests/device_intelligence/test_di2_postcode3.py"]                      # post-code tests added after run 9
+         "tests/device_intelligence/test_di2_postcode3.py",                      # post-code tests added after run 9
+         "tests/device_intelligence/test_di2_review4.py"]                        # added after Bedrock re-check 4 of 95c174e
 
 CATALOGUE: list[tuple[str, str, str, str]] = [
     ("C01 group entities by name, not the registry device_id", A + "household.py",
