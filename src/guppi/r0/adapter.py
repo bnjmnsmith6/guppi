@@ -183,7 +183,7 @@ class Adapter:
         return self.trial_dir / SAMPLES_NAME
 
     def _load_samples(self) -> None:
-        """Restore wake time and last wall from disk.  Monotonic bases do not survive a restart."""
+        """Restore wake time, last wall and last monotonic from disk (see currency.restart_wake)."""
         path = self._samples_path()
         try:
             raw = I.read_bytes(path, "samples", missing_ok=True)
@@ -204,9 +204,11 @@ class Adapter:
                 self._woke_at = parse_utc(woke) if woke.endswith("Z") else datetime.fromisoformat(woke)
             if isinstance(last_wall, str):
                 previous = parse_utc(last_wall) if last_wall.endswith("Z") else datetime.fromisoformat(last_wall)
-                now = self._now()
-                if now - previous >= C.SLEEP_JUMP:
-                    self._woke_at = now
+                raw_mono = data.get("last_mono")
+                last_mono = float(raw_mono) if isinstance(raw_mono, (int, float)) and not isinstance(raw_mono, bool) else None
+                woke = C.restart_wake(previous, last_mono, self._now(), float(self._monotonic()))
+                if woke is not None and (self._woke_at is None or woke > self._woke_at):
+                    self._woke_at = woke
         except ValueError:
             return
 
@@ -220,10 +222,11 @@ class Adapter:
         if not self._folder_ok():
             return
         path = self._samples_path()
-        last_wall = self._samples[-1][0] if self._samples else self._now()
+        last_wall, last_mono = self._samples[-1] if self._samples else (self._now(), float(self._monotonic()))
         payload = {
             "woke_at": I.fmt_utc(self._woke_at) if self._woke_at is not None else None,
             "last_wall": I.fmt_utc(last_wall),
+            "last_mono": last_mono,
         }
         try:
             I.require_regular_or_absent(path, "samples")
