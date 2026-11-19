@@ -453,3 +453,147 @@ def test_purge_writes_an_erase_line_when_only_receipts_are_removed(tmp_path):
     last = _last_erase(trial)
     assert last["files_removed"] >= 1
     assert last["bytes"] >= 1
+
+
+# --------------------------------------------------------------------------- re-check 3 test-only pins (#35 fix round 3)
+# Pins for unique mutants that survived the fix-round-3 run at 0099246 in code
+# this round added: restart_wake, the erase stop marker, erase-trial refusals
+# and its counts.  Test-only; no product-src change.
+
+from guppi.r0 import erase as E  # noqa: E402
+from guppi.r0.erase import EraseTrialError, EraseTrialFailed, erase_trial  # noqa: E402
+
+_RW_T = datetime(2026, 11, 18, 20, 0, 0, tzinfo=ZoneInfo("UTC"))
+
+
+def test_rc3_restart_wake_same_boot_long_gap_without_sleep_is_none():
+    # 10 min down, monotonic moved 10 min: no sleep, so no cut-off at all.
+    assert C.restart_wake(_RW_T, 1000.0, _RW_T + timedelta(minutes=10), 1600.0) is None
+
+
+def test_rc3_restart_wake_same_boot_equal_monotonic_counts_as_same_boot():
+    # monotonic unchanged and wall moved only 30 s: under the jump, no cut-off.
+    assert C.restart_wake(_RW_T, 1000.0, _RW_T + timedelta(seconds=30), 1000.0) is None
+
+
+def test_rc3_restart_wake_short_gap_after_a_reboot_is_none():
+    # A reboot (monotonic went back) 30 s after the last sample cannot hide a 60 s sleep.
+    assert C.restart_wake(_RW_T, 50_000.0, _RW_T + timedelta(seconds=30), 5.0) is None
+
+
+def test_rc3_restart_wake_after_a_reboot_cuts_at_now_minus_the_jump():
+    now = _RW_T + timedelta(minutes=10)
+    assert C.restart_wake(_RW_T, 50_000.0, now, 5.0) == now - C.SLEEP_JUMP + timedelta(microseconds=1)
+    assert C.restart_wake(_RW_T, None, now, 5.0) == now - C.SLEEP_JUMP + timedelta(microseconds=1)
+
+
+def test_rc3_restart_wake_same_boot_real_sleep_cuts_at_now_minus_the_sleep():
+    now = _RW_T + timedelta(minutes=10)
+    # 9 min of the 10 were sleep.
+    assert C.restart_wake(_RW_T, 1000.0, now, 1060.0) == now - timedelta(minutes=9) + timedelta(microseconds=1)
+
+
+def test_rc3_is_erased_fails_closed_when_the_marker_check_errors(tmp_path, monkeypatch):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    real = E.os.lstat
+
+    def denied(path, *a, **k):
+        if str(path).endswith(E.TOMBSTONE_SUFFIX):
+            raise PermissionError(13, "denied")
+        return real(path, *a, **k)
+
+    monkeypatch.setattr(E.os, "lstat", denied)
+    assert E.is_erased(trial) is True
+
+
+def _killed_trial(tmp_path, files=(("a.bin", b"12345678"), ("empty.bin", b""))):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    for name, data in files:
+        (trial / name).write_bytes(data)
+    K.request_stop(trial)
+    return trial
+
+
+def test_rc3_erase_marker_holds_the_date_and_is_owner_only(tmp_path):
+    trial = _killed_trial(tmp_path)
+    when = datetime(2026, 12, 2, 18, 0, tzinfo=ZoneInfo("UTC"))
+    erase_trial(trial, now=when, erasures_log=tmp_path / "erasures.log")
+    marker = E.tombstone_path(trial)
+    assert marker.read_text() == "erased 2026-12-02\n"
+    assert (marker.stat().st_mode & 0o777) == 0o600
+
+
+def test_rc3_erase_marker_is_never_written_through_a_symlink(tmp_path):
+    trial = _killed_trial(tmp_path)
+    outside = tmp_path / "outside-target"
+    E.tombstone_path(trial).symlink_to(outside)
+    erase_trial(trial, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=tmp_path / "erasures.log")
+    assert not outside.exists(), "the marker write followed a symlink"
+    assert E.is_erased(trial)
+
+
+def test_rc3_erase_marker_write_failure_deletes_nothing(tmp_path, monkeypatch):
+    trial = _killed_trial(tmp_path)
+    before = sorted(p.name for p in trial.iterdir())
+    real = E.os.open
+
+    def refuse(path, flags, *a, **k):
+        if str(path).endswith(E.TOMBSTONE_SUFFIX):
+            raise PermissionError(13, "denied")
+        return real(path, flags, *a, **k)
+
+    monkeypatch.setattr(E.os, "open", refuse)
+    with pytest.raises(EraseTrialError):
+        erase_trial(trial, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=tmp_path / "erasures.log")
+    assert sorted(p.name for p in trial.iterdir()) == before
+    assert not (tmp_path / "erasures.log").exists()
+
+
+def test_rc3_erase_trial_refuses_a_regular_file_and_keeps_it(tmp_path):
+    path = tmp_path / "trial"
+    path.write_bytes(b"not a folder")
+    with pytest.raises(EraseTrialError):
+        erase_trial(path, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=tmp_path / "erasures.log")
+    assert path.read_bytes() == b"not a folder"
+    assert not E.is_erased(path)
+
+
+def test_rc3_erase_trial_counts_files_records_and_bytes_exactly(tmp_path):
+    trial = _killed_trial(tmp_path)
+    record = erase_trial(trial, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=tmp_path / "erasures.log")
+    # a.bin (8 bytes), empty.bin (0 bytes), KILL (0 bytes), and the folder itself.
+    assert record["files_removed"] == 4
+    assert record["records_removed"] == 1
+    assert record["bytes"] == 8
+    assert record["ts"] == "2026-12-02"
+
+
+def test_rc3_erase_failure_line_has_exact_counts(tmp_path, monkeypatch):
+    trial = _killed_trial(tmp_path, files=(("a.bin", b"12345678"),))
+    real = E.os.rmdir
+
+    def busy(path, *a, **k):
+        raise OSError(16, "busy")
+
+    monkeypatch.setattr(E.os, "rmdir", busy)
+    log = tmp_path / "erasures.log"
+    with pytest.raises(EraseTrialFailed):
+        erase_trial(trial, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=log)
+    monkeypatch.setattr(E.os, "rmdir", real)
+    line = json.loads(log.read_text().splitlines()[-1])
+    assert line == {"ts": "2026-12-02", "kind": "erase_failed", "files_removed": 2, "records_removed": 1, "bytes": 8}
+    assert (log.stat().st_mode & 0o777) == 0o600
+
+
+def test_rc3_erase_record_write_failure_is_reported_not_silent(tmp_path, monkeypatch):
+    trial = _killed_trial(tmp_path)
+
+    def refuse(*a, **k):
+        raise I.Refuse("log")
+
+    monkeypatch.setattr(E.I, "append_erase", refuse)
+    with pytest.raises(EraseTrialFailed):
+        erase_trial(trial, now=datetime(2026, 12, 2, tzinfo=ZoneInfo("UTC")), erasures_log=tmp_path / "erasures.log")
+    assert not trial.exists()
