@@ -350,8 +350,10 @@ with the receipt time shown. It never says only "unreadable (time unknown)".
   HH-44), so `is_on` shows M1's line verbatim. A fix belongs to an M1 change, reviewed on its own. The re-check 3 sweep found the
   same class in three more M1 lines that `is_on` shows verbatim (none tagged `OBSERVED` except `STALE`): `UNK_UNREADABLE` ("The
   latest report ... could not be read", `UNKNOWN`) for an unreadable hub assumption, `CROSSCHECK` ("these readings and suggestions",
-  `CONFLICT`) when the reading is a hub assumption, and `NOTE_QUARANTINE` / `NOTE_REPEATED` ("reports from", "re-sent a report") for
-  an entity whose entries are the hub's assumed state. They are listed in `DI-2-RESULTS.md` (wording sweep) and left to an M1 change.
+  `CONFLICT`) when the reading is a hub assumption, `DISPUTED` ("sources disagree (n reports)", `CONFLICT`) when a contender is a hub
+  assumption, and `NOTE_QUARANTINE` / `NOTE_REPEATED` ("reports from", "re-sent a report") for an entity whose entries are the hub's
+  assumed state; `NOTE_UNKNOWN_REASON` / `NOTE_TIME_MISSING` ("a report for") could be about an assumed report too (not demonstrated).
+  They are listed in `DI-2-RESULTS.md` (wording sweep) and left to an M1 change.
 - **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
 
 ## 8. What remains unproven after DI-2 (even if every test passes)
