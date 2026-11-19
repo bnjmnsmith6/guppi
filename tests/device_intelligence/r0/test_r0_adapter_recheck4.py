@@ -464,3 +464,42 @@ def test_a_sqlite_error_without_an_erase_is_not_hidden(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.OperationalError):
         adapter.answer()
     adapter.close()
+
+
+# --------------------------------------------------------------------------- static leftovers: Bedrock's 9 shapes as uncalled helpers
+
+_SPEC4 = "TargetSpec(ttl_seconds=MEDIA_TTL, codes={'on': 'on'})"
+_STATIC_SHAPES = {
+    "r4a": (_ADP, f"\ndef _x(m):\n    return replace(m, **{{'targets': {{(RESOURCE, 'power'): {_SPEC4}}}}})\n"),
+    "r4b": (_ADP, f"\ndef _x(m):\n    object.__setattr__(m, 'targets', {{(RESOURCE, 'power'): {_SPEC4}}})\n"),
+    "r4c": (_ADP, f"\ndef _x(m):\n    return type(m)(SOURCE_ID, SCHEMA, ADAPTER_REF, {{(RESOURCE, 'power'): {_SPEC4}}})\n"),
+    "r4d": (_ADP, f"\ndef _x(m):\n    g = getattr\n    g(m, 'tar' + 'gets')[(RESOURCE, 'power')] = {_SPEC4}\n"),
+    "r4e": (_ADP, f"\ndef _x(m):\n    return m.__replace__(**{{'targets': {{(RESOURCE, 'power'): {_SPEC4}}}}})\n"),
+    "r4f": ("src/guppi/r0/sneak_f.py",
+            "def go(stored, t):\n    return type(stored)(stored.source_id, stored.schema_version, stored.adapter_ref, "
+            "{('tv_media', 'power'): t})\n"),
+    "r4g": ("src/guppi/r0/sneak_g.py",
+            "import guppi.kernel as gk\ndef go():\n    g = getattr\n"
+            "    return g(gk, ''.join(map(chr, [83, 111, 117, 114, 99, 101, 77, 97, 112, 112, 105, 110, 103])))\n"),
+    "r4h": ("src/guppi/r0/sneak_h.py",
+            "import inspect\nimport guppi.kernel\ndef go():\n"
+            "    return [c for n, c in inspect.getmembers(guppi.kernel) if n.endswith('Mapping')]\n"),
+    "r4i": ("tools/sneak_i.py",
+            "def go(k):\n    g = getattr\n"
+            "    return g(k, ''.join(map(chr, [114, 101, 103, 105, 115, 116, 101, 114, 95, 115, 111, 117, 114, 99, 101])))"
+            "('x.y', 'd', actor='a')\n"),
+}
+
+
+@pytest.mark.parametrize("name", sorted(_STATIC_SHAPES))
+def test_bedrock_recheck4_shape_as_an_uncalled_helper_fails_the_scan(tmp_path, name):
+    rel, text = _STATIC_SHAPES[name]
+    repo = tmp_path / "tree"
+    adapter_text = (REPO / _ADP).read_text()
+    if rel == _ADP:
+        _plant(repo, _ADP, adapter_text + text)
+    else:
+        _plant(repo, _ADP, adapter_text)
+        _plant(repo, rel, text)
+    unexpected = _ci_unexpected(repo)
+    assert any(h.startswith(rel + ":") for h in unexpected), f"{name} passed the scan: {unexpected}"
