@@ -120,17 +120,23 @@ def test_owner_words_source_refuses_near_miss_forms(source):
 
 
 def test_src_validator_is_ast_equal_to_the_tools_copy_at_a92754d():
-    """MF8 interim: the src copy must stay AST-equal to tools/r0_gate_exception.py (merged at a92754d).
+    """MF8, after #37 put the single-source module on main (landing reconciliation).
 
-    Real single-sourcing waits until #30 is on main.  Shared functions and constants
-    are compared; tools-only CLI helpers and src-only loaders are ignored.
+    tools/r0_gate_exception.py now delegates owner_words_source checking, the date parser, the ASCII check and the
+    denied-id guard to guppi.r0_gate.owner_words_source; src/guppi/r0/exception_check.py (the rated R0 head, unchanged
+    here) keeps its own copy.  So: every other shared function and constant must still be AST-equal; the delegated
+    names must agree in value and in behaviour on accepted and refused inputs; and src's copied constants must equal
+    the shared module's.  The test name is kept because the R0 mutation harness pins it (AST_PIN).
     """
     import ast
-    from pathlib import Path
+    import importlib.util
+
+    from guppi.r0_gate import owner_words_source as ows
 
     repo = Path(__file__).resolve().parents[3]
     src = ast.parse((repo / "src" / "guppi" / "r0" / "exception_check.py").read_text())
-    tools = ast.parse((repo / "tools" / "r0_gate_exception.py").read_text())
+    tools_path = repo / "tools" / "r0_gate_exception.py"
+    tools = ast.parse(tools_path.read_text())
 
     def top(tree):
         out = {}
@@ -143,15 +149,73 @@ def test_src_validator_is_ast_equal_to_the_tools_copy_at_a92754d():
                         out[target.id] = ast.dump(node, include_attributes=False)
             elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
                 out[node.target.id] = ast.dump(node, include_attributes=False)
+            elif isinstance(node, ast.ImportFrom) and node.module == "guppi.r0_gate.owner_words_source":
+                for alias in node.names:
+                    out[alias.asname or alias.name] = f"from-shared:{alias.name}"
         return out
 
     src_map, tools_map = top(src), top(tools)
     skip_src = {"load_gate", "valid_entry"}
-    skip_tools = {"build_entry", "render_gate", "load_and_validate_repo", "_cli", "_SRC", "CLI_COMMANDS"}
+    skip_tools = {"build_entry", "render_gate", "load_and_validate_repo", "_cli", "_SRC", "CLI_COMMANDS", "_REEXPORTED",
+                  "_SHARED_DENIED_ID_HASHES", "check_owner_words_source", "check_plain_ascii", "holds_denied_id",
+                  "parse_iso_date"}
     shared = (set(src_map) - skip_src) & (set(tools_map) - skip_tools)
-    # These must exist on both sides once the copy is in sync, including #30's name-length bounds.
     required = {"SOURCE_NAME_MIN", "SOURCE_NAME_MAX", "_check_entry", "validate_gate", "_check_source", "_check_words"}
     missing = required - shared
     assert not missing, f"shared validator surface missing: {sorted(missing)}"
-    drifted = {name: (src_map[name], tools_map[name]) for name in sorted(shared) if src_map[name] != tools_map[name]}
-    assert not drifted, "src validator drifted from tools/r0_gate_exception.py: " + ", ".join(drifted)
+    # tools takes these from the single-source module; src keeps an equal copy (checked by value and behaviour below)
+    delegated = {"SOURCE_NAME_MIN", "SOURCE_NAME_MAX", "DENIED_ID_HASHES", "_check_plain_ascii", "_check_source", "_date",
+                 "_holds_denied_id"}
+    assert tools_map["SOURCE_NAME_MIN"] == "from-shared:SOURCE_NAME_MIN"
+    assert tools_map["SOURCE_NAME_MAX"] == "from-shared:SOURCE_NAME_MAX"
+    drifted = {name for name in sorted(shared - delegated) if src_map[name] != tools_map[name]}
+    assert not drifted, "src validator drifted from tools/r0_gate_exception.py: " + ", ".join(sorted(drifted))
+
+    # src's copied constants equal the single-source module's
+    assert (ox.SOURCE_NAME_MIN, ox.SOURCE_NAME_MAX) == (ows.SOURCE_NAME_MIN, ows.SOURCE_NAME_MAX)
+    assert ox.DENIED_ID_HASHES == ows.DENIED_ID_HASHES
+    assert [f.pattern for f in ox._SOURCE_FORMS] == [f.pattern for f in ows.SOURCE_FORMS]
+    assert [f.flags for f in ox._SOURCE_FORMS] == [f.flags for f in ows.SOURCE_FORMS]
+    assert ox._SOURCE_BANNED_WORDS.pattern == ows._SOURCE_BANNED_WORDS.pattern
+    assert ox._SOURCE_BANNED_WORDS.flags == ows._SOURCE_BANNED_WORDS.flags
+
+    spec = importlib.util.spec_from_file_location("_r0_gate_exception_for_mf8", tools_path)
+    tx = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tx)
+    assert tx.DENIED_ID_HASHES == ox.DENIED_ID_HASHES
+
+    def outcome(fn, *args):
+        try:
+            return ("ok", fn(*args))
+        except (ox.OwnerExceptionError, tx.OwnerExceptionError) as exc:
+            return ("refused", str(exc))
+
+    sources = [
+        "Ben, directly in GUPPI Lead's chat, 2026-11-18 12:37 CT",
+        "Ben's words relayed by Grok Bot, 2026-11-18 12:37 CT",
+        "Ben's words relayed by Grok Bot, 2026-11-17 23:59 CT",
+        "Ben's words relayed by Grok Bot, 2026-11-16 12:37 CT",
+        "Ben's words relayed by Grok Bot, 2026-11-19 00:00 CT",
+        "Ben's words relayed by Grok Bot, 2026-11-18 24:00 CT",
+        "Ben's words relayed by Grok Bot, 2026-02-30 12:00 CT",
+        "Ben's words relayed by X, 2026-11-18 12:37 CT",
+        "Ben's words relayed by " + "A" * 80 + ", 2026-11-18 12:37 CT",
+        "Ben's words relayed by " + "A" * 81 + ", 2026-11-18 12:37 CT",
+        "Ben, not directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+        "Ben's words relayed by Grok  Bot, 2026-11-18 12:37 CT",
+        "Ben's words relayed by 10.0.0.1, 2026-11-18 12:37 CT",
+        "Ben's words relayed by media_player.tv, 2026-11-18 12:37 CT",
+        "Ben's words relayed by Gr\u043ek Bot, 2026-11-18 12:37 CT",
+        "Ben's words relayed by Grok\u200bBot, 2026-11-18 12:37 CT",
+        " Ben, directly in GUPPI Lead's chat, 2026-11-18 13:45 CT",
+        None,
+        42,
+    ]
+    for source in sources:
+        assert outcome(ox._check_source, source, TODAY) == outcome(tx._check_source, source, TODAY), source
+    for value in ("2026-11-18", "2026-02-30", "2026-1-18", "18-11-2026", "", None, 20261118):
+        assert outcome(ox._date, value, "field") == outcome(tx._date, value, "field"), value
+    for text in ("plain words", "caf\u00e9", "tab\there", "zero\u200bwidth", "line\nbreak"):
+        assert outcome(ox._check_plain_ascii, text, "field") == outcome(tx._check_plain_ascii, text, "field"), text
+    for text in ("nothing here", "media_player.living_room", "no id"):
+        assert ox._holds_denied_id(text) == tx._holds_denied_id(text), text
