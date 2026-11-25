@@ -116,6 +116,8 @@ package would need a guard edit. Inside `awareness`, both new files fall under M
 
 ## 4. Behavior
 
+Template names in this spec drop the code's `HH_` prefix: `SHORT_STALE` is `answers.TEMPLATES["HH_SHORT_STALE"]`. M1's own names (for example `OBS_REPORTED`) are M1 `TEMPLATES.json` keys.
+
 ### 4.1 Device registry and grouping confidence (`household.registry`)
 
 Input: the latest accepted replay step's `Recognition`, the routes, and the layout. A layout naming a resource the scene does not
@@ -170,8 +172,8 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
 | in the latest accepted step, recognition quarantined the source's entity, or the route's device differs from the device recognition found | `SET_ASIDE` with M1's reason (takes precedence over the kernel placement) |
 
    A `SET_ASIDE` source keeps its kernel placement as `kernel_verdict`. When that is `CURRENT`, an earlier report received before the
-   entity was set aside still counts in the kernel's answer, and the staleness output says so (`HH_FRESH_HELD`, or
-   `HH_FRESH_HELD_ASSUMED` for an `#assumed` source, section 4.4); DI-2 does not hide it.
+   entity was set aside still counts in the kernel's answer, and the staleness output says so (`FRESH_HELD`, or
+   `FRESH_HELD_ASSUMED` for an `#assumed` source, section 4.4); DI-2 does not hide it.
 
    Awareness flags from the latest accepted step (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) are attached to the source's entity.
    `CURRENT` with `REPORT_REPEATED_UNCHANGED` is still `CURRENT` only if the kernel says so; the flag is shown beside it.
@@ -181,9 +183,9 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
    entities: `CURRENT` only when every entity is `CURRENT`; `PARTLY_CURRENT` when some are; `NOT_CURRENT` when none are but at least one
    reported or was set aside; `NO_REPORTS` when none ever reported. The device line names every non-current source and
    the newest observed time among its sources (displayed, never compared to a threshold). It names that time as a "newest
-   report" (template `HH_FRESH_DEVICE`, tagged `FRESHNESS`) only when every source at that newest time is a measured report.
+   report" (template `FRESH_DEVICE`, tagged `FRESHNESS`) only when every source at that newest time is a measured report.
    When the newest item is a hub assumption (any source at that time is not `MEASURED`, including an `#assumed` route), the
-   line says the newest item is the hub's assumption (template `HH_FRESH_DEVICE_ASSUMED`, tagged `ESTIMATED`). An assumption
+   line says the newest item is the hub's assumption (template `FRESH_DEVICE_ASSUMED`, tagged `ESTIMATED`). An assumption
    is never called a report.
 
 ### 4.3 Conflicts (`household.conflicts`)
@@ -212,8 +214,8 @@ Bedrock re-check 2, R2-A1, so it agrees with principle 1):
   assumption is `ASSUMED`, and a measured report and an assumption tied at the same time fail closed to `ASSUMED` (as in 4.2).
 - `DISPUTED` (added after Bedrock re-check 3, wording sweep): `MEASURED` only when there is at least one contender (supporting or
   conflicting observation) and every contender is a measured report; otherwise `ASSUMED`. The side has no value; it is rendered
-  `HH_SIDE_POINT_DISPUTED` ("Observed: the sources ... disagree", `OBSERVED`) only when `MEASURED`, and otherwise
-  `HH_SIDE_POINT_DISPUTED_ASSUMED` (`ESTIMATED`, "the sources ..., including the hub's assumption (not measured), disagree").
+  `SIDE_POINT_DISPUTED` ("Observed: the sources ... disagree", `OBSERVED`) only when `MEASURED`, and otherwise
+  `SIDE_POINT_DISPUTED_ASSUMED` (`ESTIMATED`, "the sources ..., including the hub's assumption (not measured), disagree").
 - anything else, or a basis that cannot be found: `ASSUMED` (fails closed; such a side has no value and is rendered by its status).
 
 A `MEASURED` side is tagged `OBSERVED` ("Observed:
@@ -255,13 +257,13 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 - **The one exception to verbatim** (added after Bedrock re-check 4, R4-B1 / R4-B2, decision D-DI2-5; `explain.py` stays
   byte-identical, HH-44). DI-2 replaces an M1 value line, in place, when the value behind it is not measured:
   - M1 `STALE` whose stale value's basis (section 4.3 "Side basis", the same rule `SHORT_STALE` uses) is not `MEASURED` →
-    `HH_M1_STALE_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub last assumed {value} {age} ({time}); it was not measured, and it is
+    `M1_STALE_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub last assumed {value} {age} ({time}); it was not measured, and it is
     too old to describe now.").
   - M1 `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` when any supporting observation's recorded basis is not `measured` →
-    `HH_M1_OBS_MEASURED` (`OBSERVED`; "{name} {prop} reported {value} ({age}, {time}); measured sources counted: {n}."), where `n`
+    `M1_OBS_MEASURED` (`OBSERVED`; "{name} {prop} reported {value} ({age}, {time}); measured sources counted: {n}."), where `n`
     counts distinct measured supporting sources only and `{age}` / `{time}` are those of the newest measured supporting observation;
-    M1 `OBS_MEDIA` in the same case → `HH_M1_OBS_MEDIA_MEASURED` (same rule, M1's media-session wording). Each is directly followed
-    by `HH_M1_OBS_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub's assumption {value} ({age}, {time}) agrees; it was not measured and
+    M1 `OBS_MEDIA` in the same case → `M1_OBS_MEDIA_MEASURED` (same rule, M1's media-session wording). Each is directly followed
+    by `M1_OBS_ASSUMED` (`ESTIMATED`; "{name} {prop}: the hub's assumption {value} ({age}, {time}) agrees; it was not measured and
     is not counted as a source."), with the newest assumed supporting observation's age and time. No "same device" / "different
     devices" corroboration wording is kept for such a point; M1's following notes (for example `NOTE_ONE_EXPORT`) stay.
   - Every other M1 line is shown verbatim. `Answer.explanation` carries the same lines (its headline is the replacement line when
@@ -317,7 +319,7 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
   in what GUPPI received, including the hub's assumptions"; amended before merge into PR-B: the first wording, "what sources
   reported and what the hub assumed", still said "reported") instead of `ROOM_CAVEAT`.
 - Freshness and note words (added after the re-check 3 sweep): an `#assumed` source whose newest observation was superseded is
-  "replaced by a newer assumption", never "a newer report"; `HH_FRESH_HELD` for an `#assumed` source is `HH_FRESH_HELD_ASSUMED`
+  "replaced by a newer assumption", never "a newer report"; `FRESH_HELD` for an `#assumed` source is `FRESH_HELD_ASSUMED`
   ("an earlier hub assumption ... still counts"); the "re-sent ... with an unchanged time" flag says "a report" only when that
   step's entry was ingested through a measured route, "the hub's assumed state" when through an `#assumed` route, and "its state"
   otherwise.
@@ -326,7 +328,7 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
   only), `SHORT_PROBABLY` / `SHORT_MAYBE` and `CONF_SUGGESTIONS` (inferences read `KNOWN` points only), the negations
   `SHORT_UNKNOWN`, `SHORT_NO_POWER`, `SIDE_POINT_NONE`, `FRESH_DEVICE_NONE`, `FRESH_SOURCE_NONE` and `ROOM_NONE`, and the set-aside
   lines `ROOM_ASIDE` / `CONF_IDENTITY` (a set-aside entry is never ingested, so no value of any basis is described).
-- Each `media_state` change is followed by `HH_NOTE_MEDIA` ("Note: a media-state change is a change in the media session, not
+- Each `media_state` change is followed by `NOTE_MEDIA` ("Note: a media-state change is a change in the media session, not
   proof that {name} turned on or off."; named as in the code after Bedrock hidden set C S2: earlier drafts called it
   `NOTE_MEDIA_NOT_POWER`, a name no template ever had).
 - Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed
@@ -422,4 +424,4 @@ Both are drafts. Neither is merged or approved by an agent. Every PR description
 | **D-DI2-2** | An `#assumed` side is never `OBSERVED` (principle 1, section 4.3 "Side basis"). | GUPPI Lead, same delegation | Bedrock blocker A-BL1. This narrows what may be called observed; it adds no authority. |
 | **D-DI2-4** | Every DI-2 line that words a value or an item as a report or reading has an assumed-basis variant, or is shown (code reference or test) never to receive an assumed value; the basis comes from section 4.3 "Side basis" and fails closed to `ASSUMED`. A `DISPUTED` projection side is `MEASURED` only when every contender is measured. Section 4.4 lists the variants. | GUPPI Lead, same delegation | Bedrock re-check 3 blockers R3-A1 / R3-B1 and its request to sweep every template. Narrows what may be called observed or reported; adds no authority. |
 | **D-DI2-3** | A projection side's basis is the basis of the observation behind its value, failing closed to `ASSUMED` (section 4.3); for `STALE`, a measured report tied with an assumption at the same observed time is `ASSUMED`. DI-2 does not re-implement the kernel's presentational tie-break to pick one. | GUPPI Lead, same delegation | Bedrock re-check 2 blocker R2-A1. Narrows what may be called observed; adds no authority. |
-| **D-DI2-5** | D-DI2-5 (Nov 19, 2026): M1 lines for non-measured basis replaced on DI-2 side; explain.py unchanged; HH-44 holds. In `answers.is_on`, M1 `STALE` for a non-measured stale value becomes `HH_M1_STALE_ASSUMED` (`ESTIMATED`); M1 `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` / `OBS_MEDIA` with any non-measured supporting observation become a measured-only line (`OBSERVED`, measured sources counted, newest measured time) followed by `HH_M1_OBS_ASSUMED` (`ESTIMATED`). Spec principle 1, section 4.4 ("the one exception to verbatim") and section 7 amended to match (R4-A1). | Decided by Bedrock under Ben's delegation for small technical calls; adopted by GUPPI Lead. | Bedrock re-check 4 (R4-B1, R4-B2, R4-A1; recheck4.md sha256 6b1f3639...). No M1 unfreeze. If the fix had needed an `explain.py` edit, that would have been Ben's unfreeze decision. Adds no authority. |
+| **D-DI2-5** | D-DI2-5 (Nov 19, 2026): M1 lines for non-measured basis replaced on DI-2 side; explain.py unchanged; HH-44 holds. In `answers.is_on`, M1 `STALE` for a non-measured stale value becomes `M1_STALE_ASSUMED` (`ESTIMATED`); M1 `OBS_REPORTED` / `OBS_AGREE` / `OBS_SAME_DEVICE` / `OBS_MEDIA` with any non-measured supporting observation become a measured-only line (`OBSERVED`, measured sources counted, newest measured time) followed by `M1_OBS_ASSUMED` (`ESTIMATED`). Spec principle 1, section 4.4 ("the one exception to verbatim") and section 7 amended to match (R4-A1). | Decided by Bedrock under Ben's delegation for small technical calls; adopted by GUPPI Lead. | Bedrock re-check 4 (R4-B1, R4-B2, R4-A1; recheck4.md sha256 6b1f3639...). No M1 unfreeze. If the fix had needed an `explain.py` edit, that would have been Ben's unfreeze decision. Adds no authority. |
