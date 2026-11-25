@@ -227,6 +227,30 @@ def test_o360_a_silent_entity_with_two_routes_names_its_measured_route_target(tm
     assert ("lamp_e", "power") not in [x.subject for x in none]
 
 
+def test_o360_variant_b_a_silent_entity_whose_assumed_route_is_on_another_device_shows_one_line_under_its_own_device(tmp_path):
+    """Bedrock delta-1 should-fix 1 (mutant VB: the smallest source id per device instead of per entity).  Lamp C's ``#assumed``
+    route names Lamp E's power on Lamp E's device, and the entity is not in the hub's registry list, so neither route is set aside.
+    Lamp C is silent: exactly one "no report yet" line for it, in Lamp C's device block (its measured route, the smallest source
+    id), present when only Lamp C's device is asked for and absent when only Lamp E's device is."""
+    m = _lamp_c_assumed_route_to(h.manifest(), "lamp_e")
+    next(s for s in m["sources"] if s["source_id"] == "sim.light.lamp_c#assumed")["device_id"] = "dev_lamp_e"
+    m = _lamp_c_assumed_route_to(m, "lamp_e")                       # re-mark same_root for the moved route
+    ents = [{"entity_id": e, "device_id": d, "platform": "x"} for e, d in h.ENTITY_DEVICE.items() if e != "light.lamp_c"]
+    sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0), lamp_c=None), entities=ents))], man=m)
+
+    def lamp_c_none(devices):
+        return [x for x in answers.freshness_lines(sc, now=h.at(10), devices=devices)
+                if x.template == "HH_FRESH_SOURCE_NONE" and dict(x.slots)["entity"] == '"light.lamp_c"']
+    everything = answers.freshness_lines(sc, now=h.at(10))
+    assert [x.subject for x in lamp_c_none(None)] == [("lamp_c", "power")]
+    heads = [i for i, x in enumerate(everything) if x.template.startswith("HH_FRESH_DEVICE")]
+    at = everything.index(lamp_c_none(None)[0])
+    block = max(i for i in heads if i < at)
+    assert dict(everything[block].slots)["device"] == '"Lamp C"'               # under Lamp C's device, never Lamp E's
+    assert len(lamp_c_none({"dev_lamp_c"})) == 1
+    assert lamp_c_none({"dev_lamp_e"}) == []
+
+
 def _rename_resource(m: dict, old: str, new: str) -> dict:
     for r in m["resources"]:
         if r["id"] == old:
@@ -276,3 +300,9 @@ def test_o466_o474_o542_rest_on_these_kernel_and_headline_facts(tmp_path):
     assert {Status.KNOWN, Status.ESTIMATED, Status.STALE} <= seen
     tline = tl.timeline(sc.kernel, sc.steps, [("lamp_c", "power"), ("tv_a", "power")], hh.roots_of(sc))
     assert all(c.before == (Status.UNKNOWN, None) and c.kind in ("VALUE_CHANGED",) for c in tline.changes if c.step == sc.steps[0].index)
+
+
+def test_spec_4_2_states_the_route_shapes_the_manifest_allows():
+    text = " ".join(SPEC.read_text().split())
+    assert "lets one entity's measured and `#assumed` routes name different targets or different devices" in text
+    assert "exactly one `FRESH_SOURCE_NONE` line, the one of its smallest source id" in text
