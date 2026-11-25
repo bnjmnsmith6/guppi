@@ -102,3 +102,21 @@ def test_d1_36_an_uncounted_separate_report_beside_derived_ones_is_still_named(t
     lines = tr.followup_lines(sc, now=h.at(12))
     oracle.lines_ok(lines)
     assert lines[-1].template == "TR_FU_SEPARATE_NOT_COUNTED"
+
+
+# --------------------------------------------------------------------------- after Bedrock's delta-1 review (N2), post-code
+
+def test_d1_37_a_readable_conflicting_separate_report_counts(tmp_path):
+    """N2 / run-3 O131 ('conflicting' in _counted): spec 4.2 counts supporting OR conflicting.  The TV's own sensor says "off" and
+    Plug B says "on" after the command, so TV A power is disputed and both items are conflicting."""
+    s0 = d.snap(h.fresh_all(h.at(0), media="off", draw=None, load="off", tv_power="off"), "s0",
+                events=[d.cmd(d.TV_MEDIA, h.at(2), "media_player")])
+    s1 = d.snap([h.st(d.PLUG_LOAD, "on", h.at(8)), h.st(d.TV_POWER, "off", h.at(8))], "s1")
+    sc = h.scene(tmp_path, [(h.at(5), s0), (h.at(10), s1)])
+    fu = tr.followups(sc, now=h.at(12))[0]
+    later = sorted((i.entity_id, i.relation, i.placement) for i in fu.items)
+    assert later == [(d.PLUG_LOAD, "SEPARATE_DEVICE", "conflicting"), (d.TV_POWER, "SAME_DEVICE", "conflicting")]
+    assert fu.evidence == "SEPARATE_DEVICE_AFTER" and fu.outcome == "UNVERIFIED"
+    lines = tr.followup_lines(sc, now=h.at(12))
+    oracle.lines_ok(lines)
+    assert lines[-1].template == "TR_FU_SEPARATE"
