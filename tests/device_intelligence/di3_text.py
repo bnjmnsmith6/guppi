@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 FILE = Path(__file__).parent / "fixtures" / "di3" / "TEMPLATES.json"
-SHA256 = "ccc4e88a5bad886b210c3731a0ab50240cf99725920c43be9d52918eca872504"
+SHA256 = "938fb0a7c483e6be9fec0a554438a61b3b1b65f06f1a2ff04a3d534f5a42945c"
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 FORBIDDEN = ("worked", "succeeded", "confirmed", "verified that", "turned on", "turned off", "is on", "is off", "failed", "offline")
 

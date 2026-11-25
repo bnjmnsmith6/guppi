@@ -23,7 +23,7 @@
   ],
   "TR_FU_SEPARATE": [
    "NOTE",
-   "Outcome unverified: a separate device reported about {names} after it, as listed above. GUPPI does not know what the command asked for, all of it came through one simulated hub export, and offline this is not a verified physical outcome."
+   "Outcome unverified: a separate device reported about {names} after it, as listed above. GUPPI does not know what the command asked for, all of it came through one simulated hub export, and in a simulation this is not a verified physical outcome."
   ],
   "TR_FU_TIME_UNKNOWN": [
    "UNKNOWN",
