@@ -1,0 +1,246 @@
+"""R0 follow-up (after #31 / #35): carried should-fixes and mutation survivors.
+
+Written by GUPPI Lead's builder from the repo and Bedrock's delta-r3.md / hidden4-results.md outcome text only; no hidden case,
+harness or probe file was opened.  Offline and synthetic: no socket, no Home Assistant, no device, no household data.  A passing
+test authorizes nothing.
+
+* S1 (delta-r3): receiver.lock is opened through the held trial-folder handle (``O_NOFOLLOW`` folder open first), so a folder
+  swapped to a symlink between the K-R0-8 check and the lock gets nothing written through the link.  Red first.
+* S2 (delta-r3): ``python -m guppi.r0 check-home`` is a go-live check that refuses when the home folder (or ~/guppi-r0) resolves
+  through a symlink, where K-R0-9 would refuse every start.  Red first.
+* H4-32 (hidden set 4): spec 3.4 says what the code does: a ``host_only_cidrs`` of the wrong JSON type is ``config``; a string or
+  list of strings that does not parse, does not narrow, or is empty is ``bind``.  The spec sentence is red first; the behaviour
+  pins pass before and after (no code change for H4-32).
+* K-R0-8 dangling symlink and K-R0-9 intermediate walk: ``_symlinked_trial_path`` alone flags a dangling link (``is_dir()`` is not
+  what refuses it), and the intermediate-folder walk alone flags a symlinked middle folder when the parent-realpath check is
+  neutralised (hidden4 M02 / M10, survivors on the full suite because the realpath check also catches them).
+* Adapter survivors: ``_require_live_entry`` refuses cleanly (AdapterRefused, never TypeError) when the gate loses its entry
+  after start; every reserved governance write on the kernel instance refuses, with and without ``on_refuse``; and
+  ``_remember_end`` ignores an entry with no trial end.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from r0_adapter_util import DualClock, T0 as AT0, fixture_gate, inbox_row, write_inbox
+from r0_helpers import REPO
+from r0_receiver_util import T0, make_trial
+
+from guppi.kernel import EvidenceKernel
+from guppi.r0 import __main__ as r0_cli
+from guppi.r0 import adapter as A
+from guppi.r0 import receiver as R
+
+SPEC = REPO / "docs" / "integration" / "R0-TV-READONLY-SPEC.md"
+RESERVED_TEXT = "governance writes are reserved on the R0 kernel"
+MISSING_TEXT = "owner exception is missing or invalid"
+
+
+# --------------------------------------------------------------------------- S1: lock through the held folder
+
+def _swap_to_link(paths, tmp_path):
+    trial = paths["trial"]
+    real = tmp_path / "trial-real"
+    os.rename(trial, real)
+    trial.symlink_to(real, target_is_directory=True)
+    return real
+
+
+def test_s1_a_folder_swapped_to_a_symlink_after_the_check_gets_no_lock_file_through_the_link(tmp_path, monkeypatch):
+    """The swap lands between ``_symlinked_trial_path`` (simulated as passing) and the lock: nothing is created in the target."""
+    paths = make_trial(tmp_path)
+    real = _swap_to_link(paths, tmp_path)
+    monkeypatch.setattr(R, "_symlinked_trial_path", lambda trial_dir: False)
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert sorted(os.listdir(real)) == []                     # no receiver.lock through the link
+    assert not paths["erasures"].exists()
+
+
+def test_s1_trial_lock_never_creates_a_lock_through_a_symlinked_folder(tmp_path):
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(link):
+            pass
+    assert info.value.word == "lock"
+    assert sorted(os.listdir(real)) == []
+
+
+def test_s1_the_lock_is_still_exclusive_and_lives_in_the_trial_folder(tmp_path):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        assert (paths["trial"] / R.LOCK_NAME).is_file() and not (paths["trial"] / R.LOCK_NAME).is_symlink()
+        with pytest.raises(R.RefuseToStart) as info:
+            R.Receiver.from_config(paths["cfg_path"], now=T0)
+        assert info.value.word == "lock"
+        with pytest.raises(R.RefuseToStart) as info:
+            with R.trial_lock(paths["trial"]):
+                pass
+        assert info.value.word == "lock"
+    finally:
+        rec.close()
+    with R.trial_lock(paths["trial"]):                         # released on close
+        pass
+
+
+def test_s1_a_missing_trial_folder_still_refuses_the_lock(tmp_path):
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(tmp_path / "absent"):
+            pass
+    assert info.value.word == "lock"
+    assert not (tmp_path / "absent").exists()
+
+
+# --------------------------------------------------------------------------- S2: go-live home check
+
+def _check_home(home: Path, monkeypatch, capsys):
+    """In process (the DI-0 offline guard refuses subprocesses): the CLI's exit code and stdout with HOME set to ``home``."""
+    monkeypatch.setenv("HOME", str(home))
+    code = r0_cli.main(["check-home"])
+    return code, capsys.readouterr().out.strip()
+
+
+def test_s2_check_home_passes_for_a_plain_home(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    assert _check_home(home, monkeypatch, capsys) == (0, "check-home: ok (no symlink in the home folder or ~/guppi-r0)")
+    assert sorted(os.listdir(home)) == []                       # the check writes nothing
+
+
+def test_s2_check_home_refuses_a_home_that_resolves_through_a_symlink(tmp_path, monkeypatch, capsys):
+    real = tmp_path / "real-home"
+    real.mkdir()
+    link = tmp_path / "home"
+    link.symlink_to(real, target_is_directory=True)
+    assert _check_home(link, monkeypatch, capsys) == (2, "check-home: refuse: the home folder or ~/guppi-r0 resolves through a "
+                                                         "symlink, so R0 would refuse every start (K-R0-9)")
+    assert sorted(os.listdir(real)) == []                       # the check writes nothing
+
+
+def test_s2_check_home_refuses_a_symlinked_trial_root(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (home / "guppi-r0").symlink_to(elsewhere, target_is_directory=True)
+    code, out = _check_home(home, monkeypatch, capsys)
+    assert code == 2 and out.startswith("check-home: refuse:")
+
+
+# --------------------------------------------------------------------------- H4-32: spec 3.4 words for host_only_cidrs
+
+@pytest.mark.parametrize("value, word", [
+    (5, "config"), ({"a": "192.168.56.0/25"}, "config"), (["192.168.56.0/25", 7], "config"), (None, "config"),
+    ("not-a-cidr", "bind"), ("192.168.56.1/24", "bind"), (["192.168.57.0/24"], "bind"), ([], "bind"), ("10.0.0.0/8", "bind"),
+])
+def test_h4_32_host_only_cidrs_refusal_words(tmp_path, value, word):
+    paths = make_trial(tmp_path, extra={"host_only_cidrs": value})
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == word
+    assert sorted(os.listdir(paths["trial"])) == []
+
+
+def test_h4_32_spec_3_4_states_the_split_the_code_makes():
+    text = " ".join(SPEC.read_text().split())
+    assert "a malformed `host_only_cidrs` is `config`" not in text
+    assert ("a `host_only_cidrs` of the wrong JSON type (not a string and not a list of strings) is `config`; a string or list of "
+            "strings that does not parse as an IPv4 CIDR, does not narrow those ranges, or is an empty list is `bind`") in text
+
+
+# --------------------------------------------------------------------------- K-R0-8 dangling link, K-R0-9 intermediate walk
+
+def test_k_r0_8_a_dangling_symlinked_trial_folder_is_flagged_by_the_symlink_check_itself(tmp_path):
+    link = tmp_path / "trial"
+    link.symlink_to(tmp_path / "missing", target_is_directory=True)
+    assert R._symlinked_trial_path(link) is True
+    assert R._symlinked_trial_path(tmp_path / "plain-missing") is False      # a missing entry is not a symlink
+
+
+def test_k_r0_9_the_intermediate_walk_alone_flags_a_symlinked_middle_folder(tmp_path, monkeypatch):
+    """With the parent-realpath check neutralised, only the walk from ~/guppi-r0 down can see the symlinked middle folder."""
+    root = Path.home() / "guppi-r0"
+    root.mkdir()
+    real_mid = tmp_path / "real-mid"
+    (real_mid / "trial-x").mkdir(parents=True)
+    (root / "mid").symlink_to(real_mid, target_is_directory=True)
+    monkeypatch.setattr(R.os.path, "realpath", lambda p, *a, **k: os.path.abspath(p))
+    assert R._symlinked_trial_path(root / "mid" / "trial-x") is True
+    (root / "plain" / "trial-y").mkdir(parents=True)
+    assert R._symlinked_trial_path(root / "plain" / "trial-y") is False
+
+
+# --------------------------------------------------------------------------- adapter survivors
+
+def _started(tmp_path):
+    trial = tmp_path / "trial"
+    write_inbox(trial, [inbox_row("playing", AT0)])
+    clock = DualClock(AT0)
+    adapter = A.Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=fixture_gate(tmp_path / "gate.json"))
+    adapter.start()
+    return adapter
+
+
+def test_require_live_entry_refuses_cleanly_when_the_gate_loses_its_entry_after_start(tmp_path):
+    adapter = _started(tmp_path)
+    assert not isinstance(adapter.answer(now=AT0 + timedelta(seconds=10)), str)
+    gate = json.loads(adapter.gate_path.read_text())
+    gate["owner_exceptions"] = []
+    adapter.gate_path.write_text(json.dumps(gate))
+    with pytest.raises(A.AdapterRefused) as info:
+        adapter._require_live_entry()
+    assert str(info.value) == MISSING_TEXT
+    with pytest.raises(A.AdapterRefused) as info:
+        adapter.answer(now=AT0 + timedelta(seconds=20))
+    assert str(info.value) == MISSING_TEXT
+
+
+@pytest.mark.parametrize("method, args", [
+    ("register_source", ("x.other", "d")), ("register_resource", (None,)), ("propose_mapping", (None,)),
+    ("approve_mapping", (1,)), ("revoke_mapping", (1,)),
+])
+def test_every_reserved_governance_write_on_the_instance_refuses_and_fails_the_adapter_closed(tmp_path, method, args):
+    adapter = _started(tmp_path)
+    kernel = adapter._kernel
+    with pytest.raises(A.AdapterRefused) as info:
+        getattr(kernel, method)(*args, actor=A.ACTOR)
+    assert str(info.value) == RESERVED_TEXT
+    with pytest.raises(A.AdapterRefused) as info:
+        adapter.answer(now=AT0 + timedelta(seconds=10))
+    assert str(info.value) == RESERVED_TEXT
+
+
+def test_reserved_writes_refuse_without_an_on_refuse_callback(tmp_path):
+    clock = DualClock(AT0)
+    kernel = EvidenceKernel(tmp_path / "k.sqlite", clock, {A.ADAPTER_REF: A.InboxParser()})
+    try:
+        A._ensure_registered(kernel)
+        for method in ("register_source", "register_resource", "propose_mapping", "approve_mapping", "revoke_mapping"):
+            with pytest.raises(A.AdapterRefused) as info:
+                getattr(kernel, method)(None)
+            assert str(info.value) == RESERVED_TEXT
+    finally:
+        kernel.close()
+
+
+def test_remember_end_ignores_an_entry_without_a_trial_end(tmp_path):
+    adapter = _started(tmp_path)
+    before = adapter._earliest_end
+    assert before is not None and before.get("trial_end")
+    adapter._remember_end(None)
+    adapter._remember_end({"trial_end": None})
+    adapter._remember_end({})
+    assert adapter._earliest_end == before
+    adapter._earliest_end = None
+    adapter._remember_end({"trial_end": None})
+    assert adapter._earliest_end is None
