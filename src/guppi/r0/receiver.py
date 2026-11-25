@@ -443,20 +443,50 @@ def _open_dir(trial_dir: Path, word: str = "config") -> int:
         raise RefuseToStart(word) from None
 
 
+def _held_at_path(dfd: int, trial_dir: Path) -> bool:
+    """True only if the held folder sits where the path says: walk up from the handle with '..' (never by path) and compare each
+    folder's device and inode with ``lstat`` of the matching path component, from the trial folder up to the home folder (or to
+    '/' for a trial folder outside home).  Directories cannot be hard-linked, so a match proves the handle is the folder at the path
+    at the moment of the walk, whatever the path resolved to at the open (Bedrock delta-1 S1, the two-swap case).  Every '..'
+    handle is closed.  Any error is False: fail closed."""
+    opened = []
+    try:
+        path = Path(os.path.abspath(trial_dir))
+        home = Path(os.path.abspath(Path.home()))
+        chain = [path, *path.parents]
+        if home in chain:
+            chain = chain[:chain.index(home) + 1]
+        cur = dfd
+        for i, component in enumerate(chain):
+            held, here = os.fstat(cur), os.lstat(component)
+            if (held.st_dev, held.st_ino) != (here.st_dev, here.st_ino):
+                return False
+            if i + 1 < len(chain):
+                cur = os.open("..", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=cur)     # owner-readable folders
+                opened.append(cur)
+        return True
+    except Exception:
+        return False
+    finally:
+        for fd in opened:
+            os.close(fd)
+
+
 def _open_checked_dir(trial_dir: Path, word: str = "config") -> int:
     """``_open_dir``, then the K-R0-8/9 check again on the path, and the held folder must still be the folder at the path.
 
     O_NOFOLLOW covers only the last component, so a folder between ~/guppi-r0 and the trial folder, or ~/guppi-r0 itself, swapped
     to a symlink after the first check would let the open land in the link's target (Bedrock follow-ups review (a)).  The re-check
-    catches a link still in place; the identity check catches one that was swapped in for the open and back out again.  Either
-    refuses with ``word`` and nothing is created: the lock is taken only after this returns."""
+    catches a link still in place; the identity check catches one that was swapped in for the open and back out again; the upward
+    walk from the handle (``_held_at_path``) catches one kept through the identity check and removed before the re-check (two
+    swaps).  Any of them refuses with ``word`` and nothing is created: the lock is taken only after this returns."""
     dfd = _open_dir(trial_dir, word)
     try:
         held, here = os.fstat(dfd), os.stat(trial_dir)
         same = (held.st_dev, held.st_ino) == (here.st_dev, here.st_ino)
     except OSError:
         same = False
-    if not same or _symlinked_trial_path(trial_dir):
+    if not same or _symlinked_trial_path(trial_dir) or not _held_at_path(dfd, trial_dir):
         os.close(dfd)
         raise RefuseToStart(word)
     return dfd
