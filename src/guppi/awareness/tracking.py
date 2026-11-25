@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from guppi.kernel import Status
+from guppi.kernel import Reason, Status
 
 from . import household as hh
 from . import timeline as tl
@@ -62,6 +62,7 @@ TRACK_VOCAB = {"verdict": tuple(_VERDICT_WORD.values()), "status": (_NOTHING, *_
 MEDIA = "media_state"
 POWER = "power"
 UNVERIFIED = "UNVERIFIED"
+_UNREADABLE = (Reason.INVALID, Reason.LATEST_INVALID)
 
 
 # --------------------------------------------------------------------------- structured output
@@ -296,7 +297,7 @@ _SUMMARY = {"NONE_AFTER": "TR_FU_NONE", "DERIVED_ONLY": "TR_FU_DERIVED", "SEPARA
 def _item_line(scene, it: FollowupItem) -> Line:
     name, prop, when = _name(scene, it.target[0]), _PROP.get(it.target[1], it.target[1]), _time(it.observed_at)
     entity = _q(it.entity_id or it.source_id)
-    if it.value is None:
+    if it.value is None or it.reason in _UNREADABLE:          # an invalid value is never shown as a value (DI-2 rule)
         return line("TR_ITEM_UNREADABLE", it.target, name=name, prop=prop, entity=entity, time=when)
     tid = _ITEM[it.relation]
     slots = {"name": name, "value": _value(it.value), "time": when}
