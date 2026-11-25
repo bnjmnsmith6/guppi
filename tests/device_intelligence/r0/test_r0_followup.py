@@ -517,3 +517,38 @@ def test_real_folder_modes_give_the_pinned_words(tmp_path, mode, start_word, loc
         assert info.value.word == lock_word
     finally:
         os.chmod(paths["trial"], 0o700)
+
+
+def test_s1_the_re_check_refusal_leaves_no_folder_handle_open(tmp_path):
+    """Mutation gap after fix round 1 (``_open_checked_dir`` closes the handle it refuses)."""
+    trial, _paths = _home_trial(tmp_path)
+    mid = trial.parent
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    _swap(mid, evil / "mid-evil", tmp_path / "mid-kept")
+    before = _open_fds()
+    for _ in range(3):
+        with pytest.raises(R.RefuseToStart):
+            with R.trial_lock(trial):
+                pass
+    assert _open_fds() == before
+
+
+def test_s1_a_trial_folder_gone_after_the_open_refuses_with_the_callers_word(tmp_path, monkeypatch):
+    """Mutation gap after fix round 1: if the path cannot be stat'ed after the open, the identity check fails closed with the
+    caller's word (``config`` at start, ``lock`` for ``trial_lock``), never another error."""
+    trial, paths = _home_trial(tmp_path)
+    real_open = R._open_dir
+
+    def open_then_move(trial_dir, word="config"):
+        fd = real_open(trial_dir, word)
+        os.rename(trial, tmp_path / "moved")
+        return fd
+    monkeypatch.setattr(R, "_open_dir", open_then_move)
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    os.rename(tmp_path / "moved", trial)
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(trial):
+            pass
+    assert info.value.word == "lock"
