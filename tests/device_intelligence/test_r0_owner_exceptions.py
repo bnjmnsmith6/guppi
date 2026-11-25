@@ -517,18 +517,29 @@ def test_readonly_workflow_passes_the_source_and_never_tells_the_owner_to_open_o
     assert "do not open the pull request yourself" in lowered
 
 
-# A clause that forbids something ("never ...", "do not ...") is removed before the ban check, up to its clause end.
-_NEGATED_CLAUSE = re.compile(r"\b(?:do not|don't|never|not)\b[^.;:,!?\n]*", re.IGNORECASE)
-_OWNER_PUSH_INSTRUCTION = re.compile(r"""(?ix)
-    \b(?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
-        (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit\s+file)\b
-  | \bthe\s+[`"'*]*revert[`"'*]*\s+button\b
-  | \bgit\s+(?:push|revert|commit)\b
-  | \bpush\s+(?:a\s+commit|the\s+fix|to\s+(?:it|the\s+(?:entry|removal|revert)\s+branch))\b
-  | \b(?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
-  | \bopen\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
-  | \bopen\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
-""")
+# A negation is removed only when it directly modifies a banned verb ("never tap ...", "do not push ..."),
+# not the rest of the clause (so "Don't wait and tap Revert." still matches).
+# The three-dot alternative is bounded to "the three-dot menu" in the negation strip, so
+# "Do not use the three-dot menu, then tap Revert." still leaves "tap Revert".
+# "Why not tap Revert?" and a double negation ("Don't not tap Revert.") are not treated as prohibitions.
+_BANNED_VERB_CORE = r"""
+    (?:tap|press|click|hit|select|use|choose)\s+(?:on\s+)?(?:the\s+)?[`"'*]*\s*
+        (?:revert|update\s+branch|commit\s+suggestion|resolve\s+conflicts|pencil|edit(?:\s+on\s+the\s+file)?|edit\s+file)\b
+  | the\s+[`"'*]*revert[`"'*]*\s+button\b
+  | git\s+(?:push|revert|commit)\b
+  | push\s+(?:a\s+commit|the\s+fix|to\s+(?:it|the\s+(?:entry|removal|revert)\s+branch))\b
+  | (?:revert|merge)\s+(?:it|the\s+revert|the\s+entry)?\s*yourself\b
+  | open\s+(?:the\s+|a\s+)?(?:one-file\s+)?(?:entry\s+|removal\s+|revert\s+)?(?:or\s+revert\s+)?pull\s+request\s+yourself\b
+  | open\s+a\s+pull\s+request,\s+read\s+the\s+one-file\s+diff\b
+"""
+_THREE_DOT_TO_REVERT = r"use\s+the\s+three-dot\s+menu\b[^.;!?]*\brevert\b"
+_THREE_DOT_MENU = r"use\s+the\s+three-dot\s+menu\b"
+_BANNED_VERB = _BANNED_VERB_CORE + r"  | " + _THREE_DOT_TO_REVERT + "\n"
+_NEGATED_VERB = _BANNED_VERB_CORE + r"  | " + _THREE_DOT_MENU + "\n"
+_NEGATED_CLAUSE = re.compile(
+    r"(?ix)\b(?:do\s+not|don't|never|(?<!why\s)(?<!n't\s)(?<!not\s)not)\s+(?:" + _NEGATED_VERB + r")"
+)
+_OWNER_PUSH_INSTRUCTION = re.compile(r"(?ix)\b(?:" + _BANNED_VERB + r")")
 
 
 def _owner_push_instructions(text: str) -> list[str]:
@@ -542,6 +553,10 @@ def _owner_push_instructions(text: str) -> list[str]:
     "push a commit to fix it", "push to the entry branch", "revert it yourself", "merge the revert yourself",
     "open the removal pull request yourself", "Open the entry pull request yourself.", "tap Update branch",
     "press Commit suggestion", "click Resolve conflicts", "tap the pencil to edit", "Undo: tap Revert, then merge it.",
+    "Don't wait and tap Revert.", "If test is not green tap Revert.", "Never mind the agent and tap Update branch.",
+    "Tap Edit on the file.", "Use the three-dot menu, then Revert.",
+    "Do not use the three-dot menu, then tap Revert.", "Never use the three-dot menu, just tap Revert.",
+    "Why not tap Revert?", "Don't not tap Revert.",
 ])
 def test_owner_push_instruction_regex_catches_paraphrases(line):
     assert _owner_push_instructions(line), line
@@ -568,7 +583,6 @@ def test_gate_exception_guide_has_no_owner_opened_path():
                  "no owner-opened route, for the entry or for its removal",
                  "update branch, commit suggestion, resolve conflicts or the pencil edit",
                  "assumption: github behaviour, not tested", "since 42ec07b (pr #16 merge, 2026-11-14 12:04 pm ct)"):
-        assert need in lowered, need
         assert need in lowered, need
 
 
@@ -654,3 +668,120 @@ def test_whole_file_negative_control_an_expired_copied_entry_fails_only_the_live
     assert failed == ["test_live_gate_validates_against_the_real_chicago_date"]
     assert skipped == [] and int(code) != 0
     assert len(passed) == len(items) - 1
+
+
+def test_fp2_guide_need_assert_is_not_duplicated():
+    """The 'assert need in lowered' line in the guide test must not be repeated (spot-check 5)."""
+    text = Path(__file__).read_text()
+    assert "        assert need in lowered, need\n        assert need in lowered, need" not in text
+
+
+def test_fp2_owner_words_source_validator_is_single_sourced():
+    """src and tools both import one owner_words_source module."""
+    from guppi.r0_gate.owner_words_source import check_owner_words_source
+    assert ox.check_owner_words_source is check_owner_words_source
+    # The tools wrapper must call that same function (not a second copy of the rules).
+    import inspect
+    src = inspect.getsource(ox._check_source)
+    assert "check_owner_words_source" in src
+
+
+def test_fp2_owner_words_source_rejects_minute_60():
+    """HH:60 matches the stamp's two-digit minute but is not a real time."""
+    with pytest.raises(ox.OwnerExceptionError, match="time"):
+        ox.validate_gate(_gate(_entry(
+            owner_words_source="Ben, directly in GUPPI Lead's chat, 2026-11-18 12:60 CT")), today=TODAY)
+
+
+def test_fp2_parse_iso_date_and_plain_ascii_are_tested_directly():
+    """Pins on the single-source helpers, not only on the gate wrapper."""
+    from guppi.r0_gate.owner_words_source import check_plain_ascii, parse_iso_date
+    assert parse_iso_date("2026-11-18", "d") == date(2026, 11, 18)
+    for bad in (None, 20261118, "20261118", "2026/11/18", "11-18-2026"):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            parse_iso_date(bad, "d")
+    for bad in ("2026-02-30", "2026-13-01"):
+        with pytest.raises(ValueError, match="real calendar"):
+            parse_iso_date(bad, "d")
+    check_plain_ascii("plain ASCII text", "f")
+    with pytest.raises(ValueError, match="hidden"):
+        check_plain_ascii("plain\u200btext", "f")
+    with pytest.raises(ValueError, match="printable ASCII"):
+        check_plain_ascii("café", "f")
+    with pytest.raises(ValueError, match="printable ASCII"):
+        check_plain_ascii("plain" + chr(127), "f")
+
+
+def test_fp2_owner_words_bounds_are_exactly_40_and_500():
+    assert (ox.OWNER_WORDS_MIN, ox.OWNER_WORDS_MAX) == (40, 500)
+    ox.validate_gate(_gate(_entry(owner_words=_filler(40))), today=TODAY)
+    ox.validate_gate(_gate(_entry(owner_words=_filler(500))), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words=_filler(39))), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError):
+        ox.validate_gate(_gate(_entry(owner_words=_filler(501))), today=TODAY)
+
+
+def test_fp2_gate_and_entry_must_be_objects():
+    with pytest.raises(ox.OwnerExceptionError, match="JSON object"):
+        ox.validate_gate(["not", "an", "object"], today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="JSON object"):
+        ox.validate_gate("nope", today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="object"):
+        ox.validate_gate({"status": "open", "owner_exceptions": ["not-an-object"]}, today=TODAY)
+
+
+def test_render_refuses_a_stale_recorded_on(tmp_path):
+    """render_gate is the only path that enforces form-time 'recorded_on within one day' (validate_gate(..., form_time=True))."""
+    copy_path = tmp_path / "di-enrollment-gate.json"
+    copy_path.write_text(json.dumps(_no_entry_gate(), indent=2) + "\n")
+    stale = (TODAY - timedelta(days=2)).isoformat()
+    with pytest.raises(ox.OwnerExceptionError, match="within one day"):
+        ox.render_gate(copy_path, owner_words=WORDS,
+                       owner_words_source=f"Ben, directly in GUPPI Lead's chat, {stale} 13:45 CT",
+                       recorded_on=stale, trial_end=TRIAL_END.isoformat(), today=TODAY)
+
+
+def test_cli_validate_checks_the_gate_before_printing_ok(tmp_path, capsys):
+    """`_cli validate` must call validate_gate; printing ok without checking must fail this test."""
+    path = tmp_path / "gate.json"
+    path.write_text(json.dumps(_gate(_entry(owner_words="too short"))))
+    rc = ox._cli(["validate", "--gate", str(path), "--today", TODAY.isoformat()])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "ok" not in captured.out
+    assert "owner_exceptions:" in captured.err
+
+
+def test_owner_words_source_rejects_an_ip_as_the_channel_name():
+    """An IP in the channel (form 'directly in', so the name class can match) must be refused by _IP."""
+    with pytest.raises(ox.OwnerExceptionError, match="IP address"):
+        ox.validate_gate(_gate(_entry(
+            owner_words_source="Ben, directly in 192.168.1.10, 2026-11-18 13:45 CT")), today=TODAY)
+
+
+def test_owner_words_source_rejects_unicode_digits_in_the_time():
+    """Arabic-Indic digits in the time must be refused (the ASCII check); a deleted ASCII check would accept them via Unicode \\d."""
+    with pytest.raises(ox.OwnerExceptionError, match="printable ASCII"):
+        ox.validate_gate(_gate(_entry(
+            owner_words_source="Ben, directly in GUPPI Lead's chat, 2026-11-18 \u0662\u0660:00 CT")), today=TODAY)
+
+
+def test_hard_cap_accepts_exactly_45_days():
+    end = (TODAY + timedelta(days=ox.HARD_CAP_DAYS)).isoformat()
+    ox.validate_gate(_gate(_entry(trial_end=end, expires_on=end)), today=TODAY)
+
+
+def test_form_time_accepts_recorded_on_exactly_one_day_ago():
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    ox.validate_gate(_gate(_entry(recorded_on=yesterday)), today=TODAY, form_time=True)
+
+
+def test_owner_words_must_be_a_single_line():
+    """Leading or trailing space, or a newline, is refused by the single-line rule alone."""
+    with pytest.raises(ox.OwnerExceptionError, match="single line"):
+        ox.validate_gate(_gate(_entry(owner_words=" " + WORDS)), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="single line"):
+        ox.validate_gate(_gate(_entry(owner_words=WORDS + " ")), today=TODAY)
+    with pytest.raises(ox.OwnerExceptionError, match="single line"):
+        ox.validate_gate(_gate(_entry(owner_words=WORDS + "\nmore")), today=TODAY)
