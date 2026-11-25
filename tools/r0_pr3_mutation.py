@@ -30,7 +30,9 @@ separately (and counted as a survivor in the honest score):
 Timeouts are reported separately and are not kills in the honest score.
 Set R0_MUT_ONLY=<file> to restrict to one target file, R0_MUT_LABELS=<path>
 to run only the labels listed in that file (one per line), and
-R0_MUT_WORKERS=<n> to change the pool size (1 = one at a time).
+R0_MUT_WORKERS=<n> to change the pool size (1 = one at a time).  R0_MUT_ONLY=receiver.py or __main__.py
+(opt-in, follow-up after #31/#35) mutates that file with its own test list; R0_MUT_LIST=1 prints every
+`file|index|label` and runs nothing.
 """
 from __future__ import annotations
 
@@ -69,7 +71,26 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rfE", "-p", "no:cac
           "tests/device_intelligence/r0/test_r0_adapter_recheck4.py",
           "tests/device_intelligence/r0/test_r0_adapter_recheck5.py",
           "tests/device_intelligence/r0/test_r0_adapter_recheck5_mut.py",
+          "tests/device_intelligence/r0/test_r0_adapter_recheck6.py",          # added in the #31/#35 follow-up: adapter test
+          "tests/device_intelligence/r0/test_r0_c28_named_limitation.py",      # files written after this list (re-check 6,
+          "tests/device_intelligence/r0/test_r0_hidden3_fixes.py",             # C28, hidden set 3 fixes) and the follow-up's
+          "tests/device_intelligence/r0/test_r0_followup.py",                  # own tests
           "tests/device_intelligence/test_m1_blockers.py"]
+# Opt-in targets (follow-up after #31/#35), never in a default run: R0_MUT_ONLY=receiver.py or R0_MUT_ONLY=__main__.py mutates
+# that file instead and runs its own test list (the adapter list above is not used for them).
+_R0 = "tests/device_intelligence/r0/"
+EXTRA_TARGETS = {
+    "receiver.py": [_R0 + name for name in (
+        "test_r0_followup.py", "test_r0_receiver_symlink_trial.py", "test_r0_receiver_symlink_root_parent.py",
+        "test_r0_receiver_disk_and_lock.py", "test_r0_receiver_start.py", "test_r0_receiver_hidden3.py", "test_r0_hidden3_fixes.py",
+        "test_r0_receiver_fix3.py", "test_r0_receiver_fix4.py", "test_r0_receiver_bedrock_fix.py", "test_r0_receiver_recheck.py",
+        "test_r0_receiver_guards.py", "test_r0_receiver_mut_kill.py", "test_r0_receiver_mut_kill2.py", "test_r0_receiver_mut_kill3.py",
+        "test_r0_adapter_fix.py", "test_r0_pr3_mut_kill.py", "test_r0_adapter_recheck2.py")],
+    "__main__.py": [_R0 + "test_r0_followup.py", _R0 + "test_r0_erase_trial.py", _R0 + "test_r0_kill.py"],
+}
+if os.environ.get("R0_MUT_ONLY") in EXTRA_TARGETS:
+    TARGETS.append(REPO / "src/guppi/r0" / os.environ["R0_MUT_ONLY"])
+    PYTEST = PYTEST[:PYTEST.index("no:cacheprovider") + 1] + EXTRA_TARGETS[os.environ["R0_MUT_ONLY"]]
 TIMEOUT = 90
 OPEN_FLAGS = {"O_NONBLOCK", "O_NOFOLLOW", "O_EXCL", "O_CREAT", "O_APPEND", "O_RDONLY", "O_WRONLY", "O_RDWR"}
 N_WORKERS = int(os.environ.get("R0_MUT_WORKERS", "6"))
@@ -380,10 +401,15 @@ def main():
                 if wanted is None:
                     results.append((path.name, i, "noop", "skipped", "", "", "", []))
                 continue
+            if os.environ.get("R0_MUT_LIST"):                       # list the labels only (to build an R0_MUT_LABELS file)
+                print(f"LABEL {path.name}|{i}|{label}", flush=True)
+                continue
             if wanted is not None and f"{path.name}|{i}|{label}" not in wanted and f"{path.name}|{label}" not in wanted:
                 continue
             jobs.append((path.name, i, label, mutated, src))
     print("total", total, "jobs", len(jobs), "noops already", len(results), flush=True)
+    if os.environ.get("R0_MUT_LIST"):
+        return
     done = 0
     parent = tempfile.mkdtemp(prefix="r0pr3mut-")
     try:
