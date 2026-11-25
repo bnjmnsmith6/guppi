@@ -363,6 +363,22 @@ _SKIP_PARTS = {"tests", ".git", "__pycache__"}
 _RESERVED_NAMES = {
     "SourceMapping", "SOURCE_ID", "register_source", "register_sources",
     "__dict__", "__getattribute__", "eval", "exec",
+    # Bedrock re-check 4: the mapping governance writes are reserved too.
+    "propose_mapping", "approve_mapping",
+}
+_FROZEN_KERNEL_LIST = (
+    "src/guppi/kernel/__init__.py",
+    "src/guppi/kernel/contract.py",
+    "src/guppi/kernel/interpret.py",
+    "src/guppi/kernel/kernel.py",
+    "src/guppi/kernel/project.py",
+    "src/guppi/kernel/store.py",
+)
+# Within an allowed file, these names may appear only inside the named top-level
+# function or assignment (Bedrock re-check 4: no second propose/approve path in adapter.py).
+_SCOPED_ALLOW = {
+    ("src/guppi/r0/adapter.py", "propose_mapping"): {"_ensure_registered", "_register_exact"},
+    ("src/guppi/r0/adapter.py", "approve_mapping"): {"_ensure_registered", "_register_exact"},
 }
 _NAME_ALLOW = {
     "SourceMapping": {
@@ -385,6 +401,9 @@ _NAME_ALLOW = {
         "src/guppi/r0/adapter.py",
     },
     "register_sources": set(),
+    # adapter.py only inside _ensure_registered and _register_exact (see _SCOPED_ALLOW)
+    "propose_mapping": set(_FROZEN_KERNEL_LIST) | {"src/guppi/r0/adapter.py"},
+    "approve_mapping": set(_FROZEN_KERNEL_LIST) | {"src/guppi/r0/adapter.py"},
     "__dict__": {
         "src/guppi/everyday/state.py",
         "src/guppi/kernel/interpret.py",
@@ -395,6 +414,28 @@ _NAME_ALLOW = {
 }
 # The frozen kernel's own getattr(variable) uses are not enrollment.  A new file
 # under src/guppi/kernel/ is scanned in full and is not on this list.
+# Dynamic lookups that can reach a reserved name without spelling it (Bedrock re-check 3, r3e/r3f).
+# Fail closed: any use outside this allow-list fails CI, in src/, tools/ and repo-root scripts alike.
+_DYNAMIC_LOOKUP_ALLOW = {
+    "vars": {"src/guppi/corroboration/independence.py", "src/guppi/kernel/interpret.py"},
+    "globals": set(),
+    "locals": set(),
+    "__import__": set(),
+    "importlib": set(),
+    "__builtins__": set(),
+    "builtins": set(),
+    "compile": {"src/guppi/kernel/interpret.py"},   # the builtin; re.compile (an attribute) is not this
+    # Bedrock re-check 4 r4e/r4h (static leftovers; the runtime guard is what stops them)
+    "getmembers": set(),
+    "__replace__": set(),
+    "__setattr__": {"src/guppi/kernel/contract.py", "src/guppi/eligibility/contract.py"},
+    # getattr/setattr/chr passed around as values (an alias or map(chr, ...)), and type(x)(...)
+    "getattr-alias": set(),
+    "setattr-alias": set(),
+    "chr-alias": set(),
+    "type-call": set(),
+    "replace-targets": set(),   # replace(x, targets=...) or replace(x, **...)
+}
 _FROZEN_KERNEL = {
     "src/guppi/kernel/__init__.py",
     "src/guppi/kernel/contract.py",
@@ -428,6 +469,13 @@ def _joined_strings(node):
         left, right = _joined_strings(node.left), _joined_strings(node.right)
         if left is not None and right is not None:
             return left + right
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+            and isinstance(node.func.value, ast.Constant) and isinstance(node.func.value.value, str)
+            and len(node.args) == 1 and not node.keywords and isinstance(node.args[0], (ast.List, ast.Tuple))):
+        parts = [_joined_strings(e) for e in node.args[0].elts]
+        if all(isinstance(part, str) for part in parts):
+            return node.func.value.value.join(parts)
+        return None
     if isinstance(node, ast.JoinedStr):  # f-string of constants only
         parts = []
         for v in node.values:
@@ -446,10 +494,23 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
     except (SyntaxError, UnicodeDecodeError):
         return []
     hits = []
+    scopes = {}
+    for top in tree.body:
+        names = []
+        if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names = [top.name]
+        elif isinstance(top, ast.Assign):
+            names = [t.id for t in top.targets if isinstance(t, ast.Name)]
+        for n in names:
+            scopes.setdefault(n, []).append((top.lineno, getattr(top, "end_lineno", top.lineno)))
 
     def _hit(lineno, name):
         allowed = _NAME_ALLOW.get(name, set())
         if rel not in allowed:
+            hits.append(f"{rel}:{lineno}: {name}")
+            return
+        scoped = _SCOPED_ALLOW.get((rel, name))
+        if scoped is not None and not any(lo <= lineno <= hi for n in scoped for lo, hi in scopes.get(n, ())):
             hits.append(f"{rel}:{lineno}: {name}")
 
     def _check_string(lineno, text):
@@ -457,11 +518,33 @@ def _reserved_mentions(path: Path, rel: str) -> list[str]:
             return
         # Only registration names in strings: "evaluate"/"execute"/"__dict__" in
         # comments and mutation fixtures are not bypasses.
-        for name in ("register_source", "register_sources", "SourceMapping", "SOURCE_ID"):
+        for name in ("register_source", "register_sources", "SourceMapping", "SOURCE_ID", "propose_mapping", "approve_mapping"):
             if name in text:
                 _hit(lineno, name)
 
+    def _dyn(lineno, name):
+        if rel not in _DYNAMIC_LOOKUP_ALLOW.get(name, set()):
+            hits.append(f"{rel}:{lineno}: {name}")
+
+    # importlib.metadata (package versions) is the one importlib use that cannot import code by name.
+    called_names = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    metadata_only = {id(n.value) for n in ast.walk(tree)
+                     if isinstance(n, ast.Attribute) and n.attr == "metadata" and isinstance(n.value, ast.Name)}
     for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in _DYNAMIC_LOOKUP_ALLOW and id(node) not in metadata_only:
+            _dyn(node.lineno, node.id)
+        if (isinstance(node, ast.alias) and node.name.split(".")[0] in _DYNAMIC_LOOKUP_ALLOW
+                and not (node.name == "importlib.metadata" and node.asname is None)):
+            _dyn(node.lineno, node.name.split(".")[0])
+        if (isinstance(node, ast.Attribute) and node.attr in _DYNAMIC_LOOKUP_ALLOW and node.attr != "compile"):
+            _dyn(node.lineno, node.attr)
+        if isinstance(node, ast.Name) and node.id in ("getattr", "setattr", "chr") and id(node) not in called_names:
+            _dyn(node.lineno, node.id + "-alias")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Call) and _call_func_name(node.func) == "type":
+            _dyn(node.lineno, "type-call")
+        if (isinstance(node, ast.Call) and _call_func_name(node) in ("replace", "__replace__")
+                and any(k.arg is None or k.arg == "targets" for k in node.keywords)):
+            _dyn(node.lineno, "replace-targets")
         if isinstance(node, ast.Name) and node.id in _RESERVED_NAMES:
             _hit(node.lineno, node.id)
         if isinstance(node, ast.Attribute) and node.attr in _RESERVED_NAMES:
@@ -523,10 +606,174 @@ def _all_source_id_bindings(tree) -> dict:
     return bound
 
 
+_PROTECTED = {"SOURCE_ID", "RESOURCE", "PROPERTY", "SourceMapping", "TargetSpec"}
+_PROTECTED_FROM = {
+    "SOURCE_ID": {(1, "exception_check"), (0, "guppi.r0.exception_check")},
+    "RESOURCE": {(1, "exception_check"), (0, "guppi.r0.exception_check")},
+    "PROPERTY": {(1, "exception_check"), (0, "guppi.r0.exception_check")},
+    "SourceMapping": {(0, "guppi.kernel")},
+    "TargetSpec": {(0, "guppi.kernel")},
+}
+_NEVER_IN_REGISTRATION_FILE = {"vars", "globals", "locals", "__import__", "importlib", "eval", "exec", "compile",
+                               "setattr", "delattr", "__dict__", "__getattribute__", "__builtins__", "builtins"}
+_NO_DYNAMIC_CALL = {"getattr", "attrgetter", "methodcaller", "dict", "join", "format", "format_map"} | _NEVER_IN_REGISTRATION_FILE
+_MAPPING_KEYWORDS = {"source_id", "schema_version", "adapter_ref", "targets", "max_delivery_delay_seconds"}
+
+
+def _bound_name_nodes(tree):
+    """Every (lineno, name) this file binds, by any syntax."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            yield node.lineno, node.id
+        elif isinstance(node, ast.arg):
+            yield node.lineno, node.arg
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            yield node.lineno, node.name
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            yield node.lineno, node.name
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for name in node.names:
+                yield node.lineno, name
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            yield node.lineno, node.name
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            yield node.lineno, node.rest
+
+
+def _dynamic_call(node) -> str | None:
+    if not isinstance(node, ast.Call):
+        return None
+    name = _call_func_name(node)
+    return name if name in _NO_DYNAMIC_CALL else None
+
+
+def _strict_registration_problems(tree) -> list[str]:
+    """Fail-closed allow-list of syntax for the one file that may register the R0 source (Bedrock re-check 3).
+
+    Anything not on the list fails, instead of naming bypass shapes one by one:
+    - SOURCE_ID, RESOURCE, PROPERTY, SourceMapping and TargetSpec are bound exactly once, by the plain import
+      from exception_check / guppi.kernel, and never written, re-imported or shadowed anywhere (any block).
+    - SourceMapping is only ever called directly.  Its call takes no *args or **kwargs, and its target table is
+      a literal dict with no ** unpack whose keys are literal 2-tuples of string constants or the imported
+      RESOURCE / PROPERTY names, naming exactly (tv_media, media_state).
+    - register_source takes the imported SOURCE_ID name (or the exact literal) and no *args or **kwargs.
+    - Inside a SourceMapping or register_source call: no getattr, vars, __import__, dict(), join, format.
+    - Nowhere in the file: vars, globals, locals, __import__, importlib, eval, exec, compile, setattr, a
+      .targets attribute, or a targets= keyword outside SourceMapping.
+    """
+    problems = []
+    imported = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                bound = alias.asname or alias.name.split(".")[0]
+                if bound in _PROTECTED or alias.name in _PROTECTED:
+                    origin = (node.level, node.module) if isinstance(node, ast.ImportFrom) else None
+                    ok = (isinstance(node, ast.ImportFrom) and alias.asname is None and alias.name in _PROTECTED
+                          and origin in _PROTECTED_FROM[alias.name] and bound not in imported and node in tree.body)
+                    if not ok:
+                        problems.append(f"{node.lineno}: import binds {bound}")
+                    else:
+                        imported[bound] = node.lineno
+    for lineno, name in _bound_name_nodes(tree):
+        if name in _PROTECTED:
+            problems.append(f"{lineno}: {name} is rebound")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in _NEVER_IN_REGISTRATION_FILE:
+            problems.append(f"{node.lineno}: {node.id}")
+        if isinstance(node, ast.Attribute) and node.attr in (_NEVER_IN_REGISTRATION_FILE | {"targets", "SourceMapping"}):
+            problems.append(f"{node.lineno}: .{node.attr}")
+    mapping_calls = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "SourceMapping":
+            mapping_calls.add(id(node.func))
+            problems.extend(_mapping_call_problems(node))
+        if isinstance(node, ast.Call) and _call_func_name(node) in _REGISTER:
+            problems.extend(_register_call_problems(node))
+        if isinstance(node, ast.Call) and not (isinstance(node.func, ast.Name) and node.func.id == "SourceMapping"):
+            for kw in node.keywords:
+                if kw.arg == "targets":
+                    problems.append(f"{node.lineno}: targets= outside SourceMapping")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id == "SourceMapping" and isinstance(node.ctx, ast.Load):
+            if id(node) not in mapping_calls:
+                problems.append(f"{node.lineno}: SourceMapping used other than as a direct call")
+    return problems
+
+
+def _no_dynamic_inside(call) -> list[str]:
+    out = []
+    for sub in ast.walk(call):
+        name = _dynamic_call(sub)
+        if name is not None:
+            out.append(f"{sub.lineno}: {name}() inside a registration call")
+        if isinstance(sub, ast.Starred):
+            out.append(f"{sub.lineno}: *args inside a registration call")
+        if isinstance(sub, ast.Dict) and any(k is None for k in sub.keys):
+            out.append(f"{sub.lineno}: ** unpack inside a registration call")
+    return out
+
+
+def _key_element_ok(node) -> str | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in ("RESOURCE", "PROPERTY"):
+        return _R0_CANON[node.id]
+    return None
+
+
+def _mapping_call_problems(call) -> list[str]:
+    out = _no_dynamic_inside(call)
+    line = call.lineno
+    if any(kw.arg is None for kw in call.keywords):
+        out.append(f"{line}: **kwargs into SourceMapping")
+    if any(isinstance(a, ast.Starred) for a in call.args) or len(call.args) > 5:
+        out.append(f"{line}: SourceMapping positional arguments")
+    for kw in call.keywords:
+        if kw.arg is not None and kw.arg not in _MAPPING_KEYWORDS:
+            out.append(f"{line}: SourceMapping keyword {kw.arg}")
+    first = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "source_id"), None)
+    if not (isinstance(first, ast.Name) and first.id == "SOURCE_ID") and not (
+            isinstance(first, ast.Constant) and first.value == _R0_SOURCE):
+        out.append(f"{line}: SourceMapping source is not SOURCE_ID")
+    tables = ([call.args[3]] if len(call.args) >= 4 else []) + [kw.value for kw in call.keywords if kw.arg == "targets"]
+    if len(tables) != 1:
+        out.append(f"{line}: SourceMapping needs exactly one literal target table")
+    for table in tables:
+        if not isinstance(table, ast.Dict) or not table.keys:
+            out.append(f"{line}: target table is not a literal dict")
+            continue
+        for key in table.keys:
+            if key is None:
+                out.append(f"{line}: ** unpack in the target table")
+                continue
+            if not (isinstance(key, ast.Tuple) and len(key.elts) == 2):
+                out.append(f"{key.lineno}: target key is not a literal 2-tuple")
+                continue
+            pair = (_key_element_ok(key.elts[0]), _key_element_ok(key.elts[1]))
+            if pair != (_R0_RESOURCE, _R0_PROPERTY):
+                out.append(f"{key.lineno}: target key is not (tv_media, media_state)")
+    return out
+
+
+def _register_call_problems(call) -> list[str]:
+    out = _no_dynamic_inside(call)
+    line = call.lineno
+    if any(kw.arg is None for kw in call.keywords) or any(isinstance(a, ast.Starred) for a in call.args):
+        out.append(f"{line}: *args/**kwargs into register_source")
+    first = call.args[0] if call.args else None
+    if not (isinstance(first, ast.Name) and first.id == "SOURCE_ID") and not (
+            isinstance(first, ast.Constant) and first.value == _R0_SOURCE):
+        out.append(f"{line}: register_source source is not SOURCE_ID")
+    return out
+
+
 def is_exact_r0_exception_source(path: Path) -> bool:
     """True when every register_source call uses the imported SOURCE_ID constant resolved to the exact literal,
     and every mapping targets only (tv_media, media_state).  getattr/attrgetter/methodcaller are never exact."""
     tree = ast.parse(path.read_text(), filename=str(path))
+    if _strict_registration_problems(tree):
+        return False
     bound = _all_source_id_bindings(tree)
     calls = []
     for node in ast.walk(tree):
@@ -570,6 +817,10 @@ def exact_r0_registration_ok(hit: str, repo: Path = ROOT) -> bool:
     """A scan hit is allowed only in src/guppi/r0/ (never tools/) and only for the exact exception source."""
     rel = hit.split(":")[0]
     if rel.startswith("tools/") or "/tools/" in rel:
+        return False
+    # Re-check 4: a propose/approve hit is already outside its allowed scope, and a
+    # dynamic-lookup hit is never part of the exact registration; neither is waived.
+    if hit.rsplit(":", 1)[-1].strip() in ("propose_mapping", "approve_mapping", *_DYNAMIC_LOOKUP_ALLOW):
         return False
     if not rel.startswith("src/guppi/r0/"):
         return False

@@ -39,3 +39,12 @@ def _r0_db_connect_hook():
     r0_db_guard.install()
     yield
     r0_db_guard.uninstall()
+
+
+@pytest.fixture(autouse=True)
+def _r0_test_home(tmp_path_factory, monkeypatch):
+    """Spec 316 puts erase lines in ~/guppi-r0/erasures.log.  Every R0 test gets its own temporary HOME,
+    so no test ever writes the real one."""
+    home = tmp_path_factory.mktemp("r0home")
+    monkeypatch.setenv("HOME", str(home))
+    yield home
