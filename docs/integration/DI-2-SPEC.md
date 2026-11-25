@@ -199,6 +199,12 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
    line says the newest item is the hub's assumption (template `FRESH_DEVICE_ASSUMED`, tagged `ESTIMATED`). An assumption
    is never called a report.
 
+   **Route shapes and the "no report yet" line** (after Bedrock follow-ups delta 1). The manifest check (`check_manifest`, in the
+   frozen M1 harness) lets one entity's measured and `#assumed` routes name different targets or different devices. An entity with
+   no report at all gets exactly one `FRESH_SOURCE_NONE` line, the one of its smallest source id (its measured route, since
+   `#assumed` sorts after it), under that route's device and target; with a device filter it appears only when that device is asked
+   for. It is never repeated under the device of the entity's other route.
+
 ### 4.3 Conflicts (`household.conflicts`)
 
 Scans every resource in the layout at `now`. Each `Conflict(kind, subject, observed, inferred)`, no `winner` field anywhere:
