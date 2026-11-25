@@ -411,9 +411,15 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   `O_NOFOLLOW` covers only the last name, the receiver also re-checks the folders between `~/guppi-r0` and the trial folder, and
   `~/guppi-r0` itself, after it opens the folder and before it takes the lock, and refuses (`config`) unless the folder it holds
   is still the folder at the path (follow-up review fix round 1). A link left in place, or swapped in for the open and back out,
-  is refused with nothing created. This is a re-check, not a race-proof walk: a parent swapped several times between the open
-  and the re-checks is still not excluded (closing that fully needs a component-by-component `openat` walk from `~`), and any
-  such swap needs write access to the owner's home folder. The adapter's purge lock (`trial_lock`) does the same and refuses
+  is refused with nothing created. Last, it walks up from the folder it holds with `..` (through the handle, never by path),
+  from the trial folder to the home folder (to `/` for a trial folder outside home), and refuses (`config`) unless every folder
+  on the way has the device and inode of the matching path folder (`lstat`; follow-up delta 1). Folders cannot be hard-linked,
+  so this proves the held folder is the folder at the path at the moment of the walk, whatever the path resolved to at the open:
+  two swaps (a link kept through the open and the identity check, then removed before the re-check) are refused too. Remaining
+  limit, stated precisely: the walk does not stop someone with write access to the owner's home folder from **renaming** real
+  folders (not links) into place before the walk; the folder then held really is the folder at the path when the walk ends, and
+  every later write goes through that handle. No link-swap window is known to remain. The walk opens each folder from the trial
+  folder up to home for reading, so a folder on that chain the owner cannot read refuses too. The adapter's purge lock (`trial_lock`) does the same and refuses
   with `lock`. Fail closed: if the check itself errors, it refuses. A trial folder the receiver cannot open (for example mode
   000 or 100) refuses to start with `config`, and `trial_lock` on a folder without read permission (for example mode 300)
   refuses with `lock` (S1 changed these from `lock` and from taking the lock; decided by GUPPI Lead, listed for Ben).
