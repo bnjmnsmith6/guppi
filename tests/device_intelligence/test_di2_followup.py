@@ -75,7 +75,7 @@ def test_the_media_note_the_spec_names_is_the_one_the_code_emits(tmp_path):
     tids = [x.template for x in ans.lines]
     i = tids.index("HH_CHG_VALUE")
     assert ans.lines[i].subject == ("tv_a", "media_state") and tids[i + 1] == "HH_NOTE_MEDIA"
-    assert "`HH_NOTE_MEDIA`" in SPEC.read_text()
+    assert "`NOTE_MEDIA`" in SPEC.read_text()                       # spec names drop the HH_ prefix (fix round 1)
 
 
 # --------------------------------------------------------------------------- side value type (hidden set C S3)
@@ -190,3 +190,59 @@ def test_a_link_on_another_resource_does_not_hide_a_suggestions_conflict(tmp_pat
                  link_set=h.links() + (extra,))
     conf = [c for c in hh.conflicts(sc, h.layout(), now=h.at(10)) if c.subject == ("tv_a", "power")]
     assert [c.kind for c in conf] == ["SUGGESTIONS_DISAGREE"]
+
+
+# --------------------------------------------------------------------------- Bedrock follow-ups review, fix round 1 (B1 and (d))
+
+def test_spec_names_templates_one_way_without_the_hh_prefix():
+    """Review nit: the spec wrote most template names without ``HH_`` and a few with it.  One convention, stated once."""
+    text = SPEC.read_text()
+    assert "Template names in this spec drop the code's `HH_` prefix" in text
+    assert sorted(set(re.findall(r"`HH_[A-Z0-9_]+`", text))) == []
+
+
+def _lamp_c_assumed_route_to(m: dict, resource: str) -> dict:
+    src = next(s for s in m["sources"] if s["source_id"] == "sim.light.lamp_c#assumed")
+    src["target"] = dict(src["target"], resource=resource)
+    groups: dict = {}                            # re-mark same_root as check_manifest wants it: on every group of one device and one
+    for s in m["sources"]:                       # target with more than one source, and nowhere else
+        groups.setdefault((s["device_id"], s["target"]["resource"], s["target"]["property"]), []).append(s)
+    for group in groups.values():
+        for s in group:
+            s.pop("same_root", None)
+            s.pop("same_root_why", None)
+            if len(group) > 1:
+                s.update(same_root=True, same_root_why="one device; its routes never both count")
+    return m
+
+
+def test_o360_a_silent_entity_with_two_routes_names_its_measured_route_target(tmp_path):
+    """B1 / run-15 survivor O360 (``min`` -> ``max`` source for the "no report yet" line): the line for a silent entity is the one of
+    its first source id, the measured route.  ``check_manifest`` lets an entity's ``#assumed`` route name another target, so the choice
+    is visible: here Lamp C's assumed route speaks about Lamp E's power."""
+    m = _lamp_c_assumed_route_to(h.manifest(), "lamp_e")
+    sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0), lamp_c=None)))], man=m)
+    none = [x for x in answers.freshness_lines(sc, now=h.at(10)) if x.template == "HH_FRESH_SOURCE_NONE"]
+    assert [x.subject for x in none if dict(x.slots)["entity"] == '"light.lamp_c"'] == [("lamp_c", "power")]
+    assert ("lamp_e", "power") not in [x.subject for x in none]
+
+
+def _rename_resource(m: dict, old: str, new: str) -> dict:
+    for r in m["resources"]:
+        if r["id"] == old:
+            r["id"] = new
+    for s in m["sources"]:
+        if s["target"]["resource"] == old:
+            s["target"] = dict(s["target"], resource=new)
+    return m
+
+
+def test_o511_o513_a_resource_named_power_without_a_power_property_has_no_power_answer(tmp_path):
+    """Review (d) / survivors O511 and O513: a resource's properties are its declared and routed *property* names, never its id.  A
+    manifest-valid resource whose id is ``power`` (the speaker, media only) still gets "a media session is not a power reading"."""
+    m = _rename_resource(h.manifest(), "spk_d", "power")
+    rooms = {("power" if k == "spk_d" else k): v for k, v in h.layout().items()}
+    sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0))))], man=m)
+    ans = answers.is_on(sc, rooms, "power", now=h.at(10))
+    assert ans.short.template == "HH_SHORT_NO_POWER"
+    assert answers.is_on(sc, rooms, "tv_a", now=h.at(10)).short.template != "HH_SHORT_NO_POWER"
