@@ -1,0 +1,141 @@
+{
+ "_note": "DI-3 templates, frozen by hand before the code. Every entry is new user-facing wording that needs the owner's approval.",
+ "templates": {
+  "TR_CMD": [
+   "COMMAND_RECORDED",
+   "A command was recorded for {entity} ({time}, the hub's time). GUPPI does not read what it asked for, and a command is not evidence of its result."
+  ],
+  "TR_CMD_NO_TIME": [
+   "COMMAND_RECORDED",
+   "A command was recorded for {entity}, but its time could not be read, so GUPPI cannot tell what came after it."
+  ],
+  "TR_FU_DERIVED": [
+   "UNKNOWN",
+   "Outcome unverified: everything GUPPI received about {names} after it could derive from the command, as listed above."
+  ],
+  "TR_FU_NONE": [
+   "UNKNOWN",
+   "Outcome unverified: nothing about {names} reached GUPPI after it."
+  ],
+  "TR_FU_NOT_TRACKED": [
+   "UNKNOWN",
+   "Outcome unverified: {entity} feeds nothing GUPPI tracks."
+  ],
+  "TR_FU_SEPARATE": [
+   "NOTE",
+   "Outcome unverified: a separate device reported about {names} after it, as listed above. GUPPI does not know what the command asked for, all of it came through one simulated hub export, and offline this is not a verified physical outcome."
+  ],
+  "TR_FU_TIME_UNKNOWN": [
+   "UNKNOWN",
+   "Outcome unverified: nothing can be placed after a command with no readable time."
+  ],
+  "TR_ITEM_ASSUMED": [
+   "ESTIMATED",
+   "{name} {prop}: the hub assumed {value} ({time}); not measured, and a hub assumption can simply echo a command."
+  ],
+  "TR_ITEM_DEVICE_UNKNOWN": [
+   "OBSERVED",
+   "{name} {prop}: {entity} reported {value} ({time}); the commanded device is unknown, so nothing is counted as separate."
+  ],
+  "TR_ITEM_MEDIA": [
+   "OBSERVED",
+   "{name} media session: {entity} reported {value} ({time}); a media session is not proof of power and not a separate device."
+  ],
+  "TR_ITEM_SAME": [
+   "OBSERVED",
+   "{name} {prop}: {entity}, on the commanded device, reported {value} ({time}); the commanded device can echo a command, so this is not separate evidence."
+  ],
+  "TR_ITEM_SEPARATE": [
+   "OBSERVED",
+   "{name} {prop}: {entity}, on a separate device ({device}), reported {value} ({time})."
+  ],
+  "TR_ITEM_UNREADABLE": [
+   "UNKNOWN",
+   "{name} {prop}: an item from {entity} after the command could not be read ({time})."
+  ],
+  "TR_ITEM_UNVERIFIED": [
+   "OBSERVED",
+   "{name} {prop}: {entity} reported {value} ({time}); GUPPI could not confirm which device it came from, so it is not counted as separate."
+  ],
+  "TR_NEVER": [
+   "UNKNOWN",
+   "{entity} has not reached GUPPI in any accepted snapshot ({n} accepted); nothing is known from it."
+  ],
+  "TR_NEVER_ASSUMED": [
+   "UNKNOWN",
+   "No hub assumption for {entity} has reached GUPPI in any accepted snapshot ({n} accepted)."
+  ],
+  "TR_PWR_ASSUMED": [
+   "ESTIMATED",
+   "{name} power: only the hub's assumption is current; it was not measured, and it counts as no device."
+  ],
+  "TR_PWR_MEDIA": [
+   "NOTE",
+   "The media session from {device} ({value}) is not counted: a media session is not independent proof that {name} has power."
+  ],
+  "TR_PWR_MEDIA_SAME": [
+   "NOTE",
+   "The media session from {device} ({value}) comes from the same device as a power report, so it is not a second, independent confirmation, and it is not counted."
+  ],
+  "TR_PWR_NOT_CURRENT": [
+   "UNKNOWN",
+   "{name} power: no current agreed power report ({status})."
+  ],
+  "TR_PWR_NO_PROP": [
+   "UNKNOWN",
+   "GUPPI has no power property for {name}; a media session is never used instead."
+  ],
+  "TR_PWR_ONE": [
+   "OBSERVED",
+   "{name} power: current measured reports come from one device ({device}); one device is not independent confirmation."
+  ],
+  "TR_PWR_SEPARATE": [
+   "OBSERVED",
+   "{name} power: current measured reports come from {n} separate devices ({devices}), all through one simulated hub export."
+  ],
+  "TR_PWR_UNVERIFIED": [
+   "OBSERVED",
+   "{name} power: a current measured report exists, but GUPPI could not confirm which device it came from."
+  ],
+  "TR_REFUSED_AFTER": [
+   "NOTE",
+   "{n} snapshots after that were refused; they are not counted."
+  ],
+  "TR_SIBLINGS": [
+   "NOTE",
+   "Meanwhile these other sources for {name} kept arriving: {sources}."
+  ],
+  "TR_SILENT": [
+   "FRESHNESS",
+   "{entity} last reached GUPPI in snapshot {step} ({time}); {n} later accepted snapshots did not include it. This counts snapshots, not age; the kernel's freshness verdict for it is: {verdict}."
+  ],
+  "TR_SILENT_ASSUMED": [
+   "ESTIMATED",
+   "The hub's assumed state for {entity} last reached GUPPI in snapshot {step} ({time}); {n} later accepted snapshots did not include it. This counts snapshots, not age; the kernel's freshness verdict for it is: {verdict}."
+  ]
+ },
+ "vocab": {
+  "prop": [
+   "power",
+   "media state",
+   "power draw"
+  ],
+  "status": [
+   "nothing current",
+   "too old to describe now",
+   "sources disagree",
+   "unreadable"
+  ],
+  "verdict": [
+   "current",
+   "disputed",
+   "too old to describe now",
+   "freshness uncertain",
+   "replaced by a newer item",
+   "unreadable",
+   "excluded",
+   "no report",
+   "set aside"
+  ]
+ }
+}
