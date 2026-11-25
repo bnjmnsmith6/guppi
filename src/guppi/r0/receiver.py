@@ -382,10 +382,13 @@ def save_replay(path: Path, state: V.ReplayState, key: bytes, now: datetime, *, 
     I._atomic_write(path, text, "replay", dir_fd=dir_fd)
 
 
-def _acquire_lock(trial_dir: Path) -> int:
-    path = trial_dir / LOCK_NAME
+def _acquire_lock(dir_fd: int) -> int:
+    """Take the exclusive flock on receiver.lock inside the folder held by ``dir_fd`` (opened with O_NOFOLLOW by the caller).
+
+    The lock file is opened relative to that handle, never by path, so a trial folder swapped to a symlink after the K-R0-8 /
+    K-R0-9 check gets nothing created through the link (Bedrock delta-r3 S1)."""
     try:
-        fd = os.open(str(path), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        fd = os.open(LOCK_NAME, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=dir_fd)
     except OSError:
         raise RefuseToStart("lock") from None
     try:
@@ -431,12 +434,13 @@ def _symlinked_trial_path(trial_dir: Path) -> bool:
         return True                                                        # K-R0-9: fail closed
 
 
-def _open_dir(trial_dir: Path) -> int:
-    """A handle on the trial folder this run started in (for writes that must not land in a recreated folder)."""
+def _open_dir(trial_dir: Path, word: str = "config") -> int:
+    """A handle on the trial folder this run started in (for writes that must not land in a recreated folder, and for the
+    lock).  A symlink is never followed (O_NOFOLLOW); failure refuses with ``word``."""
     try:
         return os.open(str(trial_dir), os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
     except OSError:
-        raise RefuseToStart("config") from None
+        raise RefuseToStart(word) from None
 
 
 def _release_lock(fd: int | None) -> None:
@@ -475,11 +479,15 @@ def trial_lock(trial_dir):
     The adapter imports this so a purge cannot race a receiver start or write.
     A second holder, including a running receiver, is refused with word "lock".
     """
-    fd = _acquire_lock(Path(trial_dir))
+    dfd = _open_dir(Path(trial_dir), "lock")          # S1: the folder first, without following a symlink, then the lock in it
     try:
-        yield
+        fd = _acquire_lock(dfd)
+        try:
+            yield
+        finally:
+            _release_lock(fd)
     finally:
-        _release_lock(fd)
+        os.close(dfd)
 
 
 class Receiver:
@@ -540,9 +548,10 @@ class Receiver:
         rec = cls(entity_id=entity, bind_address=bind, port=port, trial_dir=trial_dir, trial_end=trial_end,
                   key=key, key_path=Path(doc["key_path"]), erasures_log=erasures_log, clock=clock,
                   host_only_cidrs=cidrs)
-        rec._lock_fd = _acquire_lock(trial_dir)
         try:
+            # S1 (Bedrock delta-r3): hold the folder first (O_NOFOLLOW), then take the lock through that handle, never by path
             rec._dir_fd = _open_dir(trial_dir)
+            rec._lock_fd = _acquire_lock(rec._dir_fd)
             try:
                 I.require_regular_or_absent(erasures_log, "log")
                 I.require_regular_or_absent(rec.log_path, "log")
