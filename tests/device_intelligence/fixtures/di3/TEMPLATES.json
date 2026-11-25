@@ -1,5 +1,5 @@
 {
- "_note": "DI-3 templates, frozen by hand before the code. Every entry is new user-facing wording that needs the owner's approval.",
+ "_note": "DI-3 templates, frozen by hand before the code. Every entry is new user-facing wording that needs the owner's approval. Fix round 1 adds TR_FU_SEPARATE_NOT_COUNTED (Bedrock F1 / BH-C17).",
  "templates": {
   "TR_CMD": [
    "COMMAND_RECORDED",
@@ -24,6 +24,10 @@
   "TR_FU_SEPARATE": [
    "NOTE",
    "Outcome unverified: a separate device reported about {names} after it, as listed above. GUPPI does not know what the command asked for, all of it came through one simulated hub export, and in a simulation this is not a verified physical outcome."
+  ],
+  "TR_FU_SEPARATE_NOT_COUNTED": [
+   "UNKNOWN",
+   "Outcome unverified: a separate device sent something about {names} after it, but none of it is readable and current, as listed above, so it is not counted as separate evidence."
   ],
   "TR_FU_TIME_UNKNOWN": [
    "UNKNOWN",

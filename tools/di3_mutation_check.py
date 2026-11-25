@@ -32,7 +32,8 @@ SUITE = ["tests/device_intelligence/test_di3_silence.py", "tests/device_intellig
          "tests/device_intelligence/test_di3_power.py", "tests/device_intelligence/test_di3_containment.py",
          "tests/device_intelligence/test_di3_heldback.py",
          "tests/device_intelligence/test_di3_postcode.py",                        # post-code, after mutation run 1
-         "tests/device_intelligence/test_di3_delta1_postcode.py"]                 # post-code, fix round 1 (O158, O225, O066, O076, O207)
+         "tests/device_intelligence/test_di3_delta1_postcode.py",                 # post-code, fix round 1 (O158, O225, O066, O076, O207)
+         "tests/device_intelligence/test_di3_delta1.py"]                          # fix round 1, red first
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
 SWAP_OPS = {"==": ["!="], "!=": ["=="], "<": ["<="], "<=": ["<"], ">": [">="], ">=": [">"]}
 SWAP_NAMES = {"and": ["or"], "or": ["and"], "True": ["False"], "False": ["True"], "any": ["all"], "all": ["any"], "min": ["max"], "max": ["min"]}
