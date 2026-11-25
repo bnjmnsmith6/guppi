@@ -624,12 +624,13 @@ def test_trial_lock_on_an_unreadable_trial_folder_refuses_lock(tmp_path, monkeyp
 @pytest.mark.parametrize("mode,start_word,lock_word", [(0o000, "config", "lock"), (0o100, "config", "lock"), (0o300, "config", "lock")])
 def test_real_folder_modes_give_the_pinned_words(tmp_path, mode, start_word, lock_word):
     """The same words from a real chmod.  As root (for example inside ``unshare -r``) permission bits do not stop the owner, so
-    there the folder opens and the start succeeds; the words are pinned for an ordinary user (CI) and by the two tests above."""
+    there the folder opens and the start succeeds; the words are pinned for an ordinary user (CI) and by the two tests above.  As
+    root this test is skipped, so the counts show it did not run (Bedrock delta 2 N2)."""
+    if os.geteuid() == 0:
+        pytest.skip("as root (for example inside unshare -r) permission bits do not stop the owner; this runs as an ordinary user in CI")
     paths = make_trial(tmp_path)
     os.chmod(paths["trial"], mode)
     try:
-        if os.geteuid() == 0:
-            return
         with pytest.raises(R.RefuseToStart) as info:
             R.Receiver.from_config(paths["cfg_path"], now=T0)
         assert info.value.word == start_word
