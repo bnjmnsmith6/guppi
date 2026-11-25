@@ -59,6 +59,16 @@ semantics, **no** command path and **no** new kernel writer.
 6. **Rooms are reviewed configuration, never device data.** A resource's room comes from a household layout supplied by the
    (simulated) owner. HA `area` / `suggested_area` or any name text in a snapshot is never a room.
 7. **Explicit `now`; deterministic.** Every query takes a timezone-aware `now`. Same inputs, same output, byte for byte.
+   **Answers at now** (added after the DI-3 review, Bedrock F2, which found DI-3 inherited the gap from DI-2): every DI-2 answer at
+   `now` is the answer of the scene as it stood at `now`: the longest run of replay steps, in arrival order, received at or before
+   `now` (`household.upto`). A receipt exactly at `now` counts; one received a microsecond later does not, nor does anything after it
+   (a later snapshot, its observations, a later refusal). Arrival order, not the receipt stamp: a step refused as `BACKWARDS` stays
+   after the later snapshot it followed. A `now` at or after the last receipt reads exactly what it read before (the scene is not
+   cut). A `now` before the first receipt of a scene that has receipts is refused with `ValueError("household:NOW_BEFORE_FIRST")` by
+   every function that reads the kernel at `now` (`point`, `staleness`, `conflicts`, `is_on`, `freshness_lines`, `conflict_lines`):
+   the kernel's horizon before the first step is not recorded on any step, and M1's `explain` reads every observation when given
+   no step, so that answer cannot be bounded without changing M1. It fails closed rather than reading later data. `changes` answers
+   it (nothing had arrived, so there is no change). A scene with no receipts at all is answered as before.
 8. **Unknown stays unknown.** Missing, unavailable, gap, set aside or no mapped source is never "off" and never "nothing changed".
 
 ## 2. Inputs (all synthetic)
@@ -148,7 +158,8 @@ declare, or a room label that is not a non-empty string of at most 64 characters
 
 ### 4.2 Per-source and per-device staleness (`household.staleness`)
 
-For every routed source and its target, at `now`, with `upto_seq` of the last replay step:
+For every routed source and its target, at `now`, with `upto_seq` of the last replay step received at or before `now` (principle 7,
+"Answers at now"):
 
 1. `p = timeline.observe(kernel, *target, now=now, roots=..., upto_seq=..., steps=...)`.
 2. `details = timeline.observation_details(kernel, p)`: for every observation id in `p.supporting`, `p.conflicting` and
@@ -296,7 +307,8 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
 **"What changed in <room>?"** `answers.changes(scene, layout, room, *, since, now)`:
 - Unknown room: `ValueError("household:ROOM_UNKNOWN")`; `since` or `now` naive, or `since > now`: `ValueError`.
 - Targets: every `(resource, property)` with a route, for resources the layout places in the room.
-- Changes: M1 `timeline.timeline(...)` changes whose step receipt time is in `(since, now]`, in step order, one line each:
+- Changes: M1 `timeline.timeline(...)` over the steps as they stood at `now` (principle 7), changes whose step receipt time is in
+  `(since, now]`, in step order, one line each:
   `VALUE_CHANGED` ("reported X, then Y"), `RECOVERED`, `BECAME_STALE`, `BECAME_DISPUTED`, `BECAME_UNKNOWN`, `BECAME_INVALID`.
 - **Basis of a change (added after Bedrock re-check 3, R3-A1; Bedrock calls this part "4.5").** The before value's basis is the
   section 4.3 side basis of the point at the previous step, and the after value's basis that of the point at the change's step
@@ -397,6 +409,8 @@ with the receipt time shown. It never says only "unreadable (time unknown)".
   scene (stale assumption, Cast at t+198 s) the slot says "meaning uncorroborated" (correction after Bedrock re-check 4). They are
   listed in `DI-2-RESULTS.md` (wording sweep) and left to an M1 change, which is the owner's unfreeze decision.
 - **Rooms are as good as the layout.** A wrong layout gives a wrong room answer; nothing checks rooms against anything physical.
+- **M1's own `explain`, called directly, is not bounded by `now`** (it reads up to the scene's last step). DI-2 bounds the scene it
+  passes to M1 (principle 7), so DI-2 answers are bounded; fixing M1 itself is an M1 change, which is the owner's unfreeze decision.
 
 ## 8. What remains unproven after DI-2 (even if every test passes)
 

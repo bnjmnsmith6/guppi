@@ -8,7 +8,7 @@ only verdict) or picks a winner.  No field anywhere is actionable.  Grouping is 
 from the reviewed layout, never from device text."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Mapping
 
@@ -20,6 +20,7 @@ from .recognize import SHARED_IDENTITY_LINKS, DisplayText
 
 LAYOUT_INVALID = "household:LAYOUT_INVALID"
 RESOURCE_UNKNOWN = "household:RESOURCE_UNKNOWN"
+NOW_BEFORE_FIRST = "household:NOW_BEFORE_FIRST"      # spec "Answers at now": a now before the first receipt
 ROOM_MAX = 64
 HINT_LINKS = ("SAME_ROOT_ONLY", "CORROBORATED")
 _EXCLUDED = {Reason.TTL_EXPIRED: "STALE", Reason.FRESHNESS_UNCERTAIN: "FRESHNESS_UNCERTAIN", Reason.SUPERSEDED: "SUPERSEDED",
@@ -153,7 +154,29 @@ def roots_of(scene) -> dict:
     return {r.source_id: r.device_id for r in scene.routes.values()}
 
 
+def upto(scene, now: datetime):
+    """Spec principle "Answers at now": the scene as it stood at ``now``, the longest run of its steps, in arrival order, received at
+    or before ``now``.  Arrival order, not the receipt stamp: a step refused as BACKWARDS sits after the later snapshot it followed.
+    Returns ``scene`` itself when nothing is cut, so a ``now`` at or after the last receipt reads exactly what it read before."""
+    k = 0
+    while k < len(scene.steps) and scene.steps[k].received_at <= now:
+        k += 1
+    return scene if k == len(scene.steps) else replace(scene, steps=tuple(scene.steps[:k]))
+
+
+def at_now(scene, now: datetime):
+    """``upto`` for the functions that read the kernel at ``now``.  A ``now`` before the first receipt of a scene that has receipts is
+    refused (NOW_BEFORE_FIRST): the kernel's horizon before the first step is not recorded on any step, and M1's ``explain`` reads
+    every observation when given no step, so that answer cannot be bounded without changing M1 (fail closed, never the later data)."""
+    check_now(now)
+    cut = upto(scene, now)
+    if scene.steps and not cut.steps:
+        raise ValueError(NOW_BEFORE_FIRST)
+    return cut
+
+
 def point(scene, target: tuple, now: datetime):
+    scene = at_now(scene, now)
     return tl.observe(scene.kernel, *target, now=now, roots=roots_of(scene), upto_seq=scene.steps[-1].last_seq if scene.steps else None,
                       steps=scene.steps)
 
@@ -211,7 +234,7 @@ def _kernel_placement(mine: list) -> tuple:
 
 
 def staleness(scene, *, now: datetime) -> Freshness:
-    check_now(now)
+    scene = at_now(scene, now)
     step = latest_step(scene)
     rec = step.recognition if step is not None else None
     flags: dict = {}
@@ -336,6 +359,7 @@ def conflicts(scene, rooms, *, now: datetime) -> tuple:
     scanned, so a layout gap cannot hide a conflict)."""
     check_now(now)
     check_layout(scene, rooms)
+    scene = at_now(scene, now)
     entity_of = {r.source_id: eid for (eid, _), r in scene.routes.items()}
     routed = sorted({r.target for r in scene.routes.values()})
     out = []

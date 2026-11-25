@@ -238,6 +238,7 @@ def registry_lines(scene, rooms) -> tuple:
 
 
 def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
+    scene = hh.at_now(scene, now)              # spec "Answers at now": only what had arrived by now
     f = hh.staleness(scene, now=now)
     latest = hh.latest_step(scene)
     out = []
@@ -314,6 +315,7 @@ def _side_lines(scene, c, now) -> list:
 
 
 def conflict_lines(scene, rooms, *, now: datetime, resource: str | None = None, found: tuple | None = None) -> tuple:
+    scene = hh.at_now(scene, now)
     confs = hh.conflicts(scene, rooms, now=now) if found is None else found
     out = []
     for c in confs:
@@ -416,6 +418,7 @@ def is_on(scene, rooms, resource: str, *, now: datetime) -> Answer:
     hh.check_layout(scene, rooms)
     if resource not in hh.resources(scene):
         raise ValueError(hh.RESOURCE_UNKNOWN)
+    scene = hh.at_now(scene, now)              # spec "Answers at now": M1's lines read the same bounded scene
     props = {p for r, p in scene.specs if r == resource} | {r.target[1] for r in scene.routes.values() if r.target[0] == resource}
     confs = tuple(c for c in hh.conflicts(scene, rooms, now=now) if c.subject is not None and c.subject[0] == resource)
     feeding = {r.device_id for r in scene.routes.values() if r.target[0] == resource}
@@ -444,7 +447,8 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
     members = {res for res, r in layout.items() if r == room}
     targets = sorted({r.target for r in scene.routes.values() if r.target[0] in members})
     entities = {eid for (eid, _), r in scene.routes.items() if r.target[0] in members}
-    steps = tuple(s for s in scene.steps if s.received_at <= now)
+    scene = hh.upto(scene, now)                # spec "Answers at now": names, devices and points as they stood at now
+    steps = scene.steps
     window = {s.index: s for s in steps if since < s.received_at}
     timeline = tl.timeline(scene.kernel, steps, targets, hh.roots_of(scene))
     out = []
