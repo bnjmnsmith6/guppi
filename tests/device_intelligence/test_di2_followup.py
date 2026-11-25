@@ -179,3 +179,14 @@ def test_o252_a_device_the_latest_step_does_not_list_is_named_by_its_quoted_id(t
     sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0))))])
     assert answers._device(sc, "dev_not_listed") == '"dev_not_listed"'
     assert answers._device(sc, "dev_tv_a") == '"TV A"'
+
+
+def test_a_link_on_another_resource_does_not_hide_a_suggestions_conflict(tmp_path):
+    """Run 15 survivor O195 (household.py ``any`` -> ``all``): a resource is scanned for suggestion conflicts when any link names
+    it, even when the household also has links on other resources."""
+    from guppi.awareness.infer import Link
+    extra = Link("R-MEDIA-POWER", ("spk_d", "media_state"), ("lamp_c", "power"), on=True, off=False)
+    sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0), media="playing", draw="0", load=None)))],
+                 link_set=h.links() + (extra,))
+    conf = [c for c in hh.conflicts(sc, h.layout(), now=h.at(10)) if c.subject == ("tv_a", "power")]
+    assert [c.kind for c in conf] == ["SUGGESTIONS_DISAGREE"]
