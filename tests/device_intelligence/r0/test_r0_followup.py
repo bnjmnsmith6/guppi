@@ -674,3 +674,14 @@ def test_s1_a_trial_folder_gone_after_the_open_refuses_with_the_callers_word(tmp
         with R.trial_lock(trial):
             pass
     assert info.value.word == "lock"
+
+
+def test_n2_the_real_chmod_test_skips_as_root_rather_than_passing():
+    """Bedrock delta 2 N2: as root the real-chmod test must show as skipped in the counts, never as a pass that checked nothing."""
+    import ast
+    import inspect
+    fn = ast.parse(inspect.getsource(test_real_folder_modes_give_the_pinned_words)).body[0]
+    assert not any(isinstance(n, ast.Return) for n in ast.walk(fn))
+    first = fn.body[1] if isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body[0]
+    assert isinstance(first, ast.If) and "geteuid" in ast.unparse(first.test)
+    assert "pytest.skip(" in ast.unparse(first.body[0])
