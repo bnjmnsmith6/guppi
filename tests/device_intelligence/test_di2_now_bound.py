@@ -128,7 +128,8 @@ def test_the_bound_is_idempotent_and_keeps_the_scene_when_nothing_is_cut(tmp_pat
     cut = hh.upto(full, h.at(20))
     assert [s.received_at for s in cut.steps] == [h.at(5), h.at(20)]
     assert hh.upto(cut, h.at(20)) is cut
-    assert hh.upto(full, h.at(2)).steps == ()                      # upto itself cuts to nothing; at_now refuses that
+    with pytest.raises(ValueError, match="^household:NOW_BEFORE_FIRST$"):   # upto itself refuses an empty cut (Bedrock delta 2 SF1)
+        hh.upto(full, h.at(2))
 
 
 def test_the_bound_follows_arrival_order_past_a_backwards_receipt(tmp_path):
@@ -152,6 +153,7 @@ def test_the_spec_states_the_answers_at_now_rule():
     assert "**Answers at now**" in text
     assert 'ValueError("household:NOW_BEFORE_FIRST")' in text
     assert "with `upto_seq` of the last replay step received at or before `now`" in text
+    assert "`household.upto` itself refuses that `now` with the same error" in text
 
 
 # --- the bound is applied by every public function itself, not only through point() (statement-deletion probes D2, D5, D7) ---
@@ -198,3 +200,47 @@ def test_changes_does_not_read_a_backwards_refusal_that_arrived_after_now(tmp_pa
         got = answers.changes(full, rooms, room, since=h.at(0), now=h.at(15))
         assert got == answers.changes(first, rooms, room, since=h.at(0), now=h.at(15))
         assert "HH_ROOM_REFUSED" not in [x.template for x in got.lines]
+
+
+# --- Bedrock delta 2 SF1: upto is public, so an early pre-cut scene must never reach a now-function as "no receipts" ---
+
+EARLY = [h.at(2), h.at(5) - US]          # before the first receipt (at 5 s), including one microsecond before it
+
+
+@pytest.mark.parametrize("now", EARLY, ids=["well_before", "one_microsecond_before"])
+@pytest.mark.parametrize("entry", ["point", "staleness", "conflicts", "is_on", "freshness_lines", "conflict_lines"])
+def test_an_early_pre_cut_scene_is_refused_by_every_public_entry_point(tmp_path, entry, now):
+    full = h.scene(tmp_path, SCHEDULE)
+    rooms = h.layout()
+    calls = {
+        "point": lambda sc: hh.point(sc, ("lamp_c", "power"), now),
+        "staleness": lambda sc: hh.staleness(sc, now=now),
+        "conflicts": lambda sc: hh.conflicts(sc, rooms, now=now),
+        "is_on": lambda sc: answers.is_on(sc, rooms, "lamp_c", now=now),
+        "freshness_lines": lambda sc: answers.freshness_lines(sc, now=now),
+        "conflict_lines": lambda sc: answers.conflict_lines(sc, rooms, now=now),
+    }
+    with pytest.raises(ValueError, match="^household:NOW_BEFORE_FIRST$"):
+        calls[entry](hh.upto(full, now))            # the pre-cut scene: refused, never answered from data received after now
+    with pytest.raises(ValueError, match="^household:NOW_BEFORE_FIRST$"):
+        calls[entry](full)                          # the full scene: refused as before
+
+
+def test_upto_refuses_only_an_empty_cut_of_a_scene_that_has_receipts(tmp_path):
+    full = h.scene(tmp_path / "full", SCHEDULE)
+    empty = h.scene(tmp_path / "none", [])
+    assert hh.upto(empty, h.at(2)) is empty                          # no receipts at all: answered as before
+    assert [s.received_at for s in hh.upto(full, h.at(5)).steps] == [h.at(5)]     # the first receipt itself counts
+    with pytest.raises(ValueError, match="^household:NOW_BEFORE_FIRST$"):
+        hh.upto(full, h.at(5) - US)
+
+
+def test_changes_still_answers_an_early_now_as_no_change(tmp_path):
+    full = h.scene(tmp_path / "full", SCHEDULE)
+    none = h.scene(tmp_path / "none", [])
+    rooms = h.layout()
+    for now in EARLY:
+        for room in sorted(set(rooms.values())):
+            got = answers.changes(full, rooms, room, since=h.at(0), now=now)
+            assert got == answers.changes(none, rooms, room, since=h.at(0), now=now)
+            assert got.short.template == "HH_ROOM_NONE"

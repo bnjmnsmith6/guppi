@@ -306,3 +306,5 @@ def test_spec_4_2_states_the_route_shapes_the_manifest_allows():
     text = " ".join(SPEC.read_text().split())
     assert "lets one entity's measured and `#assumed` routes name different targets or different devices" in text
     assert "exactly one `FRESH_SOURCE_NONE` line, the one of its smallest source id" in text
+    assert "its measured route when it has one" in text                       # Bedrock delta 2 N1
+    assert "otherwise its `#assumed` route (an entity may have only that one)" in text
