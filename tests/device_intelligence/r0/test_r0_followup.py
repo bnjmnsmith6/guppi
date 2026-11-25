@@ -489,6 +489,41 @@ def test_s1_the_upward_walk_fails_closed_when_a_folder_cannot_be_read(tmp_path, 
         os.close(dfd)
 
 
+def test_s1_the_upward_walk_stops_at_the_home_folder(tmp_path, monkeypatch):
+    """The walk compares the trial folder, the folders between, ~/guppi-r0 and the home folder, and nothing above home: a folder
+    above home that cannot be read does not refuse, and exactly one '..' is opened per step up to home."""
+    trial, _paths = _home_trial(tmp_path)
+    dfd = R._open_dir(trial, "lock")
+    above = Path(os.path.abspath(Path.home())).parent
+    real_lstat, real_open = os.lstat, os.open
+    ups = []
+
+    def lstat(p, *a, **k):
+        if Path(p) == above:
+            raise PermissionError(13, "denied")
+        return real_lstat(p, *a, **k)
+
+    def opener(p, flags, *a, **k):
+        if p == "..":
+            ups.append(p)
+        return real_open(p, flags, *a, **k)
+    monkeypatch.setattr(R.os, "lstat", lstat)
+    monkeypatch.setattr(R.os, "open", opener)
+    try:
+        assert R._held_at_path(dfd, trial) is True
+    finally:
+        monkeypatch.undo()
+        os.close(dfd)
+    assert len(ups) == 3                    # trial-x -> mid -> guppi-r0 -> home: three steps up, none past home
+
+
+def test_s1_the_path_check_fails_closed_when_the_home_folder_cannot_be_found(monkeypatch, tmp_path):
+    def no_home():
+        raise RuntimeError("Could not determine home directory.")
+    monkeypatch.setattr(R.Path, "home", staticmethod(no_home))
+    assert R._symlinked_trial_path(tmp_path / "trial") is True
+
+
 def test_s1_trial_lock_refuses_a_symlinked_middle_folder_or_root(tmp_path):
     trial, _paths = _home_trial(tmp_path)
     mid = trial.parent
