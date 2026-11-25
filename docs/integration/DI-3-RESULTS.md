@@ -66,15 +66,15 @@ kernel-diff results are in the PR body.
 |---|---|
 | O029 `step is not None and did is not None` → `or` (L162) | equivalent: `devices.get(None)` is `None` either way |
 | O047 `after = -1` → `-2` | equivalent: step indices are ≥ 0 |
-| O066 `"MEASURED"` (SourceSilence.basis) → `"MUTATED"` | fixture gap: text branches test only `== "ASSUMED"`; the structured label for measured routes is not asserted |
+| O066 `"MEASURED"` (SourceSilence.basis) → `"MUTATED"` | fixture gap: text branches test only `== "ASSUMED"`; the structured label for measured routes is not asserted. **Closed in fix round 1 (D1-32, killed)** |
 | O071 refused `s.index > after` → `>=` | equivalent: a refused step never has the index of an accepted step |
 | O073 `"NO_REPORT"` fallback | unreachable: `household.staleness` covers every route |
-| O076 accepted count `is None` → `is not None` | fixture gap: PC4's scene has 1 accepted and 1 refused step |
+| O076 accepted count `is None` → `is not None` | fixture gap: PC4's scene has 1 accepted and 1 refused step. **Closed in fix round 1 (D1-33, killed)** |
 | O089 `"excluded"` word fallback | unreachable: every DI-2 verdict has a word |
-| O158, O160 `_PROP.get(t[1], t[1])` default index | equivalent: the default is used only for an unmapped property, which the vocabulary refuses |
+| O158, O160 `_PROP.get(t[1], t[1])` default index | O160: equivalent (the default is used only for an unmapped property, which the vocabulary refuses). **O158: this reason was wrong** (Bedrock): O158 mutates the key index, not the default, and a follow-up item on `draw_w` then raises. A real test gap, closed in fix round 1 (D1-30, killed) |
 | O173 `fu.entity_id or ""` → `and` | equivalent: `_q(None)` renders `""` as `_q("")` does |
-| O207 media `"conflicting"` | fixture gap: the DI-2 household has one media source per resource, so a media dispute cannot be built |
-| O225 media value `is not None` → `is None` | unreachable: supporting / conflicting media values are always typed by the kernel |
+| O207 media `"conflicting"` | fixture gap. "Cannot be built" was wrong (Bedrock): a test-local manifest routing Speaker D's media to TV A builds it. **Closed in fix round 1 (D1-34, killed)** |
+| O225 media value `is not None` → `is None` | **This reason was wrong** (Bedrock): flipping it renders a valid media value as "unreadable" on the common path. A real test gap, closed in fix round 1 (D1-31, killed) |
 
 ## 7. Known limitations
 
@@ -82,3 +82,32 @@ Spec section 7 applies in full: "separate device" is the registry's word and the
 export; command times are the hub's claims (receipt-bounded across snapshots only); silence is not failure; commands carry no requested
 state, so DI-3 never says whether a later report matches what was asked; templates are not user-tested; synthetic registry only;
 held-back cases by the same author. Nothing here is evidence about a real home, a real Home Assistant, Cast device or plug.
+
+## 8. Fix round 1 (Bedrock review of `f75af6d` / `30969ba`: PASS WITH FIXES)
+
+Bedrock memo `/workspace/pbca/guppi-di3/RND/di3-review.md` (sha256 af68f58a…). New commits only.
+
+| Commit | What |
+|---|---|
+| `7448db3` (di3-spec) | spec and plan fixes: F1/G1/BH-C17 counted separate items, F2 principle 7 plus the inherited DI-2 limitation, G2, G3, F6, F7, plan section 6 |
+| `c0eb5f1` | merge of `agent/di3-spec` `7448db3` |
+| `6331b80` | post-code tests D1-30..34 (O158, O225, O066, O076, O207), passing on the unchanged `tracking.py`; run-2 mutants re-run by their original ids: **5/5 killed** |
+| `3149a26` | **red**: D1-01..22, D1-40 and the frozen table with `TR_FU_SEPARATE_NOT_COUNTED` (pin `05158593…`). Full suite **13 failed, 3948 passed** |
+| `0a57359` | **green**: the `tracking.py` fix. Full suite **3961 passed** |
+| `2c43e16` | post-code D1-35, D1-36 for the two non-equivalent run-3 survivors (O042, O158), re-run: **2/2 killed** |
+
+Finding → test:
+- **F1, G1, BH-C17** (separate items): D1-01 (only later separate report unreadable: item line stays `TR_ITEM_UNREADABLE`, summary is `TR_FU_SEPARATE_NOT_COUNTED`, no "a separate device reported"), D1-02 (TTL-expired, excluded), D1-03 (one readable is enough), D1-04 (superseded vs its replacement), D1-36.
+- **F2** (nothing after `now`): D1-10 (silence), D1-11 (follow-up items), D1-12 (commands), D1-13 (power), D1-14 (`now` before the first snapshot), D1-35 (receipt exactly at `now` counts). DI-2 `household.point` unchanged; the pattern is recorded as an inherited limitation (spec section 7).
+- **G2**: spec 4.4 now names `TR_PWR_MEDIA_SAME`; pinned by T3-31 and D1-31.
+- **G3**: spec P2 order now `ROOT_UNVERIFIED`, `DEVICE_UNKNOWN`, `SAME_DEVICE` (the code's); D1-20 pins it (red only by the new keyword signature).
+- **F6**: D1-21. Scope: `_relation` raises when the item's entity is the commanded entity **and** its verified root differs from the commanded device (the only case that could become `SEPARATE_DEVICE`). The commanded entity's own report on its own device stays `SAME_DEVICE` (T3-12, T3-13), because raising there would refuse the core Cast acceptance case.
+- **F7**: D1-22 (missing kernel verdict raises), D1-22b (a verdict with no word raises).
+
+Mutation run 3 at `0a57359` (266 mutants; the file grew): **258 killed, 7 survived, 1 TIMEOUT**; catalogue 12/12. After `2c43e16`: **260/266 (97.74%)**.
+Remaining: O029, O056, O080, O186, O197 are the run-2 equivalents O029, O047, O071, O160, O173 at their new lines (same reasons as section 6).
+O043 (`k += 1` → `k += 0` in `_upto`) never terminates, so the 900 s timeout catches it; a hang is not a FAILED test, so it is not
+counted as a kill. The run-2 fallback mutants O073 and O089 no longer exist (F7 replaced the fallbacks with raises).
+
+New wording: **one** template, `TR_FU_SEPARATE_NOT_COUNTED`. The total needing Ben is now **29**.
+
