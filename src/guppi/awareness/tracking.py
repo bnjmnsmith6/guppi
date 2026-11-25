@@ -12,7 +12,7 @@ Reads the kernel only through ``timeline.observe`` / ``timeline.observation_deta
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -37,6 +37,7 @@ TRACK_TEMPLATES = {
     'TR_FU_NONE': ('UNKNOWN', "Outcome unverified: nothing about {names} reached GUPPI after it."),
     'TR_FU_DERIVED': ('UNKNOWN', "Outcome unverified: everything GUPPI received about {names} after it could derive from the command, as listed above."),
     'TR_FU_SEPARATE': ('NOTE', "Outcome unverified: a separate device reported about {names} after it, as listed above. GUPPI does not know what the command asked for, all of it came through one simulated hub export, and in a simulation this is not a verified physical outcome."),
+    'TR_FU_SEPARATE_NOT_COUNTED': ('UNKNOWN', "Outcome unverified: a separate device sent something about {names} after it, but none of it is readable and current, as listed above, so it is not counted as separate evidence."),
     'TR_ITEM_ASSUMED': ('ESTIMATED', "{name} {prop}: the hub assumed {value} ({time}); not measured, and a hub assumption can simply echo a command."),
     'TR_ITEM_MEDIA': ('OBSERVED', "{name} media session: {entity} reported {value} ({time}); a media session is not proof of power and not a separate device."),
     'TR_ITEM_SAME': ('OBSERVED', "{name} {prop}: {entity}, on the commanded device, reported {value} ({time}); the commanded device can echo a command, so this is not separate evidence."),
@@ -63,6 +64,8 @@ MEDIA = "media_state"
 POWER = "power"
 UNVERIFIED = "UNVERIFIED"
 _UNREADABLE = (Reason.INVALID, Reason.LATEST_INVALID)
+SELF_SEPARATE = "the commanded entity's own report is never on a separate device"
+VERDICT_UNKNOWN = "a kernel verdict DI-3 has no word for"
 
 
 # --------------------------------------------------------------------------- structured output
@@ -105,7 +108,7 @@ class Followup:
     first_step: int
     device_id: str | None              # recognition's device for the entity in first_step; None when unknown or set aside
     resources: tuple                   # resources the entity feeds through its routes
-    evidence: str                      # NOT_TRACKED | TIME_UNKNOWN | NONE_AFTER | DERIVED_ONLY | SEPARATE_DEVICE_AFTER
+    evidence: str                      # NOT_TRACKED | TIME_UNKNOWN | NONE_AFTER | SEPARATE_DEVICE_AFTER | SEPARATE_NOT_COUNTED | DERIVED_ONLY
     items: tuple                       # FollowupItem, after the command (spec principle 3)
     outcome: str = UNVERIFIED          # always UNVERIFIED: a command is never an outcome
 
@@ -171,11 +174,29 @@ def _entity_of(scene) -> dict:
     return {r.source_id: eid for (eid, _), r in scene.routes.items()}
 
 
+def _upto(scene, now: datetime):
+    """Spec principle 7 (fix round 1, F2): the scene as it stood at ``now``, the longest prefix of its steps received at or before
+    ``now``.  Every DI-3 answer reads only this; DI-2's ``household.point`` then reads up to that prefix's last step."""
+    k = 0
+    while k < len(scene.steps) and scene.steps[k].received_at <= now:
+        k += 1
+    return replace(scene, steps=tuple(scene.steps[:k]))
+
+
+def _kernel_word(fresh, sid: str) -> str:
+    if fresh is None:
+        return "NO_REPORT"                     # no step at or before now: nothing reached the kernel to ask about
+    if sid not in fresh:
+        raise ValueError(f"{sid}: no kernel verdict")          # F7: never a silent fallback
+    return fresh[sid].verdict
+
+
 # --------------------------------------------------------------------------- 4.1 silence
 
 def silence(scene, *, now: datetime) -> dict:
     hh.check_now(now)
-    fresh = hh.staleness(scene, now=now).sources
+    scene = _upto(scene, now)
+    fresh = hh.staleness(scene, now=now).sources if scene.steps else None
     accepted = [s for s in scene.steps if s.refused is None]
     refused = [s for s in scene.steps if s.refused is not None]
     arrived = {s.index: {sid for _, sid, _ in s.ingested} for s in accepted}
@@ -198,12 +219,13 @@ def silence(scene, *, now: datetime) -> dict:
         out[sid] = SourceSilence(sid, eid, route.device_id, route.target, "ASSUMED" if assumed else "MEASURED", verdict,
                                  None if last is None else last.index, None if last is None else last.received_at,
                                  len(later), sum(1 for s in refused if s.index > after), tuple(sorted(sib.items())),
-                                 fresh[sid].verdict if sid in fresh else "NO_REPORT")
+                                 _kernel_word(fresh, sid))
     return out
 
 
 def silence_lines(scene, *, now: datetime) -> tuple:
     sil = silence(scene, now=now)
+    scene = _upto(scene, now)
     accepted = sum(1 for s in scene.steps if s.refused is None)
     ent = _entity_of(scene)
     out = []
@@ -213,9 +235,11 @@ def silence_lines(scene, *, now: datetime) -> tuple:
             continue
         if s.verdict != "SILENT":
             continue
+        if s.kernel_verdict not in _VERDICT_WORD:
+            raise ValueError(f"{sid}: {VERDICT_UNKNOWN}")           # F7: never a silent fallback word
         out.append(line("TR_SILENT_ASSUMED" if s.basis == "ASSUMED" else "TR_SILENT", s.target, entity=_q(s.entity_id),
                         step=str(s.last_step), time=_time(s.last_received_at), n=str(s.silent_steps),
-                        verdict=_VERDICT_WORD.get(s.kernel_verdict, "excluded")))
+                        verdict=_VERDICT_WORD[s.kernel_verdict]))
         if s.siblings:
             shown = ", ".join(_q(ent.get(x, x)) + (" (the hub's assumption)" if b == "ASSUMED" else "") for x, b in s.siblings)
             out.append(line("TR_SIBLINGS", s.target, name=_name(scene, s.target[0]), sources=shown))
@@ -226,7 +250,7 @@ def silence_lines(scene, *, now: datetime) -> tuple:
 
 # --------------------------------------------------------------------------- 4.2 command follow-ups
 
-def _relation(scene, detail, target, commanded, verified, roots) -> str:
+def _relation(scene, detail, target, commanded, verified, roots, *, entity, commanded_entity) -> str:
     if _basis(detail) != "MEASURED":
         return "HUB_ASSUMPTION"
     if target[1] == MEDIA:
@@ -236,11 +260,23 @@ def _relation(scene, detail, target, commanded, verified, roots) -> str:
         return "ROOT_UNVERIFIED"
     if commanded is None:
         return "DEVICE_UNKNOWN"
+    if entity is not None and entity == commanded_entity and dev != commanded:
+        raise ValueError(SELF_SEPARATE)                # F6: defense in depth (replay's DEVICE_MISMATCH skip guards it today)
     return "SAME_DEVICE" if dev == commanded else "SEPARATE_DEVICE"
+
+
+def _readable(it) -> bool:
+    return it.value is not None and it.reason not in _UNREADABLE
+
+
+def _counted(it) -> bool:
+    """Spec 4.2 (fix round 1, F1 / G1): a separate-device item counts only when the kernel kept it and could read it."""
+    return it.relation == "SEPARATE_DEVICE" and it.placement in ("supporting", "conflicting") and _readable(it)
 
 
 def followups(scene, *, now: datetime) -> tuple:
     hh.check_now(now)
+    scene = _upto(scene, now)
     roots = hh.roots_of(scene)
     verified = verified_roots(scene.steps)
     ent = _entity_of(scene)
@@ -277,12 +313,16 @@ def followups(scene, *, now: datetime) -> tuple:
                     if det.received_at is None or det.received_at < step.received_at:
                         continue                       # principle 3: a back-dated command cannot claim an earlier snapshot
                     items.append(FollowupItem(t, det.source_id, ent.get(det.source_id), roots.get(det.source_id), det.value,
-                                              det.observed_at, _basis(det), _relation(scene, det, t, commanded, verified, roots),
+                                              det.observed_at, _basis(det),
+                                              _relation(scene, det, t, commanded, verified, roots, entity=ent.get(det.source_id),
+                                                        commanded_entity=c.target),
                                               det.placement, det.reason))
             if not items:
                 evidence = "NONE_AFTER"
-            elif any(i.relation == "SEPARATE_DEVICE" for i in items):
+            elif any(_counted(i) for i in items):
                 evidence = "SEPARATE_DEVICE_AFTER"
+            elif any(i.relation == "SEPARATE_DEVICE" for i in items):
+                evidence = "SEPARATE_NOT_COUNTED"
             else:
                 evidence = "DERIVED_ONLY"
             out.append(Followup(c.target, at, c.at, step.index, commanded, resources, evidence, tuple(items)))
@@ -291,13 +331,14 @@ def followups(scene, *, now: datetime) -> tuple:
 
 _ITEM = {"HUB_ASSUMPTION": "TR_ITEM_ASSUMED", "MEDIA_SESSION": "TR_ITEM_MEDIA", "SAME_DEVICE": "TR_ITEM_SAME",
          "ROOT_UNVERIFIED": "TR_ITEM_UNVERIFIED", "DEVICE_UNKNOWN": "TR_ITEM_DEVICE_UNKNOWN", "SEPARATE_DEVICE": "TR_ITEM_SEPARATE"}
-_SUMMARY = {"NONE_AFTER": "TR_FU_NONE", "DERIVED_ONLY": "TR_FU_DERIVED", "SEPARATE_DEVICE_AFTER": "TR_FU_SEPARATE"}
+_SUMMARY = {"NONE_AFTER": "TR_FU_NONE", "DERIVED_ONLY": "TR_FU_DERIVED", "SEPARATE_DEVICE_AFTER": "TR_FU_SEPARATE",
+            "SEPARATE_NOT_COUNTED": "TR_FU_SEPARATE_NOT_COUNTED"}
 
 
 def _item_line(scene, it: FollowupItem) -> Line:
     name, prop, when = _name(scene, it.target[0]), _PROP.get(it.target[1], it.target[1]), _time(it.observed_at)
     entity = _q(it.entity_id or it.source_id)
-    if it.value is None or it.reason in _UNREADABLE:          # an invalid value is never shown as a value (DI-2 rule)
+    if not _readable(it):                                     # an invalid value is never shown as a value (DI-2 rule)
         return line("TR_ITEM_UNREADABLE", it.target, name=name, prop=prop, entity=entity, time=when)
     tid = _ITEM[it.relation]
     slots = {"name": name, "value": _value(it.value), "time": when}
@@ -311,8 +352,10 @@ def _item_line(scene, it: FollowupItem) -> Line:
 
 
 def followup_lines(scene, *, now: datetime) -> tuple:
+    fus = followups(scene, now=now)
+    scene = _upto(scene, now)
     out = []
-    for fu in followups(scene, now=now):
+    for fu in fus:
         entity = _q(fu.entity_id or "")
         out.append(line("TR_CMD_NO_TIME", None, entity=entity) if fu.at is None else line("TR_CMD", None, entity=entity, time=_time(fu.at)))
         if fu.evidence == "NOT_TRACKED":
@@ -334,6 +377,9 @@ def power_basis(scene, resource: str, *, now: datetime) -> PowerBasis:
         raise ValueError(hh.RESOURCE_UNKNOWN)
     if (resource, POWER) not in scene.specs:
         return PowerBasis(resource, "NO_POWER_PROPERTY", None, (), (), ())
+    scene = _upto(scene, now)
+    if not scene.steps:
+        return PowerBasis(resource, "NOT_CURRENT", Status.UNKNOWN, (), (), ())     # no step at or before now
     roots = hh.roots_of(scene)
     verified = verified_roots(scene.steps)
     ent = _entity_of(scene)
@@ -364,6 +410,7 @@ def power_basis(scene, resource: str, *, now: datetime) -> PowerBasis:
 
 def power_lines(scene, resource: str, *, now: datetime) -> tuple:
     pb = power_basis(scene, resource, now=now)
+    scene = _upto(scene, now)
     name, subj = _name(scene, resource), (resource, POWER)
     if pb.verdict == "NO_POWER_PROPERTY":
         return (line("TR_PWR_NO_PROP", (resource, None), name=name),)
