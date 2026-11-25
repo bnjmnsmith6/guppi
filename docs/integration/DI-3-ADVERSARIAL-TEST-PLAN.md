@@ -87,3 +87,30 @@ check, not an independent test.
 12. text: drop "Outcome unverified" from a block.
 
 PR-B adds `tools/di3_mutation_check.py` (pattern of `tools/di2_mutation_check.py`) and reports all mutants of `tracking.py`.
+
+## 6. Fix round 1 (Bedrock review of f75af6d / 30969ba)
+
+Red-first in PR-B unless marked post-code. Each maps to a Bedrock finding.
+
+| ID | Finding | Case | Expected |
+|---|---|---|---|
+| D1-01 | F1, BH-C17 | the only later separate-device report is unreadable | its item line stays `TR_ITEM_UNREADABLE`; `evidence = SEPARATE_NOT_COUNTED`; summary `TR_FU_SEPARATE_NOT_COUNTED`, no "a separate device reported" |
+| D1-02 | F1, G1 | the only later separate-device report is TTL-expired at `now` (excluded) | item listed (placement `excluded`); not `SEPARATE_DEVICE_AFTER`; no `TR_FU_SEPARATE` |
+| D1-03 | F1 | one unreadable and one readable supporting separate report | `SEPARATE_DEVICE_AFTER` (one counted item is enough) |
+| D1-04 | F1 | a superseded separate report (excluded, readable) plus its supporting replacement | only the supporting one counts; `SEPARATE_DEVICE_AFTER` |
+| D1-10 | F2 | `now` earlier than the last snapshot | silence ignores the later snapshot (no `SILENT`, counts bounded); siblings bounded |
+| D1-11 | F2 | a separate report received after `now` | not an item; `NONE_AFTER` |
+| D1-12 | F2 | a command first recorded in a snapshot received after `now` | no follow-up |
+| D1-13 | F2 | a power report received after `now` | not counted |
+| D1-14 | F2 | `now` before the first snapshot | silence all `NEVER_REPORTED`, 0 accepted; no follow-ups; power `NOT_CURRENT` / `UNKNOWN` |
+| D1-20 | G3 | `_relation` precedence | `ROOT_UNVERIFIED` before `DEVICE_UNKNOWN` before `SAME_DEVICE` |
+| D1-21 | F6 | the commanded entity's own item on a different verified root | `ValueError`; another entity on that root is `SEPARATE_DEVICE` |
+| D1-22 | F7 | a routed source missing from the kernel verdicts; a verdict with no word | `ValueError` each |
+| D1-30 | O158 (post-code) | a follow-up item on `draw_w` | renders with "power draw" |
+| D1-31 | O225 (post-code) | `TR_PWR_MEDIA` / `TR_PWR_MEDIA_SAME` value text | the quoted media value, never "unreadable" |
+| D1-32 | O066 (post-code) | a measured route's silence | `basis == "MEASURED"` |
+| D1-33 | O076 (post-code) | 2 accepted and 1 refused snapshot, a never-reported source | `TR_NEVER` `n = "2"` |
+| D1-34 | O207 (post-code) | a media dispute (test-local manifest: Speaker D's media routed to TV A) | both conflicting media sessions listed, `NOT_COUNTED` |
+
+New wording: `TR_FU_SEPARATE_NOT_COUNTED` (one new template; needs Ben's approval with the other 28).
+

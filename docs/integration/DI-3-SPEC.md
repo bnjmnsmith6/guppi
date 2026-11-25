@@ -44,7 +44,11 @@ counts a media session. It changes no M1, DI-2 or kernel behavior.
 2. **Derived evidence is labeled as derived.** A later item is *separate* only when all of these hold: it is a measured report
    (kernel basis `measured`, so never an `#assumed` route), it is not a media session, its source's root was verified by recognition
    (`replay.verified_roots`), and that root differs from the commanded entity's device. Otherwise it is one of `HUB_ASSUMPTION`,
-   `MEDIA_SESSION`, `ROOT_UNVERIFIED`, `SAME_DEVICE` or `DEVICE_UNKNOWN`, in that precedence.
+   `MEDIA_SESSION`, `ROOT_UNVERIFIED`, `DEVICE_UNKNOWN` or `SAME_DEVICE`, tested in that order (fix round 1, G3: the order the code
+   uses; `SAME_DEVICE` needs a known commanded device, so `DEVICE_UNKNOWN` is decided first). The commanded entity's own report is
+   never separate: an item from the commanded entity whose verified root differs from the commanded device is refused with
+   `ValueError` (fix round 1, F6; replay's `DEVICE_MISMATCH` / `IDENTITY_CHANGED` skips make it unreachable today, so this is
+   defense in depth).
 3. **"After" is bounded by receipt, not only by the hub's clock.** An item is after a command only when its observed time is strictly
    later than the command's time *and* it was received no earlier than the snapshot that first carried the command. A hub that
    back-dates a command cannot turn an earlier report into a follow-up. A command whose time cannot be read has no follow-ups.
@@ -57,6 +61,10 @@ counts a media session. It changes no M1, DI-2 or kernel behavior.
    devices behind *measured, supporting* power observations only. Media-session observations of the same resource are listed as
    `NOT_COUNTED`, with their device, and never raise the count. Two power reports from one device are one device.
 6. **No new authority, no winner, explicit `now`, deterministic** (DI-2 principles 4, 5, 7, 8 unchanged).
+7. **Nothing after `now` counts** (fix round 1, F2). Every DI-3 answer is computed from the steps received at or before `now`: the
+   longest prefix of `scene.steps` whose `received_at <= now`. Silence counts, refused counts, siblings, commands, follow-up items,
+   kernel reads (`upto_seq` of that prefix), recognition (device names, verified roots) and the kernel verdict shown beside silence
+   all come from that prefix. A `now` before the first step sees no step at all. DI-2's `household.point` is not changed (see section 7).
 
 ## 2. Inputs
 
@@ -89,18 +97,27 @@ For every routed source (one per route; an entity's measured and `#assumed` rout
 - `refused_steps`: refused steps after `last_step` (shown, never counted as silence).
 - `siblings`: other sources feeding the same resource that were ingested in at least one accepted step after `last_step`, sorted,
   each with its basis (`MEASURED` / `ASSUMED`). A sibling that is only a hub assumption is named as such in text.
-- `kernel_verdict`: DI-2's `household.staleness(scene, now=now).sources[source].verdict` (the kernel's word, unchanged).
+- `kernel_verdict`: DI-2's `household.staleness(prefix, now=now).sources[source].verdict` (the kernel's word, unchanged), where
+  `prefix` is the scene bounded to `now` (principle 7). A routed source missing from it raises `ValueError` (fix round 1, F7: no
+  silent fallback); with no step at or before `now` there is nothing to ask, and it is `NO_REPORT`.
 - `basis`: `ASSUMED` for an `#assumed` route, else `MEASURED`.
 
-No accepted step at all: every source is `NEVER_REPORTED` with `silent_steps = 0`.
+No accepted step at or before `now`: every source is `NEVER_REPORTED` with `silent_steps = 0`.
 
 ### 4.2 Command follow-ups (`tracking.followups(scene, *, now)`)
 
-One `Followup` per distinct `(target entity, command time text)` across accepted steps, in order of first appearance:
+One `Followup` per distinct `(target entity, command time text)` across accepted steps received at or before `now` (principle 7),
+in order of first appearance:
 - `entity_id`, `at` (parsed, timezone-aware; `None` when unreadable or naive), `first_step`, `device_id` (recognition's device for the
   entity in `first_step`; `None` when unknown or quarantined), `resources` (resources the commanded entity feeds through its routes).
-- `evidence`, closed: `NOT_TRACKED` (the entity feeds no route), `TIME_UNKNOWN` (no readable time), `NONE_AFTER`, `DERIVED_ONLY`,
-  `SEPARATE_DEVICE_AFTER`.
+- `evidence`, closed: `NOT_TRACKED` (the entity feeds no route), `TIME_UNKNOWN` (no readable time), `NONE_AFTER` (no item),
+  `SEPARATE_DEVICE_AFTER`, `SEPARATE_NOT_COUNTED`, `DERIVED_ONLY`, decided in that order. **Counted separate item** (fix round 1,
+  F1 / G1 / BH-C17): an item with `relation = SEPARATE_DEVICE` whose `placement` is `supporting` or `conflicting` (not excluded:
+  never superseded, TTL-expired or otherwise set aside) and that is readable (a typed value, and the kernel reason is not
+  `INVALID` / `LATEST_INVALID`). `SEPARATE_DEVICE_AFTER` needs at least one counted separate item; an excluded or unreadable report
+  never produces it. `SEPARATE_NOT_COUNTED`: there are `SEPARATE_DEVICE` items but none is counted. `DERIVED_ONLY`: every item has
+  another relation. Every item is still listed (its own line is unchanged: an unreadable one renders as unreadable); only the
+  summary and `evidence` count.
 - `items`: for every routed `(resource, property)` of every resource in `resources`, every observation from
   `timeline.observation_details` of the projection at `now` (supporting, conflicting and excluded) that is after the command
   (principle 3), each a `FollowupItem(target, source_id, entity_id, device_id, value, observed_at, basis, relation, placement, reason)`
@@ -110,7 +127,9 @@ One `Followup` per distinct `(target entity, command time text)` across accepted
 ### 4.3 Power basis (`tracking.power_basis(scene, resource, *, now)`)
 
 - No `power` property declared for the resource: `verdict = "NO_POWER_PROPERTY"`.
-- Otherwise from the power projection at `now` (`timeline.observe`) and its `observation_details`:
+- Otherwise from the power projection at `now` over the steps received at or before `now` (principle 7; `timeline.observe` with
+  that prefix's `upto_seq`) and its `observation_details`. No step at or before `now`: `NOT_CURRENT` with status `UNKNOWN`, no
+  devices and no media:
   - `devices`: sorted distinct verified roots of supporting observations whose recorded basis is `measured` (a root that recognition
     did not verify counts as unverified and is not counted).
   - `verdict`: `SEPARATE_DEVICES` (`KNOWN` and two or more devices), `ONE_DEVICE` (`KNOWN` and exactly one), `UNVERIFIED_DEVICE`
@@ -124,7 +143,12 @@ One closed table `TRACK_TEMPLATES` (tag, text), hand-frozen in `tests/device_int
 pinned in test code. Untrusted text (names, entity ids, device names) appears only JSON-quoted (`_q`); values only through `_value`.
 Tags reuse DI-2's: `FRESHNESS`, `COMMAND_RECORDED`, `OBSERVED`, `ESTIMATED`, `UNKNOWN`, `NOTE`. A hub assumption is always `ESTIMATED`
 and worded "the hub assumed"; only a measured report is `OBSERVED` or "reported". Every follow-up block ends with a line containing
-"Outcome unverified". Every power-basis block with a media session has `TR_PWR_MEDIA`. Every silence line says that it counts
+"Outcome unverified". Every media session in a power-basis block has one line: `TR_PWR_MEDIA_SAME` when its device is also a counted power device,
+else `TR_PWR_MEDIA` (fix round 1, G2: the IDs the code emits). The follow-up summary is `TR_FU_NONE`, `TR_FU_SEPARATE`,
+`TR_FU_SEPARATE_NOT_COUNTED` or `TR_FU_DERIVED` per `evidence`. `TR_FU_SEPARATE_NOT_COUNTED` (new in fix round 1, tag `UNKNOWN`) reads
+exactly: "Outcome unverified: a separate device sent something about {names} after it, but none of it is readable and current, as
+listed above, so it is not counted as separate evidence." A kernel verdict with no word in the closed vocabulary raises
+`ValueError` (F7), never a fallback word. Every silence line says that it counts
 snapshots and names the kernel's own freshness verdict. **Every template is new user-facing wording and needs Ben's approval
 (listed in the PR body, like HH-44).** None is added to an M1 or DI-2 file.
 
@@ -151,6 +175,10 @@ no presence reasoning; no decision of proposal decision DI-3.
 - **Silence is not failure.** A source may be silent because nothing changed and the hub does not re-send; DI-3 says "did not
   include it", never "failed" or "offline".
 - **No requested state.** Because commands are not parsed, DI-3 cannot say whether a later report matches what was asked.
+- **Known limitation (inherited, fix round 1 F2).** DI-2's `household.point` always reads up to the last step's `upto_seq` and
+  passes every step, whatever `now` is, so a DI-2 answer built on it (`staleness`, `conflicts`, and the `answers` functions that call it) asked with a `now` earlier
+  than the last snapshot can count snapshots and reports received after `now`. DI-3 does not call it that way (principle 7 bounds
+  the scene before calling DI-2), and DI-2 is not changed here; it is left for a later DI-2 follow-up.
 - All DI-2 limitations (section 7 of DI-2) carry forward; the held-back set is written by the implementing agent (not independent).
 
 ## 8. PR split
