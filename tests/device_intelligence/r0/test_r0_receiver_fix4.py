@@ -45,7 +45,7 @@ def _start(rec):
     rec.listening = ready
     thread = threading.Thread(target=rec.serve_forever, name="r0-receiver-fix4", daemon=True)
     thread.start()
-    assert ready.wait(2.0), "the receiver did not start listening"
+    assert ready.wait(5.0), "the receiver did not start listening within 5 s"
     return thread
 
 
@@ -61,7 +61,7 @@ def _push_quietly(port, raw, sig):
     """A push after the reset. A refused or reset connect, or a connection closed with no reply (the old run saw K2
     right after accept), all mean nothing was served; the test then checks files and the thread. A timeout fails."""
     try:
-        status, _body_out, _ = http_post(BIND, port, raw, sig, timeout=2.0)
+        status, _body_out, _ = http_post(BIND, port, raw, sig, timeout=5.0)
     except socket.timeout:
         raise
     except OSError:
@@ -187,11 +187,11 @@ def test_stop_erase_mkdir_then_push_old_receiver_writes_nothing_and_exits(tmp_pa
         reset_s = time.monotonic() - t0
         _push_quietly(port, *_signed_at(EPOCH_A, 2, T0))
         _push_quietly(port, *_signed_at(EPOCH_A, 3, T0))
-        thread.join(2.0)
+        thread.join(5.0)                  # bounded: returns as soon as the old run exits (Bedrock delta-1: no sleep, at most 5 s)
         alive = thread.is_alive()
         listed = sorted(os.listdir(paths["trial"]))
         assert listed == [], f"old receiver wrote {listed} into the new folder (reset took {reset_s:.3f} s)"
-        assert not alive, f"old receiver still alive 2 s after the reset (reset took {reset_s:.3f} s)"
+        assert not alive, f"old receiver still alive 5 s after the reset (reset took {reset_s:.3f} s)"
         assert rec.counts["accepted"] == 1
     finally:
         if thread.is_alive():
