@@ -1,0 +1,84 @@
+# DI-3 (offline observation tracking): results
+
+**Status: implementation results, 2026-11-25 America/New_York, by a GUPPI builder. Proposed; not owner-adopted; not reviewed by
+Bedrock yet. Authorizes nothing live.** Spec: [`DI-3-SPEC.md`](DI-3-SPEC.md). Plan: [`DI-3-ADVERSARIAL-TEST-PLAN.md`](DI-3-ADVERSARIAL-TEST-PLAN.md).
+
+## 1. What was built
+
+`src/guppi/awareness/tracking.py` (new file only): `silence` / `silence_lines` (spec 4.1), `followups` / `followup_lines` (4.2),
+`power_basis` / `power_lines` (4.3), and DI-3's own closed template table `TRACK_TEMPLATES` (28 templates, frozen by hand in
+`tests/device_intelligence/fixtures/di3/TEMPLATES.json`, sha256 pinned in `di3_text.py`). No M1, DI-2 or kernel file is edited.
+
+## 2. Commits (branch `agent/di3-impl`)
+
+| Commit | What |
+|---|---|
+| `f75af6d` | spec, plan, held-back cases + sha256 (also PR-A, `agent/di3-spec`) |
+| `1ebb8a4`, `50b6c24` | merges: `main` `2588fba`, then `agent/di3-spec` into the branch built on `agent/di2-spec` `990ebc8` (#39) |
+| `7a24670` | **red**: tests T3-1..43, held-back H3-01..10, frozen templates (no `tracking.py`) |
+| `4984c3a` | **red**, still before code: `TR_FU_SEPARATE` reworded ("offline" is on the oracle's own forbidden list) |
+| `16afde8` | **green**: `tracking.py`; T3-1 setup corrected post-code (see section 5) |
+| `5885d05` | mutation tool `tools/di3_mutation_check.py` |
+| `65705e7` | post-code fix (section 5) and post-code tests PC1..10 after mutation run 1 |
+
+## 3. Runs (all under `unshare -rn`, `/tmp/guppi-tools-venv`, Python 3.13.5, pytest 9.1.1; TMPDIR/basetemp on `/dev/shm`)
+
+| Run | Head | Result |
+|---|---|---|
+| Full suite, red | `4984c3a` | collection stops: 5 errors (`ImportError: cannot import name 'tracking'`), exit 2; with `--continue-on-collection-errors`: **3892 passed, 5 errors**, exit 1 |
+| Full suite, green (pre-check) | `5885d05` | **3932 passed**, exit 0 |
+| DI-3 tests | `65705e7` | 50 passed (40 pre-registered + 10 post-code) |
+| Mutation run 1 | `5885d05` | 238 mutants: **188 killed, 50 survived (78.99%)**; catalogue 10/12 (C10, C11 survived) |
+| Mutation run 2 | `65705e7` | 240 mutants: **228 killed, 12 survived (95.00%)**; catalogue **12/12**; 0 GLOBAL, 0 timeouts |
+
+A kill counts only when pytest exits 1 with a real FAILED test. Final-head full-suite, pyflakes, `agentops validate`, `ci-check` and
+kernel-diff results are in the PR body.
+
+## 4. Acceptance (pre-registered criteria)
+
+- DI3-AC1 (T3-1..7), DI3-AC2 (T3-10..20), DI3-AC3 (T3-30..36), DI3-AC4 (T3-40..42): pass. T3-43 (kernel / M1 / DI-2 files unchanged):
+  `git diff origin/agent/di2-spec -- src/guppi/kernel src/guppi/awareness/explain.py src/guppi/awareness/answers.py src/guppi/awareness/household.py`
+  is empty; ci-check reports the kernel diff.
+- **Cast acceptance case (T3-13, T3-30, T3-31): met.** A Cast session `playing` after a TV command is `MEDIA_SESSION`, never
+  separate evidence, and the follow-up ends "Outcome unverified". `power_basis` with only `playing` is `NOT_CURRENT` with zero devices
+  and the session listed `NOT_COUNTED`; with `playing` plus the TV's own power sensor `on` it is `ONE_DEVICE` (`dev_tv_a`), never two,
+  with `TR_PWR_MEDIA_SAME` ("comes from the same device as a power report, so it is not a second, independent confirmation").
+  DI-2's `is_on` for the same scene still says "Not known ... probably "on", but nothing has confirmed it" (unchanged).
+- DI3-AC6 held-back: H3-01..10 translated in the red commit (before code) and run: **10/10 passed** at `16afde8` and at `65705e7`.
+  Same author; a drift check only.
+- DI3-AC7: section 3 and 6.
+
+## 5. Disclosures (changed after the code)
+
+- **T3-1 setup corrected after the code** (`16afde8`): the first version used `fresh_all`'s default, which leaves
+  `binary_sensor.tv_a_power` out, contrary to the plan's "every routed entity reports". The assertion is unchanged.
+- **Real bug found by post-code work** (`65705e7`): a kernel-invalid value after a command (`LATEST_INVALID`, e.g. `"banana"` for a
+  boolean) was rendered as 'reported "banana"'. Now any item excluded `INVALID` / `LATEST_INVALID` renders `TR_ITEM_UNREADABLE` (DI-2's
+  rule: an unreadable value is never shown as a value). Pinned by PC10. Spec 4.4 should say so explicitly (follow-up doc fix).
+- **Spec precision:** `power_basis.devices` is filled only when the power status is `KNOWN` (the dataclass comment says so; spec 4.3
+  says "supporting observations"). Follow-up doc fix.
+- Post-code tests `test_di3_postcode.py` (PC1..10): pin required behavior after mutation run 1; not independent. PC2 monkeypatches
+  `tracking.verified_roots` because an unverified root is unreachable through replay today (it refuses `DEVICE_MISMATCH` entries).
+
+## 6. Surviving mutants (run 2), each with a reason
+
+| Mutant | Reason |
+|---|---|
+| O029 `step is not None and did is not None` → `or` (L162) | equivalent: `devices.get(None)` is `None` either way |
+| O047 `after = -1` → `-2` | equivalent: step indices are ≥ 0 |
+| O066 `"MEASURED"` (SourceSilence.basis) → `"MUTATED"` | fixture gap: text branches test only `== "ASSUMED"`; the structured label for measured routes is not asserted |
+| O071 refused `s.index > after` → `>=` | equivalent: a refused step never has the index of an accepted step |
+| O073 `"NO_REPORT"` fallback | unreachable: `household.staleness` covers every route |
+| O076 accepted count `is None` → `is not None` | fixture gap: PC4's scene has 1 accepted and 1 refused step |
+| O089 `"excluded"` word fallback | unreachable: every DI-2 verdict has a word |
+| O158, O160 `_PROP.get(t[1], t[1])` default index | equivalent: the default is used only for an unmapped property, which the vocabulary refuses |
+| O173 `fu.entity_id or ""` → `and` | equivalent: `_q(None)` renders `""` as `_q("")` does |
+| O207 media `"conflicting"` | fixture gap: the DI-2 household has one media source per resource, so a media dispute cannot be built |
+| O225 media value `is not None` → `is None` | unreachable: supporting / conflicting media values are always typed by the kernel |
+
+## 7. Known limitations
+
+Spec section 7 applies in full: "separate device" is the registry's word and the owner's routing, all through one simulated hub
+export; command times are the hub's claims (receipt-bounded across snapshots only); silence is not failure; commands carry no requested
+state, so DI-3 never says whether a later report matches what was asked; templates are not user-tested; synthetic registry only;
+held-back cases by the same author. Nothing here is evidence about a real home, a real Home Assistant, Cast device or plug.
