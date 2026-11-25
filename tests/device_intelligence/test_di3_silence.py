@@ -16,7 +16,8 @@ def _seq(tmp_path, per_step, *, refuse=(), man=None):
 
 
 def test_t3_1_everyone_reporting(tmp_path):
-    sc = _seq(tmp_path, [h.fresh_all(h.at(10 * i)) for i in range(3)])
+    # post-code correction: the first version left binary_sensor.tv_a_power out (fresh_all's default), contrary to the plan's setup
+    sc = _seq(tmp_path, [h.fresh_all(h.at(10 * i), tv_power="on") for i in range(3)])
     sil = tr.silence(sc, now=h.at(30))
     measured = {s: v for s, v in sil.items() if not s.endswith("#assumed")}
     assert measured and all(v.verdict == "REPORTING" and v.silent_steps == 0 for v in measured.values())
