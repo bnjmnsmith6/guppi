@@ -20,7 +20,6 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 import argparse
-import hashlib
 import json
 import re
 from datetime import date, datetime
@@ -28,6 +27,15 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from guppi.device_intelligence.textscan import HIDDEN_CHARS, is_secret_shaped
+from guppi.r0_gate.owner_words_source import (
+    SOURCE_NAME_MAX,
+    SOURCE_NAME_MIN,
+    check_owner_words_source,
+    check_plain_ascii,
+    holds_denied_id,
+    parse_iso_date,
+    DENIED_ID_HASHES as _SHARED_DENIED_ID_HASHES,
+)
 
 CHICAGO = ZoneInfo("America/Chicago")
 GATE_ID = "DI-ENROLL-GATE-1"
@@ -69,24 +77,11 @@ _DOTTED_ID = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z0-9_]*_[a-z0-9_]*\b", re.IGNORE
 _SNAKE = re.compile(r"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")
 ALLOWED_SNAKE_TERMS = frozenset({"r0.ha_tv_readonly", "ha_tv_readonly", "media_state", "trial_end", "recorded_on",
                                  "expires_on", "owner_exceptions", "kernel_db", "di_enrolled", "never_actionable"})
-# owner_words_source: exactly one of two anchored forms (date and 24-hour time in America/Chicago):
-#   "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT"
-#   "Ben's words relayed by <agent>, YYYY-MM-DD HH:MM CT"
-# <channel>/<agent>: 2-80 characters (SOURCE_NAME_MIN/MAX, enforced) of letters, digits, space and ' ( ) . / -, starting and ending with a letter or
-# digit (or ' / ) for "Lead's" / "(chat)"), single spaces only, and not containing the words directly, relayed, not or never.
-_NAME = r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9'()./-]| (?! ))*[A-Za-z0-9')])"
-_STAMP = r"(?P<day>\d{4}-\d{2}-\d{2}) (?P<hh>\d{2}):(?P<mm>\d{2}) CT"
-_SOURCE_FORMS = (
-    re.compile(r"Ben, directly in " + _NAME + r", " + _STAMP),
-    re.compile(r"Ben's words relayed by " + _NAME + r", " + _STAMP),
-)
-SOURCE_NAME_MIN = 2
-SOURCE_NAME_MAX = 80
-_SOURCE_BANNED_WORDS = re.compile(r"\b(directly|relayed|not|never)\b", re.IGNORECASE)
-# The owner's real TV object id, as (length, first 12 hex digits of sha256) of its squashed form: lowercase letters and
-# digits only, every separator removed.  The id itself is never written in this repository.  Text is squashed the same
-# way and every window is compared, so underscore, hyphen, spaced, camelCase, squashed and mixed spellings all match.
-DENIED_ID_HASHES = ((10, "2d5cca4c6870"),)
+# owner_words_source forms, SOURCE_NAME_MIN/MAX and DENIED_ID_HASHES live in
+# guppi.r0_gate.owner_words_source (imported above). tools and src share that module.
+DENIED_ID_HASHES = _SHARED_DENIED_ID_HASHES
+_REEXPORTED = (SOURCE_NAME_MIN, SOURCE_NAME_MAX, HIDDEN_CHARS)
+# SOURCE_NAME_MIN/MAX are imported for callers and tests.
 
 
 class OwnerExceptionError(ValueError):
@@ -101,12 +96,7 @@ def today_chicago(now: datetime | None = None) -> date:
 
 
 def _date(value: object, field: str) -> date:
-    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-        raise OwnerExceptionError(f"{field} must be YYYY-MM-DD")
-    try:
-        return date.fromisoformat(value)
-    except ValueError as exc:
-        raise OwnerExceptionError(f"{field} is not a real calendar date") from exc
+    return parse_iso_date(value, field, error=OwnerExceptionError)
 
 
 def _entries(gate: dict) -> list:
@@ -119,20 +109,12 @@ def _entries(gate: dict) -> list:
 
 
 def _check_plain_ascii(text: str, field: str) -> None:
-    """Printable ASCII only: refuses hidden characters (textscan HIDDEN_CHARS), look-alikes and control characters."""
-    if HIDDEN_CHARS.search(text):
-        raise OwnerExceptionError(f"{field} contains a hidden character")
-    if any(not (0x20 <= ord(ch) <= 0x7E) for ch in text):
-        raise OwnerExceptionError(f"{field} must be printable ASCII (no look-alike, accented or control characters)")
+    """Printable ASCII only: refuses hidden characters, look-alikes and control characters."""
+    check_plain_ascii(text, field, error=OwnerExceptionError)
 
 
 def _holds_denied_id(text: str) -> bool:
-    squashed = re.sub(r"[^a-z0-9]", "", text.lower())
-    for length, prefix in DENIED_ID_HASHES:
-        for i in range(len(squashed) - length + 1):
-            if hashlib.sha256(squashed[i:i + length].encode()).hexdigest()[:12] == prefix:
-                return True
-    return False
+    return holds_denied_id(text, hashes=DENIED_ID_HASHES)
 
 
 def _check_words(words: object) -> str:
@@ -158,27 +140,7 @@ def _check_words(words: object) -> str:
 
 
 def _check_source(source: object, recorded: date) -> str:
-    if not isinstance(source, str):
-        raise OwnerExceptionError("owner_words_source must be text")
-    _check_plain_ascii(source, "owner_words_source")
-    match = next((m for m in (form.fullmatch(source) for form in _SOURCE_FORMS) if m), None)
-    if not match:
-        raise OwnerExceptionError('owner_words_source must read exactly "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT" '
-                                  'or "Ben\'s words relayed by <agent>, YYYY-MM-DD HH:MM CT"')
-    if not (SOURCE_NAME_MIN <= len(match["name"]) <= SOURCE_NAME_MAX):
-        raise OwnerExceptionError(f"owner_words_source channel or agent must be {SOURCE_NAME_MIN} to {SOURCE_NAME_MAX} characters")
-    if _SOURCE_BANNED_WORDS.search(match["name"]):
-        raise OwnerExceptionError("owner_words_source channel or agent must not say directly, relayed, not or never")
-    if _IP.search(source) or is_secret_shaped(source) or _ENTITY.search(source) or _holds_denied_id(source):
-        raise OwnerExceptionError("owner_words_source must not contain an IP address, an entity id or a secret")
-    said_on = _date(match["day"], "owner_words_source date")
-    if not (int(match["hh"]) < 24 and int(match["mm"]) < 60):
-        raise OwnerExceptionError("owner_words_source time is not a real HH:MM")
-    if said_on > recorded:
-        raise OwnerExceptionError("owner_words_source date must not be later than recorded_on")
-    if (recorded - said_on).days > 1:
-        raise OwnerExceptionError("owner_words_source date must be recorded_on or the day before (no reused old quote)")
-    return source
+    return check_owner_words_source(source, recorded, error=OwnerExceptionError, denied_hashes=DENIED_ID_HASHES)
 
 
 def _check_entry(entry: object, today: date, *, form_time: bool) -> dict:
