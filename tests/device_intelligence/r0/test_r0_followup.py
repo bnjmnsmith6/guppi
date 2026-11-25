@@ -244,3 +244,83 @@ def test_remember_end_ignores_an_entry_without_a_trial_end(tmp_path):
     adapter._earliest_end = None
     adapter._remember_end({"trial_end": None})
     assert adapter._earliest_end is None
+
+
+# --------------------------------------------------------------------------- mutation gaps found by the follow-up run
+# (R0_MUT_ONLY=receiver.py / __main__.py on the S1 and CLI lines; see the pull request body)
+
+def _open_fds() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_s1_trial_lock_closes_its_folder_handle_after_use(tmp_path):
+    paths = make_trial(tmp_path)
+    before = _open_fds()
+    for _ in range(3):
+        with R.trial_lock(paths["trial"]):
+            pass
+    assert _open_fds() == before
+
+
+def test_s1_a_refused_lock_leaves_no_handle_open(tmp_path):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        before = _open_fds()
+        for _ in range(3):
+            with pytest.raises(R.RefuseToStart) as info:
+                with R.trial_lock(paths["trial"]):
+                    pass
+            assert info.value.word == "lock"
+        assert _open_fds() == before
+    finally:
+        rec.close()
+
+
+def test_a_receiver_log_that_is_a_symlink_refuses_the_start_and_is_not_followed(tmp_path):
+    paths = make_trial(tmp_path)
+    target = tmp_path / "elsewhere.log"
+    target.write_text("")
+    os.chmod(target, 0o600)
+    paths["log"].symlink_to(target)
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "log"
+    assert target.read_text() == ""
+
+
+def test_erase_trial_cli_reports_a_failed_erase_with_exit_1(tmp_path, monkeypatch, capsys):
+    from guppi.r0 import erase as E
+
+    def failed(trial_dir, *, erasures_log=None):
+        raise E.EraseTrialFailed("disk said no")
+    monkeypatch.setattr(E, "erase_trial", failed)
+    assert r0_cli.main(["erase-trial", str(tmp_path / "trial")]) == 1
+    out = capsys.readouterr()
+    assert out.err.strip() == "erase failed: disk said no" and out.out == ""
+
+
+def test_erase_trial_cli_reports_a_refused_erase_with_exit_2(tmp_path, monkeypatch, capsys):
+    from guppi.r0 import erase as E
+
+    def refused(trial_dir, *, erasures_log=None):
+        raise E.EraseTrialError("no KILL file: run r0 stop first")
+    monkeypatch.setattr(E, "erase_trial", refused)
+    assert r0_cli.main(["erase-trial", str(tmp_path / "trial")]) == 2
+    out = capsys.readouterr()
+    assert out.err.strip() == "no KILL file: run r0 stop first" and out.out == ""
+
+
+def test_erase_trial_cli_prints_the_erase_record(tmp_path, monkeypatch, capsys):
+    from guppi.r0 import erase as E
+    seen = {}
+
+    def done(trial_dir, *, erasures_log=None):
+        seen["args"] = (trial_dir, erasures_log)
+        return {"files_removed": 3, "records_removed": 7, "bytes": 512, "ts": "2026-11-25T12:00:00Z"}
+    monkeypatch.setattr(E, "erase_trial", done)
+    log = tmp_path / "erasures.log"
+    assert r0_cli.main(["erase-trial", str(tmp_path / "trial"), "--erasures-log", str(log)]) == 0
+    out = capsys.readouterr()
+    assert out.out.strip() == "erased files=3 records=7 bytes=512 ts=2026-11-25T12:00:00Z" and out.err == ""
+    assert seen["args"] == (tmp_path / "trial", log)
