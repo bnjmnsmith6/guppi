@@ -15,8 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 AW = ROOT / "src" / "guppi" / "awareness"
 NEW = (AW / "household.py", AW / "answers.py")
 
-# sha256 prefixes (12 hex) of the M1 modules at main 4b39b35; DI-2 may not edit them
-M1_FILES = {"explain.py": "a28412d5ef49", "infer.py": "5d12e60bd620", "recognize.py": "caddc8fecb49", "replay.py": "cd098337738e",
+# sha256 prefixes (12 hex) of the M1 modules at main 4b39b35; DI-2 may not edit them.  Landing reconciliation: explain.py
+# is pinned at R0 c0398f0 (was a28412d5ef49), owner decision HH-44: the four R0 TV lines OBS_R0_MEDIA,
+# UNK_R0_NO_CURRENT, NOTE_R0_CLOCK_GAP and NOTE_R0_SECOND_EPOCH.  DI-2 still edits none of these files.
+M1_FILES = {"explain.py": "90daedde3738", "infer.py": "5d12e60bd620", "recognize.py": "caddc8fecb49", "replay.py": "cd098337738e",
             "snapshot.py": "4afcd4700ebf", "__init__.py": "cec1ce4dddfb"}
 # every top-level definition timeline.py had at 4b39b35, by source-segment sha256 prefix: the helper may only be added
 TIMELINE_DEFS = {"Point": "b9744cd1b468", "Change": "5f3b42c3e783", "Timeline": "009ae42ebbda", "observe": "362086b78705",
