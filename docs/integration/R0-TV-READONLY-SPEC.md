@@ -271,7 +271,10 @@ snapshot it while the receiver is running (Bedrock #29 re-check 3 should-fix S3)
     (VirtualBox's default host-only network), not its network or broadcast address (`.0`, `.255`), or on loopback
     `127.0.0.0/8` (used by the offline tests; HA in a VM cannot reach the Mac's loopback, so nothing would arrive). The optional
     receiver config key `host_only_cidrs` (one CIDR string or a list of them) may only narrow this to subnets inside those
-    ranges. Anything else refuses to start (`bind`; a malformed `host_only_cidrs` is `config`). The ranges are
+    ranges. Anything else refuses to start (`bind`): a `host_only_cidrs` of the wrong JSON type (not a string and not a list of
+  strings) is `config`; a string or list of strings that does not parse as an IPv4 CIDR, does not narrow those ranges, or is
+  an empty list is `bind` (corrected after Bedrock hidden set 4 H4-32: the code always did this, the text said `config` for
+  every malformed value; both refuse to start). The ranges are
     `HOST_ONLY_CIDRS` in `src/guppi/r0/defaults.py`. Whether the address is on a real VirtualBox host-only *interface* cannot
     be checked offline and stays a go-live check.
   - The go-live check lists the network's attached VMs.
@@ -402,12 +405,20 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
   (K2 during a burst; the answers must stop within 5 s).
 - **A symlinked trial folder is refused (K-R0-8).** The receiver refuses to start (`config`) when the configured trial folder is
   itself a symlink, dangling or not, like the adapter ("trial directory must not be a symlink"). It writes nothing through the
-  link (no `receiver.lock`, replay file or log line). It also opens the folder it holds with `O_NOFOLLOW`, so a swap to a
-  symlink between the check and the open is refused too. Fail closed: if the check itself errors, it refuses.
+  link (no `receiver.lock`, replay file or log line). It also opens the folder it holds with `O_NOFOLLOW` **before** taking
+  the lock, and opens `receiver.lock` relative to that held folder, never by path (follow-up S1 after Bedrock delta-r3), so a
+  swap to a symlink between the check and the open is refused (`config`) with nothing created through the link. The adapter's
+  purge lock (`trial_lock`) does the same and refuses with `lock`. Fail closed: if the check itself errors, it refuses.
 - **A symlinked root or parent is refused (K-R0-9).** The receiver applies the adapter's rule: it refuses to start (`config`)
   if `~/guppi-r0` itself is a symlink (whatever the trial path), if any folder between `~/guppi-r0` and the trial folder is a
   symlink, or if the trial folder's parent resolves through a symlink (also for a trial outside `~/guppi-r0`). A missing
   `~/guppi-r0` is not a refusal. The check runs before anything is written, and if it errors the receiver refuses.
+- **Go-live check: the home folder (follow-up S2 after Bedrock delta-r3).** If the owner's home folder (or `~/guppi-r0`)
+  resolves through a symlink, K-R0-9 refuses every start (fail closed, but a go-live surprise). `python -m guppi.r0
+  check-home` applies the same rule to a trial folder under `~/guppi-r0` and prints `check-home: ok (no symlink in the home
+  folder or ~/guppi-r0)` (exit 0) or `check-home: refuse: the home folder or ~/guppi-r0 resolves through a symlink, so R0 would
+  refuse every start (K-R0-9)` (exit 2). It reads paths only and writes nothing. It is a runbook go-live check (section 6.5);
+  it changes no refusal.
 
 ## 7. Threat model (R2, for this source)
 
