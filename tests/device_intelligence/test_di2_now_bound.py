@@ -244,3 +244,17 @@ def test_changes_still_answers_an_early_now_as_no_change(tmp_path):
             got = answers.changes(full, rooms, room, since=h.at(0), now=now)
             assert got == answers.changes(none, rooms, room, since=h.at(0), now=now)
             assert got.short.template == "HH_ROOM_NONE"
+
+
+def test_changes_catches_only_the_now_before_first_refusal(tmp_path, monkeypatch):
+    """Deletion probe P3: ``changes`` catches NOW_BEFORE_FIRST by name, never every ValueError ``upto`` could raise."""
+    full = h.scene(tmp_path, SCHEDULE)
+    rooms = h.layout()
+    room = sorted(set(rooms.values()))[0]
+
+    def other(scene, now):
+        raise ValueError("household:SOMETHING_ELSE")
+
+    monkeypatch.setattr(hh, "upto", other)
+    with pytest.raises(ValueError, match="^household:SOMETHING_ELSE$"):
+        answers.changes(full, rooms, room, since=h.at(0), now=h.at(30))
