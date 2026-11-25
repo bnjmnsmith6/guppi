@@ -152,3 +152,49 @@ def test_the_spec_states_the_answers_at_now_rule():
     assert "**Answers at now**" in text
     assert 'ValueError("household:NOW_BEFORE_FIRST")' in text
     assert "with `upto_seq` of the last replay step received at or before `now`" in text
+
+
+# --- the bound is applied by every public function itself, not only through point() (statement-deletion probes D2, D5, D7) ---
+
+TV_Z = {"id": "dev_tv_z", "config_entry": "ce_cast", "domain": "cast", "identifiers": [["cast", h.UUID_TV]],
+        "manufacturer": "Vendor-Z", "model": "TV-Z", "name": "TV Z"}
+ENTS_Z = [{"entity_id": e, "device_id": d, "platform": "x"} for e, d in h.ENTITY_DEVICE.items()] + [
+    {"entity_id": "media_player.tv_z", "device_id": "dev_tv_z", "platform": "x"}]
+
+
+def _registry_change_schedule():
+    """s1: TV Z shares TV A's identity (an IDENTITY conflict).  s2, later: TV A is renamed and Lamp C is listed under Lamp E's device
+    (so the latest step sets Lamp C aside).  Neither registry change had arrived at a now between them."""
+    states = h.fresh_all(h.at(0)) + [h.st("media_player.tv_z", "playing", h.at(0))]
+    devs1 = list(h.DEVICES.values()) + [TV_Z]
+    devs2 = [dict(d, name="TV A renamed") if d["id"] == "dev_tv_a" else d for d in devs1]
+    ents2 = [dict(e, device_id="dev_lamp_e") if e["entity_id"] == "light.lamp_c" else e for e in ENTS_Z]
+    states2 = h.fresh_all(h.at(15)) + [h.st("media_player.tv_z", "playing", h.at(15))]
+    return [(h.at(5), h.snap(states, sid="r1", devices=devs1, entities=ENTS_Z)),
+            (h.at(20), h.snap(states2, sid="r2", devices=devs2, entities=ents2))]
+
+
+def test_staleness_and_conflict_lines_use_the_registry_as_it_stood_at_now(tmp_path):
+    sched = _registry_change_schedule()
+    full = h.scene(tmp_path / "full", sched)
+    now = h.at(12)
+    asof = _as_of(tmp_path, sched, now, "as-of")
+    assert hh.staleness(full, now=now) == hh.staleness(asof, now=now)
+    assert hh.staleness(full, now=now).sources["sim.light.lamp_c"].verdict != "SET_ASIDE"
+    ident = [x for x in answers.conflict_lines(full, h.layout(), now=now) if x.template == "HH_CONF_IDENTITY"]
+    assert ident and all("renamed" not in x.text for x in ident)
+    assert answers.conflict_lines(full, h.layout(), now=now) == answers.conflict_lines(asof, h.layout(), now=now)
+    assert hh.staleness(full, now=h.at(25)).sources["sim.light.lamp_c"].verdict == "SET_ASIDE"     # and after s2 it has arrived
+
+
+def test_changes_does_not_read_a_backwards_refusal_that_arrived_after_now(tmp_path):
+    """Arrival order: the refused BACKWARDS receipt (stamped 12) arrived after the snapshot received at 20, so at now = 15 it had not
+    arrived; "what changed" at 15 is the answer of the scene with only the first snapshot (no refused-snapshot note)."""
+    back = (h.at(12), h.snap(h.fresh_all(h.at(11), lamp_c="off"), sid="back"))
+    full = h.scene(tmp_path / "full", [SCHEDULE[0], SCHEDULE[1], back])
+    first = h.scene(tmp_path / "first", [SCHEDULE[0]])
+    rooms = h.layout()
+    for room in sorted(set(rooms.values())):
+        got = answers.changes(full, rooms, room, since=h.at(0), now=h.at(15))
+        assert got == answers.changes(first, rooms, room, since=h.at(0), now=h.at(15))
+        assert "HH_ROOM_REFUSED" not in [x.template for x in got.lines]
