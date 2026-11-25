@@ -144,7 +144,7 @@ def test_r0_tv_8_new_epoch_once_then_refused():
     r = check(body(epoch="fedcba9876543210", seq=1), state=s1)
     assert r.accepted and r.reading.flags == ("SEQ_RESET",)
     again = check(body(epoch="1111111111111111", seq=1), state=r.state)
-    assert (again.accepted, again.reason, again.detail) == (False, "REPLAY", "second_epoch")
+    assert (again.accepted, again.reason, again.detail) == (False, "REPLAY_SECOND_EPOCH", "second_epoch")
     assert check(body(epoch="fedcba9876543210", seq=2), state=r.state).accepted     # the new epoch continues normally
 
 
@@ -163,7 +163,7 @@ def test_r0_tv_8_identical_body_replay_window_is_48h():
     #                                             and a future-dated body is refused at most 10 min ahead (must-fix 5)
     pruned = check(body(seq=4, sent_at="2026-11-20T19:30:00.000000Z"), state=s,
                    at=parse_utc("2026-11-20T19:30:01.000000Z")).state
-    assert all(h != hashlib.sha256(raw).hexdigest() for h, _ in pruned.seen)
+    assert all(h != V.body_digest(THROWAWAY_KEY, raw) for h, _ in pruned.seen)
 
 
 def test_r0_tv_8_hash_bars_replay_even_without_seq_state():
@@ -417,7 +417,7 @@ def test_mf5_future_dated_body_cannot_replay_after_the_hash_window():
 
 def test_mut2_reasons_are_the_spec_order_and_drop_refuses_unknown_reasons():
     assert V.REASONS == ("KILLED", "RATE", "TOO_LARGE", "SIG_HEADER", "BAD_SIG", "NOT_JSON", "KEYS", "FORMAT", "TYPES",
-                         "ENTITY_NOT_ALLOWED", "STATE_SHAPE", "REPLAY", "CLOCK_SKEW")
+                         "ENTITY_NOT_ALLOWED", "STATE_SHAPE", "REPLAY", "REPLAY_SECOND_EPOCH", "CLOCK_SKEW")
     with pytest.raises(ValueError):
         V._drop("NOT_A_REASON", V.ReplayState())
 

@@ -123,12 +123,19 @@ def test_awareness_and_the_snapshot_adapter_keep_their_static_surface():
 
 
 def test_no_other_layer_imports_awareness_and_nothing_in_src_imports_test_code():
+    """Everyday and eligibility must not import awareness.  guppi.r0 may, because R0-PR3 answers
+    only through timeline.observe / infer / explain (the M1 choke point).  Awareness keeps its
+    no-I/O surface; the adapter stays in r0/."""
     offenders = []
     for path in sorted(SRC.rglob("*.py")):
         rel = path.relative_to(SRC).as_posix()
         imports = _imports(ast.parse(path.read_text()), "guppi." + rel.rsplit("/", 1)[0].replace("/", "."))
         parts = [module.split(".") + ([name] if name else []) for module, name in imports]
-        if not rel.startswith("awareness/") and any(p[:2] == ["guppi", "awareness"] for p in parts):
+        if (
+            not rel.startswith("awareness/")
+            and not rel.startswith("r0/")
+            and any(p[:2] == ["guppi", "awareness"] for p in parts)
+        ):
             offenders.append(rel)
         if any(x in TEST_ONLY for p in parts for x in p):
             offenders.append(rel)

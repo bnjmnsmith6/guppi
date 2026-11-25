@@ -40,6 +40,10 @@
    - There are two switches outside GUPPI code and one inside it.
    - The one inside stops the receiver, the adapter and live answers.
    - Any KILL entry means stop.
+   - A trial folder that is renamed, moved, removed or replaced (a swap) after the receiver or adapter started on it counts as stopped, with
+     no KILL entry needed (hidden set 3 C50; section 6).
+   - Neither the receiver nor the adapter starts on a trial folder that is itself a symlink (K-R0-8), or when `~/guppi-r0` or
+     any parent of the trial folder is a symlink (K-R0-9; section 6).
 8. **Offline until sign-off.** Every PR runs on synthetic fixtures, under `unshare -rn`, with no HA, network, Mac or VM access.
 
 ## 1. Scope
@@ -59,6 +63,17 @@
 | `buffering` | `buffering` | as above. M1's rule says only "may be on" |
 | `unavailable`, `unknown` | no value | "no current reading", with the reason |
 | anything else (`off`, `standby`, `on`, or any unlisted string) | `other` (the raw string is **not** stored unless the owner opts in, C8) | "the media app reports a state other than playing, paused or idle"; **never "TV off"** |
+
+**Named limitation C28 (K-R0-10).** Scoped exception to the "anything else" row above, for unlisted media states only. Until
+it expires, such a state is answered with M1's existing frozen wording for the stored value `other` (the `c0398f0` text, M1
+template `OBS_R0_MEDIA`): `HA still reports "other" (last heard ...; since ...).`, followed by "GUPPI has no source that reports
+... power" and the note that the media session says nothing reliable about power. Required while it stands: the answer never
+says the TV is off, never claims the TV is on or off, and never shows the raw HA value (pinned by
+`tests/device_intelligence/r0/test_r0_c28_named_limitation.py`; M1's oracle check in `test_r0_tv_3` is unchanged). The intended
+wording ("HA says the media app reports a state other than playing, paused or idle (last heard ...; since ...); that is not a
+power state.") is not shown, because M1 (`explain.py`, `TEMPLATES.json`, the `m1_answers.py` pin) is frozen under HH-44 and
+every answer line must match M1's frozen template oracle. **Expires** when Ben approves either (a) a one-line M1 unfreeze adding
+that template, or (b) an owner-reviewed, R0-owned template list that R0 answer lines are checked against.
 
 **No attributes, anywhere.** The sender reads only the state string, and the receiver refuses any body that carries more.
 
@@ -112,8 +127,8 @@ a template would put the secret into the rendered template, and so into traces, 
 
 ```yaml
 shell_command:
-  guppi_r0_change:    "python3 /config/guppi_r0/push.py change {{ states('media_player.example_tv') }}"
-  guppi_r0_heartbeat: "python3 /config/guppi_r0/push.py heartbeat {{ states('media_player.example_tv') }}"
+  guppi_r0_change:    "python3 -I -S /config/guppi_r0/push.py change media_player.example_tv {{ states('media_player.example_tv') }}"
+  guppi_r0_heartbeat: "python3 -I -S /config/guppi_r0/push.py heartbeat media_player.example_tv {{ states('media_player.example_tv') }}"
 
 automation:
   - id: guppi_r0_tv_push
@@ -156,8 +171,13 @@ extra time. Extra pushes are rate-limited and harmless.
 trusted sender" (section 7).
 
 **The script (`push.py`)** uses the Python 3 standard library only, about 80 lines, and is shipped in R0-PR1 with its tests.
-1. **Check argv.** It must be exactly `[kind, state]`: `kind` is `change` or `heartbeat`, and `state` matches `^[a-z_]{1,32}$`.
-   Otherwise exit 2, sending nothing. A state with spaces or odd characters is refused at the source.
+1. **Check argv.** It must be exactly `[kind, entity, state]`: `kind` is `change` or `heartbeat`, `entity` matches
+   `^media_player\.[a-z0-9_]{1,64}$`, and `state` matches `^[a-z_]{1,32}$`. Otherwise exit 2 (`argv`), sending nothing. A state
+   with spaces or odd characters is refused at the source. After the key and config are read (step 2), `entity` must equal the
+   config's entity id, or exit 7 (`entity`), sending nothing. Check order: argv (exit 2), key (exit 3), config (exit 4), entity
+   (exit 7). *Correction (hidden set 3 C48/C47, 2026-11-19):* earlier revisions said `[kind, state]`; the code and the shipped HA
+   package (`src/guppi/r0/ha/guppi_r0_package.yaml`) have always used the three-argument form shown above, with `-I -S`. The
+   spec text was fixed; the code is unchanged.
 2. **Read config and key from files:**
    - `/config/guppi_r0/config.json`: receiver URL, entity id, mode 600
    - `/config/guppi_r0/r0.key`: 32 random bytes, mode 600
@@ -173,8 +193,11 @@ trusted sender" (section 7).
 5. **Sign those exact bytes:** `sig = hmac.new(key, body, hashlib.sha256).hexdigest()`.
 6. **Send the same bytes:** a POST with headers `Content-Type: application/json` and `X-Guppi-R0-Sig: v1=<sig>`, timeout 5 s, no
    retry. A failure is a gap.
-7. **Stay quiet.** It prints nothing on stdout or stderr except one fixed word on failure (`argv`, `key`, `send`). It never prints
-   the key, the body, the signature or the URL.
+7. **Stay quiet.** It prints nothing on stdout or stderr except one fixed word on failure (`argv`, `key`, `config`, `seq`,
+   `entity`, `send`, `error`), one per exit code: argv 2, key 3, config 4, seq 5, entity 7, send 6, and `error` for any unexpected
+   failure (exit 1). It never prints the key, the body, the signature or the URL. *Correction (docs only, 2026-11-19):* earlier
+   revisions listed only `argv`, `key`, `send`; the code has always printed these seven words. Pinned by
+   `tests/device_intelligence/r0/test_r0_sender_failure_words.py`.
 
 **What HA can see, and where the key lives** (owner choice C10):
 
@@ -219,17 +242,38 @@ are **not sent**: HA does not move `last_updated` when nothing changed, so it ca
     - An identical body hash within 48 h.
     - A new epoch is accepted with the flag `SEQ_RESET`, at most once per receiver run. A second new epoch in the same run is
       dropped and the owner is told.
+    - *How the owner is told (hidden set 3 C52).* Through GUPPI's own answers, nowhere else (no message, mail or notification):
+      at the drop the receiver at once appends a counts line to `<trial>/receiver.log` with `dropped.REPLAY_SECOND_EPOCH` above
+      zero, and from then on every adapter explanation (a reading, or "no current reading since T") carries the note
+      `NOTE_R0_SECOND_EPOCH`: "Note: a second new epoch was dropped; recovery is a manual r0 erase-trial, not a silent reset."
 11. `CLOCK_SKEW`: `sent_at` more than 10 min before receipt. A `sent_at` more than 60 s **after** receipt is accepted and flagged
     `CLOCK_AHEAD`; receipt time is used.
 
-Drops are counted by reason, including `CLOCK_SKEW` separately, in memory and in counts-only daily lines. Dropped bodies are never
-stored.
+**Constant reply, including oversize bodies (hidden set 3, C02).** The reply is the same `204` bytes followed by a normal close.
+For a body over 1024 bytes the receiver reads and discards the rest of the declared body, up to 64 KiB and within the 1 s
+connection deadline, so the close is not a TCP reset. Limit: a body declared larger than 64 KiB, or still arriving at the
+deadline, may end in a reset; that reveals only its size, never a verification outcome.
+
+Drops are counted by reason, including `CLOCK_SKEW` separately, in memory and in counts-only daily lines. The counts line
+always includes the `CLOCK_SKEW` and `RATE` drop counts, including zero, so the owner can see both (R0-PR2/PR3; Bedrock
+#29 re-check 3 should-fix S2). Dropped bodies are never stored.
+
+The receiver lists every currently retained accepted reading, in receipt order, as `seq`, `kind`, `state`, and receipt
+time (`received_at`). The list is readable from the inbox path without taking the receiver lock, so go-live check 4 can
+snapshot it while the receiver is running (Bedrock #29 re-check 3 should-fix S3).
 
 ### 3.4 Transport (owner choices C2, C3)
 
 - **Network.** The receiver listens only on the VirtualBox host-only interface's address, never `0.0.0.0` and never the LAN.
   - No other VM may be attached to that host-only network.
   - A bind-address test refuses to start the receiver on any other address, or if the configured address is not a real VirtualBox host-only interface (R0-TV-27; an R0-PR2 test).
+  - *Offline-checkable range (hidden set 3 C53).* The receiver starts only on an IPv4 unicast address in `192.168.56.0/24`
+    (VirtualBox's default host-only network), not its network or broadcast address (`.0`, `.255`), or on loopback
+    `127.0.0.0/8` (used by the offline tests; HA in a VM cannot reach the Mac's loopback, so nothing would arrive). The optional
+    receiver config key `host_only_cidrs` (one CIDR string or a list of them) may only narrow this to subnets inside those
+    ranges. Anything else refuses to start (`bind`; a malformed `host_only_cidrs` is `config`). The ranges are
+    `HOST_ONLY_CIDRS` in `src/guppi/r0/defaults.py`. Whether the address is on a real VirtualBox host-only *interface* cannot
+    be checked offline and stays a go-live check.
   - The go-live check lists the network's attached VMs.
   - ASSUMPTION: a host-only network reaches only the host and VMs on it.
 - **No TLS** under these conditions. HMAC covers integrity, and the network's isolation covers secrecy.
@@ -312,16 +356,20 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 ## 5. Retention and erasure (must-fix 7, part 2; owner choice C5)
 
 - **The trial directory** (`~/guppi-r0/trial-<start date>/`, mode 700) holds:
-  - the inbox JSONL
+  - the inbox JSONL (the list of every retained accepted reading: `seq`, `kind`, `state`, receipt time)
   - the R0 kernel database (a separate file)
-  - the counts-only receiver log
+  - the counts-only receiver log (always includes `CLOCK_SKEW` and `RATE` drop counts, including zero)
 - **Limits:**
   - inbox records: **48 hours**
   - trial kernel DB: deleted whole **7 days after trial end**
   - no backups: excluded from Time Machine and cloud sync
-- **No scheduler.** Purge runs at receiver start, on every append, and at adapter start. After trial end plus 7 days, the receiver
-  and adapter refuse to run and purge. A sleeping laptop therefore never keeps data past its limit by more than the time until GUPPI
-  next starts.
+- **No scheduler.** Purge of stale inbox records runs at receiver start, on every append, and at adapter start. After Chicago midnight of the trial-end date plus
+  7 days, the receiver and adapter refuse to run and purge, **at start and while running**. The erase instant is Chicago midnight of that date (for trial_end 2026-11-18, 2026-11-25 00:00 America/Chicago, which is 06:00 UTC). UTC midnight is 6:00 PM CT the day before. The trial+7 erase **always runs**, including
+  when a KILL file exists, and when the gate entry is expired, removed or closed, or the gate file is missing. KILL stops intake, never
+  deletion. If that erase date passes while the receiver is already running, it stops accepting data at once: the next request is
+  refused as `EXPIRED`, nothing is stored, inbox and replay data are purged the same way as the start-time purge, a date-only erase
+  line is written, and `serve_forever` exits cleanly, even if a KILL entry is already present. A sleeping laptop therefore never keeps
+  data past its limit by more than the time until GUPPI next starts, or, if it is already running, the next request or accept tick.
 - **Erase record.** Every purge or erase appends one counts-only line to `~/guppi-r0/erasures.log`: date, files removed, records
   removed, bytes. No content and no ids.
 - **Erasure is file-level.** The kernel ledger is append-only, so forgetting one reading is not supported. This is disclosed to the
@@ -337,12 +385,29 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | K1. HA | The owner turns off the automation (one toggle) | Nothing is sent | **Yes** |
 | K3. Key | The owner deletes or rotates `/config/guppi_r0/r0.key` or the receiver key | The sender exits, or every body fails `BAD_SIG`; the receiver refuses to start without a key | **Yes** on the HA side |
 | K2. GUPPI | Any entry named `KILL` in the trial directory (file, directory, symlink, unreadable or empty), or `r0 stop` | Receiver: drops every body `KILLED` and exits within 5 s. Adapter: stops reading the inbox. Answers: "R0 is stopped by the owner; no current reading", never the last reading as current | No (GUPPI code), and tested |
-| Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record | — |
+| Erase | `r0 erase-trial` | Deletes the trial directory after K2 and writes an erase record. Without a prior K2 (no KILL entry) it refuses and does not stop first | — |
 
-- Kill and erase stay separate.
+- Kill and erase stay separate. KILL stops intake, never deletion: the trial+7 erase still runs if a KILL entry is present.
 - If the existence check itself errors (a permission error on the directory), that counts as killed. Kill fails closed.
+- **Erase without a prior K2 (hidden set 3 C49).** `r0 erase-trial` refuses: exit 2 with "r0 erase-trial requires K2 first (a
+  KILL entry)". Nothing is deleted, no KILL entry is created, no erase marker and no erase line are written. It never stops
+  first; the owner runs `r0 stop`, then `r0 erase-trial`.
+- **A moved or swapped folder counts as stopped (hidden set 3 C50).** If the trial folder that the receiver or adapter started on
+  is renamed, moved, removed or replaced (a swap), that counts as stopped, with no KILL entry needed. The receiver checks the
+  folder it holds open (`st_dev`/`st_ino`), drops every body as `KILLED` and exits within one 0.25 s idle tick; its writes go
+  through the held folder, never the new one. The adapter answers "R0 is stopped; trial data erased; no current reading" for the
+  rest of that instance and never reads the new folder (that fixed text is also used when the folder was only moved). A restart
+  on a fresh folder is a new run.
 - **Drills** (C13): K1, K2 and K3 once during the setup session (after the setup yes, after a first test reading, and before the first live session yes) and once at the end of the first live session, plus a **kill while ingesting** drill
   (K2 during a burst; the answers must stop within 5 s).
+- **A symlinked trial folder is refused (K-R0-8).** The receiver refuses to start (`config`) when the configured trial folder is
+  itself a symlink, dangling or not, like the adapter ("trial directory must not be a symlink"). It writes nothing through the
+  link (no `receiver.lock`, replay file or log line). It also opens the folder it holds with `O_NOFOLLOW`, so a swap to a
+  symlink between the check and the open is refused too. Fail closed: if the check itself errors, it refuses.
+- **A symlinked root or parent is refused (K-R0-9).** The receiver applies the adapter's rule: it refuses to start (`config`)
+  if `~/guppi-r0` itself is a symlink (whatever the trial path), if any folder between `~/guppi-r0` and the trial folder is a
+  symlink, or if the trial folder's parent resolves through a symlink (also for a trial outside `~/guppi-r0`). A missing
+  `~/guppi-r0` is not a refusal. The check runs before anything is written, and if it errors the receiver refuses.
 
 ## 7. Threat model (R2, for this source)
 
@@ -404,7 +469,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | R0-TV-16 | Static: R0 receiver and adapter modules import no HTTP client, socket connect, DNS, websocket, HA library, `getattr`, `exec` or `importlib` | Passes; a mutation adding one fails |
 | R0-TV-17 | Runtime: the receiver under `unshare -rn` with a loopback test socket | Works; any outbound attempt raises |
 | R0-TV-18 | The response is the same for accept, drop and kill | Same status, empty body |
-| R0-TV-19 | Purge at start, on append, at adapter start; trial end + 7 d | Exact files removed; refuse to run; counts-only erase record written |
+| R0-TV-19 | Purge at start, on append, at adapter start; Chicago midnight of trial end + 7 d at start and while running, including when a KILL file exists | Exact files removed; refuse to run or refuse as EXPIRED mid-run; counts-only erase record written; serve_forever exits cleanly; KILL does not skip the erase |
 | R0-TV-20 | The receiver log and erase log | Counts only; no body, key, signature, entity id or state (scanned) |
 | R0-TV-21 | A secret-shaped string in the repo or fixtures | The CI secret scan fails |
 | R0-TV-22 | Registration that does not match the owner exception exactly; a registration from `tools/`; after expiry | Each fails CI |
@@ -426,7 +491,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | PR | Branch | Contents | Not in it |
 |---|---|---|---|
 | R0-PR1 | `agent/r0-tv-sender` | **The HA side and the signing scheme:** the YAML (3.2) with placeholders; `push.py`; the body format and the receiver-side verifier (3.3) as pure functions; the golden body and signature fixture generated by the sender with fixed inputs; the withheld-set hash committed; R0-TV-5..9, 13, 21, 24, 25, 26, 28 | No sockets, no kernel |
-| R0-PR2 | `agent/r0-tv-receiver` | The local receiver: bind rules, kill (all forms), key and config loading, refuse-to-start, counts-only logs, inbox append, purge on start and append; no-outbound guards; R0-TV-14, 15, 16, 17, 18, 19 (inbox part), 20, 27, 32 (receiver part) | No kernel |
+| R0-PR2 | `agent/r0-tv-receiver` | The local receiver: bind rules, kill (all forms), key and config loading, refuse-to-start, counts-only logs (always including `CLOCK_SKEW` and `RATE` drop counts), inbox append, a list of every retained accepted reading (`seq`, `kind`, `state`, receipt time), purge on start and append; no-outbound guards; R0-TV-14, 15, 16, 17, 18, 19 (inbox part), 20, 27, 32 (receiver part) | No kernel |
 | R0-PR3 | `agent/r0-tv-adapter` | **Requires the owner's gate exception to be recorded first.** On post-#26 main: inbox to kernel through the M1 choke point; receipt-time currency; sleep detection; carried flags; new frozen templates; the repo-wide enrollment scan and exception checks; DB purge and refuse-after-expiry; the withheld-set run; R0-TV-1..4, 10, 11, 12, 19, 22, 23, 29..32; results doc | No live config |
 | R0-PR4 | `agent/r0-tv-runbook` | Docs only: the owner runbook (key generation on the Mac and in HA, host-only network setup and checks, exclusions, drills, household notice text including what the counter file and traces hold) and the go-live checklist (section 11), in [`R0-TV-OWNER-RUNBOOK.md`](R0-TV-OWNER-RUNBOOK.md) | No secrets, ids or addresses |
 
@@ -438,7 +503,7 @@ frozen `TEMPLATES.json`, red-first, in R0-PR3.
 | C2 | Network | VirtualBox host-only network only; no other VM attached; the receiver bound to its address (tested) |
 | C3 | TLS | None, under C2's conditions |
 | C4 | Heartbeat and currency | Every 5 min; a reading is current for 12 min after the last verified push **arrives** (GUPPI's clock, not HA's) |
-| C5 | Retention | Inbox 48 h; trial database deleted 7 days after trial end, enforced whenever GUPPI starts; no backups or sync |
+| C5 | Retention | Inbox 48 h; trial database deleted at Chicago midnight 7 days after trial end, enforced at start and while running, including when a KILL file exists; no backups or sync |
 | C6 | Trial length | 14 days, then stop, run the drills, and decide |
 | C7 | Who can read answers | The owner only |
 | C8 | States | Store playing, paused, idle and buffering; anything else as "other"; the raw value only if the owner opts in |

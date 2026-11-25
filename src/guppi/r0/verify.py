@@ -5,7 +5,7 @@ logs, opens files or touches the network; the receiver (R0-PR2) owns I/O and the
 
 Order, first failure wins:
 KILLED, RATE, TOO_LARGE, SIG_HEADER, BAD_SIG (HMAC over the raw bytes, constant-time; nothing is parsed before this), NOT_JSON
-(strict UTF-8, duplicate keys and NaN/Infinity rejected), KEYS, FORMAT, TYPES, ENTITY_NOT_ALLOWED, STATE_SHAPE, REPLAY, CLOCK_SKEW.
+(strict UTF-8, duplicate keys and NaN/Infinity rejected), KEYS, FORMAT, TYPES, ENTITY_NOT_ALLOWED, STATE_SHAPE, REPLAY, REPLAY_SECOND_EPOCH, CLOCK_SKEW.
 Accepted readings may carry SEQ_RESET and CLOCK_AHEAD (carried uncertainty, spec 4.2).  A sent_at more than `ahead_max` (10 min)
 in the future is CLOCK_SKEW, not CLOCK_AHEAD: a spec deviation, recorded in docs/integration/R0-PR1-RESULTS.md.
 """
@@ -33,9 +33,15 @@ ENTITY_RE = re.compile(r"media_player\.[a-z0-9_]{1,64}")
 SENT_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z")
 
 REASONS = ("KILLED", "RATE", "TOO_LARGE", "SIG_HEADER", "BAD_SIG", "NOT_JSON", "KEYS", "FORMAT", "TYPES", "ENTITY_NOT_ALLOWED",
-           "STATE_SHAPE", "REPLAY", "CLOCK_SKEW")
+           "STATE_SHAPE", "REPLAY", "REPLAY_SECOND_EPOCH", "CLOCK_SKEW")
 
 _compare = hmac.compare_digest          # test seam: the signature comparison must be constant-time
+
+
+def body_digest(key: bytes, raw: bytes) -> str:
+    """Compact keyed digest for the replay window. replay.json alone cannot be reversed to a state."""
+    return hmac.new(key, raw, hashlib.sha256).digest()[:D.REPLAY_DIGEST_BYTES].hex()
+
 
 
 @dataclass(frozen=True)
@@ -61,7 +67,7 @@ class Config:
 class ReplayState:
     epoch: str | None = None
     seq: int | None = None
-    seen: tuple[tuple[str, datetime], ...] = ()     # (sha256 of raw body, received_at), kept for the replay window
+    seen: tuple[tuple[str, datetime], ...] = ()     # (HMAC-SHA256 truncated digest of raw body, received_at), kept for the replay window
     resets: int = 0                                  # epoch changes accepted in this receiver run (at most one)
 
 
@@ -155,7 +161,7 @@ def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state
     if not STATE_RE.fullmatch(value):
         return _drop("STATE_SHAPE", state)
 
-    digest = hashlib.sha256(raw).hexdigest()
+    digest = body_digest(cfg.key, raw)
     seen = tuple((h, t) for h, t in state.seen if received_at - t <= cfg.replay_window)
     if any(h == digest for h, _ in seen):
         return _drop("REPLAY", state)
@@ -166,7 +172,7 @@ def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state
             return _drop("REPLAY", state)
     elif state.epoch is not None:
         if resets >= 1:
-            return _drop("REPLAY", state, "second_epoch")
+            return _drop("REPLAY_SECOND_EPOCH", state, "second_epoch")
         resets += 1
         flags.append("SEQ_RESET")
     if received_at - sent_at > cfg.skew_past or sent_at - received_at > cfg.ahead_max:
