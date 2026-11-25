@@ -246,3 +246,33 @@ def test_o511_o513_a_resource_named_power_without_a_power_property_has_no_power_
     ans = answers.is_on(sc, rooms, "power", now=h.at(10))
     assert ans.short.template == "HH_SHORT_NO_POWER"
     assert answers.is_on(sc, rooms, "tv_a", now=h.at(10)).short.template != "HH_SHORT_NO_POWER"
+
+
+def test_o466_o474_o542_rest_on_these_kernel_and_headline_facts(tmp_path):
+    """Review (d): O466 / O474 (``and`` -> ``or`` in the STALE / EST short-answer guards) and O542 (``k > 0`` -> ``>=``) are argued
+    equivalent in the pull request from three facts.  This pins the facts on real scenes (measured, assumed, stale, silent):
+    1. the kernel sets ``last_observed`` only, and always, for STALE (``project.py`` rule 7), and ``estimate`` only for KNOWN /
+       ESTIMATED, so a first-step point that is UNKNOWN equals the initial ``(UNKNOWN, None)`` and is never a change;
+    2. ``is_on`` asks M1 for the power headline with ``prop="power"``, so every candidate is the power line, built from the same
+       ``tl.observe`` call as ``household.point``: headline STALE <=> point STALE, headline EST <=> point ESTIMATED (when no
+       DISPUTED / CROSSCHECK line, which ``_short`` answers first)."""
+    from guppi.awareness.explain import explain as m1_explain
+    sc = h.scene(tmp_path, [(h.at(5), h.snap(h.fresh_all(h.at(0), lamp_c=None, tv_power="on") + [h.st("light.lamp_c", "on", h.at(0),
+                                                                                                    assumed=True)]))])
+    seen = set()
+    for now in (h.at(10), h.at(100), h.at(200), h.at(4000)):
+        for res in ("tv_a", "lamp_c", "lamp_e"):
+            p = hh.point(sc, (res, "power"), now)
+            seen.add(p.status)
+            assert (p.last_observed is not None) == (p.status is Status.STALE)
+            assert p.estimate is None or p.status in (Status.KNOWN, Status.ESTIMATED)
+            expl = m1_explain(sc, res, now=now, prop="power")
+            tids = [x.template for x in expl.lines]
+            if "DISPUTED" in tids or "CROSSCHECK" in tids:
+                continue
+            head = expl.headline.template if expl.headline is not None else None
+            assert (head == "STALE") == (p.status is Status.STALE)
+            assert (head == "EST") == (p.status is Status.ESTIMATED)
+    assert {Status.KNOWN, Status.ESTIMATED, Status.STALE} <= seen
+    tline = tl.timeline(sc.kernel, sc.steps, [("lamp_c", "power"), ("tv_a", "power")], hh.roots_of(sc))
+    assert all(c.before == (Status.UNKNOWN, None) and c.kind in ("VALUE_CHANGED",) for c in tline.changes if c.step == sc.steps[0].index)
