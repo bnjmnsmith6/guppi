@@ -28,16 +28,20 @@ def _usable(name: str) -> bool:
     return bool(_BRANCH.fullmatch(name)) and ".." not in name and not name.endswith((".", "/", ".lock"))
 
 
-def _resolve(repo: str, ref: str) -> str | None:
+def _git(repo: str, *args: str) -> tuple[int, str]:
+    done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def _resolve(git, repo: str, ref: str) -> str | None:
     for candidate in (f"refs/remotes/origin/{ref}", f"refs/heads/{ref}", ref):
-        done = subprocess.run(["git", "-C", repo, "rev-parse", "-q", "--verify", "--end-of-options",
-                               f"{candidate}^{{commit}}"], capture_output=True, text=True)
-        if done.returncode == 0:
-            return done.stdout.strip()
+        rc, out = git(repo, "rev-parse", "-q", "--verify", "--end-of-options", f"{candidate}^{{commit}}")
+        if rc == 0:
+            return out
     return None
 
 
-def _ci(args) -> int:
+def _ci(args, git) -> int:
     base = args.base
     if not _usable(base):
         print(f"::error::unusable base branch name {base!r}")
@@ -45,10 +49,9 @@ def _ci(args) -> int:
     if base == "main":
         return 0
     main_ref = args.main_ref or "main"
-    base_sha, main_sha = _resolve(args.repo, base), _resolve(args.repo, main_ref)
+    base_sha, main_sha = _resolve(git, args.repo, base), _resolve(git, args.repo, main_ref)
     if base_sha and main_sha:
-        inside = subprocess.run(["git", "-C", args.repo, "merge-base", "--is-ancestor", base_sha, main_sha],
-                                capture_output=True).returncode == 0
+        inside = git(args.repo, "merge-base", "--is-ancestor", base_sha, main_sha)[0] == 0
         if inside:
             print(f"::error::this pull request merges into {base}, which is already in main; a merge now lands on a "
                   f"dead branch. Change the base to main first (docs/agent-ops/procedures.md, Stacked pull requests).")
@@ -82,7 +85,8 @@ def _plan(args) -> int:
     return 1
 
 
-def main(argv=None) -> int:
+def main(argv=None, git=_git) -> int:
+    """git(repo, *args) -> (returncode, stdout); tests pass a fake (the DI offline guard refuses subprocesses)."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     ci = sub.add_parser("ci")
@@ -95,7 +99,7 @@ def main(argv=None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as exc:          # argparse refuses e.g. a base that starts with '-'
         return 2 if exc.code else 0
-    return _ci(args) if args.cmd == "ci" else _plan(args)
+    return _ci(args, git) if args.cmd == "ci" else _plan(args)
 
 
 if __name__ == "__main__":

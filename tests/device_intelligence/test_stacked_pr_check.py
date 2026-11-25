@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-TOOL = Path(__file__).resolve().parents[1] / "tools" / "stacked_pr_check.py"
+TOOL = Path(__file__).resolve().parents[2] / "tools" / "stacked_pr_check.py"
 
 
 def _tool():
@@ -23,66 +22,68 @@ def _tool():
     return mod
 
 
-def _git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+class FakeGit:
+    """Refs and ancestry of a tiny history: main at m1; agent/spec at s1 (not in main) and agent/impl on top of it.
+    Real git is not run: the DI offline guard refuses subprocesses in tests/device_intelligence/."""
+
+    def __init__(self):
+        self.refs = {"refs/heads/main": "m1", "refs/heads/agent/spec": "s1", "refs/heads/agent/impl": "i1"}
+        self.ancestry = {("m1", "s1"), ("m1", "i1"), ("s1", "i1")}
+        self.calls = []
+
+    def merge_spec(self):
+        self.refs["refs/heads/main"] = "m2"
+        self.ancestry |= {("m1", "m2"), ("s1", "m2")}
+
+    def __call__(self, repo, *args):
+        self.calls.append(args)
+        if args[:4] == ("rev-parse", "-q", "--verify", "--end-of-options"):
+            ref = args[4].removesuffix("^{commit}")
+            return (0, self.refs[ref]) if ref in self.refs else (1, "")
+        if args[:2] == ("merge-base", "--is-ancestor"):
+            a, b = args[2], args[3]
+            return (0, "") if a == b or (a, b) in self.ancestry else (1, "")
+        raise AssertionError(f"unexpected git call {args}")
 
 
 @pytest.fixture
-def repo(tmp_path):
-    r = tmp_path / "r"
-    r.mkdir()
-    _git(r, "init", "-q", "-b", "main")
-    _git(r, "config", "user.email", "t@example.invalid")
-    _git(r, "config", "user.name", "t")
-    (r / "a").write_text("a\n")
-    _git(r, "add", "a")
-    _git(r, "commit", "-q", "-m", "base")
-    _git(r, "checkout", "-q", "-b", "agent/spec")
-    (r / "s").write_text("s\n")
-    _git(r, "add", "s")
-    _git(r, "commit", "-q", "-m", "spec")
-    _git(r, "checkout", "-q", "-b", "agent/impl")
-    (r / "i").write_text("i\n")
-    _git(r, "add", "i")
-    _git(r, "commit", "-q", "-m", "impl")
-    _git(r, "checkout", "-q", "main")
-    return r
+def repo():
+    return FakeGit()
 
 
 def test_base_main_passes_silently(repo, capsys):
-    assert _tool().main(["ci", "--repo", str(repo), "--base", "main", "--main-ref", "main"]) == 0
+    assert _tool().main(["ci", "--repo", ".", "--base", "main", "--main-ref", "main"], git=repo) == 0
     assert capsys.readouterr().out == ""
 
 
 def test_stacked_base_not_yet_in_main_warns_but_passes(repo, capsys):
-    assert _tool().main(["ci", "--repo", str(repo), "--base", "agent/spec", "--main-ref", "main"]) == 0
+    assert _tool().main(["ci", "--repo", ".", "--base", "agent/spec", "--main-ref", "main"], git=repo) == 0
     out = capsys.readouterr().out
     assert out.startswith("::warning::") and "agent/spec" in out and "retarget" in out
 
 
 def test_stacked_base_already_in_main_fails(repo, capsys):
-    _git(repo, "merge", "-q", "--no-ff", "-m", "merge spec", "agent/spec")
-    assert _tool().main(["ci", "--repo", str(repo), "--base", "agent/spec", "--main-ref", "main"]) == 1
+    repo.merge_spec()
+    assert _tool().main(["ci", "--repo", ".", "--base", "agent/spec", "--main-ref", "main"], git=repo) == 1
     out = capsys.readouterr().out
     assert "::error::" in out and "already in main" in out
 
 
 def test_base_ref_found_under_origin(repo, capsys):
-    _git(repo, "merge", "-q", "--no-ff", "-m", "merge spec", "agent/spec")
-    _git(repo, "update-ref", "refs/remotes/origin/agent/spec", "agent/spec")
-    _git(repo, "update-ref", "refs/remotes/origin/main", "main")
-    _git(repo, "branch", "-q", "-D", "agent/spec")
-    assert _tool().main(["ci", "--repo", str(repo), "--base", "agent/spec"]) == 1
+    repo.merge_spec()
+    repo.refs = {"refs/remotes/origin/agent/spec": "s1", "refs/remotes/origin/main": "m2"}   # no local branches at all
+    assert _tool().main(["ci", "--repo", ".", "--base", "agent/spec"], git=repo) == 1
+    assert ("merge-base", "--is-ancestor", "s1", "m2") in repo.calls
 
 
 def test_unknown_base_ref_warns_and_passes(repo, capsys):
-    assert _tool().main(["ci", "--repo", str(repo), "--base", "agent/gone", "--main-ref", "main"]) == 0
+    assert _tool().main(["ci", "--repo", ".", "--base", "agent/gone", "--main-ref", "main"], git=repo) == 0
     assert "::warning::" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("base", ["", "-x", "main..x", "a b", "--upload-pack=x"])
 def test_odd_base_names_are_refused(repo, base):
-    assert _tool().main(["ci", "--repo", str(repo), "--base", base, "--main-ref", "main"]) == 2
+    assert _tool().main(["ci", "--repo", ".", "--base", base, "--main-ref", "main"], git=repo) == 2
 
 
 def _prs(tmp_path, prs):
