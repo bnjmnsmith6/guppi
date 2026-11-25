@@ -410,6 +410,85 @@ def test_s1_a_folder_opened_through_a_link_and_swapped_back_is_refused(tmp_path,
     assert sorted(os.listdir(trial)) == []
 
 
+def _two_swaps(monkeypatch, mid: Path, evil_mid: Path, kept: Path) -> dict:
+    """Bedrock delta-1 S1 case 4/5: a link is swapped in for the open and kept through the identity stat (swap one), then swapped
+    back out just before the K-R0-8/9 re-check (swap two), so the path check and the identity check both pass."""
+    real_open, real_check = R._open_dir, R._symlinked_trial_path
+    state = {"in": False, "rechecks": 0}
+
+    def open_through_link(trial_dir, word="config"):
+        _swap(mid, evil_mid, kept)
+        state["in"] = True
+        return real_open(trial_dir, word)
+
+    def recheck(trial_dir):
+        if state["in"]:
+            os.unlink(mid)
+            os.rename(kept, mid)
+            state["in"] = False
+            state["rechecks"] += 1
+        return real_check(trial_dir)
+    monkeypatch.setattr(R, "_open_dir", open_through_link)
+    monkeypatch.setattr(R, "_symlinked_trial_path", recheck)
+    return state
+
+
+def test_s1_two_swaps_around_the_identity_check_are_refused_at_start(tmp_path, monkeypatch):
+    """The held handle is walked up with '..' and each folder must be the one at the path, so a handle on the attacker's folder is
+    refused even when every path check passes."""
+    trial, paths = _home_trial(tmp_path)
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    state = _two_swaps(monkeypatch, trial.parent, evil / "mid-evil", tmp_path / "mid-kept")
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert state["rechecks"] == 1                                            # the scenario really ran: swapped in, then back out
+    assert sorted(os.listdir(evil / "mid-evil" / "trial-x")) == []           # no receiver.lock in the attacker's folder
+    assert sorted(os.listdir(trial)) == []
+
+
+def test_s1_two_swaps_around_the_identity_check_are_refused_by_trial_lock(tmp_path, monkeypatch):
+    trial, _paths = _home_trial(tmp_path)
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    state = _two_swaps(monkeypatch, trial.parent, evil / "mid-evil", tmp_path / "mid-kept")
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(trial):
+            pass
+    assert info.value.word == "lock"
+    assert state["rechecks"] == 1
+    assert sorted(os.listdir(evil / "mid-evil" / "trial-x")) == []
+    assert sorted(os.listdir(trial)) == []
+
+
+def test_s1_the_upward_walk_accepts_the_real_folder_and_closes_its_handles(tmp_path):
+    trial, _paths = _home_trial(tmp_path)
+    before = set(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
+    dfd = R._open_checked_dir(trial, "lock")
+    try:
+        assert R._held_at_path(dfd, trial)
+        assert not R._held_at_path(dfd, trial.parent)                       # the handle is not its own parent
+    finally:
+        os.close(dfd)
+    if before is not None:
+        assert set(os.listdir("/proc/self/fd")) == before                    # every '..' handle of the walk was closed
+
+
+def test_s1_the_upward_walk_fails_closed_when_a_folder_cannot_be_read(tmp_path, monkeypatch):
+    trial, _paths = _home_trial(tmp_path)
+    dfd = R._open_dir(trial, "lock")
+    try:
+        real_lstat = os.lstat
+
+        def broken(p, *a, **k):
+            if Path(p) == trial.parent:
+                raise PermissionError(13, "denied")
+            return real_lstat(p, *a, **k)
+        monkeypatch.setattr(R.os, "lstat", broken)
+        assert R._held_at_path(dfd, trial) is False
+    finally:
+        os.close(dfd)
+
+
 def test_s1_trial_lock_refuses_a_symlinked_middle_folder_or_root(tmp_path):
     trial, _paths = _home_trial(tmp_path)
     mid = trial.parent
@@ -464,6 +543,14 @@ def test_runbook_says_to_run_check_home_as_the_receiver_user():
 def test_spec_s1_bullet_covers_parent_folders():
     text = " ".join((REPO / "docs" / "integration" / "R0-TV-READONLY-SPEC.md").read_text().split())
     assert "re-checks the folders between `~/guppi-r0` and the trial folder, and `~/guppi-r0` itself, after it opens the folder" in text
+
+
+def test_spec_s1_states_the_upward_walk_and_its_remaining_limit():
+    text = " ".join((REPO / "docs" / "integration" / "R0-TV-READONLY-SPEC.md").read_text().split())
+    assert "walks up from the folder it holds with `..` (through the handle, never by path)" in text
+    assert "two swaps (a link kept through the open and the identity check, then removed before the re-check) are refused too" in text
+    assert "Remaining limit, stated precisely" in text
+    assert "several times" not in text
 
 
 # (c) the refusal words for a trial folder that cannot be opened, pinned (decided by GUPPI Lead, Nov 25: `config` at start).
