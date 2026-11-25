@@ -157,20 +157,24 @@ def roots_of(scene) -> dict:
 def upto(scene, now: datetime):
     """Spec principle "Answers at now": the scene as it stood at ``now``, the longest run of its steps, in arrival order, received at
     or before ``now``.  Arrival order, not the receipt stamp: a step refused as BACKWARDS sits after the later snapshot it followed.
-    Returns ``scene`` itself when nothing is cut, so a ``now`` at or after the last receipt reads exactly what it read before."""
+    Returns ``scene`` itself when nothing is cut, so a ``now`` at or after the last receipt reads exactly what it read before.
+
+    A ``now`` before the first receipt of a scene that has receipts is refused here (NOW_BEFORE_FIRST), never cut to an empty scene:
+    the kernel's horizon before the first step is not recorded on any step, an empty cut would look like a scene with no receipts,
+    and M1's ``explain`` reads every observation when given no step (fail closed, never the later data).  A caller that can answer
+    such a ``now`` (``answers.changes``: nothing had arrived) catches this refusal explicitly."""
+    check_now(now)
     k = next((i for i, step in enumerate(scene.steps) if step.received_at > now), None)     # the first step received after now
-    return scene if k is None else replace(scene, steps=tuple(scene.steps[:k]))
+    if k is None:
+        return scene
+    if k == 0:
+        raise ValueError(NOW_BEFORE_FIRST)
+    return replace(scene, steps=tuple(scene.steps[:k]))
 
 
 def at_now(scene, now: datetime):
-    """``upto`` for the functions that read the kernel at ``now``.  A ``now`` before the first receipt of a scene that has receipts is
-    refused (NOW_BEFORE_FIRST): the kernel's horizon before the first step is not recorded on any step, and M1's ``explain`` reads
-    every observation when given no step, so that answer cannot be bounded without changing M1 (fail closed, never the later data)."""
-    check_now(now)
-    cut = upto(scene, now)
-    if scene.steps and not cut.steps:
-        raise ValueError(NOW_BEFORE_FIRST)
-    return cut
+    """``upto`` for the functions that read the kernel at ``now`` (kept as the one name they call)."""
+    return upto(scene, now)
 
 
 def point(scene, target: tuple, now: datetime):

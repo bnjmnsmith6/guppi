@@ -447,8 +447,13 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
     members = {res for res, r in layout.items() if r == room}
     targets = sorted({r.target for r in scene.routes.values() if r.target[0] in members})
     entities = {eid for (eid, _), r in scene.routes.items() if r.target[0] in members}
-    scene = hh.upto(scene, now)                # spec "Answers at now": names, devices and points as they stood at now
-    steps = scene.steps
+    try:
+        scene = hh.upto(scene, now)            # spec "Answers at now": names, devices and points as they stood at now
+        steps = scene.steps
+    except ValueError as refused:
+        if str(refused) != hh.NOW_BEFORE_FIRST:
+            raise
+        steps = ()                             # nothing had arrived by now: no change (no now-function reads this scene)
     window = {s.index: s for s in steps if since < s.received_at}
     timeline = tl.timeline(scene.kernel, steps, targets, hh.roots_of(scene))
     out = []

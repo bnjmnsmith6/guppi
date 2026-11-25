@@ -65,10 +65,12 @@ semantics, **no** command path and **no** new kernel writer.
    (a later snapshot, its observations, a later refusal). Arrival order, not the receipt stamp: a step refused as `BACKWARDS` stays
    after the later snapshot it followed. A `now` at or after the last receipt reads exactly what it read before (the scene is not
    cut). A `now` before the first receipt of a scene that has receipts is refused with `ValueError("household:NOW_BEFORE_FIRST")` by
-   every function that reads the kernel at `now` (`point`, `staleness`, `conflicts`, `is_on`, `freshness_lines`, `conflict_lines`):
+   every function that reads the kernel at `now` (`point`, `staleness`, `conflicts`, `is_on`, `freshness_lines`, `conflict_lines`), and
+   `household.upto` itself refuses that `now` with the same error, so its result is never an empty scene that reads as one with no
+   receipts (Bedrock follow-ups delta 2, SF1):
    the kernel's horizon before the first step is not recorded on any step, and M1's `explain` reads every observation when given
    no step, so that answer cannot be bounded without changing M1. It fails closed rather than reading later data. `changes` answers
-   it (nothing had arrived, so there is no change). A scene with no receipts at all is answered as before.
+   it, catching that refusal explicitly (nothing had arrived, so there is no change). A scene with no receipts at all is answered as before.
 8. **Unknown stays unknown.** Missing, unavailable, gap, set aside or no mapped source is never "off" and never "nothing changed".
 
 ## 2. Inputs (all synthetic)
@@ -201,8 +203,8 @@ For every routed source and its target, at `now`, with `upto_seq` of the last re
 
    **Route shapes and the "no report yet" line** (after Bedrock follow-ups delta 1). The manifest check (`check_manifest`, in the
    frozen M1 harness) lets one entity's measured and `#assumed` routes name different targets or different devices. An entity with
-   no report at all gets exactly one `FRESH_SOURCE_NONE` line, the one of its smallest source id (its measured route, since
-   `#assumed` sorts after it), under that route's device and target; with a device filter it appears only when that device is asked
+   no report at all gets exactly one `FRESH_SOURCE_NONE` line, the one of its smallest source id: its measured route when it has one (`#assumed`
+   sorts after it), otherwise its `#assumed` route (an entity may have only that one), under that route's device and target; with a device filter it appears only when that device is asked
    for. It is never repeated under the device of the entity's other route.
 
 ### 4.3 Conflicts (`household.conflicts`)
