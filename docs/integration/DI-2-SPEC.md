@@ -234,6 +234,13 @@ an assumption; otherwise `CONF_READING_ASSUMED` ("the hub's assumption (not meas
 contender of a dispute as `conflicting`; a side it placed `supporting` is listed too). A cross-check carrying both
 `INFERENCES_DISAGREE` and an `INFERENCE_DISAGREES_WITH_*` assumption yields both conflicts.
 
+**Type of a side's value (added after Bedrock hidden set C S3).** `ObservedSide.value` is the kernel's typed canonical value, never
+display text: for a `SOURCES_DISAGREE` side it is the observation's recorded value as `timeline.observation_details` decodes it
+(kernel `contract.dec_value`), so it is a `fractions.Fraction` for a `number` property, a `bool` for a `boolean` property and a `str`
+for an `enum` property; it is `None` when the kernel could not type the value (rendered as unreadable, tagged `UNKNOWN`, never as a
+value). A projection side carries the projection's own value (`estimate`, or `last_observed[0]` for `STALE`), of the same kinds, and
+`None` for `DISPUTED`. Text is made only when a line is rendered, with M1's `_value` / `exact_number`.
+
 ### 4.4 Plain-language answers (`answers.py`)
 
 All text comes from one closed template table, `answers.TEMPLATES`, frozen by hand in `tests/device_intelligence/fixtures/di2/TEMPLATES.json`
@@ -261,12 +268,14 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
     M1's headline was replaced). For a point whose values are all measured nothing is replaced, so the answer equals M1's output.
 - `short` is chosen from M1's headline template and DI-2's conflicts, in this precedence: any conflict about the resource's power
   → `SHORT_CONFLICT` ("unclear; GUPPI does not pick one"); `OBS_*` headline with no headline notes → `SHORT_REPORTED`; `OBS_*` with
-  notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("not known now; last reported ...") when the stale value's
+  notes → `SHORT_REPORTED_UNCERTAIN`; `STALE` → `SHORT_STALE` ("Not known now. The last power report for {name} said {value}, but it is too old to
+  describe now."; the template text verbatim, corrected after Bedrock hidden set C S1: it was a paraphrase) when the stale value's
   basis (section 4.3 "Side basis", from the observation behind `last_observed`) is `MEASURED`, else `SHORT_STALE_ASSUMED`
   ("Not known now. The hub last assumed X for ... power; it was not measured, and it is too old to describe now."; added after
   Bedrock re-check 3, R3-A1); `EST` → `SHORT_ASSUMED`;
-  `INF_*` "probably" → `SHORT_SUGGESTED_PROBABLY` ("not known; ... suggests it is probably on; not confirmed"); `INF_*` "may be"
-  → `SHORT_SUGGESTED_MAYBE`; anything else → `SHORT_UNKNOWN`. `SHORT_CONFLICT` becomes `SHORT_CONFLICT_ASSUMED` ("What GUPPI
+  `INF_*` "probably" → `SHORT_PROBABLY` ("Not known. Nothing current reports {name} power; other readings suggest it is probably
+  {value}, but nothing has confirmed it."); `INF_*` "may be" → `SHORT_MAYBE` ("... it may be {value}, ..."); named as in the code
+  (first drafts called them `SHORT_SUGGESTED_PROBABLY` / `SHORT_SUGGESTED_MAYBE`, names no template ever had); anything else → `SHORT_UNKNOWN`. `SHORT_CONFLICT` becomes `SHORT_CONFLICT_ASSUMED` ("What GUPPI
   has about ... power, including the hub's assumption (not measured), points different ways") when any side of a DI-2 conflict about
   the resource's power carries an assumption (a report side with basis `ASSUMED`, or a projection side with basis `ASSUMED` that has a
   value or is `DISPUTED`).
@@ -317,13 +326,16 @@ appears only JSON-quoted through `recognize.display`. Vocabulary slots come from
   only), `SHORT_PROBABLY` / `SHORT_MAYBE` and `CONF_SUGGESTIONS` (inferences read `KNOWN` points only), the negations
   `SHORT_UNKNOWN`, `SHORT_NO_POWER`, `SIDE_POINT_NONE`, `FRESH_DEVICE_NONE`, `FRESH_SOURCE_NONE` and `ROOM_NONE`, and the set-aside
   lines `ROOM_ASIDE` / `CONF_IDENTITY` (a set-aside entry is never ingested, so no value of any basis is described).
-- Each `media_state` change is followed by `NOTE_MEDIA_NOT_POWER`.
+- Each `media_state` change is followed by `HH_NOTE_MEDIA` ("Note: a media-state change is a change in the media session, not
+  proof that {name} turned on or off."; named as in the code after Bedrock hidden set C S2: earlier drafts called it
+  `NOTE_MEDIA_NOT_POWER`, a name no template ever had).
 - Flags for entities routed to the room's resources (`GAP`, `DROPPED`, `REPORT_REPEATED_UNCHANGED`) and set-aside entities are listed
   as notes; commands recorded for those entities are listed as "command recorded; not evidence of its result" (M1 P2).
 - No change: `ROOM_NONE` ("No reported change ..."), always followed by `ROOM_CAVEAT`. `ROOM_CAVEAT` follows every room answer:
   "this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes" (or
   `ROOM_CAVEAT_ASSUMED` when a listed change is the hub's assumption, above; exactly one caveat, always last).
-- If any step in `(since, now]` was refused, `NOTE_REFUSED_IN_WINDOW` is added: a quiet window with a refused snapshot is never "no change".
+- If any step in `(since, now]` was refused, `ROOM_REFUSED` ("Note: a snapshot in this window was refused, so a change may have
+  been missed."; first drafts called it `NOTE_REFUSED_IN_WINDOW`) is added: a quiet window with a refused snapshot is never "no change".
   **Short line for that case (decision D-DI2-1, section 10):** a window with no listed change and at least one refused step opens
   with `ROOM_UNSURE` ("Not known whether anything changed in <room> ...; a snapshot in this window was refused"), never with
   `ROOM_NONE`. A window with listed changes and a refused step keeps `ROOM_HEAD` plus the note.
