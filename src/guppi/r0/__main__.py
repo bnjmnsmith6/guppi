@@ -30,8 +30,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "check-home":
         from .receiver import TRIAL_ROOT_NAME, _symlinked_trial_path
+        try:
+            home = Path.home()
+        except (RuntimeError, KeyError, OSError):
+            print("check-home: refuse: the home folder cannot be found, so R0 would refuse every start")
+            return 2
         # the receiver's own K-R0-9 rule for a trial folder under ~/guppi-r0 (the name need not exist: a missing entry is no symlink)
-        if _symlinked_trial_path(Path.home() / TRIAL_ROOT_NAME / "trial-check-home"):
+        if _symlinked_trial_path(home / TRIAL_ROOT_NAME / "trial-check-home"):
             print("check-home: refuse: the home folder or ~/guppi-r0 resolves through a symlink, "
                   "so R0 would refuse every start (K-R0-9)")
             return 2
