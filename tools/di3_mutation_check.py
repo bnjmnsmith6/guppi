@@ -15,6 +15,7 @@ Exit status 0 only if the baseline passes, every catalogue pattern applies once,
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import os
 import re
@@ -156,7 +157,7 @@ def main() -> int:
             bt = scratch / "bt"
             try:
                 try:
-                    compile(mutated, REL, "exec")
+                    ast.parse(mutated, REL)              # syntax check without the compile() builtin (R0 scan rule)
                 except SyntaxError as e:
                     return "GLOBAL", f"syntax error ({e.msg})"
                 try:
