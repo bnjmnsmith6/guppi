@@ -324,3 +324,196 @@ def test_erase_trial_cli_prints_the_erase_record(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr()
     assert out.out.strip() == "erased files=3 records=7 bytes=512 ts=2026-11-25T12:00:00Z" and out.err == ""
     assert seen["args"] == (tmp_path / "trial", log)
+
+
+# --------------------------------------------------------------------------- Bedrock follow-ups review, fix round 1
+# (a) S1 parent gap: a folder between ~/guppi-r0 and the trial, or ~/guppi-r0 itself, swapped to a symlink after the K-R0-9 check.
+
+def _home_trial(tmp_path):
+    """A trial folder at ~/guppi-r0/mid/trial-x (the go-live layout) and a config that names it."""
+    trial = Path.home() / "guppi-r0" / "mid" / "trial-x"
+    trial.mkdir(parents=True)
+    os.chmod(trial, 0o700)
+    paths = make_trial(tmp_path, extra={"trial_dir": str(trial)})
+    return trial, paths
+
+
+def _evil_copy(tmp_path, rel: str) -> Path:
+    """An attacker folder laid out like ``rel`` (under ~), with an empty trial folder at the end."""
+    evil = tmp_path / "evil"
+    (evil / rel).mkdir(parents=True)
+    return evil
+
+
+def _swap(link: Path, target: Path, keep: Path) -> None:
+    os.rename(link, keep)
+    link.symlink_to(target, target_is_directory=True)
+
+
+def _swap_after_first_check(monkeypatch, do_swap):
+    real = R._symlinked_trial_path
+    calls = []
+
+    def checked(trial_dir):
+        calls.append(trial_dir)
+        result = real(trial_dir)
+        if len(calls) == 1:
+            do_swap()                                      # the race: right after the K-R0-8/9 check passed
+        return result
+    monkeypatch.setattr(R, "_symlinked_trial_path", checked)
+    return calls
+
+
+def test_s1_a_middle_folder_swapped_after_the_check_refuses_and_writes_nothing_through_the_link(tmp_path, monkeypatch):
+    trial, paths = _home_trial(tmp_path)
+    mid = trial.parent
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    _swap_after_first_check(monkeypatch, lambda: _swap(mid, evil / "mid-evil", tmp_path / "mid-kept"))
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert sorted(os.listdir(evil / "mid-evil" / "trial-x")) == []           # no receiver.lock in the attacker's folder
+    assert sorted(os.listdir(tmp_path / "mid-kept" / "trial-x")) == []
+
+
+def test_s1_the_trial_root_swapped_after_the_check_refuses_and_writes_nothing_through_the_link(tmp_path, monkeypatch):
+    trial, paths = _home_trial(tmp_path)
+    root = Path.home() / "guppi-r0"
+    evil = _evil_copy(tmp_path, "root-evil/mid/trial-x")
+    _swap_after_first_check(monkeypatch, lambda: _swap(root, evil / "root-evil", tmp_path / "root-kept"))
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert sorted(os.listdir(evil / "root-evil" / "mid" / "trial-x")) == []
+
+
+def test_s1_a_folder_opened_through_a_link_and_swapped_back_is_refused(tmp_path, monkeypatch):
+    """The swap-back variant: the open goes through a link and the link is removed again before the re-check.  The held handle is
+    not the folder at the path any more, so the start refuses."""
+    trial, paths = _home_trial(tmp_path)
+    mid = trial.parent
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    real_open = R._open_dir
+
+    def open_through_link(trial_dir, word="config"):
+        _swap(mid, evil / "mid-evil", tmp_path / "mid-kept")
+        try:
+            return real_open(trial_dir, word)
+        finally:
+            os.unlink(mid)
+            os.rename(tmp_path / "mid-kept", mid)
+    monkeypatch.setattr(R, "_open_dir", open_through_link)
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert sorted(os.listdir(evil / "mid-evil" / "trial-x")) == []
+    assert sorted(os.listdir(trial)) == []
+
+
+def test_s1_trial_lock_refuses_a_symlinked_middle_folder_or_root(tmp_path):
+    trial, _paths = _home_trial(tmp_path)
+    mid = trial.parent
+    evil = _evil_copy(tmp_path, "mid-evil/trial-x")
+    _swap(mid, evil / "mid-evil", tmp_path / "mid-kept")
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(trial):
+            pass
+    assert info.value.word == "lock"
+    assert sorted(os.listdir(evil / "mid-evil" / "trial-x")) == []
+    os.unlink(mid)
+    os.rename(tmp_path / "mid-kept", mid)
+    root = Path.home() / "guppi-r0"
+    evil2 = _evil_copy(tmp_path / "two", "root-evil/mid/trial-x")
+    _swap(root, evil2 / "root-evil", tmp_path / "root-kept")
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(trial):
+            pass
+    assert info.value.word == "lock"
+    assert sorted(os.listdir(evil2 / "root-evil" / "mid" / "trial-x")) == []
+
+
+def test_s1_a_plain_home_trial_still_starts_and_locks(tmp_path):
+    trial, paths = _home_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        assert (trial / R.LOCK_NAME).is_file()
+    finally:
+        rec.close()
+    with R.trial_lock(trial):
+        pass
+
+
+# (b) check-home with no home folder: a clean refusal, never a traceback.
+
+@pytest.mark.parametrize("error", [RuntimeError("Could not determine home directory."), KeyError("HOME")])
+def test_s2_check_home_refuses_cleanly_when_the_home_folder_cannot_be_found(monkeypatch, capsys, error):
+    def no_home(*_a, **_k):
+        raise error
+    monkeypatch.setattr(r0_cli.Path, "home", classmethod(no_home))
+    assert r0_cli.main(["check-home"]) == 2
+    out = capsys.readouterr()
+    assert out.out.strip() == "check-home: refuse: the home folder cannot be found, so R0 would refuse every start"
+    assert out.err == ""
+
+
+def test_runbook_says_to_run_check_home_as_the_receiver_user():
+    text = (REPO / "docs" / "integration" / "R0-TV-OWNER-RUNBOOK.md").read_text()
+    assert "as the same user, with the same environment, that runs the receiver" in " ".join(text.split())
+
+
+def test_spec_s1_bullet_covers_parent_folders():
+    text = " ".join((REPO / "docs" / "integration" / "R0-TV-READONLY-SPEC.md").read_text().split())
+    assert "re-checks the folders between `~/guppi-r0` and the trial folder, and `~/guppi-r0` itself, after it opens the folder" in text
+
+
+# (c) the refusal words for a trial folder that cannot be opened, pinned (decided by GUPPI Lead, Nov 25: `config` at start).
+
+def _deny_dir_open(monkeypatch, trial: Path):
+    real_open = R.os.open
+
+    def guarded(path, flags, *a, **k):
+        if str(path) == str(trial) and flags & os.O_DIRECTORY:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_open(path, flags, *a, **k)
+    monkeypatch.setattr(R.os, "open", guarded)
+
+
+def test_an_unopenable_trial_folder_refuses_config_at_start(tmp_path, monkeypatch):
+    """Mode 000 / 100 (no read): the start refuses with ``config`` (was ``lock`` before S1)."""
+    paths = make_trial(tmp_path)
+    _deny_dir_open(monkeypatch, paths["trial"])
+    with pytest.raises(R.RefuseToStart) as info:
+        R.Receiver.from_config(paths["cfg_path"], now=T0)
+    assert info.value.word == "config"
+    assert sorted(os.listdir(paths["trial"])) == []
+
+
+def test_trial_lock_on_an_unreadable_trial_folder_refuses_lock(tmp_path, monkeypatch):
+    """Mode 300 (write and search, no read): ``trial_lock`` now refuses with ``lock`` (it used to take the lock by path)."""
+    paths = make_trial(tmp_path)
+    _deny_dir_open(monkeypatch, paths["trial"])
+    with pytest.raises(R.RefuseToStart) as info:
+        with R.trial_lock(paths["trial"]):
+            pass
+    assert info.value.word == "lock"
+    assert sorted(os.listdir(paths["trial"])) == []
+
+
+@pytest.mark.parametrize("mode,start_word,lock_word", [(0o000, "config", "lock"), (0o100, "config", "lock"), (0o300, "config", "lock")])
+def test_real_folder_modes_give_the_pinned_words(tmp_path, mode, start_word, lock_word):
+    """The same words from a real chmod.  As root (for example inside ``unshare -r``) permission bits do not stop the owner, so
+    there the folder opens and the start succeeds; the words are pinned for an ordinary user (CI) and by the two tests above."""
+    paths = make_trial(tmp_path)
+    os.chmod(paths["trial"], mode)
+    try:
+        if os.geteuid() == 0:
+            return
+        with pytest.raises(R.RefuseToStart) as info:
+            R.Receiver.from_config(paths["cfg_path"], now=T0)
+        assert info.value.word == start_word
+        with pytest.raises(R.RefuseToStart) as info:
+            with R.trial_lock(paths["trial"]):
+                pass
+        assert info.value.word == lock_word
+    finally:
+        os.chmod(paths["trial"], 0o700)
