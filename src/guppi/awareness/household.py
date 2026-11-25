@@ -158,10 +158,8 @@ def upto(scene, now: datetime):
     """Spec principle "Answers at now": the scene as it stood at ``now``, the longest run of its steps, in arrival order, received at
     or before ``now``.  Arrival order, not the receipt stamp: a step refused as BACKWARDS sits after the later snapshot it followed.
     Returns ``scene`` itself when nothing is cut, so a ``now`` at or after the last receipt reads exactly what it read before."""
-    k = 0
-    while k < len(scene.steps) and scene.steps[k].received_at <= now:
-        k += 1
-    return scene if k == len(scene.steps) else replace(scene, steps=tuple(scene.steps[:k]))
+    k = next((i for i, step in enumerate(scene.steps) if step.received_at > now), None)     # the first step received after now
+    return scene if k is None else replace(scene, steps=tuple(scene.steps[:k]))
 
 
 def at_now(scene, now: datetime):
