@@ -77,3 +77,28 @@ def test_d1_34_conflicting_media_sessions_are_listed_and_not_counted(tmp_path):
     lines = tr.power_lines(sc, "tv_a", now=h.at(10))
     oracle.lines_ok(lines)
     assert sorted(x.template for x in lines if x.template.startswith("TR_PWR_MEDIA")) == ["TR_PWR_MEDIA", "TR_PWR_MEDIA_SAME"]
+
+
+# --------------------------------------------------------------------------- after mutation run 3 (0a57359), post-code
+
+def test_d1_35_a_snapshot_received_exactly_at_now_counts(tmp_path):
+    """Run-3 O042 (`received_at <= now` -> `<`): principle 7 is "at or before now"."""
+    s0 = d.snap(h.fresh_all(h.at(0), media=None, draw=None, load=None, tv_power="on"), "s0", events=[d.cmd(d.LAMP_C, h.at(1))])
+    sc = h.scene(tmp_path, [(h.at(5), s0)])
+    assert tr.silence(sc, now=h.at(5))[d.SRC[d.TV_POWER]].verdict == "REPORTING"
+    assert len(tr.followups(sc, now=h.at(5))) == 1
+    assert tr.power_basis(sc, "tv_a", now=h.at(5)).devices == ("dev_tv_a",)
+
+
+def test_d1_36_an_uncounted_separate_report_beside_derived_ones_is_still_named(tmp_path):
+    """Run-3 O158 (`any` -> `all` for SEPARATE_NOT_COUNTED): an unreadable plug report next to the TV's own power report."""
+    s0 = d.snap(h.fresh_all(h.at(0), media="off", draw=None, load="off", tv_power="off"), "s0",
+                events=[d.cmd(d.TV_MEDIA, h.at(2), "media_player")])
+    s1 = d.snap([h.st(d.PLUG_LOAD, "banana", h.at(8)), h.st(d.TV_POWER, "on", h.at(8))], "s1")
+    sc = h.scene(tmp_path, [(h.at(5), s0), (h.at(10), s1)])
+    fu = tr.followups(sc, now=h.at(12))[0]
+    assert sorted((i.entity_id, i.relation) for i in fu.items) == [(d.PLUG_LOAD, "SEPARATE_DEVICE"), (d.TV_POWER, "SAME_DEVICE")]
+    assert fu.evidence == "SEPARATE_NOT_COUNTED"
+    lines = tr.followup_lines(sc, now=h.at(12))
+    oracle.lines_ok(lines)
+    assert lines[-1].template == "TR_FU_SEPARATE_NOT_COUNTED"
