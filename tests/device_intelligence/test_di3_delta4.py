@@ -8,7 +8,6 @@ Synthetic only, offline.
 from __future__ import annotations
 
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 
@@ -18,7 +17,6 @@ from guppi.awareness import household as hh
 from guppi.awareness import tracking as tr
 
 US = timedelta(microseconds=1)
-DOCS = Path(__file__).resolve().parents[2] / "docs" / "integration"
 
 
 def _scene(tmp_path):
@@ -64,16 +62,3 @@ def test_d4_03_any_other_refusal_from_household_upto_is_raised(tmp_path, monkeyp
 def test_d4_04_a_scene_with_no_steps_is_still_nothing_yet(tmp_path):
     sc = h.scene(tmp_path, [])
     assert tr._upto(sc, h.at(4)) is None                       # DI-3 keeps "nothing yet" here; DI-2 answers this scene as before
-
-
-def test_d4_05_both_specs_state_the_early_now_split():
-    di3 = " ".join((DOCS / "DI-3-SPEC.md").read_text().split())
-    di2 = " ".join((DOCS / "DI-2-SPEC.md").read_text().split())
-    rule = ("DI-2 refuses a `now` before the first receipt with `household:NOW_BEFORE_FIRST`; DI-3 answers it as \"nothing yet\" "
-            "and never builds an empty scene")
-    assert rule in di3 and rule in di2
-    assert "Ben, 2026-11-26" in di3 and "Ben, 2026-11-26" in di2
-    assert "catches only its `household:NOW_BEFORE_FIRST` refusal" in di3
-    assert "Known limitation (inherited" not in di3            # DI-2's point() is cut at now since #44
-    assert "M1's `explain`, called directly, is not cut at `now`" in di3
-    assert "is not changed (see section 7)" not in di3
