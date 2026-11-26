@@ -1,0 +1,2615 @@
+{
+ "rich_living_room": [
+  {
+   "q": "changes",
+   "args": [
+    "living room",
+    1,
+    200
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_ROOM_HEAD",
+     "Reported changes in \"living room\" after 2026-11-01T20:00:01Z up to 2026-11-01T20:03:20Z:"
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_FIRST",
+     "\"TV A\" power draw: first reading \"80\" (2026-11-01T20:00:05Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_FIRST",
+     "\"TV A\" media state: first reading \"playing\" (2026-11-01T20:00:05Z)."
+    ],
+    [
+     "NOTE",
+     "HH_NOTE_MEDIA",
+     "Note: a media-state change is a change in the media session, not proof that \"TV A\" turned on or off."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_FIRST",
+     "\"TV A\" power: first reading \"on\" (2026-11-01T20:00:05Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_FIRST",
+     "\"Lamp C\" power: first reading \"on\" (2026-11-01T20:01:05Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_STALE",
+     "\"TV A\" power draw: the last reading became too old to describe now (2026-11-01T20:01:05Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_VALUE",
+     "\"TV A\" media state: reported \"playing\", then \"paused\" (2026-11-01T20:01:05Z)."
+    ],
+    [
+     "NOTE",
+     "HH_NOTE_MEDIA",
+     "Note: a media-state change is a change in the media session, not proof that \"TV A\" turned on or off."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_STALE",
+     "\"Lamp C\" power: the last reading became too old to describe now (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_RECOVERED",
+     "\"TV A\" power draw: a current reading returned: \"75\" (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_STALE",
+     "\"TV A\" power: the last reading became too old to describe now (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"sensor.plug_b_power\" was missing from the latest snapshot (2026-11-01T20:01:05Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"binary_sensor.plug_b_load\" had its latest state entry dropped (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"light.lamp_c\" re-sent a report with an unchanged time (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_CAVEAT",
+     "Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes."
+    ]
+   ]
+  },
+  {
+   "q": "changes",
+   "args": [
+    "living room",
+    65,
+    200
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_ROOM_HEAD",
+     "Reported changes in \"living room\" after 2026-11-01T20:01:05Z up to 2026-11-01T20:03:20Z:"
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_STALE",
+     "\"Lamp C\" power: the last reading became too old to describe now (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_RECOVERED",
+     "\"TV A\" power draw: a current reading returned: \"75\" (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_STALE",
+     "\"TV A\" power: the last reading became too old to describe now (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"binary_sensor.plug_b_load\" had its latest state entry dropped (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"light.lamp_c\" re-sent a report with an unchanged time (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_CAVEAT",
+     "Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes."
+    ]
+   ]
+  },
+  {
+   "q": "changes",
+   "args": [
+    "living room",
+    65,
+    65
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_ROOM_NONE",
+     "No reported change in \"living room\" after 2026-11-01T20:01:05Z up to 2026-11-01T20:01:05Z."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_CAVEAT",
+     "Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes."
+    ]
+   ]
+  },
+  {
+   "q": "changes",
+   "args": [
+    "bedroom",
+    1,
+    200
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_ROOM_HEAD",
+     "Reported changes in \"bedroom\" after 2026-11-01T20:00:01Z up to 2026-11-01T20:03:20Z:"
+    ],
+    [
+     "OBSERVED",
+     "HH_CHG_FIRST",
+     "\"Lamp E\" power: first reading \"off\" (2026-11-01T20:00:05Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_FLAG",
+     "Note: \"light.lamp_e\" was missing from the latest snapshot (2026-11-01T20:03:20Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_CAVEAT",
+     "Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 200,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 0 of 1 reporting entities current; newest report 2 min ago (2026-11-01T20:01:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": too old to describe now (last report 2 min ago, 2026-11-01T20:01:00Z)."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_FLAG",
+     "Note: \"light.lamp_c\" re-sent a report with an unchanged time."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report 2 min ago (2026-11-01T20:01:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": too old to describe now (last report 2 min ago, 2026-11-01T20:01:00Z)."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_FLAG",
+     "Note: \"light.lamp_e\" was missing from the latest snapshot."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": too old to describe now (last report 2 min ago, 2026-11-01T20:01:00Z)."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_FLAG",
+     "Note: \"binary_sensor.plug_b_load\" had its latest state entry dropped."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    200
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_STALE",
+     "Not known now. The last power report for \"TV A\" said \"on\", but it is too old to describe now."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"75\" (5 s ago, 2026-11-01T20:03:15Z)."
+    ],
+    [
+     "OBSERVED",
+     "OBS_MEDIA",
+     "\"TV A\" media app reports \"paused\" (5 s ago, 2026-11-01T20:03:15Z). This is the media session, not the power state."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"TV A\" power last reported \"on\" 2 min ago (2026-11-01T20:01:00Z); that reading is too old to describe now."
+    ],
+    [
+     "INFERRED",
+     "INF_MEDIA_MAYBE",
+     "The media app reports \"paused\"; that suggests \"TV A\" may be on, but nothing has confirmed its power state."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "INFERRED",
+     "INF_DRAW_ON",
+     "A draw of 75 W is at least twice an assumed 10 W standby threshold, which suggests \"TV A\" power is probably on; not confirmed."
+    ],
+    [
+     "NOTE",
+     "NOTE_DROPPED",
+     "Note: the latest state entry for \"binary_sensor.plug_b_load\" could not be read and was dropped."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": too old to describe now (last report 2 min ago, 2026-11-01T20:01:00Z)."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_FLAG",
+     "Note: \"binary_sensor.plug_b_load\" had its latest state entry dropped."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 5 s ago (2026-11-01T20:03:15Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 5 s ago, 2026-11-01T20:03:15Z)."
+    ]
+   ]
+  },
+  {
+   "q": "conflicts",
+   "args": 200,
+   "lines": []
+  }
+ ],
+ "identity_changed": [
+  {
+   "q": "changes",
+   "args": [
+    "living room",
+    10,
+    40
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_ROOM_NONE",
+     "No reported change in \"living room\" after 2026-11-01T20:00:10Z up to 2026-11-01T20:00:40Z."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_ASIDE",
+     "Note: reports from \"media_player.tv_a\" were set aside: its device identity changed (2026-11-01T20:00:35Z)."
+    ],
+    [
+     "NOTE",
+     "HH_ROOM_CAVEAT",
+     "Note: this lists changes in what sources reported, not checked changes in the room; suggestions are not listed as changes."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 40,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 40 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"binary_sensor.tv_a_power\": set aside: its device identity changed."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"media_player.tv_a\": set aside: its device identity changed."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_HELD",
+     "Note: an earlier report from \"media_player.tv_a\", received before it was set aside, still counts in the kernel's answer."
+    ]
+   ]
+  },
+  {
+   "q": "registry",
+   "args": null,
+   "lines": [
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp C\": 1 entities listed under it by the hub registry: \"light.lamp_c\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp C\" feeds \"Lamp C\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp E\": 1 entities listed under it by the hub registry: \"light.lamp_e\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp E\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Plug B\": 2 entities listed under it by the hub registry: \"binary_sensor.plug_b_load\", \"sensor.plug_b_power\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power draw, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Speaker D\": 1 entities listed under it by the hub registry: \"media_player.spk_d\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Speaker D\" feeds \"Speaker D\" media state, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Switch F\": 1 entities listed under it by the hub registry: \"binary_sensor.switch_f_load\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Switch F\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_HINT",
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"binary_sensor.tv_a_power\" is not grouped with any device: its device identity changed."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"media_player.tv_a\" is not grouped with any device: its device identity changed."
+    ],
+    [
+     "NOTE",
+     "HH_REG_BASIS",
+     "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    40
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_REPORTED",
+     "\"TV A\" power was reported \"on\"; the readings are below."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"80\" (10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "OBSERVED",
+     "OBS_MEDIA",
+     "\"TV A\" media app reports \"playing\" (40 s ago, 2026-11-01T20:00:00Z). This is the media session, not the power state."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power reported \"on\" (10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "INFERRED",
+     "INF_MEDIA_ON",
+     "The media app reports \"playing\"; a playing session usually means the screen is showing something, which suggests \"TV A\" is probably on, but nothing has confirmed its power state."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "INFERRED",
+     "INF_DRAW_MAYBE_ON",
+     "A draw of 80 W is at least twice an assumed 10 W standby threshold, which suggests \"TV A\" power may be on; not confirmed."
+    ],
+    [
+     "NOTE",
+     "INF_CARRIED",
+     "Note: the line above carries forward: it comes from the same device as the reading it is about."
+    ],
+    [
+     "NOTE",
+     "NOTE_QUARANTINE",
+     "Note: reports from \"media_player.tv_a\" were set aside: its device identity changed."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:30Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 40 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"binary_sensor.tv_a_power\": set aside: its device identity changed."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"media_player.tv_a\": set aside: its device identity changed."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_HELD",
+     "Note: an earlier report from \"media_player.tv_a\", received before it was set aside, still counts in the kernel's answer."
+    ]
+   ]
+  }
+ ],
+ "shared_uuid": [
+  {
+   "q": "conflicts",
+   "args": 10,
+   "lines": [
+    [
+     "CONFLICT",
+     "HH_CONF_IDENTITY",
+     "Conflict: devices \"Speaker D\" and \"TV A\" share a strong identifier, so reports from both are set aside."
+    ]
+   ]
+  },
+  {
+   "q": "registry",
+   "args": null,
+   "lines": [
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp C\": 1 entities listed under it by the hub registry: \"light.lamp_c\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp C\" feeds \"Lamp C\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp E\": 1 entities listed under it by the hub registry: \"light.lamp_e\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp E\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Plug B\": 2 entities listed under it by the hub registry: \"binary_sensor.plug_b_load\", \"sensor.plug_b_power\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power draw, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Switch F\": 1 entities listed under it by the hub registry: \"binary_sensor.switch_f_load\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Switch F\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_HINT",
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"binary_sensor.tv_a_power\" is not grouped with any device: its device shares an identity with another device."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"media_player.spk_d\" is not grouped with any device: its device shares an identity with another device."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"media_player.tv_a\" is not grouped with any device: its device shares an identity with another device."
+    ],
+    [
+     "NOTE",
+     "HH_REG_BASIS",
+     "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_REPORTED",
+     "\"TV A\" power was reported \"on\"; the readings are below."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"80\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power reported \"on\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "INF_DRAW_MAYBE_ON",
+     "A draw of 80 W is at least twice an assumed 10 W standby threshold, which suggests \"TV A\" power may be on; not confirmed."
+    ],
+    [
+     "NOTE",
+     "INF_CARRIED",
+     "Note: the line above carries forward: it comes from the same device as the reading it is about."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "NOTE",
+     "NOTE_QUARANTINE",
+     "Note: reports from \"media_player.tv_a\" were set aside: its device shares an identity with another device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"binary_sensor.tv_a_power\": set aside: its device shares an identity with another device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"media_player.tv_a\": set aside: its device shares an identity with another device."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"media_player.spk_d\": set aside: its device shares an identity with another device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"binary_sensor.tv_a_power\": set aside: its device shares an identity with another device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"media_player.tv_a\": set aside: its device shares an identity with another device."
+    ]
+   ]
+  }
+ ],
+ "draw_only_80": [
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_PROBABLY",
+     "Not known. Nothing current reports \"TV A\" power; other readings suggest it is probably \"on\", but nothing has confirmed it."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"80\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power (no report yet)."
+    ],
+    [
+     "INFERRED",
+     "INF_DRAW_ON",
+     "A draw of 80 W is at least twice an assumed 10 W standby threshold, which suggests \"TV A\" power is probably on; not confirmed."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.plug_b_load\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE_NONE",
+     "\"TV A\": no reports yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ]
+   ]
+  }
+ ],
+ "draw_only_0": [
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_PROBABLY",
+     "Not known. Nothing current reports \"TV A\" power; other readings suggest it is probably \"off\", but nothing has confirmed it."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"0\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power (no report yet)."
+    ],
+    [
+     "INFERRED",
+     "INF_DRAW_OFF",
+     "A draw of 0 W is at most half an assumed 10 W standby threshold, which suggests \"TV A\" power is probably off; not confirmed."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.plug_b_load\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE_NONE",
+     "\"TV A\": no reports yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ]
+   ]
+  }
+ ],
+ "draw_only_9": [
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_UNKNOWN",
+     "Not known. GUPPI has no current reading of \"TV A\" power and nothing that suggests a value."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"9\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power (no report yet)."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "NOTE",
+     "NOTE_DRAW_UNCLEAR",
+     "Note: a draw of 9 W is too close to the assumed 10 W standby threshold to suggest anything about \"TV A\" power."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.plug_b_load\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE_NONE",
+     "\"TV A\": no reports yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ]
+   ]
+  }
+ ],
+ "draw_only_11": [
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_UNKNOWN",
+     "Not known. GUPPI has no current reading of \"TV A\" power and nothing that suggests a value."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power draw reported \"11\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power (no report yet)."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "NOTE",
+     "NOTE_DRAW_UNCLEAR",
+     "Note: a draw of 11 W is too close to the assumed 10 W standby threshold to suggest anything about \"TV A\" power."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.plug_b_load\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE_NONE",
+     "\"TV A\": no reports yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ]
+   ]
+  }
+ ],
+ "lamp_assumed_only": [
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_c",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_ASSUMED",
+     "Not measured. The hub assumes \"on\" for \"Lamp C\" power; nothing measured it."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "ESTIMATED",
+     "EST",
+     "\"Lamp C\" power assumed \"on\" by the hub, not measured (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "ESTIMATED",
+     "HH_FRESH_DEVICE_ASSUMED",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest item is the hub's assumption 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASSUMED",
+     "\"light.lamp_c\", the hub's assumed state (not measured): current (last assumption 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "ESTIMATED",
+     "HH_FRESH_DEVICE_ASSUMED",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest item is the hub's assumption 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASSUMED",
+     "\"light.lamp_c\", the hub's assumed state (not measured): current (last assumption 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  }
+ ],
+ "power_sources_disagree": [
+  {
+   "q": "conflicts",
+   "args": 10,
+   "lines": [
+    [
+     "CONFLICT",
+     "HH_CONF_SOURCES",
+     "Conflict about \"TV A\" power: sources report different values, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.plug_b_load\" reported \"off\" for \"TV A\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.tv_a_power\" reported \"on\" for \"TV A\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_CONFLICT",
+     "Unclear. Readings about \"TV A\" power point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power draw (no report yet)."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" media state (no report yet)."
+    ],
+    [
+     "CONFLICT",
+     "DISPUTED",
+     "\"TV A\" power: sources disagree (2 reports) and no value is chosen."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "CONFLICT",
+     "HH_CONF_SOURCES",
+     "Conflict about \"TV A\" power: sources report different values, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.plug_b_load\" reported \"off\" for \"TV A\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.tv_a_power\" reported \"on\" for \"TV A\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 0 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"sensor.plug_b_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.tv_a_power\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ],
+    [
+     "CONFLICTS",
+     "SOURCES_DISAGREE",
+     "('tv_a', 'power')"
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 0 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"sensor.plug_b_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.tv_a_power\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"media_player.tv_a\": no report yet."
+    ]
+   ]
+  }
+ ],
+ "lamp_e_sources_disagree": [
+  {
+   "q": "conflicts",
+   "args": 10,
+   "lines": [
+    [
+     "CONFLICT",
+     "HH_CONF_SOURCES",
+     "Conflict about \"Lamp E\" power: sources report different values, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.switch_f_load\" reported \"off\" for \"Lamp E\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"light.lamp_e\" reported \"on\" for \"Lamp E\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_e",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_CONFLICT",
+     "Unclear. Readings about \"Lamp E\" power point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "CONFLICT",
+     "DISPUTED",
+     "\"Lamp E\" power: sources disagree (2 reports) and no value is chosen."
+    ],
+    [
+     "CONFLICT",
+     "HH_CONF_SOURCES",
+     "Conflict about \"Lamp E\" power: sources report different values, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"binary_sensor.switch_f_load\" reported \"off\" for \"Lamp E\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_REPORT",
+     "Observed: \"light.lamp_e\" reported \"on\" for \"Lamp E\" power (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 0 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": disputed (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "CONFLICTS",
+     "SOURCES_DISAGREE",
+     "('lamp_e', 'power')"
+    ]
+   ]
+  }
+ ],
+ "all_stale": [
+  {
+   "q": "freshness",
+   "args": 400,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 0 of 1 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 0 of 2 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 0 of 1 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 0 of 1 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.tv_a_power\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    400
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_STALE",
+     "Not known now. The last power report for \"TV A\" said \"on\", but it is too old to describe now."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"TV A\" power draw last reported \"80\" 6 min ago (2026-11-01T20:00:00Z); that reading is too old to describe now."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"TV A\" media state last reported \"playing\" 6 min ago (2026-11-01T20:00:00Z); that reading is too old to describe now."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"TV A\" power last reported \"on\" 6 min ago (2026-11-01T20:00:00Z); that reading is too old to describe now."
+    ],
+    [
+     "NOTE",
+     "NOTE_MEDIA_SILENT",
+     "Note: the media session says nothing reliable about \"TV A\" power right now."
+    ],
+    [
+     "NOTE",
+     "NOTE_DRAW_NOT_USED",
+     "Note: the power draw reading for \"TV A\" was not used to suggest anything about power: it is too old to describe now."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 0 of 2 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 0 of 2 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.tv_a_power\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_c",
+    400
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_STALE",
+     "Not known now. The last power report for \"Lamp C\" said \"on\", but it is too old to describe now."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"Lamp C\" power last reported \"on\" 6 min ago (2026-11-01T20:00:00Z); that reading is too old to describe now."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 0 of 1 reporting entities current; newest report 6 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": too old to describe now (last report 6 min ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  }
+ ],
+ "unreadable_times": [
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": unreadable (last report age unknown, time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": unreadable (last report age unknown, time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_e",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_UNKNOWN",
+     "Not known. GUPPI has no current reading of \"Lamp E\" power and nothing that suggests a value."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_UNREADABLE",
+     "The latest report for \"Lamp E\" power could not be read (missing timestamp)."
+    ],
+    [
+     "NOTE",
+     "NOTE_TIME_MISSING",
+     "Note: a report for \"Lamp E\" power had no usable time (missing timestamp), so it is never treated as current."
+    ],
+    [
+     "NOTE",
+     "NOTE_TIME_MISSING",
+     "Note: a report for \"Lamp E\" power had no usable time (timestamp naive), so it is never treated as current."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_e\": unreadable (last report age unknown, time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": unreadable (last report age unknown, time unknown)."
+    ]
+   ]
+  }
+ ],
+ "orphan_entity": [
+  {
+   "q": "registry",
+   "args": null,
+   "lines": [
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp C\": 1 entities listed under it by the hub registry: \"light.lamp_c\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp C\" feeds \"Lamp C\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Plug B\": 2 entities listed under it by the hub registry: \"binary_sensor.plug_b_load\", \"sensor.plug_b_power\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power draw, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Speaker D\": 1 entities listed under it by the hub registry: \"media_player.spk_d\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Speaker D\" feeds \"Speaker D\" media state, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Switch F\": 1 entities listed under it by the hub registry: \"binary_sensor.switch_f_load\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Switch F\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"TV A\": 2 entities listed under it by the hub registry: \"binary_sensor.tv_a_power\", \"media_player.tv_a\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"TV A\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"TV A\" feeds \"TV A\" media state, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_HINT",
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_ASIDE",
+     "\"light.lamp_e\" is not grouped with any device: its device is unknown."
+    ],
+    [
+     "NOTE",
+     "HH_REG_BASIS",
+     "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"light.lamp_e\": set aside: its device is unknown."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_e",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_REPORTED",
+     "\"Lamp E\" power was reported \"off\"; the readings are below."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"Lamp E\" power reported \"off\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "NOTE",
+     "NOTE_QUARANTINE",
+     "Note: reports from \"light.lamp_e\" were set aside: its device is unknown."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"light.lamp_e\": set aside: its device is unknown."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  }
+ ],
+ "device_mismatch": [
+  {
+   "q": "registry",
+   "args": null,
+   "lines": [
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Lamp C\": 2 entities listed under it by the hub registry: \"light.lamp_c\", \"light.lamp_e\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Lamp C\" feeds \"Lamp C\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Plug B\": 2 entities listed under it by the hub registry: \"binary_sensor.plug_b_load\", \"sensor.plug_b_power\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Plug B\" feeds \"TV A\" power draw, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Speaker D\": 1 entities listed under it by the hub registry: \"media_player.spk_d\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Speaker D\" feeds \"Speaker D\" media state, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"Switch F\": 1 entities listed under it by the hub registry: \"binary_sensor.switch_f_load\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"Switch F\" feeds \"Lamp E\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_DEVICE",
+     "\"TV A\": 2 entities listed under it by the hub registry: \"binary_sensor.tv_a_power\", \"media_player.tv_a\"."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"TV A\" feeds \"TV A\" power, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_FEEDS",
+     "\"TV A\" feeds \"TV A\" media state, as declared by the simulated owner; not verified."
+    ],
+    [
+     "REGISTRY",
+     "HH_REG_HINT",
+     "\"TV A\" shares a strong identifier with an unpaired discovered integration; it is not grouped and adds no evidence."
+    ],
+    [
+     "INFERRED",
+     "HH_REG_HINT_INFERRED",
+     "Inferred, not observed: the shared identifier suggests that integration is probably the same device as \"TV A\"; not confirmed, and not grouped."
+    ],
+    [
+     "NOTE",
+     "HH_REG_BASIS",
+     "Note: entities are grouped only when the hub registry lists them under one device with a strong identifier; that is one export's word, not checked against the hardware."
+    ]
+   ]
+  },
+  {
+   "q": "freshness",
+   "args": 10,
+   "lines": [
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp C\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"light.lamp_c\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"light.lamp_e\": set aside: it was declared for a different device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 2 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"sensor.plug_b_power\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Speaker D\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.spk_d\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "lamp_e",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_REPORTED",
+     "\"Lamp E\" power was reported \"off\"; the readings are below."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"Lamp E\" power reported \"off\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "NOTE",
+     "NOTE_QUARANTINE",
+     "Note: reports from \"light.lamp_e\" were set aside: it was declared for a different device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Lamp E\": 0 of 1 reporting entities current; newest report age unknown (time unknown)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_ASIDE",
+     "\"light.lamp_e\": set aside: it was declared for a different device."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Switch F\": 1 of 1 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.switch_f_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ]
+   ]
+  }
+ ],
+ "playing_vs_stale_off": [
+  {
+   "q": "conflicts",
+   "args": 150,
+   "lines": [
+    [
+     "CONFLICT",
+     "HH_CONF_READING",
+     "Conflict about \"TV A\" power: a reading and a suggestion point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_POINT",
+     "Observed: \"TV A\" power reported \"off\" (2 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "HH_SIDE_INFERRED",
+     "Inferred, not observed: the media session suggests \"TV A\" power is probably \"on\"; not confirmed."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    150
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_CONFLICT",
+     "Unclear. Readings about \"TV A\" power point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power draw (no report yet)."
+    ],
+    [
+     "OBSERVED",
+     "OBS_MEDIA",
+     "\"TV A\" media app reports \"playing\" (5 s ago, 2026-11-01T20:02:25Z). This is the media session, not the power state."
+    ],
+    [
+     "OBSERVED",
+     "STALE",
+     "\"TV A\" power last reported \"off\" 2 min ago (2026-11-01T20:00:00Z); that reading is too old to describe now."
+    ],
+    [
+     "INFERRED",
+     "INF_MEDIA_ON",
+     "The media app reports \"playing\"; a playing session usually means the screen is showing something, which suggests \"TV A\" is probably on, but nothing has confirmed its power state."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "CONFLICT",
+     "CROSSCHECK",
+     "\"TV A\" power: these readings and suggestions point different ways, and none is chosen."
+    ],
+    [
+     "NOTE",
+     "NOTE_GAP",
+     "Note: \"binary_sensor.plug_b_load\" was missing from the latest snapshot."
+    ],
+    [
+     "CONFLICT",
+     "HH_CONF_READING",
+     "Conflict about \"TV A\" power: a reading and a suggestion point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_POINT",
+     "Observed: \"TV A\" power reported \"off\" (2 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "HH_SIDE_INFERRED",
+     "Inferred, not observed: the media session suggests \"TV A\" power is probably \"on\"; not confirmed."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 0 of 2 reporting entities current; newest report 2 min ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": too old to describe now (last report 2 min ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "NOTE",
+     "HH_FRESH_FLAG",
+     "Note: \"binary_sensor.plug_b_load\" was missing from the latest snapshot."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"sensor.plug_b_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 5 s ago (2026-11-01T20:02:25Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 5 s ago, 2026-11-01T20:02:25Z)."
+    ],
+    [
+     "CONFLICTS",
+     "READING_VS_SUGGESTION",
+     "('tv_a', 'power')"
+    ]
+   ]
+  }
+ ],
+ "playing_vs_off_reading": [
+  {
+   "q": "conflicts",
+   "args": 10,
+   "lines": [
+    [
+     "CONFLICT",
+     "HH_CONF_READING",
+     "Conflict about \"TV A\" power: a reading and a suggestion point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_POINT",
+     "Observed: \"TV A\" power reported \"off\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "HH_SIDE_INFERRED",
+     "Inferred, not observed: the media session suggests \"TV A\" power is probably \"on\"; not confirmed."
+    ]
+   ]
+  },
+  {
+   "q": "is_on",
+   "args": [
+    "tv_a",
+    10
+   ],
+   "lines": [
+    [
+     "ANSWER",
+     "HH_SHORT_CONFLICT",
+     "Unclear. Readings about \"TV A\" power point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "NOTE",
+     "NOTE_NOT_ENROLLED",
+     "Note: simulated configuration; device not enrolled. Nothing here comes from a real home."
+    ],
+    [
+     "UNKNOWN",
+     "UNK_NO_DATA",
+     "GUPPI has no current reading for \"TV A\" power draw (no report yet)."
+    ],
+    [
+     "OBSERVED",
+     "OBS_MEDIA",
+     "\"TV A\" media app reports \"playing\" (10 s ago, 2026-11-01T20:00:00Z). This is the media session, not the power state."
+    ],
+    [
+     "OBSERVED",
+     "OBS_REPORTED",
+     "\"TV A\" power reported \"off\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "INF_MEDIA_ON",
+     "The media app reports \"playing\"; a playing session usually means the screen is showing something, which suggests \"TV A\" is probably on, but nothing has confirmed its power state."
+    ],
+    [
+     "NOTE",
+     "NOTE_RULE_OF_THUMB",
+     "Note: \"probably\" and \"may be\" here come from a fixed rule of thumb, not from measured odds; the rule is uncalibrated."
+    ],
+    [
+     "CONFLICT",
+     "CROSSCHECK",
+     "\"TV A\" power: these readings and suggestions point different ways, and none is chosen."
+    ],
+    [
+     "CONFLICT",
+     "HH_CONF_READING",
+     "Conflict about \"TV A\" power: a reading and a suggestion point different ways, and GUPPI does not pick one."
+    ],
+    [
+     "OBSERVED",
+     "HH_SIDE_POINT",
+     "Observed: \"TV A\" power reported \"off\" (10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "INFERRED",
+     "HH_SIDE_INFERRED",
+     "Inferred, not observed: the media session suggests \"TV A\" power is probably \"on\"; not confirmed."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"Plug B\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"binary_sensor.plug_b_load\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"sensor.plug_b_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_DEVICE",
+     "\"TV A\": 1 of 2 reporting entities current; newest report 10 s ago (2026-11-01T20:00:00Z)."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE_NONE",
+     "\"binary_sensor.tv_a_power\": no report yet."
+    ],
+    [
+     "FRESHNESS",
+     "HH_FRESH_SOURCE",
+     "\"media_player.tv_a\": current (last report 10 s ago, 2026-11-01T20:00:00Z)."
+    ],
+    [
+     "CONFLICTS",
+     "READING_VS_SUGGESTION",
+     "('tv_a', 'power')"
+    ]
+   ]
+  }
+ ]
+}
