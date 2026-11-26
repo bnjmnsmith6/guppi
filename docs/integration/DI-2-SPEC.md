@@ -70,7 +70,9 @@ semantics, **no** command path and **no** new kernel writer.
    receipts (Bedrock follow-ups delta 2, SF1):
    the kernel's horizon before the first step is not recorded on any step, and M1's `explain` reads every observation when given
    no step, so that answer cannot be bounded without changing M1. It fails closed rather than reading later data. `changes` answers
-   it, catching that refusal explicitly (nothing had arrived, so there is no change). A scene with no receipts at all is answered as before.
+   it, catching that refusal explicitly (nothing had arrived, so there is no change). A scene with no receipts at all is answered as before. **Early-now split (Ben, 2026-11-26):** DI-2 refuses a `now` before the first receipt with
+   `household:NOW_BEFORE_FIRST`; DI-3 answers it as "nothing yet" and never builds an empty scene (DI-3 principle 7). DI-3's
+   `tracking._upto` calls `household.upto` and catches only that refusal.
 8. **Unknown stays unknown.** Missing, unavailable, gap, set aside or no mapped source is never "off" and never "nothing changed".
 
 ## 2. Inputs (all synthetic)
