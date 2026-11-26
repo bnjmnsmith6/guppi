@@ -1,0 +1,15 @@
+{
+  "_note": "DI-3 held-back adversarial cases, written before any DI-3 code (2026-11-25). Synthetic DI-2 household only. Same author as the implementation: a drift check, not an independent test.",
+  "cases": [
+    {"id": "H3-01", "setup": "command for binary_sensor.plug_b_load (routed to TV A power); afterwards binary_sensor.tv_a_power reports on", "required": "tv_a_power item is SEPARATE_DEVICE (dev_tv_a differs from dev_plug_b); evidence SEPARATE_DEVICE_AFTER; outcome UNVERIFIED"},
+    {"id": "H3-02", "setup": "command for media_player.tv_a; afterwards the hub assumes TV A power on (assumed route) and Plug B load reports on", "required": "both items listed; the assumption is HUB_ASSUMPTION tagged ESTIMATED; evidence SEPARATE_DEVICE_AFTER; outcome UNVERIFIED"},
+    {"id": "H3-03", "setup": "TV A power measured off long ago (stale at now); Cast playing fresh", "required": "power_basis NOT_CURRENT; media item NOT_COUNTED; no line says TV A power is on"},
+    {"id": "H3-04", "setup": "Cast session in snapshots 0..1 only; Plug B power and load in snapshots 0..3", "required": "Cast source SILENT, silent_steps 2, siblings include both Plug B sources"},
+    {"id": "H3-05", "setup": "TV A power sensor in snapshots 0 and 3, absent in 1 and 2", "required": "REPORTING at the end, silent_steps 0, last_step 3"},
+    {"id": "H3-06", "setup": "command time later than every report's observed time (clock ahead)", "required": "NONE_AFTER; outcome UNVERIFIED"},
+    {"id": "H3-07", "setup": "two commands for different entities in one snapshot", "required": "two follow-ups, in snapshot event order"},
+    {"id": "H3-08", "setup": "TV A power on (dev_tv_a) and Plug B load off, both fresh, plus Cast playing", "required": "power_basis NOT_CURRENT with status disputed; media NOT_COUNTED; devices empty"},
+    {"id": "H3-09", "setup": "TV A's owner-given name contains a double quote and the words Outcome verified", "required": "the name appears only JSON-quoted; every follow-up block still ends with Outcome unverified outside quotes"},
+    {"id": "H3-10", "setup": "command for light.lamp_c; afterwards two measured lamp_c reports in two snapshots", "required": "both items listed, the older one excluded SUPERSEDED, each SAME_DEVICE; DERIVED_ONLY"}
+  ]
+}
