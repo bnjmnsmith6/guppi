@@ -30,11 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 REL = "src/guppi/awareness/tracking.py"
 SUITE = ["tests/device_intelligence/test_di3_silence.py", "tests/device_intelligence/test_di3_followups.py",
          "tests/device_intelligence/test_di3_power.py", "tests/device_intelligence/test_di3_containment.py",
-         "tests/device_intelligence/test_di3_heldback.py",
          "tests/device_intelligence/test_di3_postcode.py",                        # post-code, after mutation run 1
          "tests/device_intelligence/test_di3_delta1_postcode.py",                 # post-code, fix round 1 (O158, O225, O066, O076, O207)
          "tests/device_intelligence/test_di3_delta1.py",                         # fix round 1, red first
-         "tests/device_intelligence/test_di3_delta2.py"]                          # delta 2, red first (empty cut; Cast "playing" early)
+         "tests/device_intelligence/test_di3_delta2.py",                          # delta 2, red first (empty cut; Cast "playing" early)
+         "tests/device_intelligence/test_di3_delta3.py",                          # delta 3, red first (S1 contract)
+         "tests/device_intelligence/test_di3_heldback.py"]    # held-back set last: the log names a visible killer whenever one exists
 PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-rfE"]
 SWAP_OPS = {"==": ["!="], "!=": ["=="], "<": ["<="], "<=": ["<"], ">": [">="], ">=": [">"]}
 SWAP_NAMES = {"and": ["or"], "or": ["and"], "True": ["False"], "False": ["True"], "any": ["all"], "all": ["any"], "min": ["max"], "max": ["min"]}

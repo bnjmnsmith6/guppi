@@ -68,6 +68,9 @@ _SPIED = ("resources", "roots_of", "point", "staleness", "latest_step", "conflic
 
 @pytest.mark.parametrize("now", EARLY)
 def test_d2_04_no_di3_answer_hands_di2_a_step_less_scene(tmp_path, monkeypatch, now):
+    """A contract breach, not a leak: at 460cc02 ``followups`` handed the empty cut to ``household.roots_of`` and
+    ``verified_roots``, which read only routes and an empty step tuple, so nothing from after ``now`` came out.  Kept strict because DI-2
+    internals may change (#44); a step-less scene must never reach DI-2 at all."""
     sc = _two_step_scene(tmp_path)
     expected = _public(sc, now)
     seen = []
@@ -85,7 +88,7 @@ def test_d2_04_no_di3_answer_hands_di2_a_step_less_scene(tmp_path, monkeypatch, 
         return real_vr(steps, *a, **k)
     monkeypatch.setattr(tr, "verified_roots", spy_vr)
     assert _public(sc, now) == expected                        # the spies change nothing
-    assert seen and all(n > 0 for _, n in seen), [x for x in seen if x[1] == 0]   # 460cc02: followups passes the empty cut
+    assert seen and all(n > 0 for _, n in seen), [x for x in seen if x[1] == 0]   # 460cc02: followups passes the empty cut (contract breach)
 
 
 @pytest.mark.parametrize("now", (FIRST, FIRST + US, h.at(34), LATER - US, LATER, h.at(400)))

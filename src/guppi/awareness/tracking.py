@@ -20,7 +20,7 @@ from guppi.kernel import Reason, Status
 
 from . import household as hh
 from . import timeline as tl
-from .explain import Line, _PROP, _q, _time, _value
+from .explain import Line, Scene, _PROP, _q, _time, _value
 from .replay import verified_roots
 
 TRACK_TEMPLATES = {
@@ -157,7 +157,11 @@ def _parse(text) -> datetime | None:
 
 
 def _name(scene, resource: str) -> str:
-    return _q(scene.names.get(resource, resource))
+    return _label(scene.names, resource)
+
+
+def _label(names, resource: str) -> str:
+    return _q(names.get(resource, resource))
 
 
 def _device(scene, did) -> str:
@@ -174,7 +178,7 @@ def _entity_of(scene) -> dict:
     return {r.source_id: eid for (eid, _), r in scene.routes.items()}
 
 
-def _upto(scene, now: datetime):
+def _upto(scene: Scene, now: datetime) -> Scene | None:
     """Spec principle 7 (fix round 1, F2): the scene as it stood at ``now``, the longest prefix of its steps received at or before
     ``now``.  Every DI-3 answer reads only this; DI-2's ``household.point`` then reads up to that prefix's last step.
 
@@ -236,7 +240,7 @@ def silence_lines(scene, *, now: datetime) -> tuple:
     sil = silence(scene, now=now)
     cut = _upto(scene, now)
     accepted = 0 if cut is None else sum(1 for s in cut.steps if s.refused is None)
-    ent = _entity_of(scene)
+    ent = {} if cut is None else _entity_of(cut)               # no cut: every source is NEVER_REPORTED, so no siblings are named
     out = []
     for sid, s in sorted(sil.items()):
         if s.verdict == "NEVER_REPORTED":
@@ -251,7 +255,7 @@ def silence_lines(scene, *, now: datetime) -> tuple:
                         verdict=_VERDICT_WORD[s.kernel_verdict]))
         if s.siblings:
             shown = ", ".join(_q(ent.get(x, x)) + (" (the hub's assumption)" if b == "ASSUMED" else "") for x, b in s.siblings)
-            out.append(line("TR_SIBLINGS", s.target, name=_name(scene, s.target[0]), sources=shown))
+            out.append(line("TR_SIBLINGS", s.target, name=_name(cut, s.target[0]), sources=shown))      # SILENT: cut exists
         if s.refused_steps:
             out.append(line("TR_REFUSED_AFTER", s.target, n=str(s.refused_steps)))
     return tuple(out)
@@ -423,11 +427,12 @@ def power_basis(scene, resource: str, *, now: datetime) -> PowerBasis:
 
 def power_lines(scene, resource: str, *, now: datetime) -> tuple:
     pb = power_basis(scene, resource, now=now)
-    cut = _upto(scene, now)
-    scene = scene if cut is None else cut                      # no cut: pb is NOT_CURRENT with no devices or media; only names are read
-    name, subj = _name(scene, resource), (resource, POWER)
+    name, subj = _label(scene.names, resource), (resource, POWER)      # names only: never a step
     if pb.verdict == "NO_POWER_PROPERTY":
         return (line("TR_PWR_NO_PROP", (resource, None), name=name),)
+    scene = _upto(scene, now)
+    if scene is None:                                          # S1: no cut, no scene; nothing after now is ever read
+        return (line("TR_PWR_NOT_CURRENT", subj, name=name, status=_STATUS_WORD.get(pb.status, _NOTHING)),)
     if pb.verdict == "SEPARATE_DEVICES":
         out = [line("TR_PWR_SEPARATE", subj, name=name, n=str(len(pb.devices)), devices=", ".join(_device(scene, x) for x in pb.devices))]
     elif pb.verdict == "ONE_DEVICE":
