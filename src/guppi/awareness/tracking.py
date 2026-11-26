@@ -176,10 +176,16 @@ def _entity_of(scene) -> dict:
 
 def _upto(scene, now: datetime):
     """Spec principle 7 (fix round 1, F2): the scene as it stood at ``now``, the longest prefix of its steps received at or before
-    ``now``.  Every DI-3 answer reads only this; DI-2's ``household.point`` then reads up to that prefix's last step."""
+    ``now``.  Every DI-3 answer reads only this; DI-2's ``household.point`` then reads up to that prefix's last step.
+
+    Fails closed (delta 2): when no step was received at or before ``now`` there is no cut, only ``None``.  A step-less scene still
+    holds the whole kernel, and DI-2 reads a scene with no steps as "no bound", i.e. from later snapshots; so an empty cut is never
+    built, and every caller answers "nothing yet" itself without handing DI-2 a scene."""
     k = 0
     while k < len(scene.steps) and scene.steps[k].received_at <= now:
         k += 1
+    if k == 0:
+        return None
     return replace(scene, steps=tuple(scene.steps[:k]))
 
 
@@ -195,10 +201,11 @@ def _kernel_word(fresh, sid: str) -> str:
 
 def silence(scene, *, now: datetime) -> dict:
     hh.check_now(now)
-    scene = _upto(scene, now)
-    fresh = hh.staleness(scene, now=now).sources if scene.steps else None
-    accepted = [s for s in scene.steps if s.refused is None]
-    refused = [s for s in scene.steps if s.refused is not None]
+    cut = _upto(scene, now)
+    steps = () if cut is None else cut.steps                 # no cut: nothing received yet; routes are the scene's own
+    fresh = None if cut is None else hh.staleness(cut, now=now).sources
+    accepted = [s for s in steps if s.refused is None]
+    refused = [s for s in steps if s.refused is not None]
     arrived = {s.index: {sid for _, sid, _ in s.ingested} for s in accepted}
     latest = accepted[-1].index if accepted else None
     out = {}
@@ -225,8 +232,8 @@ def silence(scene, *, now: datetime) -> dict:
 
 def silence_lines(scene, *, now: datetime) -> tuple:
     sil = silence(scene, now=now)
-    scene = _upto(scene, now)
-    accepted = sum(1 for s in scene.steps if s.refused is None)
+    cut = _upto(scene, now)
+    accepted = 0 if cut is None else sum(1 for s in cut.steps if s.refused is None)
     ent = _entity_of(scene)
     out = []
     for sid, s in sorted(sil.items()):
@@ -277,6 +284,8 @@ def _counted(it) -> bool:
 def followups(scene, *, now: datetime) -> tuple:
     hh.check_now(now)
     scene = _upto(scene, now)
+    if scene is None:
+        return ()                                              # no step at or before now: no command can have been recorded
     roots = hh.roots_of(scene)
     verified = verified_roots(scene.steps)
     ent = _entity_of(scene)
@@ -353,7 +362,9 @@ def _item_line(scene, it: FollowupItem) -> Line:
 
 def followup_lines(scene, *, now: datetime) -> tuple:
     fus = followups(scene, now=now)
-    scene = _upto(scene, now)
+    if not fus:
+        return ()
+    scene = _upto(scene, now)                                  # not None: a follow-up exists only after a received step
     out = []
     for fu in fus:
         entity = _q(fu.entity_id or "")
@@ -378,7 +389,7 @@ def power_basis(scene, resource: str, *, now: datetime) -> PowerBasis:
     if (resource, POWER) not in scene.specs:
         return PowerBasis(resource, "NO_POWER_PROPERTY", None, (), (), ())
     scene = _upto(scene, now)
-    if not scene.steps:
+    if scene is None:
         return PowerBasis(resource, "NOT_CURRENT", Status.UNKNOWN, (), (), ())     # no step at or before now
     roots = hh.roots_of(scene)
     verified = verified_roots(scene.steps)
@@ -410,7 +421,8 @@ def power_basis(scene, resource: str, *, now: datetime) -> PowerBasis:
 
 def power_lines(scene, resource: str, *, now: datetime) -> tuple:
     pb = power_basis(scene, resource, now=now)
-    scene = _upto(scene, now)
+    cut = _upto(scene, now)
+    scene = scene if cut is None else cut                      # no cut: pb is NOT_CURRENT with no devices or media; only names are read
     name, subj = _name(scene, resource), (resource, POWER)
     if pb.verdict == "NO_POWER_PROPERTY":
         return (line("TR_PWR_NO_PROP", (resource, None), name=name),)
