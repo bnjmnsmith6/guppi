@@ -182,7 +182,9 @@ def _upto(scene, now: datetime):
     holds the whole kernel, and DI-2 reads a scene with no steps as "no bound", i.e. from later snapshots; so an empty cut is never
     built, and every caller answers "nothing yet" itself without handing DI-2 a scene."""
     k = 0
-    while k < len(scene.steps) and scene.steps[k].received_at <= now:
+    for step in scene.steps:                                   # bounded: a loop over the steps, never an open-ended while
+        if step.received_at > now:
+            break
         k += 1
     if k == 0:
         return None
