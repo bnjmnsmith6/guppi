@@ -66,7 +66,8 @@ counts a media session. It changes no M1, DI-2 or kernel behavior.
    kernel reads (`upto_seq` of that prefix), recognition (device names, verified roots) and the kernel verdict shown beside silence
    all come from that prefix, which DI-3 takes from DI-2's `household.upto` (one cut rule, in one place); DI-2's `household.point`
    then reads only up to the prefix's last step (DI-2 principle 7). **Early `now` (Ben, 2026-11-26):** DI-2 refuses a `now` before
-   the first receipt with `household:NOW_BEFORE_FIRST`; DI-3 answers it as "nothing yet" and never builds an empty scene. A `now`
+   the first receipt with `household:NOW_BEFORE_FIRST`; DI-3 answers it as "nothing yet" and never builds an empty scene. (In DI-2 that refusal comes from its six
+   now-reading functions; DI-2's `changes` is the one exception and answers "no change", DI-2 principle 7.) A `now`
    before the first step sees no step at all: `silence` gives every source `NEVER_REPORTED`, `power_basis` gives `NOT_CURRENT`
    and `followups` gives none. `tracking._upto` catches only its `household:NOW_BEFORE_FIRST` refusal (any other refusal is
    raised) and returns no cut, as it does for a scene with no steps; no empty scene is ever handed to DI-2.
