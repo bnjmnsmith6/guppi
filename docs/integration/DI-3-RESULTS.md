@@ -134,3 +134,27 @@ Identity check (not a test): every public DI-3 answer (`silence`, `silence_lines
 Mutation run 4 (the tool now also runs `test_di3_delta2.py`): **268/273 killed (98.17%)**, catalogue 12/12, 0 TIMEOUT. Every
 mutant on the changed lines is killed. The 5 survivors are the run-3 equivalents at their new lines (section 6): O029 (O029),
 O058 (O047), O082 (O071), O191 (O160), O203 (O173).
+
+## 10. Delta 3 (Bedrock di3-delta2 review: PASS, should-fix S1, S2)
+
+- **S1:** `power_lines` no longer rebinds to the full scene when there is no cut. It takes the name from `scene.names` only and,
+  with no cut, returns the same `TR_PWR_NOT_CURRENT` line without holding any scene. `silence_lines` names siblings from the cut.
+  New contract (D3-01): no DI-3 helper (`_name`, `_device`, `_entity_of`, `_item_line`) and no DI-2 function DI-3 calls
+  (`roots_of`, `point`, `staleness`, `latest_step`, `conflicts`, `verified_roots`) receives a scene holding a step received after
+  `now`. Only exemption: `household.resources` in the unknown-resource check, which must work before any receipt and reads only
+  specs and routes. D3-02 replaces post-`now` steps with poison steps (only `received_at` readable); every answer is unchanged.
+- **S2:** `_upto(scene: Scene, now) -> Scene | None`.
+- D2-04 is a **contract breach** test, not a leak test: what it caught (`roots_of`, `verified_roots` on the empty cut) read nothing
+  from after `now`.
+- **O135 (run 4):** already killed by the visible D1-37. The tool runs pytest with `-x` and the held-back set ran before D1-37, so
+  the log named the held-back test. The held-back set now runs last; in run 5 no kill is credited to it.
+
+Red then green: `test_di3_delta3.py`, 15 tests. At `42cfcbf` 5 fail (D3-01 at the 5 times where a later step exists:
+`power_lines` → `_name` and `silence_lines` → `_entity_of` get the full scene), 10 pass. After the change all 15 pass.
+
+Identity check (not a test), grid extended with a scene with no steps and an unknown resource for every function: 1120 answers
+over 5 scenes × 16 `now` values (160 of them the `household:RESOURCE_UNKNOWN` refusal), byte-identical at `460cc02`, `42cfcbf` and
+this head.
+
+Mutation run 5: **270/275 killed (98.18%)**, catalogue 12/12, 0 TIMEOUT, every changed-line mutant killed, no kill credited to the
+held-back set. Survivors: the same 5 equivalents (O029, O058, O082, O192, O204; section 6).
