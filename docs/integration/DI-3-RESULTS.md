@@ -111,3 +111,26 @@ counted as a kill. The run-2 fallback mutants O073 and O089 no longer exist (F7 
 
 New wording: **one** template, `TR_FU_SEPARATE_NOT_COUNTED`. The total needing Ben is now **29**.
 
+
+## 9. Delta 2 (Bedrock followups-delta3 review, check 2 residual)
+
+Residual (Bedrock): the private `tracking._upto` returned a 0-step cut that still held the whole kernel; fed into `answers.is_on` or
+`answers.freshness_lines` it answered from snapshots received after `now`. No caller did this; DI-3 guarded its empty cut.
+
+Fix (fail closed, no new template, wording or reason label; M1 freeze, kernel and DI-2 untouched):
+- `_upto` returns `None` when no step was received at or before `now`; an empty cut is never built. Each DI-3 caller answers
+  "nothing yet" itself (`silence` uses no steps and no kernel verdict, `followups` returns `()`, `power_basis` returns `NOT_CURRENT`),
+  and no DI-3 function hands DI-2 a step-less scene.
+- `_upto` walks the steps with a bounded `for` loop (same prefix); the run-3 O043 hang mutant, which could only TIMEOUT, is gone.
+
+Red then green: `test_di3_delta2.py`, 27 tests. At `460cc02` 8 fail (D2-01 ×3: a cut exists; D2-02, D2-03: `is_on` and
+`freshness_lines` answer from it; D2-04 ×3: `followups` passes the empty cut to `household.roots_of` and `verified_roots`) and 19
+pass (D2-05 prefix, D2-06 pinned early answers, D2-10..15 Cast "playing" at early, before-first-receipt and exact-receipt times:
+never power evidence, never a device, never listed before its receipt). After the fix all 27 pass.
+
+Identity check (not a test): every public DI-3 answer (`silence`, `silence_lines`, `followups`, `followup_lines`, `power_basis`,
+`power_lines` for every resource) over 4 scenes × 16 `now` values, 768 answers, is byte-identical at `460cc02` and at this head.
+
+Mutation run 4 (the tool now also runs `test_di3_delta2.py`): **268/273 killed (98.17%)**, catalogue 12/12, 0 TIMEOUT. Every
+mutant on the changed lines is killed. The 5 survivors are the run-3 equivalents at their new lines (section 6): O029 (O029),
+O058 (O047), O082 (O071), O191 (O160), O203 (O173).
