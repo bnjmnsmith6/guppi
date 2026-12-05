@@ -3,8 +3,11 @@
     python tests/device_intelligence/r0/optional/run_r0_optional_checks.py --wheels DIR --ran-by NAME [--pip-python PY] [--out FILE]
 
 What it does, in order (run it offline, e.g. under `unshare -rn`):
-1. Refuses unless the whole worktree is clean (`git status --porcelain -z` with no path filter) and `git status
-   --porcelain -z --ignored` lists no ignored path except the empty allow-list (none today).  It also hashes the check
+1. Refuses unless the whole worktree is clean (`git -c status.showUntrackedFiles=all status --porcelain -z
+   --untracked-files=all`, so a user's `status.showUntrackedFiles=no` cannot hide an untracked file) and `git status
+   --porcelain -z --untracked-files=all --ignored=matching` lists no ignored path except the empty allow-list (none today).  It also refuses when
+   `git ls-files -v -z` shows any assume-unchanged or skip-worktree flag.  `_git` uses rstrip('\\n') so a leading space on an
+   unstaged tracked edit is kept.  It also hashes the check
    files, the requirements, the package, push.py, ha_lint.py, defaults.py and this runner.  Pytest is run with
    python -P (safe_path, so a planted module at the repo root is not imported) and PYTHONPYCACHEPREFIX in a fresh temp
    dir, so in-tree __pycache__ is not loaded.
@@ -51,31 +54,39 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def format_record(*, commit, clean, ignored, hashes, pip_output, python, pytest_version, packages, summary, ran_by, when, ok) -> str:
-    ignored_txt = "none" if not ignored else "NO " + ", ".join(ignored)
+def format_record(*, commit, clean, ignored, hashes, pip_output, python, pytest_version, packages, summary, ran_by, when, ok, index_flags=()) -> str:
+    ignored_txt = "none" if not ignored else "NO " + ", ".join(repr(p) for p in ignored)
+    flags_txt = "none" if not index_flags else "NO " + ", ".join(repr(p) for p in index_flags)
     lines = [f"## Run {when}: {'PASS' if ok else 'FAIL'}", "",
-             f"- Commit: `{commit}` (tree clean: {'yes' if clean else 'NO'}; ignored: {ignored_txt})",
+             f"- Commit: `{commit}` (tree clean: {'yes' if clean else 'NO'}; ignored: {ignored_txt}; index flags: {flags_txt})",
              f"- Ran by: {ran_by}",
              f"- Python: {python}",
              f"- pytest: {pytest_version}",
              f"- Packages: {', '.join(f'{k} {v}' for k, v in sorted(packages.items())) or 'none installed'}",
              f"- Summary: `{summary}` (required: exactly `{EXPECTED_PASSED} passed`)",
              "- sha256:"]
-    lines += [f"  - `{h}`  {name}" for name, h in sorted(hashes.items())]
+    lines += [f"  - `{h}`  {name!r}" for name, h in sorted(hashes.items())]
     lines += ["- `pip install --no-index --require-hashes` output:", "", "```", pip_output.strip(), "```", ""]
     return "\n".join(lines) + "\n"
 
 
 def _git(*args) -> str:
-    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True, check=True).stdout.rstrip("\n")
 
 
 IGNORED_ALLOWLIST: frozenset[str] = frozenset()  # empty: every ignored path is a refusal
 
 
+# Force a complete listing regardless of the user's git config. `status.showUntrackedFiles=no`
+# would otherwise hide an untracked conftest.py and let the runner record a false PASS.
+_STATUS_CONFIG = ("-c", "status.showUntrackedFiles=all")
+_STATUS_BASE = ("status", "--porcelain", "-z", "--untracked-files=all")
+
+
 def _status_z(*extra: str) -> list[tuple[str, str]]:
-    """Parse `git status --porcelain -z` plus optional flags. Paths are unquoted; rename/copy yields two paths."""
-    raw = _git("status", "--porcelain", "-z", *extra)
+    """Parse `git status --porcelain -z --untracked-files=all` plus optional flags, with showUntrackedFiles=all.
+    Paths are unquoted; rename/copy yields two paths."""
+    raw = _git(*_STATUS_CONFIG, *_STATUS_BASE, *extra)
     entries: list[tuple[str, str]] = []
     parts = raw.split("\0")
     i = 0
@@ -99,13 +110,27 @@ def _status_z(*extra: str) -> list[tuple[str, str]]:
 
 
 def tree_is_clean() -> bool:
-    """True only when `git status --porcelain -z` (no path filter) is empty: any dirty or untracked file refuses the run."""
+    """True only when forced `git status --porcelain -z --untracked-files=all` (no path filter) is empty."""
     return _status_z() == []
 
 
 def refused_ignored() -> list[str]:
-    """Ignored paths not on the empty allow-list (from `git status --porcelain -z --ignored`)."""
-    return [path for status, path in _status_z("--ignored") if status == "!!" and path not in IGNORED_ALLOWLIST]
+    """Ignored paths not on the empty allow-list (from `git status --porcelain -z --untracked-files=all --ignored=matching`)."""
+    return [path for status, path in _status_z("--ignored=matching") if status == "!!" and path not in IGNORED_ALLOWLIST]
+
+
+def hidden_index_flags() -> list[str]:
+    """Tracked paths marked assume-unchanged or skip-worktree (`git ls-files -v -z`). Normal cached entries are `H`."""
+    bad = []
+    for rec in _git("ls-files", "-v", "-z").split("\0"):
+        if rec == "":
+            continue
+        if len(rec) < 3 or rec[1] != " ":
+            raise ValueError(f"unexpected ls-files -v -z record: {rec!r}")
+        tag, path = rec[0], rec[2:]
+        if tag != "H":
+            bad.append(path)
+    return bad
 
 
 def pytest_env(site: str, pyc: str) -> dict:
@@ -129,6 +154,7 @@ def main(argv=None) -> int:
     commit = _git("rev-parse", "HEAD")
     clean = tree_is_clean()
     ignored = refused_ignored() if clean else []
+    index_flags = hidden_index_flags() if clean else []
     hashes = {name: sha256(REPO / name) for name in HASHED}
     when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %Z")
     python = sys.version.split()[0]
@@ -140,8 +166,10 @@ def main(argv=None) -> int:
     packages, summary, pip_output = {}, "not run", "not run (tree dirty)"
     if clean and ignored:
         pip_output = "not run (ignored files present)"
+    elif clean and index_flags:
+        pip_output = "not run (assume-unchanged or skip-worktree flags present)"
     pip_ok = False
-    if clean and not ignored:
+    if clean and not ignored and not index_flags:
         with tempfile.TemporaryDirectory(prefix="r0-optional-") as site:
             pip = subprocess.run([a.pip_python, "-m", "pip", "install", "--no-index", "--require-hashes",
                                   "--find-links", a.wheels, "--target", site, "-r", REQUIREMENTS],
@@ -161,8 +189,8 @@ def main(argv=None) -> int:
                     summary = tail[-1].strip().strip("=").strip() if tail else f"no output (exit {run.returncode})"
                     if run.returncode != 0:
                         summary += f" [exit {run.returncode}]"
-    ok = clean and not ignored and pip_ok and summary_ok(summary)
-    record = format_record(commit=commit, clean=clean, ignored=ignored, hashes=hashes, pip_output=pip_output,
+    ok = clean and not ignored and not index_flags and pip_ok and summary_ok(summary)
+    record = format_record(commit=commit, clean=clean, ignored=ignored, index_flags=index_flags, hashes=hashes, pip_output=pip_output,
                            python=python, pytest_version=pytest_version, packages=packages, summary=summary,
                            ran_by=a.ran_by, when=when, ok=ok)
     out = Path(a.out)

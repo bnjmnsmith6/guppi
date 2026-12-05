@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import shlex
 
 import pytest
@@ -280,7 +281,7 @@ EXACT_PROBLEMS = {
     "argv_template_mismatch": (lambda d: d["shell_command"].__setitem__(
         "guppi_r0_change", "python3 -I -S /config/guppi_r0/push.py change media_player.other_tv {{ states('" + E + "') }}"),
         ["command guppi_r0_change: argv entity media_player.other_tv differs from the template entity " + E]),
-    "unexpected_key": (lambda d: auto(d).__setitem__("foo", 1), ["automation: unexpected keys ['foo']"]),
+    "unexpected_key": (lambda d: auto(d).__setitem__("foo", 1), ["automation: unexpected keys (1 key, length 3)"]),
     "max_bool": (lambda d: auto(d).__setitem__("max", True), ["max: must be 10"]),
     "conditions": (lambda d: auto(d).__setitem__("conditions", [{"condition": "state"}]), ["conditions: must be empty"]),
     "triggers_not_list": (lambda d: auto(d).__setitem__("triggers", {}),
@@ -300,7 +301,7 @@ EXACT_PROBLEMS = {
     "heartbeat_minutes": (lambda d: auto(d)["triggers"][1].__setitem__("minutes", "/7"),
                           ["heartbeat: exactly one time_pattern trigger every /5 minutes with id heartbeat"]),
     "other_action": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("action", "light.turn_on"),
-                     ["action: 'light.turn_on' is not one of the two R0 shell commands", ACTIONS_EXACT]),
+                     ["action: not one of the two R0 shell commands (length 13)", ACTIONS_EXACT]),
     "template_in_actions": (lambda d: auto(d)["actions"][0]["default"][0].__setitem__("alias", "{{ 1 }}"),
                             ["template: no template allowed in the automation (actions[0].default[0].alias)", ACTIONS_EXACT]),
     "template_outside_actions": (lambda d: auto(d).__setitem__("alias", "{{ 1 }}"),
@@ -325,3 +326,95 @@ def test_rc2_mf6_load_package_itself_refuses_unicode_escapes():
 def test_rc2_mf6_load_package_itself_refuses_a_non_mapping(text):
     with pytest.raises(ValueError, match="mapping"):
         L.load_package(text)
+
+
+# ---- WH-14: the lint itself must flag a pasted secret in any string field -----------------------------------------------
+
+_WH14_HEX64 = "ab" * 32
+_WH14_LONG_HEX = "cd" * 20  # 40 hex digits
+_WH14_B64 = "A" * 44 + "=="
+
+
+def test_wh14_lint_flags_a_64_hex_secret_in_description():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_HEX64
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_a_64_hex_secret_in_alias():
+    d = copy.deepcopy(DOC)
+    auto(d)["alias"] = "alias " + _WH14_HEX64
+    assert any("secret" in p.lower() and "alias" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_a_secret_in_any_string_field():
+    d = copy.deepcopy(DOC)
+    auto(d)["id"] = _WH14_HEX64
+    assert any("secret" in p.lower() and "id" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_long_hex_and_base64_in_description():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_LONG_HEX
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_B64
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+_WH14_HEX32 = "cd" * 16  # 32 hex digits: long enough for the hex rule, too short for the 40+ base64 rule
+_WH14_B64_ONLY = "Zz+/" * 11  # 44 characters; Z, z, + and / mean the hex rule cannot match
+
+
+def test_wh14_lint_flags_32_hex_that_is_shorter_than_the_base64_rule():
+    """A 32-hex secret must be caught even when the base64 rule (40+) does not fire."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_HEX32
+    assert len(_WH14_HEX32) == 32
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["alias"] = "alias " + _WH14_HEX32
+    assert any("secret" in p.lower() and "alias" in p for p in problems(d))
+
+
+def test_wh14_lint_flags_base64_that_is_not_hex():
+    """A long base64 string that is not hex must still be flagged (WH-14)."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + _WH14_B64_ONLY
+    assert not re.fullmatch(r"[0-9a-fA-F]+", _WH14_B64_ONLY)
+    assert any("secret" in p.lower() and "description" in p for p in problems(d))
+
+
+def test_wh14_lint_allows_short_hex_and_short_non_hex():
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + "ab" * 15  # 30 hex digits, under 32
+    assert not any("secret" in p.lower() for p in problems(d))
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = "note " + "Zz+/" * 9  # 36 characters, under 40
+    assert not any("secret" in p.lower() for p in problems(d))
+
+
+def test_wh14_lint_flags_a_secret_used_as_a_dict_key():
+    """A 64-hex secret used as a dict key (not only as a value) must be flagged, and the value must not be echoed."""
+    d = copy.deepcopy(DOC)
+    auto(d)["description"] = {_WH14_HEX64: 1}
+    msgs = problems(d)
+    assert any("secret" in p.lower() and "description" in p for p in msgs)
+    assert _WH14_HEX64 not in "\n".join(msgs)
+
+
+def test_wh14_lint_messages_do_not_echo_the_offending_value():
+    """Unexpected-key and action messages name the field and the value's length or kind, not the value itself."""
+    d = copy.deepcopy(DOC)
+    auto(d)[_WH14_HEX64] = 1
+    msgs = problems(d)
+    joined = "\n".join(msgs)
+    assert _WH14_HEX64 not in joined
+    assert any("unexpected keys" in p and "length" in p for p in msgs)
+
+    d = copy.deepcopy(DOC)
+    auto(d)["actions"][0]["default"][0]["action"] = _WH14_HEX64
+    msgs = problems(d)
+    joined = "\n".join(msgs)
+    assert _WH14_HEX64 not in joined
+    assert any("action" in p and "length" in p and "not one of the two R0 shell commands" in p for p in msgs)

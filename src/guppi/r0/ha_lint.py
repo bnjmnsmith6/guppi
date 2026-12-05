@@ -25,6 +25,9 @@ COMMANDS = {"guppi_r0_change": "change", "guppi_r0_heartbeat": "heartbeat"}
 FORBIDDEN_KEYS = {"data", "data_template", "variables", "response_variable", "target", "service_data", "continue_on_error"}
 AUTOMATION_KEYS = {"id", "alias", "description", "mode", "max", "triggers", "conditions", "actions"}
 IPV4_RE = re.compile(r"(?<![0-9.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![0-9.])")
+# WH-14: a pasted secret in any string field (description, alias, or otherwise). 64-hex, long hex (32+), or long base64.
+_HEX_SECRET = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}(?![0-9a-fA-F])")
+_B64_SECRET = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9+/=_-])")
 
 
 def _no_duplicates(pairs):
@@ -85,10 +88,46 @@ def _walk(node, path="$"):
             yield from _walk(v, f"{path}[{i}]")
 
 
+def _looks_secret(text: str) -> bool:
+    return bool(_HEX_SECRET.search(text) or _B64_SECRET.search(text))
+
+
+def _value_shape(value) -> str:
+    """Length or kind of a value, never the value itself (so a pasted secret is not echoed)."""
+    if isinstance(value, str):
+        return f"length {len(value)}"
+    return f"kind {type(value).__name__}"
+
+
+def _child_path(path: str, key) -> str:
+    if isinstance(key, str) and _looks_secret(key):
+        return f"{path}.<key length {len(key)}>"
+    return f"{path}.{key}"
+
+
+def _secret_problems(node, path="$") -> list[str]:
+    """Flag a 64-hex or long hex/base64 secret-looking string in any string field or dict key (WH-14)."""
+    out: list[str] = []
+    if isinstance(node, str):
+        if _looks_secret(node):
+            out.append(f"secret: 64-hex or secret-looking string at {path}")
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            child = _child_path(path, k)
+            if isinstance(k, str) and _looks_secret(k):
+                out.append(f"secret: 64-hex or secret-looking string at {child}")
+            out.extend(_secret_problems(v, child))
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            out.extend(_secret_problems(v, f"{path}[{i}]"))
+    return out
+
+
 def lint(doc: dict, *, heartbeat_minutes: int = D.HEARTBEAT_MINUTES) -> list[str]:
     out: list[str] = []
+    secrets = _secret_problems(doc) if isinstance(doc, (dict, list, str)) else []
     if not isinstance(doc, dict) or set(doc) != {"shell_command", "automation"}:
-        return ["top-level: must be exactly shell_command and automation"]
+        return ["top-level: must be exactly shell_command and automation"] + secrets
 
     # -- shell commands
     commands = doc["shell_command"]
@@ -113,13 +152,16 @@ def lint(doc: dict, *, heartbeat_minutes: int = D.HEARTBEAT_MINUTES) -> list[str
     # -- the automation
     autos = doc["automation"]
     if not isinstance(autos, list) or len(autos) != 1 or not isinstance(autos[0], dict):
-        return out + ["automation: exactly one automation"]
+        return out + ["automation: exactly one automation"] + secrets
     a = autos[0]
     extra = set(a) - AUTOMATION_KEYS
     for key in sorted(extra & FORBIDDEN_KEYS):
         out.append(f"automation: {key} is forbidden")
-    if extra - FORBIDDEN_KEYS:
-        out.append(f"automation: unexpected keys {sorted(extra - FORBIDDEN_KEYS)}")
+    unexpected = sorted(extra - FORBIDDEN_KEYS)
+    if unexpected:
+        noun = "key" if len(unexpected) == 1 else "keys"
+        shapes = ", ".join(_value_shape(k) for k in unexpected)
+        out.append(f"automation: unexpected keys ({len(unexpected)} {noun}, {shapes})")
     if a.get("mode") != "queued":
         out.append("mode: must be queued")
     if a.get("max") != 10 or type(a.get("max")) is not int:
@@ -159,7 +201,7 @@ def lint(doc: dict, *, heartbeat_minutes: int = D.HEARTBEAT_MINUTES) -> list[str
                 out.append(f"{key}: forbidden at actions{path[1:]}")
             act = node.get("action", node.get("service"))
             if act is not None and act not in ("shell_command.guppi_r0_change", "shell_command.guppi_r0_heartbeat"):
-                out.append(f"action: {act!r} is not one of the two R0 shell commands")
+                out.append(f"action: not one of the two R0 shell commands ({_value_shape(act)})")
         if isinstance(node, str) and ("{{" in node or "{%" in node or "{#" in node):
             out.append(f"template: no template allowed in the automation (actions{path[1:]})")
     if a.get("actions") != want_actions:
@@ -167,4 +209,4 @@ def lint(doc: dict, *, heartbeat_minutes: int = D.HEARTBEAT_MINUTES) -> list[str
     for path, node in _walk(a):
         if isinstance(node, str) and ("{{" in node or "{%" in node or "{#" in node) and not path.startswith("$.actions"):
             out.append(f"template: no template allowed in the automation ({path})")
-    return out
+    return out + secrets
