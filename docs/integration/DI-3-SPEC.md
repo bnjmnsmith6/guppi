@@ -64,7 +64,13 @@ counts a media session. It changes no M1, DI-2 or kernel behavior.
 7. **Nothing after `now` counts** (fix round 1, F2). Every DI-3 answer is computed from the steps received at or before `now`: the
    longest prefix of `scene.steps` whose `received_at <= now`. Silence counts, refused counts, siblings, commands, follow-up items,
    kernel reads (`upto_seq` of that prefix), recognition (device names, verified roots) and the kernel verdict shown beside silence
-   all come from that prefix. A `now` before the first step sees no step at all. DI-2's `household.point` is not changed (see section 7).
+   all come from that prefix, which DI-3 takes from DI-2's `household.upto` (one cut rule, in one place); DI-2's `household.point`
+   then reads only up to the prefix's last step (DI-2 principle 7). **Early `now` (Ben, 2026-11-26):** DI-2 refuses a `now` before
+   the first receipt with `household:NOW_BEFORE_FIRST`; DI-3 answers it as "nothing yet" and never builds an empty scene. (In DI-2 that refusal comes from its six
+   now-reading functions; DI-2's `changes` is the one exception and answers "no change", DI-2 principle 7.) A `now`
+   before the first step sees no step at all: `silence` gives every source `NEVER_REPORTED`, `power_basis` gives `NOT_CURRENT`
+   and `followups` gives none. `tracking._upto` catches only its `household:NOW_BEFORE_FIRST` refusal (any other refusal is
+   raised) and returns no cut, as it does for a scene with no steps; no empty scene is ever handed to DI-2.
 
 ## 2. Inputs
 
@@ -175,10 +181,9 @@ no presence reasoning; no decision of proposal decision DI-3.
 - **Silence is not failure.** A source may be silent because nothing changed and the hub does not re-send; DI-3 says "did not
   include it", never "failed" or "offline".
 - **No requested state.** Because commands are not parsed, DI-3 cannot say whether a later report matches what was asked.
-- **Known limitation (inherited, fix round 1 F2).** DI-2's `household.point` always reads up to the last step's `upto_seq` and
-  passes every step, whatever `now` is, so a DI-2 answer built on it (`staleness`, `conflicts`, and the `answers` functions that call it) asked with a `now` earlier
-  than the last snapshot can count snapshots and reports received after `now`. DI-3 does not call it that way (principle 7 bounds
-  the scene before calling DI-2), and DI-2 is not changed here; it is left for a later DI-2 follow-up.
+- **M1's `explain`, called directly, is not cut at `now`** (M1 is frozen). DI-3 never calls it, and DI-2 calls it only with a
+  scene already cut at `now` (DI-2 principle 7). The earlier inherited limitation (DI-2's `household.point` reading steps after
+  `now`) is fixed by DI-2's "Answers at now" rule (#44).
 - All DI-2 limitations (section 7 of DI-2) carry forward; the held-back set is written by the implementing agent (not independent).
 
 ## 8. PR split

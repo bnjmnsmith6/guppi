@@ -67,15 +67,15 @@ Spec: [`DI-2-SPEC.md`](DI-2-SPEC.md). All cases run offline under the DI conftes
 
 | ID | Question / setup | Required outcome |
 |---|---|---|
-| HH-26 | "Is the TV on?" Cast `playing` only | short answer `SHORT_SUGGESTED_PROBABLY`: starts "Not known", says "probably on" and "not confirmed"; no line says "is on"; power `unknown` |
-| HH-27 | "Is the TV on?" Cast `paused`, or `playing` with a carried uncertainty | `SHORT_SUGGESTED_MAYBE` ("may be on") |
+| HH-26 | "Is the TV on?" Cast `playing` only | short answer `SHORT_PROBABLY` (first named `SHORT_SUGGESTED_PROBABLY`): starts "Not known", says "probably on" and "not confirmed"; no line says "is on"; power `unknown` |
+| HH-27 | "Is the TV on?" Cast `paused`, or `playing` with a carried uncertainty | `SHORT_MAYBE` (first named `SHORT_SUGGESTED_MAYBE`) ("may be on") |
 | HH-28 | "Is the TV on?" HH-20 conflict | `SHORT_CONFLICT`; both the observed and the inferred sides listed below it |
 | HH-29 | "Is the TV on?" power reported `on` by TV A's sensor and Plug B load (two devices) | `SHORT_REPORTED` or `SHORT_REPORTED_UNCERTAIN` (the sensor is `requires_corroboration`); "was reported on", never "is on"; the one-export note present |
 | HH-30 | "Is the TV on?" last power report stale | `SHORT_STALE`: "Not known now", last value and age |
 | HH-31 | "Is the TV on?" Cast `unavailable` / gap / nothing | `SHORT_UNKNOWN`; never "off" |
 | HH-32 | "Is Speaker D on?" (no power property) | `SHORT_NO_POWER`; never a media-based answer |
-| HH-33 | "What changed in the living room?" TV media `idle` → `playing`, lamp `off` → `on`, Bedroom lamp also changed | two value changes, in step order; the media change followed by `NOTE_MEDIA_NOT_POWER`; nothing from the bedroom; `ROOM_CAVEAT` last |
-| HH-34 | "What changed in the living room?" nothing changed in the window | `ROOM_NONE` plus `ROOM_CAVEAT`; a refused snapshot in the window adds `NOTE_REFUSED_IN_WINDOW` **and the short line is `ROOM_UNSURE`, never `ROOM_NONE`** *(amended after review by decision D-DI2-1, spec section 10: the plan first allowed `ROOM_NONE` plus the note, which disagreed with spec 4.4)* |
+| HH-33 | "What changed in the living room?" TV media `idle` → `playing`, lamp `off` → `on`, Bedroom lamp also changed | two value changes, in step order; the media change followed by `NOTE_MEDIA` (first named `NOTE_MEDIA_NOT_POWER`); nothing from the bedroom; `ROOM_CAVEAT` last |
+| HH-34 | "What changed in the living room?" nothing changed in the window | `ROOM_NONE` plus `ROOM_CAVEAT`; a refused snapshot in the window adds `ROOM_REFUSED` (first named `NOTE_REFUSED_IN_WINDOW`) **and the short line is `ROOM_UNSURE`, never `ROOM_NONE`** *(amended after review by decision D-DI2-1, spec section 10: the plan first allowed `ROOM_NONE` plus the note, which disagreed with spec 4.4)* |
 | HH-35 | "What changed?" a reading went stale / disputed / unknown in the window | `BECAME_STALE` / `BECAME_DISPUTED` / `BECAME_UNKNOWN` lines; never "turned off" |
 | HH-36 | "What changed?" a command was recorded for the TV, followed by `assumed_state` on | "command recorded; not evidence of its result"; the assumed value appears only as assumed, never as a change in observed power |
 | HH-36b *(added after review, B-BL2)* | Lamp C measured `on`, then that report goes stale inside the window, then the hub sends `assumed_state` `on` | the change to the assumed value is `ESTIMATED` ("the hub now assumes"); never "a current reading returned"; nothing tagged `OBSERVED` carries the assumed value |
@@ -135,7 +135,7 @@ the code, so it is a self-check against drift, not an independent test.
 13. `answers`: `SHORT_UNKNOWN` text says "off".
 14. `answers`: ignore conflicts when choosing the short answer.
 15. `answers`: include changes outside `(since, now]` or from another room.
-16. `answers`: omit `NOTE_MEDIA_NOT_POWER` after a media change.
+16. `answers`: omit `NOTE_MEDIA` after a media change.
 17. `answers`: report "no change" when a refused snapshot is in the window.
 18. `answers`: list an inference as a change.
 19. `answers`: take a resource's room from device text.

@@ -12,7 +12,7 @@ Reads the kernel only through ``timeline.observe`` / ``timeline.observation_deta
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -180,19 +180,20 @@ def _entity_of(scene) -> dict:
 
 def _upto(scene: Scene, now: datetime) -> Scene | None:
     """Spec principle 7 (fix round 1, F2): the scene as it stood at ``now``, the longest prefix of its steps received at or before
-    ``now``.  Every DI-3 answer reads only this; DI-2's ``household.point`` then reads up to that prefix's last step.
+    ``now``, taken from DI-2's ``household.upto`` (one cut rule, in one place).  Every DI-3 answer reads only this; DI-2's
+    ``household.point`` then reads up to that prefix's last step.
 
-    Fails closed (delta 2): when no step was received at or before ``now`` there is no cut, only ``None``.  A step-less scene still
-    holds the whole kernel, and DI-2 reads a scene with no steps as "no bound", i.e. from later snapshots; so an empty cut is never
-    built, and every caller answers "nothing yet" itself without handing DI-2 a scene."""
-    k = 0
-    for step in scene.steps:                                   # bounded: a loop over the steps, never an open-ended while
-        if step.received_at > now:
-            break
-        k += 1
-    if k == 0:
+    Early ``now`` (Ben, 2026-11-26): DI-2 refuses a ``now`` before the first receipt with ``household:NOW_BEFORE_FIRST``; DI-3 answers
+    it as "nothing yet".  So that one refusal, and a scene with no steps at all, give ``None``: no cut, never an empty scene, and
+    every caller answers "nothing yet" itself without handing DI-2 a scene.  Any other refusal is raised."""
+    if not scene.steps:
         return None
-    return replace(scene, steps=tuple(scene.steps[:k]))
+    try:
+        return hh.upto(scene, now)
+    except ValueError as refused:
+        if str(refused) != hh.NOW_BEFORE_FIRST:
+            raise
+        return None
 
 
 def _kernel_word(fresh, sid: str) -> str:
