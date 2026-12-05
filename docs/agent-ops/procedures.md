@@ -78,6 +78,25 @@ decision's line, `Agent-Decision: <kind> <sha256>`, where the hash is of the tra
 (`github.decision_line`). The transcriber prints the line to paste; the guardian's verification fails if the comment
 does not carry it, so one comment cannot verify a different decision.
 
+## Stacked pull requests
+
+A stacked pull request is one whose base is another pull request's branch, not `main`. Agent branches cannot be deleted
+(the `agent-branches` ruleset), so GitHub never retargets a stacked pull request when its base merges: merged afterwards,
+it lands on the dead base branch, not on `main`. This happened on 2026-11-24 (7:50 PM CT): #38 (base `agent/di2-spec`)
+merged 24 seconds after its base #36 merged into `main`, and the DI-2 code stayed off `main` until #39 carried it over.
+
+**Rule.** Before the base pull request merges, the worker retargets every pull request stacked on it to `main` (changing
+a pull request's base is allowed for the agent identity; it rewrites nothing). Only then is the base handed to the owner
+to merge, and the merge list sent to the owner names the order. A pull request whose base is not `main` is never put on
+the owner's merge list. If a stacked pull request does merge into its base after the base landed, the fix is a new pull
+request from that base branch to `main`, never a force push or a rebase.
+
+**Check.** `python3 tools/stacked_pr_check.py plan --prs <file>` reads a saved
+`gh pr list --state open --json number,headRefName,baseRefName,isDraft` and lists every retarget still needed (exit 1 if
+any). `tools/stacked_pr_check.py ci --base <base>` warns on a pull request whose base is not `main` and fails once that
+base is already in `main`; wiring it into CI is a `.github/workflows` change, so it is the owner's (code-owner review).
+Neither replaces the rule: a check runs at the last push, not at the moment of the merge.
+
 ## Destructive operations
 
 Any non-fast-forward push, ref or tag deletion or move, history rewrite (rebase, amend or reset of pushed commits,
