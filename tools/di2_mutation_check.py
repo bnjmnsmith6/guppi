@@ -1,7 +1,7 @@
 """Mutation check for DI-2 (offline household awareness): DI-2-ADVERSARIAL-TEST-PLAN.md section 5, DI2-AC8.
 
 Two sets, both reported in full:
-  * CATALOGUE: the plan's 20 hand-written mutants (each pattern must apply exactly once).
+  * CATALOGUE: the plan's 20 hand-written mutants plus C15b and C21 (Bedrock delta6 M9); each pattern must apply exactly once.
   * OPERATORS: every mechanical operator mutant over src/guppi/awareness/household.py, answers.py (outside the frozen TEMPLATES / VOCAB
     literals) and timeline.observation_details: == / !=, < / <= / > / >=, and / or, dropping `not`, is / is not, in / not in,
     True / False, any / all, min / max, integer 0 / 1 / 2, and every code-like string literal replaced by "MUTATED".
@@ -47,7 +47,9 @@ SUITE = ["tests/device_intelligence/test_di2_registry.py", "tests/device_intelli
          "tests/device_intelligence/test_di2_sweep3.py",                         # post-code sweep pin (re-check 3)
          "tests/device_intelligence/test_di2_postcode3.py",                      # post-code tests added after run 9
          "tests/device_intelligence/test_di2_review4.py",                        # added after Bedrock re-check 4 of 95c174e
-         "tests/device_intelligence/test_di2_review5.py"]                        # added after Bedrock re-check 5 of eec03f5
+         "tests/device_intelligence/test_di2_review5.py",                        # added after Bedrock re-check 5 of eec03f5
+         "tests/device_intelligence/test_di2_followup.py",                       # #36/#38 follow-up (delta6 SF1, run-14 survivors)
+         "tests/device_intelligence/test_di2_now_bound.py"]                      # answers at now (DI-3 review F2, inherited)
 
 CATALOGUE: list[tuple[str, str, str, str]] = [
     ("C01 group entities by name, not the registry device_id", A + "household.py",
@@ -111,6 +113,9 @@ CATALOGUE: list[tuple[str, str, str, str]] = [
      "        rooms_of = tuple(sorted({layout[t[0]] for _, t in feeds if t[0] in layout} | ({\"kitchen\"} if dv.name and \"kitchen\" in dv.name.quoted else set())))\n"),
     ("C20 observation_details returns supporting observations only", A + "timeline.py",
      "    placed.update({i: (\"excluded\", r) for i, r in point.excluded})\n", ""),
+    ("C21 a conflicting detail counted as KNOWN support (Bedrock delta6 M9)", A + "household.py",   # added in the #36/#38 follow-up
+     "        supporting = [d for d in details if d.placement == \"supporting\"]\n",
+     "        supporting = [d for d in details if d.placement != \"excluded\"]\n"),
 ]
 
 EQUIVALENT: dict[str, str] = {}        # filled from the analysis of a full run; see DI-2-RESULTS.md
