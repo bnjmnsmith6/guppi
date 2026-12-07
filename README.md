@@ -40,3 +40,7 @@ python3 tools/mutation_check.py    # optional, ~30 min on 4 CPUs: breaks the cod
 
 Protocol, results and failed assumptions: `docs/experiments/01-evidence-contract.md` (Milestone A) and
 `docs/experiments/02-expectation-contract.md` (Milestone B).
+
+## License
+
+MIT License. Copyright (c) 2026 Ben Smith. See `LICENSE`.
