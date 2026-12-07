@@ -1,5 +1,6 @@
 # guppi
-A local-first, evidence-driven personal AI orchestrator for household intelligence, automation, anomaly detection, and agent coordination.
+
+GUPPI is a local-first, evidence-driven personal AI orchestrator for household intelligence, automation, anomaly detection, and agent coordination. It is written in Python and is meant to run on hardware the household controls. This repository is a synthetic-data research prototype, not a production-ready or authenticated evidence system. Current work is Experiment 02 (the expectation contract). Experiment 01 and the agent-ops foundation v1 are already merged.
 
 ## Status: Experiment 02 - the expectation contract (Milestone B; B-F2-5 complete)
 
