@@ -384,7 +384,7 @@ touch "$HOME/guppi-r0/trial-<START_DATE>/KILL"
 
 2. Watch the clock. Within 5 seconds, ask GUPPI for the TV status (or refresh the answer), using the asking-path in the merged receiver docs.
 3. **Pass:** the answer is that R0 is stopped by the owner and there is no current reading. It does not still say "playing" or "paused". The receiver process has exited.
-4. Remove the `KILL` entry (`rm` the file, or delete the folder) and start the receiver the same way you started it for the session (the merged run instructions will name the command).
+4. Remove the `KILL` entry (`rm` the file, or delete the folder) and start the receiver the same way you started it for the session (the merged run instructions will name the command). Start it only after step 3 shows the old receiver process has exited: it stops within about a second (one 0.25 s idle tick, or up to the 1 s deadline of a request in progress). A start while the old process still holds `receiver.lock` refuses with the word `lock`; wait a few seconds and start again. Never delete `receiver.lock` to get past this.
 5. **Pass:** a new verified push can become a current reading again.
 
 **K3 — the key**
@@ -423,7 +423,7 @@ Repeat 4.1 in the same order: K1, restore; K2, restore; K3, restore, including t
    - answers say stopped, with no current reading, within 5 seconds
    - the last reading is not still shown as current
    - no new inbox record is written after the `KILL` entry appears (check the inbox file's timestamp or size; it should not grow after the kill)
-4. Remove `KILL` and restart the receiver only when you are ready to continue the session.
+4. Remove `KILL` and restart the receiver only when you are ready to continue the session, and only after the old receiver process has exited (as in 4.1 K2 step 4: a start that refuses with `lock` means the old one has not exited yet; wait a few seconds and start again, and never delete `receiver.lock`).
 
 ### 4.4 Trial end (C6)
 
@@ -533,6 +533,8 @@ Each condition from the decision package (section 6) needs evidence in the repo,
 **Host-only isolation (assumption: the host-only network reaches only the host and VMs on it).** Repeat section 2.3, checks A–C, including `lsof` and the phone test against `<MAC_WIFI_ADDRESS>` first. **Pass:** only the HA VM is attached; the receiver is bound to `<HOST_ONLY_ADDRESS>` only; the phone cannot connect to the Wi-Fi address and port.
 
 **Exclusions (assumption: APFS snapshots can hold copies; assumption: full HA backups include `/config`).** Repeat section 3, including the backup-target list. **Pass:** Time Machine, Spotlight, and cloud-sync exclusions are in place; the snapshot check is done; you have a list of every automatic backup, its schedule and where it goes; any off-site target has been handled (exclude `/config/guppi_r0/` or rotate); you will rotate the key if a backup is shared.
+
+**Home folder (assumption: your home folder on the Mac does not resolve through a symlink).** If it did, the receiver and the adapter would refuse every start (K-R0-9, fail closed). On the Mac, from the GUPPI checkout, run `python3 -m guppi.r0 check-home` once (it reads paths only and writes nothing). Run it as the same user, with the same environment, that runs the receiver (it checks the home folder of whoever runs it; not with `sudo` or as another account). **Pass:** it prints `check-home: ok (no symlink in the home folder or ~/guppi-r0)`. If it prints `check-home: refuse: ...`, stop and record it; do not work around it with a symlink.
 
 **Monotonic clock / sleep (assumption: Python's monotonic clock does not advance during macOS sleep).** Offline tests already inject a clock. At go-live, do it once for real. **The TV should be playing** when you start this check, so a wrong "still current" answer would be visible:
 

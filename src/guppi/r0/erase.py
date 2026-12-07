@@ -1,0 +1,142 @@
+"""`r0 erase-trial` (docs/integration/R0-TV-READONLY-SPEC.md, section 6).
+
+Deletes the trial directory after K2 and writes one counts-only erase record.
+Does not follow a symlink at the trial path.  Authorizes nothing live.
+
+Before anything is deleted, a persistent stop marker (``<trial>.ERASED``) is
+written next to the trial directory, outside the folder being erased.  The
+adapter checks it before every read and write, so erasing the folder (and the
+KILL file inside it) never undoes the stop, and a running or restarted adapter
+never answers from, or recreates, an erased trial.  The marker holds a date
+only, no TV data.  Removing it is an owner action.
+"""
+from __future__ import annotations
+
+import json
+import os
+import stat
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import inbox as I
+from . import kill as K
+
+
+TOMBSTONE_SUFFIX = ".ERASED"
+
+
+class EraseTrialError(RuntimeError):
+    """erase-trial was refused (K2 is missing, or the path is unusable)."""
+
+
+class EraseTrialFailed(EraseTrialError):
+    """A delete failed part-way.  A counts-only ``erase_failed`` line was written and the stop marker kept."""
+
+
+def tombstone_path(trial_dir) -> Path:
+    """The stop marker for this trial, outside the trial directory."""
+    path = trial_dir if isinstance(trial_dir, Path) else Path(trial_dir)
+    return path.parent / (path.name + TOMBSTONE_SUFFIX)
+
+
+def is_erased(trial_dir) -> bool:
+    """True if the erase marker exists, or the check itself fails (fail closed).  Never raises."""
+    try:
+        os.lstat(tombstone_path(trial_dir))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _write_tombstone(trial_dir: Path, when: datetime) -> None:
+    marker = tombstone_path(trial_dir)
+    text = ("erased " + I.fmt_date(when) + "\n").encode("ascii")
+    try:
+        fd = os.open(str(marker), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        return
+    except OSError as exc:
+        if is_erased(trial_dir):
+            return
+        raise EraseTrialError("could not write the erase marker; nothing was deleted") from exc
+    try:
+        os.write(fd, text)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _remove_tree(path: Path, tally: dict) -> None:
+    """Unlink path without following a symlink, counting only what was actually removed.  Raises OSError."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+        with os.scandir(path) as it:
+            entries = [Path(entry.path) for entry in it]
+        for child in entries:
+            _remove_tree(child, tally)
+        os.rmdir(path)
+        tally["files"] += 1
+        return
+    size = st.st_size if stat.S_ISREG(st.st_mode) else 0
+    os.unlink(path)
+    tally["files"] += 1
+    tally["records"] += 1 if size else 0
+    tally["bytes"] += size
+
+
+def _append_failure(log: Path, when: datetime, tally: dict) -> None:
+    """One counts-only ``erase_failed`` line: date and counts of what was removed, no content and no ids."""
+    record = {"ts": I.fmt_date(when), "kind": "erase_failed", "files_removed": tally["files"],
+              "records_removed": tally["records"], "bytes": tally["bytes"]}
+    line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(log), I.OPEN_APPEND, 0o600)
+    except OSError:
+        return
+    try:
+        I._check_reg(fd, "log")
+        os.write(fd, line.encode())
+        os.fsync(fd)
+    except (OSError, I.Refuse):
+        pass
+    finally:
+        os.close(fd)
+
+
+def erase_trial(trial_dir, *, now: datetime | None = None, erasures_log: Path | None = None) -> dict:
+    """`r0 erase-trial`: require K2, leave the stop marker, delete the trial directory, then record what was removed."""
+    path = trial_dir if isinstance(trial_dir, Path) else Path(trial_dir)
+    if not K.is_killed(path):
+        raise EraseTrialError("r0 erase-trial requires K2 first (a KILL entry)")
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        raise EraseTrialError("trial directory is unusable") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise EraseTrialError("trial directory must not be a symlink")
+    if not stat.S_ISDIR(st.st_mode):
+        raise EraseTrialError("trial directory is unusable")
+    when = now if now is not None else datetime.now(tz=timezone.utc)
+    log = Path(erasures_log) if erasures_log is not None else path.parent / "erasures.log"
+    _write_tombstone(path, when)
+    tally = {"files": 0, "records": 0, "bytes": 0}
+    try:
+        _remove_tree(path, tally)
+    except OSError as exc:
+        _append_failure(log, when, tally)
+        raise EraseTrialFailed(
+            f"erase-trial stopped part-way after removing {tally['files']} entries; "
+            "an erase_failed line was written and the stop marker kept; run it again"
+        ) from exc
+    # The record is written only after the deletes, with what was actually removed.
+    try:
+        return I.append_erase(log, now=when, files_removed=tally["files"], records_removed=tally["records"],
+                              nbytes=tally["bytes"])
+    except I.Refuse as exc:
+        raise EraseTrialFailed("the trial was erased, but the erase record could not be written") from exc

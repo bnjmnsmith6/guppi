@@ -1,0 +1,255 @@
+"""Runtime check of the live owner_exceptions entry.  Does not import tools/ (PS + #30 test).
+
+Rules match tools/r0_gate_exception.py: exact scope, real booleans, recorded_on not after
+today, expiry equals trial end, an entry requires status "open", exact owner_words_source
+forms, and the hashed any-spelling id guard.  A missing entry is not
+an error here: the adapter refuses to register.  Never writes the gate file.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import date, datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from guppi.device_intelligence.textscan import HIDDEN_CHARS, is_secret_shaped
+
+CHICAGO = ZoneInfo("America/Chicago")
+GATE_ID = "DI-ENROLL-GATE-1"
+EXCEPTION_ID = "R0-TV"
+SOURCE_ID = "r0.ha_tv_readonly"
+RESOURCE = "tv_media"
+PROPERTY = "media_state"
+MODE = "read-only"
+KERNEL_DB_PATH = "~/guppi-r0/trial-<START_DATE>/r0-kernel.sqlite"
+# Unsourced typo guard, not a trial length. The 14-day trial (spec C6) plus any
+# setup lead time is an owner choice, not decided in this module. 45 is kept
+# until the owner sets a lead time; it is not in the spec.
+HARD_CAP_DAYS = 45
+OWNER_WORDS_MIN = 40
+OWNER_WORDS_MAX = 500
+REQUIRED_KEYS = (
+    "exception_id",
+    "gate",
+    "recorded_on",
+    "owner_words",
+    "owner_words_source",
+    "source_id",
+    "resource",
+    "property",
+    "di_enrolled",
+    "mode",
+    "consumer",
+    "never_actionable",
+    "kernel_db",
+    "trial_end",
+    "expires_on",
+)
+_IP = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
+_ENTITY = re.compile(r"media_player\.")
+# Any domain.object id (light.kitchen_lamp), and any bare snake_case word (an object id such as example_tv_pro, or the
+# bare domain media_player), except the terms the owner's words are expected to use.
+_DOTTED_ID = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z0-9_]*_[a-z0-9_]*\b", re.IGNORECASE)
+_SNAKE = re.compile(r"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")
+ALLOWED_SNAKE_TERMS = frozenset({"r0.ha_tv_readonly", "ha_tv_readonly", "media_state", "trial_end", "recorded_on",
+                                 "expires_on", "owner_exceptions", "kernel_db", "di_enrolled", "never_actionable"})
+# owner_words_source: exactly one of two anchored forms (date and 24-hour time in America/Chicago):
+#   "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT"
+#   "Ben's words relayed by <agent>, YYYY-MM-DD HH:MM CT"
+# <channel>/<agent>: 2-80 characters (SOURCE_NAME_MIN/MAX, enforced) of letters, digits, space and ' ( ) . / -, starting and ending with a letter or
+# digit (or ' / ) for "Lead's" / "(chat)"), single spaces only, and not containing the words directly, relayed, not or never.
+_NAME = r"(?P<name>[A-Za-z0-9](?:[A-Za-z0-9'()./-]| (?! ))*[A-Za-z0-9')])"
+_STAMP = r"(?P<day>\d{4}-\d{2}-\d{2}) (?P<hh>\d{2}):(?P<mm>\d{2}) CT"
+_SOURCE_FORMS = (
+    re.compile(r"Ben, directly in " + _NAME + r", " + _STAMP),
+    re.compile(r"Ben's words relayed by " + _NAME + r", " + _STAMP),
+)
+SOURCE_NAME_MIN = 2
+SOURCE_NAME_MAX = 80
+_SOURCE_BANNED_WORDS = re.compile(r"\b(directly|relayed|not|never)\b", re.IGNORECASE)
+# The owner's real TV object id, as (length, first 12 hex digits of sha256) of its squashed form: lowercase letters and
+# digits only, every separator removed.  The id itself is never written in this repository.  Text is squashed the same
+# way and every window is compared, so underscore, hyphen, spaced, camelCase, squashed and mixed spellings all match.
+DENIED_ID_HASHES = ((10, "2d5cca4c6870"),)
+
+
+class OwnerExceptionError(ValueError):
+    """The gate file's owner_exceptions entry is missing, expired, or not exact."""
+
+
+def today_chicago(now: datetime | None = None) -> date:
+    stamp = now if now is not None else datetime.now(tz=CHICAGO)
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=CHICAGO)
+    return stamp.astimezone(CHICAGO).date()
+
+
+def _date(value: object, field: str) -> date:
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise OwnerExceptionError(f"{field} must be YYYY-MM-DD")
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise OwnerExceptionError(f"{field} is not a real calendar date") from exc
+
+
+def _entries(gate: dict) -> list:
+    if "owner_exceptions" not in gate or gate["owner_exceptions"] in (None, []):
+        return []
+    raw = gate["owner_exceptions"]
+    if not isinstance(raw, list):
+        raise OwnerExceptionError("owner_exceptions must be an array")
+    return raw
+
+
+def _check_plain_ascii(text: str, field: str) -> None:
+    """Printable ASCII only: refuses hidden characters (textscan HIDDEN_CHARS), look-alikes and control characters."""
+    if HIDDEN_CHARS.search(text):
+        raise OwnerExceptionError(f"{field} contains a hidden character")
+    if any(not (0x20 <= ord(ch) <= 0x7E) for ch in text):
+        raise OwnerExceptionError(f"{field} must be printable ASCII (no look-alike, accented or control characters)")
+
+
+def _holds_denied_id(text: str) -> bool:
+    squashed = re.sub(r"[^a-z0-9]", "", text.lower())
+    for length, prefix in DENIED_ID_HASHES:
+        for i in range(len(squashed) - length + 1):
+            if hashlib.sha256(squashed[i:i + length].encode()).hexdigest()[:12] == prefix:
+                return True
+    return False
+
+
+def _check_words(words: object) -> str:
+    if not isinstance(words, str) or words != words.strip() or "\n" in words or "\r" in words:
+        raise OwnerExceptionError("owner_words must be a single line of plain text")
+    _check_plain_ascii(words, "owner_words")
+    if not (OWNER_WORDS_MIN <= len(words) <= OWNER_WORDS_MAX):
+        raise OwnerExceptionError(
+            f"owner_words must be between {OWNER_WORDS_MIN} and {OWNER_WORDS_MAX} characters"
+        )
+    if _ENTITY.search(words):
+        raise OwnerExceptionError("owner_words must not contain a media_player entity id")
+    for token in _DOTTED_ID.findall(words) + _SNAKE.findall(words):
+        if token.lower() not in ALLOWED_SNAKE_TERMS:
+            raise OwnerExceptionError("owner_words must not contain an entity or object id")
+    if _holds_denied_id(words):
+        raise OwnerExceptionError("owner_words must not contain the owner's real device id in any spelling")
+    if _IP.search(words):
+        raise OwnerExceptionError("owner_words must not contain an IP address")
+    if is_secret_shaped(words):
+        raise OwnerExceptionError("owner_words looks secret-shaped")
+    return words
+
+
+def _check_source(source: object, recorded: date) -> str:
+    if not isinstance(source, str):
+        raise OwnerExceptionError("owner_words_source must be text")
+    _check_plain_ascii(source, "owner_words_source")
+    match = next((m for m in (form.fullmatch(source) for form in _SOURCE_FORMS) if m), None)
+    if not match:
+        raise OwnerExceptionError('owner_words_source must read exactly "Ben, directly in <channel>, YYYY-MM-DD HH:MM CT" '
+                                  'or "Ben\'s words relayed by <agent>, YYYY-MM-DD HH:MM CT"')
+    if not (SOURCE_NAME_MIN <= len(match["name"]) <= SOURCE_NAME_MAX):
+        raise OwnerExceptionError(f"owner_words_source channel or agent must be {SOURCE_NAME_MIN} to {SOURCE_NAME_MAX} characters")
+    if _SOURCE_BANNED_WORDS.search(match["name"]):
+        raise OwnerExceptionError("owner_words_source channel or agent must not say directly, relayed, not or never")
+    if _IP.search(source) or is_secret_shaped(source) or _ENTITY.search(source) or _holds_denied_id(source):
+        raise OwnerExceptionError("owner_words_source must not contain an IP address, an entity id or a secret")
+    said_on = _date(match["day"], "owner_words_source date")
+    if not (int(match["hh"]) < 24 and int(match["mm"]) < 60):
+        raise OwnerExceptionError("owner_words_source time is not a real HH:MM")
+    if said_on > recorded:
+        raise OwnerExceptionError("owner_words_source date must not be later than recorded_on")
+    if (recorded - said_on).days > 1:
+        raise OwnerExceptionError("owner_words_source date must be recorded_on or the day before (no reused old quote)")
+    return source
+
+
+def _check_entry(entry: object, today: date, *, form_time: bool) -> dict:
+    if not isinstance(entry, dict):
+        raise OwnerExceptionError("each owner_exceptions entry must be an object")
+    extra = set(entry) - set(REQUIRED_KEYS)
+    if extra:
+        raise OwnerExceptionError(f"unexpected fields: {sorted(extra)}")
+    missing = [k for k in REQUIRED_KEYS if k not in entry]
+    if missing:
+        raise OwnerExceptionError(f"missing fields: {missing}")
+    expected = {
+        "exception_id": EXCEPTION_ID,
+        "gate": GATE_ID,
+        "source_id": SOURCE_ID,
+        "resource": RESOURCE,
+        "property": PROPERTY,
+        "di_enrolled": False,
+        "mode": MODE,
+        "consumer": False,
+        "never_actionable": True,
+        "kernel_db": KERNEL_DB_PATH,
+    }
+    for key, value in expected.items():
+        if isinstance(value, bool):
+            if entry[key] is not value:
+                raise OwnerExceptionError(f"{key} must be {value!r}")
+        elif entry[key] != value:
+            raise OwnerExceptionError(f"{key} must be {value!r}")
+    _check_words(entry["owner_words"])
+    recorded = _date(entry["recorded_on"], "recorded_on")
+    _check_source(entry["owner_words_source"], recorded)
+    trial_end = _date(entry["trial_end"], "trial_end")
+    expires = _date(entry["expires_on"], "expires_on")
+    if expires != trial_end:
+        raise OwnerExceptionError("expires_on must equal trial_end")
+    if expires <= recorded:
+        raise OwnerExceptionError("expires_on must be after recorded_on")
+    if (expires - recorded).days > HARD_CAP_DAYS:
+        raise OwnerExceptionError(f"expires_on is more than {HARD_CAP_DAYS} days after recorded_on")
+    if recorded > today:
+        raise OwnerExceptionError("recorded_on must not be later than today (America/Chicago)")
+    if form_time and (today - recorded).days > 1:
+        raise OwnerExceptionError("recorded_on must be within one day of today (America/Chicago)")
+    if today > expires:
+        raise OwnerExceptionError("owner exception has expired; CI fails after expires_on")
+    return entry
+
+
+def validate_gate(gate: dict, today: date, *, form_time: bool = False) -> None:
+    """Raise OwnerExceptionError if an entry is present and invalid, or expired.
+
+    No entry (missing or empty array) is valid.  A present entry requires
+    ``status`` to be ``"open"``.  `gate_may_close` is not consulted: an
+    exception never counts toward closing the gate, whatever fields it has.
+    """
+    if not isinstance(gate, dict):
+        raise OwnerExceptionError("gate file must be a JSON object")
+    entries = _entries(gate)
+    if not entries:
+        return
+    if len(entries) != 1:
+        raise OwnerExceptionError("exactly one owner_exceptions entry is allowed")
+    if gate.get("status") != "open":
+        raise OwnerExceptionError('an owner_exceptions entry requires status "open"')
+    _check_entry(entries[0], today, form_time=form_time)
+
+
+def load_gate(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
+def valid_entry(gate: dict, today: date) -> dict | None:
+    """Return the single valid entry, or None if there is no entry.  Raises OwnerExceptionError if present and invalid."""
+    validate_gate(gate, today)
+    entries = _entries(gate)
+    return entries[0] if entries else None
+
+
+def load_entry(gate: dict, today: date) -> dict | None:
+    """Return the present entry even if it has expired.  Any other defect still raises."""
+    try:
+        validate_gate(gate, today)
+    except OwnerExceptionError as exc:
+        if "has expired" not in str(exc):
+            raise
+    entries = _entries(gate)
+    return entries[0] if entries else None

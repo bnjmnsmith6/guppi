@@ -22,6 +22,7 @@ Exit status: 0 only if the baseline passes, every catalogue pattern applies once
 from __future__ import annotations
 
 import argparse
+import ast
 import io
 import os
 import re
@@ -243,7 +244,7 @@ def _run(name: str, rel: str, mutated: str | None, scratch: Path) -> tuple[str, 
     try:
         (work / rel).write_text(mutated)
         try:
-            compile(mutated, rel, "exec")
+            ast.parse(mutated, rel)   # syntax check without the builtin compile (R0 registration scan, #31)
         except SyntaxError as e:
             return name, "GLOBAL", f"syntax error ({e.msg}) - compile-time, not a test failure"
         basetemp = work / ".pytest-tmp"
