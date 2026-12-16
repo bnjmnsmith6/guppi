@@ -475,6 +475,8 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
     for c in timeline.changes:
         if c.step not in window:
             continue
+        if steps[position[c.step]].refused is not None:
+            continue
         name, prop, at = _name(scene, c.target[0]), _PROP[c.target[1]], _time(window[c.step].received_at)
         series, k = timeline.points[c.target], position[c.step]
         before_basis = hh.point_basis(scene, series[k - 1], c.target) if k > 0 else None
