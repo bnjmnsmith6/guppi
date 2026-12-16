@@ -4,7 +4,8 @@ Synthetic fake device-report histories built to trick GUPPI into overclaiming (f
 its power).  Every case asserts the answer the DI-2 / DI-3 specs intend, and every rendered line goes through the frozen template
 oracles (di2_answers, di3_text).  Placeholders only: the DI-2 synthetic household, no real home, no network.
 
-A case that fails on main is a real bug: it stays here marked xfail(strict=True) and is not fixed in this PR.
+The one bug case found by this suite (a refused BACKWARDS receipt listed as a reported change) lives in its own fix PR,
+not here, so this file has no xfail.
 """
 from __future__ import annotations
 
@@ -248,18 +249,6 @@ def test_a18_a_snapshot_replayed_with_a_backwards_receipt_stamp_cannot_restore_t
     ans = is_on(s, "lamp_e", now=h.at(20))
     assert ans.short.template == "HH_SHORT_REPORTED" and '"on"' in ans.short.text
     assert "NOTE_REFUSED" in tids(ans)
-
-
-@pytest.mark.xfail(strict=True, reason="bug: 'what changed' lists a refused BACKWARDS receipt as an observed value change "
-                                      "(e.g. 'reported on, then off') although nothing in it was used; the refused step is "
-                                      "evaluated at its own earlier stamp, which rewinds the view")
-def test_a19_a_refused_backwards_receipt_is_never_listed_as_a_reported_change(tmp_path):
-    s = build(tmp_path, [(h.at(5), snap([st(LAMP_E, "off", h.at(0))])), (h.at(15), snap([st(LAMP_E, "on", h.at(12))])),
-                         (h.at(10), snap([st(LAMP_E, "off", h.at(0))]))])
-    ch = room(s, "bedroom", h.at(0), h.at(20))
-    values = [x.text for x in ch.lines if x.template.startswith("HH_CHG_")]
-    assert not any('then "off"' in v for v in values), values
-    assert "HH_ROOM_REFUSED" in tids(ch)
 
 
 def test_a20_reusing_a_snapshot_id_with_new_content_is_judged_by_content_not_by_id(tmp_path):
