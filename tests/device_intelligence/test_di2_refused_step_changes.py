@@ -71,3 +71,34 @@ def test_b1b_a_quiet_window_after_a_backwards_refusal_is_not_known_never_no_chan
                            (h.at(10), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="c"))])
     ch = room(s, "bedroom", h.at(12), h.at(20))
     assert ch.short.template == "HH_ROOM_UNSURE" and "HH_ROOM_REFUSED" in [x.template for x in ch.lines]
+
+
+def test_c1_a_forward_malformed_refusal_is_not_listed_as_a_reported_change(tmp_path):
+    """Bedrock round 1, edge 2: a malformed snapshot (refused, ingested nothing) received after the reading went stale is
+    evaluated by the timeline at its own receipt time, so the view goes stale there.  A refused step reported nothing, so
+    "what changed" must not list that as a reported change."""
+    from datetime import timedelta as td
+    s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="a")), (h.at(100000), d3.bad())])
+    assert s.steps[1].refused == "snapshot:FORMAT_UNKNOWN" and s.steps[1].ingested == ()
+    ch = room(s, "bedroom", h.at(0), h.at(100000) + td(seconds=5))
+    assert change_texts(ch) == ['"Lamp E" power: first reading "on" (2026-11-01T20:00:05Z).'], [x.text for x in ch.lines]
+    assert "HH_ROOM_REFUSED" in [x.template for x in ch.lines]
+
+
+def test_c1b_control_an_ordinary_malformed_refusal_after_staleness_adds_no_change(tmp_path):
+    s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="a")), (h.at(300), d3.bad())])
+    assert s.steps[1].refused == "snapshot:FORMAT_UNKNOWN"
+    ch = room(s, "bedroom", h.at(0), h.at(310))
+    assert change_texts(ch) == ['"Lamp E" power: first reading "on" (2026-11-01T20:00:05Z).'], [x.text for x in ch.lines]
+
+
+def test_c1c_a_backwards_refusal_after_a_future_malformed_refusal_lists_no_recovery(tmp_path):
+    """A backwards refusal that arrived after a far-future malformed refusal must not be listed as a change either."""
+    from datetime import timedelta as td
+    s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="a")),
+                           (h.at(40), h.snap([h.st(LAMP_E, "on", h.at(38))], sid="b")),
+                           (h.at(100000), d3.bad()),
+                           (h.at(60), h.snap([h.st(LAMP_E, "on", h.at(58))], sid="c"))])
+    assert s.steps[3].refused == "replay:RECEIPT_BACKWARDS"
+    ch = room(s, "bedroom", h.at(0), h.at(100000) + td(seconds=20))
+    assert change_texts(ch) == ['"Lamp E" power: first reading "on" (2026-11-01T20:00:05Z).'], [x.text for x in ch.lines]
