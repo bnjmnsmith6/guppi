@@ -52,3 +52,22 @@ def test_a19c_control_an_ordinary_malformed_refusal_adds_no_change(tmp_path):
     values = change_texts(room(s, "bedroom", h.at(0), h.at(20)))
     assert values == ['"Lamp E" power: first reading "off" (2026-11-01T20:00:05Z).',
                       '"Lamp E" power: reported "off", then "on" (2026-11-01T20:00:15Z).']
+
+
+def test_b1_a_backwards_refusal_is_in_the_window_by_arrival_order_even_when_since_is_after_its_stamp(tmp_path):
+    """Bedrock round 1, edge 1: the refusal (stamped 10) arrived after the snapshot received at 15, so a window that starts
+    at 12 still contains it and must say a snapshot was refused."""
+    s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "off", h.at(0))], sid="a")),
+                           (h.at(15), h.snap([h.st(LAMP_E, "on", h.at(12))], sid="b")),
+                           (h.at(10), h.snap([h.st(LAMP_E, "off", h.at(0))], sid="c"))])
+    assert s.steps[2].refused == "replay:RECEIPT_BACKWARDS"
+    ch = room(s, "bedroom", h.at(12), h.at(20))
+    assert "HH_ROOM_REFUSED" in [x.template for x in ch.lines], [x.text for x in ch.lines]
+
+
+def test_b1b_a_quiet_window_after_a_backwards_refusal_is_not_known_never_no_change(tmp_path):
+    s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="a")),
+                           (h.at(15), h.snap([h.st(LAMP_E, "on", h.at(12))], sid="b")),
+                           (h.at(10), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="c"))])
+    ch = room(s, "bedroom", h.at(16), h.at(20))
+    assert ch.short.template == "HH_ROOM_UNSURE" and "HH_ROOM_REFUSED" in [x.template for x in ch.lines]
