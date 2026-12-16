@@ -69,5 +69,5 @@ def test_b1b_a_quiet_window_after_a_backwards_refusal_is_not_known_never_no_chan
     s = h.scene(tmp_path, [(h.at(5), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="a")),
                            (h.at(15), h.snap([h.st(LAMP_E, "on", h.at(12))], sid="b")),
                            (h.at(10), h.snap([h.st(LAMP_E, "on", h.at(0))], sid="c"))])
-    ch = room(s, "bedroom", h.at(16), h.at(20))
+    ch = room(s, "bedroom", h.at(12), h.at(20))
     assert ch.short.template == "HH_ROOM_UNSURE" and "HH_ROOM_REFUSED" in [x.template for x in ch.lines]

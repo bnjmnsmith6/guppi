@@ -468,7 +468,7 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
         if str(refused) != hh.NOW_BEFORE_FIRST:
             raise
         steps = ()                             # nothing had arrived by now: no change (no now-function reads this scene)
-    window = {s.index: s for s in steps if since < s.received_at}
+    window = {s.index: s for s in _no_rewind(steps) if since < s.received_at}   # arrival order, as household.upto
     timeline = tl.timeline(scene.kernel, _no_rewind(steps), targets, hh.roots_of(scene))
     out = []
     position = {s.index: k for k, s in enumerate(steps)}          # timeline.points hold one point per step, in step order
