@@ -43,4 +43,4 @@ Protocol, results and failed assumptions: `docs/experiments/01-evidence-contract
 
 ## License
 
-MIT License. Copyright (c) 2026 Ben Smith. See `LICENSE`.
+GUPPI is licensed under the Apache License 2.0. See `LICENSE` and `NOTICE`. Copies taken before this change were under the MIT License.
