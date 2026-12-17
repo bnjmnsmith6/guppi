@@ -436,6 +436,20 @@ def is_on(scene, rooms, resource: str, *, now: datetime) -> Answer:
 
 # --------------------------------------------------------------------------- "what changed in <room>?"
 
+def _no_rewind(steps: tuple) -> tuple:
+    """The steps for the change timeline, with each refused step that carries an earlier receipt stamp (a BACKWARDS refusal)
+    evaluated at the latest receipt stamp before it in arrival order.  Such a step ingested nothing, so it must not rewind the
+    view to its own earlier stamp and appear as a reported change.  Every other step is returned unchanged."""
+    out, latest = [], None
+    for s in steps:
+        if s.refused is not None and latest is not None and s.received_at < latest:
+            s = replace(s, received_at=latest)
+        elif latest is None or s.received_at > latest:
+            latest = s.received_at
+        out.append(s)
+    return tuple(out)
+
+
 def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answer:
     hh.check_now(since)
     hh.check_now(now)
@@ -454,12 +468,14 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
         if str(refused) != hh.NOW_BEFORE_FIRST:
             raise
         steps = ()                             # nothing had arrived by now: no change (no now-function reads this scene)
-    window = {s.index: s for s in steps if since < s.received_at}
-    timeline = tl.timeline(scene.kernel, steps, targets, hh.roots_of(scene))
+    window = {s.index: s for s in _no_rewind(steps) if since < s.received_at}   # arrival order, as household.upto
+    timeline = tl.timeline(scene.kernel, _no_rewind(steps), targets, hh.roots_of(scene))
     out = []
     position = {s.index: k for k, s in enumerate(steps)}          # timeline.points hold one point per step, in step order
     for c in timeline.changes:
         if c.step not in window:
+            continue
+        if steps[position[c.step]].refused is not None:
             continue
         name, prop, at = _name(scene, c.target[0]), _PROP[c.target[1]], _time(window[c.step].received_at)
         series, k = timeline.points[c.target], position[c.step]
