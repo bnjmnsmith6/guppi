@@ -75,7 +75,8 @@ PYTEST = [sys.executable, "-m", "pytest", "-q", "--tb=no", "-rfE", "-p", "no:cac
           "tests/device_intelligence/r0/test_r0_c28_named_limitation.py",      # files written after this list (re-check 6,
           "tests/device_intelligence/r0/test_r0_hidden3_fixes.py",             # C28, hidden set 3 fixes) and the follow-up's
           "tests/device_intelligence/r0/test_r0_followup.py",                  # own tests
-          "tests/device_intelligence/test_m1_blockers.py"]
+          "tests/device_intelligence/test_m1_blockers.py",
+          "tests/device_intelligence/r0/test_r0_outage_seam.py"]   # receiver->adapter outage seam
 # Opt-in targets (follow-up after #31/#35), never in a default run: R0_MUT_ONLY=receiver.py or R0_MUT_ONLY=__main__.py mutates
 # that file instead and runs its own test list (the adapter list above is not used for them).
 _R0 = "tests/device_intelligence/r0/"
