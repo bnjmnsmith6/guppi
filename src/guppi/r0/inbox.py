@@ -141,7 +141,9 @@ def read_rows(path: Path, *, dir_fd: int | None = None) -> list:
             continue
         try:
             rows.append(json.loads(line))
-        except ValueError:
+        except (ValueError, RecursionError):
+            # A deeply nested line makes json.loads raise RecursionError, not ValueError.  It is still a malformed
+            # line: record it as None like bad JSON, so purge drops it instead of the reader crashing.
             rows.append(None)
     return rows
 
