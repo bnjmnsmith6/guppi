@@ -813,9 +813,13 @@ def _receipt_time(stamp: str) -> datetime | None:
     if not isinstance(stamp, str):
         return None
     try:
-        return parse_utc(stamp) if stamp.endswith("Z") else datetime.fromisoformat(stamp)
+        when = parse_utc(stamp) if stamp.endswith("Z") else datetime.fromisoformat(stamp)
     except ValueError:
         return None
+    # A timezone-naive stamp ("2026-11-18T20:09:10", "2026-11-18") cannot be compared with the aware clock.
+    if when.tzinfo is None or when.utcoffset() is None:
+        return None
+    return when
 
 
 def _prune_receipts(seen: set[str], now: datetime) -> set[str]:

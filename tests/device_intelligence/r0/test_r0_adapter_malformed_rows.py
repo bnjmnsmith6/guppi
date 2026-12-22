@@ -237,3 +237,76 @@ def test_flags_on_a_row_with_a_different_state_are_not_carried(tmp_path):
         rig.close()
     assert texts[0].startswith('HA still reports "paused"')
     assert not any("clock ahead" in t for t in texts)
+
+
+NAIVE_STAMPS = ["2026-11-18T20:09:10", "2026-11-18", "2026-11-18 20:09:10"]
+
+
+def _naive_row(stamp):
+    return _line(_row("paused", received_at=stamp))
+
+
+@pytest.mark.parametrize("stamp", NAIVE_STAMPS)
+def test_timezone_naive_received_at_before_start_does_not_crash_start(tmp_path, stamp):
+    """Bedrock F58-1: _note_first_receipt compared a naive receipt with the aware clock (TypeError)."""
+    rig = Rig(tmp_path)
+    rig.append(b"null", b"[]", _naive_row(stamp))
+    try:
+        rig.adapter.start()
+        texts = rig.texts()
+        rig.append(_line(_row("paused", LATER + timedelta(seconds=5), seq=4)))
+        later = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "playing" (last heard 30 s ago; since 2026-11-18T20:09:00Z)')
+    assert later[0].startswith('HA still reports "paused"')
+
+
+@pytest.mark.parametrize("stamp", NAIVE_STAMPS)
+def test_timezone_naive_received_at_appended_after_start_does_not_crash_answer(tmp_path, stamp):
+    rig, base = _started(tmp_path)
+    try:
+        rig.append(b"null", _naive_row(stamp), b"123")
+        texts = rig.texts()
+        rig.append(_line(_row("paused", LATER + timedelta(seconds=5), seq=4)))
+        later = rig.texts()
+    finally:
+        rig.close()
+    # The naive row is quarantined by the kernel (as an offset stamp without Z is), so the reading stays "playing".
+    assert texts[0] == base[0]
+    assert texts[0].startswith('HA still reports "playing" (last heard 30 s ago')
+    assert later[0].startswith('HA still reports "paused"')
+
+
+def test_receipt_time_rejects_naive_and_keeps_aware_stamps():
+    from datetime import timezone
+    from guppi.r0 import adapter as A
+
+    for stamp in NAIVE_STAMPS:
+        assert A._receipt_time(stamp) is None
+    assert A._receipt_time("2026-11-18T20:09:10.000000Z") == LATER.replace(tzinfo=timezone.utc)
+    assert A._receipt_time("2026-11-18T20:09:10+00:00") == LATER
+    assert A._oldest_receipt([None, [], 5, "x", {"received_at": "2026-11-18"}]) is None
+
+
+def test_persisted_naive_first_receipt_is_ignored(tmp_path):
+    """A samples file whose first_receipt is timezone-naive must not poison the aware comparison later."""
+    rig = Rig(tmp_path)
+    rig.adapter.start()
+    rig.adapter.close()
+    samples = rig.trial / "clock-samples.json"
+    data = json.loads(samples.read_text())
+    assert "first_receipt" in data
+    data["first_receipt"] = "2026-11-18T20:00:00"
+    samples.write_text(json.dumps(data))
+    samples.chmod(0o600)
+    clock = DualClock(NOW)
+    adapter = Adapter(rig.trial, clock=clock, monotonic=clock.monotonic, gate_path=rig.adapter.gate_path)
+    try:
+        adapter.start()
+        assert adapter._first_receipt is None or adapter._first_receipt.utcoffset() is not None
+        rig.append(_naive_row("2026-11-18T20:09:10"))
+        texts = [line.text for line in adapter.answer().lines]
+    finally:
+        adapter.close()
+    assert texts[0].startswith('HA still reports "playing"')
