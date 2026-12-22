@@ -69,7 +69,9 @@ def test_valid_ascii_sent_at_is_still_accepted():
 @pytest.mark.parametrize("sent_at", ["2026-11-18T19:29:59.00000Z", "2026-11-18T19:29:59.0000000Z",
                                      "2026-11-18 19:29:59.000000Z", "2026-11-18T19:29:59.000000",
                                      "2026-11-18T19:29:59.000000Z\n", " 2026-11-18T19:29:59.000000Z",
-                                     "2026-13-18T19:29:59.000000Z", "+026-11-18T19:29:59.000000Z"])
+                                     "2026-13-18T19:29:59.000000Z", "+026-11-18T19:29:59.000000Z",
+                                     "2026-11-18T19:29:59.000000z", "2026-11-18t19:29:59.000000Z",
+                                     "abcd-11-18T19:29:59.000000Z"])
 def test_other_malformed_ascii_sent_at_is_still_types(sent_at):
     v = check(_raw(sent_at))
     assert (v.accepted, v.reason) == (False, "TYPES")
