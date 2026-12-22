@@ -382,6 +382,7 @@ def test_ledger_append_opens_the_ledger_read_write_without_following_links(tmp_p
 
     monkeypatch.setattr(os, "open", spy)
     a._append_ledger({"trial_end": "2026-12-02"})
+    flags = [fl for fl in flags if fl & os.O_APPEND]  # _read_ledger opens the ledger read-only first
     assert len(flags) == 1
     fl = flags[0]
     assert fl & os.O_ACCMODE == os.O_RDWR
@@ -407,7 +408,9 @@ def _failing_writer_with_interleaved_second_writer(tmp_path, monkeypatch, when):
 
     def spy_open(path, fl, *args, **kw):
         fd = real_open(path, fl, *args, **kw)
-        if str(path) == str(log) and threading.current_thread() is main:
+        if str(path) == str(log) and fl & os.O_APPEND and threading.current_thread() is main and not state["a_fds"]:
+            # Writer A's append descriptor only: _read_ledger opens the ledger read-only first, and on the unfixed
+            # code writer B runs synchronously on the main thread and opens the ledger with O_APPEND too.
             state["a_fds"].add(fd)
         return fd
 
