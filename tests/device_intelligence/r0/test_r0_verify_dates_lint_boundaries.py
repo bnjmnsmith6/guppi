@@ -164,7 +164,7 @@ def test_duplicate_key_inside_the_entry_is_refused(tmp_path):
 
 def test_escaped_spelling_of_a_duplicate_key_is_refused(tmp_path):
     path = tmp_path / "gate.json"
-    path.write_text(_after_open_brace(_gate_text(), '{"\\\\u0073tatus": "closed", '))
+    path.write_text(_after_open_brace(_gate_text(), '{"\\u0073tatus": "closed", '))
     with pytest.raises(ValueError):
         ox.load_gate(path)
 
