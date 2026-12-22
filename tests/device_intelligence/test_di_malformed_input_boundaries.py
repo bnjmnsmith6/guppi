@@ -168,3 +168,11 @@ def test_fill_template_keeps_existing_behaviour():
     class Tokens(dict):
         pass
     assert outbound.fill_template("https://a/{model}", Tokens(model="x")) == "https://a/x"
+
+
+def test_load_states_falsy_but_iterable_states_stay_empty_as_before():
+    # pins the kept "or []": a falsy container is treated as no states, exactly as on the previous version
+    class FalsyList(list):
+        def __bool__(self):
+            return False
+    assert inventory.load_states({"states": FalsyList([{"entity_id": "media_player.a", "state": "playing"}])}) == {}
