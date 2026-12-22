@@ -819,7 +819,12 @@ def _receipt_time(stamp: str) -> datetime | None:
     # A timezone-naive stamp ("2026-11-18T20:09:10", "2026-11-18") cannot be compared with the aware clock.
     if when.tzinfo is None or when.utcoffset() is None:
         return None
-    return when
+    try:
+        # Normalize to UTC.  An extreme offset stamp ("0001-01-01T00:00:00+05:00") cannot be expressed in UTC;
+        # left as is, it later raises OverflowError in fmt_utc when the first receipt is saved.
+        return when.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _prune_receipts(seen: set[str], now: datetime) -> set[str]:

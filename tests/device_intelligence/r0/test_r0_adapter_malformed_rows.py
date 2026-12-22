@@ -310,3 +310,58 @@ def test_persisted_naive_first_receipt_is_ignored(tmp_path):
     finally:
         adapter.close()
     assert texts[0].startswith('HA still reports "playing"')
+
+
+EXTREME_OFFSET_STAMPS = ["0001-01-01T00:00:00+05:00", "9999-12-31T23:59:59-05:00"]
+
+
+def test_receipt_time_returns_none_for_offset_stamps_outside_the_utc_range():
+    """GUPPI Auditor: an offset stamp whose UTC value is outside years 1..9999 cannot be saved by fmt_utc."""
+    from datetime import timezone
+    from guppi.r0 import adapter as A
+
+    for stamp in EXTREME_OFFSET_STAMPS:
+        assert A._receipt_time(stamp) is None
+    offset = A._receipt_time("2026-11-18T15:09:10-05:00")
+    assert offset == LATER and offset.utcoffset().total_seconds() == 0 and offset.tzinfo == timezone.utc
+
+
+@pytest.mark.parametrize("stamp", EXTREME_OFFSET_STAMPS)
+def test_extreme_offset_received_at_before_start_does_not_crash_start(tmp_path, stamp):
+    rig = Rig(tmp_path, [inbox_row("playing", T0, seq=2)])
+    rig.append(b"null", _line(_row("paused", received_at=stamp)))
+    try:
+        rig.adapter.start()
+        texts = rig.texts()
+        rig.append(_line(_row("paused", LATER + timedelta(seconds=5), seq=4)))
+        later = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "playing"')
+    assert later[0].startswith('HA still reports "paused"')
+
+
+@pytest.mark.parametrize("stamp", EXTREME_OFFSET_STAMPS)
+def test_extreme_offset_received_at_appended_after_start_does_not_crash_answer(tmp_path, stamp):
+    rig = Rig(tmp_path, [inbox_row("playing", T0, seq=2)])
+    try:
+        rig.adapter.start()
+        rig.append(_line(_row("paused", received_at=stamp)), b"[]")
+        texts = rig.texts()
+        rig.append(_line(_row("paused", LATER + timedelta(seconds=5), seq=4)))
+        later = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "playing"')
+    assert later[0].startswith('HA still reports "paused"')
+
+
+def test_inbox_holding_only_an_extreme_future_offset_row_does_not_crash_start(tmp_path):
+    """With no older row, the extreme stamp becomes the first receipt and is saved with fmt_utc."""
+    rig = Rig(tmp_path, [_row("paused", received_at="9999-12-31T23:59:59-05:00")])
+    try:
+        rig.adapter.start()
+        texts = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith("no current reading")
