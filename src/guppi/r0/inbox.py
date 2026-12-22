@@ -165,6 +165,17 @@ def list_accepted(path: Path) -> list[dict]:
     return listed
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 def _atomic_write(path: Path, text: str, word: str = "inbox", *, dir_fd: int | None = None) -> None:
     """Write `path` atomically. Never creates the parent folder: a missing trial folder (erase-trial) is a refusal.
 
@@ -191,7 +202,7 @@ def _atomic_write(path: Path, text: str, word: str = "inbox", *, dir_fd: int | N
     try:
         try:
             _check_reg(fd, word)
-            os.write(fd, raw)
+            _write_all(fd, raw)
             os.fsync(fd)
             wrote = True
         except OSError as exc:
@@ -259,7 +270,7 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
         _refuse_write("log", exc)
     try:
         _check_reg(fd, "log")
-        os.write(fd, line.encode())
+        _write_all(fd, line.encode())
         os.fsync(fd)
     except OSError as exc:
         _refuse_write("log", exc)
