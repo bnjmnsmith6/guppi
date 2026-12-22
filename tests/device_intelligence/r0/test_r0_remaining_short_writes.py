@@ -489,3 +489,70 @@ def test_half_line_then_failed_append_rolls_back_only_its_own_bytes(tmp_path, fa
     E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
     monkeypatch.undo()
     assert log.read_bytes() == b'{"half"'
+
+
+
+def _shared_lock_available(path) -> bool:
+    fd = os.open(str(path), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return True
+    finally:
+        os.close(fd)
+
+
+def test_erase_failed_append_lock_is_exclusive_not_shared(tmp_path, monkeypatch):
+    log = tmp_path / "erasures.log"
+    seen = []
+    real = os.write
+
+    def w(fd, data):
+        seen.append(_shared_lock_available(log))
+        return real(fd, data)
+
+    monkeypatch.setattr(os, "write", w)
+    E._append_failure(log, T0, {"files": 1, "records": 1, "bytes": 1})
+    assert seen and not any(seen), seen
+
+
+def test_counts_line_lock_is_exclusive_not_shared(tmp_path, monkeypatch):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    seen = []
+    real = os.write
+
+    def w(fd, data):
+        seen.append(_shared_lock_available(paths["log"]))
+        return real(fd, data)
+
+    try:
+        monkeypatch.setattr(os, "write", w)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    assert seen and not any(seen), seen
+
+
+def test_one_byte_half_line_is_closed_off_too(tmp_path):
+    log = tmp_path / "erasures.log"
+    log.write_bytes(b"{")
+    log.chmod(0o600)
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    lines = log.read_bytes().splitlines()
+    assert lines[0] == b"{" and json.loads(lines[1])["files_removed"] == 2
+
+    (tmp_path / "r").mkdir()
+    paths = make_trial(tmp_path / "r")
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        paths["log"].write_bytes(b"{")
+        paths["log"].chmod(0o600)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    lines = paths["log"].read_bytes().splitlines()
+    assert lines[0] == b"{" and json.loads(lines[1])["kind"] == "counts"
