@@ -76,4 +76,15 @@ def status_answer(trial_dir) -> str | None:
 def request_stop(trial_dir) -> None:
     """`r0 stop`: create a KILL file in the trial directory."""
     path = _as_path(trial_dir)
-    (path / KILL_NAME).touch()
+    # Never follow a symlink named KILL: a dangling one would make touch() create its target (possibly outside the
+    # trial folder), and one pointing at a file would change that file.  Any existing KILL entry already means stop.
+    try:
+        os.lstat(path / KILL_NAME)
+        return
+    except FileNotFoundError:
+        pass
+    try:
+        fd = os.open(path / KILL_NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+    except FileExistsError:   # an entry (possibly a symlink) appeared after the check: it already means stop
+        return
+    os.close(fd)
