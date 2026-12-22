@@ -189,3 +189,44 @@ class _NoIter:
 def test_accepted_claims_non_iterable_items_yield_nothing(items):
     assert extract.validate_extractor_output(snap(), items) == []
     assert extract.accepted_claims(snap(), items) == []
+
+
+# ------------------------------------------------------------------ mutation-kill pins (existing behaviour)
+
+
+def _rehashed(v: dict, **changes) -> dict:
+    v = dict(v, **changes)
+    v["content_hash"] = pp.content_hash(v)
+    return v
+
+
+def test_renumbered_and_rehashed_version_is_reported():
+    c = chain()
+    assert pp.verify_passport_chain([c[0], _rehashed(c[1], version=5), c[2]]) == 5
+
+
+def test_relinked_and_rehashed_version_is_reported():
+    c = chain()
+    assert pp.verify_passport_chain([c[0], _rehashed(c[1], prev_hash="0" * 64), c[2]]) == 2
+
+
+def test_missing_version_reports_position():
+    c = chain()
+    m = dict(c[1])
+    del m["version"]
+    assert pp.verify_passport_chain([c[0], m, c[2]]) == 2
+
+
+def test_mismatch_reports_stored_int_version_not_position():
+    c = chain()
+    c[1] = dict(c[1], version=7)       # stored 7 at position 2, hash no longer matches
+    assert pp.verify_passport_chain(c) == 7
+    c = chain()
+    c[1] = dict(c[1], version=7, sections={"f": 1.5})
+    assert pp.verify_passport_chain(c) == 7
+
+
+def test_bool_version_behaviour_unchanged():
+    # pre-existing: True == 1, so a bool version is reported as stored (True), not as the position
+    c = chain()
+    assert pp.verify_passport_chain([dict(c[0], version=True)]) is True
