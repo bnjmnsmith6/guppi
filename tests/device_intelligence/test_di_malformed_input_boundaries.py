@@ -91,7 +91,7 @@ def test_from_dict_non_iterable_prefixes_or_content_types_are_refused(field, val
 @pytest.mark.parametrize("field", ["max_bytes", "max_pages", "max_depth", "max_attempts"])
 @pytest.mark.parametrize("value", [None, "abc", "", b"b", [], [1], {}, (1,), object(), float("nan"), float("inf"), float("-inf")])
 def test_from_dict_limits_that_are_not_integers_are_refused(field, value):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^source limits must be integers"$):
         registry(dict(GOOD, **{field: value}))
 
 
