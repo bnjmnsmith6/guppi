@@ -205,3 +205,28 @@ def test_other_public_functions_reject_non_strings_without_raising():
         assert textscan.is_instruction_like(bad) is False
         assert textscan.has_keyword_secret(bad) is False
         assert textscan.looks_like_url(bad) is False
+
+
+# ---------------------------------------------------------------- mutation pins (commit 3)
+def test_fragment_route_tail_is_taken_after_the_last_question_mark():
+    assert redact_url("https://app.test/#/a?b?sig=" + S) == "https://app.test/#/a?b?sig=REDACTED"
+
+
+def test_fragment_route_tail_reads_plus_as_space():
+    for prefix in ["https://app.test/#/cb?sig+=", "https://app.test/#/cb?+sig=", "https://app.test/#/cb?auth+="]:
+        assert redact_url(prefix + S) == prefix + "REDACTED", prefix
+
+
+def test_a_sensitive_name_that_contains_a_question_mark_is_still_redacted():
+    # the route check must only add redaction, never take it away from a name that is already sensitive
+    assert redact_url("https://app.test/x?auth.sig?b=" + S) == "https://app.test/x?auth.sig?b=REDACTED"
+    assert redact_url("https://app.test/x#auth.sig?b=" + S) == "https://app.test/x#auth.sig?b=REDACTED"
+
+
+def test_deeply_nested_urls_neither_crash_nor_leak():
+    deep = "https://a.test/?" + "n=https://a.test/?" * 300 + "token=" + S
+    assert S not in redact_url(deep)
+    deep_frag = "https://a.test/#" + "n=https://a.test/#" * 300 + "sig=" + S
+    assert S not in redact_url(deep_frag)
+    benign = "https://a.test/?" + "n=https://a.test/?" * 5 + "model=TCL"
+    assert redact_url(benign) == benign
