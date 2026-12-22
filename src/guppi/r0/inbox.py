@@ -8,6 +8,7 @@ content, no ids, no states, no time of day.
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import os
 import stat
@@ -165,6 +166,17 @@ def list_accepted(path: Path) -> list[dict]:
     return listed
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 def _atomic_write(path: Path, text: str, word: str = "inbox", *, dir_fd: int | None = None) -> None:
     """Write `path` atomically. Never creates the parent folder: a missing trial folder (erase-trial) is a refusal.
 
@@ -191,7 +203,7 @@ def _atomic_write(path: Path, text: str, word: str = "inbox", *, dir_fd: int | N
     try:
         try:
             _check_reg(fd, word)
-            os.write(fd, raw)
+            _write_all(fd, raw)
             os.fsync(fd)
             wrote = True
         except OSError as exc:
@@ -254,14 +266,31 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
     try:
         erasures_log.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(erasures_log), OPEN_APPEND, 0o600)
+        fd = os.open(str(erasures_log), os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     0o600)
     except OSError as exc:
         _refuse_write("log", exc)
+    prior_size = None
     try:
+        # One writer at a time on the shared erasures log: without this, the rollback below could cut off a record
+        # that another process appended (and was told succeeded) after prior_size was read.  Released on close.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         _check_reg(fd, "log")
-        os.write(fd, line.encode())
+        prior_size = os.fstat(fd).st_size
+        data = line.encode()
+        if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+            # A writer killed mid-line (SIGKILL, power loss) left a half line with no newline: start a fresh line.
+            data = b"\n" + data
+        _write_all(fd, data)
         os.fsync(fd)
     except OSError as exc:
+        if prior_size is not None:
+            # A failed append may have written part of the line.  Cut it back, so the next good record is not
+            # fused onto a half line (which read_rows would read as one malformed line).
+            try:
+                os.ftruncate(fd, prior_size)
+            except OSError:
+                pass
         _refuse_write("log", exc)
     finally:
         try:
