@@ -84,7 +84,7 @@ def test_same_key_same_action_after_terminal_outcome_is_still_the_duplicate_b11(
 
 def test_run_with_reused_key_for_another_action_issues_nothing_new(rig):
     first = rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
-    out = rig.engine.run(ANN, TV_OFF, "A")
+    out = rig.engine.run(ANN, DIRECT, TV_OFF, "A")
     assert isinstance(out, Refusal) and out.reason == "action_mismatch"
     assert rig.engine.view(first.request_id).state is State.REQUESTED
     assert _calls(rig) == 0
