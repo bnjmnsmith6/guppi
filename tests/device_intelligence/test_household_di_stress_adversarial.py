@@ -177,7 +177,7 @@ def test_a4_tv_power_sensor_on_same_device_as_cast_is_reported_with_uncertainty_
 def test_a5_cast_playing_plus_separate_plug_on_is_reported_from_the_separate_device(tmp_path):
     s = build(tmp_path, [(h.at(5), snap([st(TV_MEDIA, "playing", h.at(0)), st(PLUG_LOAD, "on", h.at(0))]))])
     ans = is_on(s)
-    assert ans.short.template in ("HH_SHORT_REPORTED", "HH_SHORT_REPORTED_UNCERTAIN")
+    assert ans.short.template == "HH_SHORT_REPORTED"
     pb = tr.power_basis(s, "tv_a", now=h.at(10))
     assert pb.verdict == "ONE_DEVICE" and tuple(pb.devices) == ("dev_plug_b",)
 
@@ -193,7 +193,11 @@ def test_a6_other_rooms_do_not_leak_into_the_living_room_answer_under_tv_conflic
     assert all("TV" not in bare(t) and "Speaker" not in bare(t) for t in change_texts(ch))
 
 
-MATRIX = {  # (media, plug power) -> expected short answer, probed on main 2154d80
+MATRIX = {  # (media, plug power) -> expected short answer.  Probed on main 2154d80 and checked against DI-2 spec 4.4,
+    # M1 and infer.py lines 8-10: "probably on" needs a KNOWN "playing" session with nothing carried; "paused" or
+    # "buffering" gives the weaker "may be on"; "idle" says nothing reliable about power.  A plug "off" reading against a
+    # "probably on" / "may be on" suggestion is a conflict; a plug reading that agrees with, or is not opposed by, the
+    # media session is reported (idle: reported with uncertainty).
     ("playing", "on"): "HH_SHORT_REPORTED", ("playing", "off"): "HH_SHORT_CONFLICT", ("playing", None): "HH_SHORT_PROBABLY",
     ("paused", "on"): "HH_SHORT_REPORTED", ("paused", "off"): "HH_SHORT_CONFLICT", ("paused", None): "HH_SHORT_MAYBE",
     ("idle", "on"): "HH_SHORT_REPORTED_UNCERTAIN", ("idle", "off"): "HH_SHORT_REPORTED_UNCERTAIN",
@@ -313,6 +317,24 @@ def test_b10_a_snapshot_received_exactly_at_since_is_outside_the_window(tmp_path
     assert at_edge.short.template == "HH_ROOM_NONE" and change_texts(at_edge) == []
     just_before = room(s, "bedroom", h.at(14), h.at(20))
     assert change_texts(just_before) == ['"Lamp E" power: reported "off", then "on" (2026-11-01T20:00:15Z).']
+
+
+
+@pytest.mark.parametrize("gap", [130, 200, 400])
+def test_b11_a_forward_malformed_refusal_after_readings_went_stale_is_never_a_change(tmp_path, gap):
+    """Bedrock PR #56 review: a forward (not backwards) malformed refusal keeps its own later receipt time; the refused-step skip in
+    answers.changes must keep the "became too old" transition evaluated there out of "what changed"."""
+    s = build(tmp_path, [(h.at(5), snap([st(TV_MEDIA, "playing", h.at(4)), st(LAMP_C, "on", h.at(4))], sid="a")),
+                         (h.at(5 + gap), d3.bad()),
+                         (h.at(10 + gap), snap([st(TV_MEDIA, "playing", h.at(9 + gap)), st(LAMP_C, "on", h.at(9 + gap))],
+                                               sid="b"))])
+    assert s.steps[1].refused is not None and s.steps[1].received_at > s.steps[0].received_at
+    refused_only = refused_only_stamps(s)
+    assert refused_only == {_stamp(s.steps[1].received_at)}
+    ch = room(s, "living room", h.at(0), h.at(20 + gap))
+    assert_no_change_from_refused_step(s, ch, refused_only)
+    assert "HH_CHG_STALE" not in tids(ch)
+    assert "HH_ROOM_REFUSED" in tids(ch)
 
 
 # ============================================================================================================
@@ -641,6 +663,94 @@ def test_d6_rows_older_than_retention_are_purged_on_receiver_restart(rig):
     r0_never_power(expl)
 
 
+@pytest.mark.parametrize("tail", [b'{"entity_id":"media_player.example_tv","state":"pau', b'{"state":', b'{'])
+def test_d7_truncated_partial_last_line_before_start_is_purged_and_history_kept(rig, tail):
+    """Mid-write crash: the inbox ends in a partial JSON line with no newline.  Adapter start purges it, keeps valid history."""
+    rig.push("idle", T0)
+    rig.push("playing", T0 + MIN)
+    rig.rx.close()
+    p = rig.t["inbox"]
+    good = p.read_bytes()
+    p.write_bytes(good + tail)
+    os.chmod(p, 0o600)
+    expl = rig.answer(T0 + 2 * MIN)
+    assert r0_media(expl) == "playing"
+    r0_never_power(expl)
+    assert [json.loads(x)["state"] for x in p.read_text().splitlines() if x] == ["idle", "playing"]
+
+
+def test_d8_truncated_last_line_before_a_later_receiver_append_does_not_merge_rows(rig):
+    rig.push("idle", T0)
+    rig.push("playing", T0 + MIN)
+    p = rig.t["inbox"]
+    p.write_bytes(p.read_bytes() + b'{"entity_id":"media_player.example_tv","state":"pau')
+    _, res = rig.push("paused", T0 + 2 * MIN)
+    rig.rx.close()
+    rows = [json.loads(x) for x in p.read_text().splitlines() if x and _is_obj(x)]
+    assert res.accepted
+    assert [r["state"] for r in rows][-1] == "paused" and "playing" in [r["state"] for r in rows]
+    expl = rig.answer(T0 + 3 * MIN)
+    assert r0_media(expl) == "paused"
+    r0_never_power(expl)
+
+
+def _is_obj(line):
+    try:
+        return isinstance(json.loads(line), dict)
+    except ValueError:
+        return False
+
+
+@pytest.mark.parametrize("back_min", [5, 30])
+def test_d9_backwards_clock_jump_across_restart_never_shows_future_rows_as_current(rig, back_min):
+    rig.push("playing", T0)
+    rig.push("paused", T0 + MIN)
+    rig.answer(T0 + 2 * MIN)
+    rig.rx.close()
+    rig.restart_adapter()
+    back = T0 - timedelta(minutes=back_min)
+    rig.clock.wall = back
+    rig.rx = Receiver.from_config(rig.t["cfg_path"], clock=rig.clock)
+    if back_min <= 10:
+        assert [x["state"] for x in rig.rows()] == ["playing", "paused"]  # within AHEAD_MAX: history survives the jump
+    else:
+        # Observed: receiver start purges rows dated more than AHEAD_MAX (10 min) ahead of its clock, so a backwards clock
+        # jump larger than 10 min erases retained history.  Recorded as a limitation for review, not asserted as intended.
+        assert rig.rows() == []
+    expl = rig.answer(back + SEC)
+    assert r0_media(expl) is None and "UNK_R0_NO_CURRENT" in r0_tids(expl)  # rows received "in the future" are not current
+    r0_never_power(expl)
+    raw, hdr = rig.sender("change", "idle", back)
+    assert rig.deliver(raw, hdr, back).accepted
+    expl = rig.answer(back + 2 * SEC)
+    assert r0_media(expl) == "idle"
+    r0_never_power(expl)
+    rig.clock.mono += (T0 + 3 * MIN - rig.clock.wall).total_seconds()
+    rig.clock.wall = T0 + 3 * MIN
+    expl = rig.answer(T0 + 3 * MIN)
+    r0_never_power(expl)
+
+
+def test_d10_rate_limit_window_is_in_memory_and_resets_on_receiver_restart(rig):
+    """Observed behavior, recorded as a limitation: the 30/min window lives in memory (receiver.py), so a restart clears it.
+    Replay protection itself survives the restart (persisted replay state)."""
+    sent = []
+    reasons = []
+    for k in range(35):
+        raw, hdr = signed(body(seq=k + 1, sent_at=fmt(T0 + k * SEC / 10)))
+        sent.append((raw, hdr))
+        reasons.append(rig.deliver(raw, hdr, T0 + k * SEC / 10).reason)
+    assert reasons.count(None) == 30 and reasons[-1] == "RATE"
+    rig.restart_receiver()
+    raw, hdr = sent[0]               # an accepted body
+    replay = rig.deliver(raw, hdr, T0 + 4 * SEC)
+    assert not replay.accepted and replay.reason == "REPLAY"
+    raw2, hdr2 = signed(body(seq=100, sent_at=fmt(T0 + 4 * SEC)))
+    fresh = rig.deliver(raw2, hdr2, T0 + 4 * SEC)
+    assert fresh.accepted            # window reset: documented limitation, not a replay hole
+    assert len(rig.rows()) == 31
+
+
 # ============================================================================================================
 # (E) Malformed inputs and deterministic seeded fuzzing
 # ============================================================================================================
@@ -732,6 +842,23 @@ def test_e11_malformed_snapshots_are_refused_and_never_change_the_household_answ
     assert "NOTE_REFUSED" in tids(after)
 
 
+def _stamp(t) -> str:
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def refused_only_stamps(scene) -> set:
+    """Receipt stamps (second precision, as change lines print them) that belong only to refused steps.  A backwards refusal can
+    share its stamp with an accepted snapshot, so shared stamps are not evidence that a refused step produced a change."""
+    accepted = {_stamp(x.received_at) for x in scene.steps if x.refused is None}
+    return {_stamp(x.received_at) for x in scene.steps if x.refused is not None} - accepted
+
+
+def assert_no_change_from_refused_step(scene, ch, refused_only):
+    for x in ch.lines:
+        if x.template.startswith("HH_CHG_"):
+            assert not any(t in x.text for t in refused_only), x.text
+
+
 FUZZ_SEEDS = list(range(32))
 
 
@@ -794,6 +921,7 @@ def test_e12_seeded_household_stress_fuzz(tmp_path, seed):
             is_on(s, res, now=now)
         for rm in ("living room", "bedroom", "kitchen"):
             ch = room(s, rm, h.at(0), now)
+            assert_no_change_from_refused_step(s, ch, refused_only_stamps(s))
             t = tids(ch)
             for i, x in enumerate(t):
                 if x.startswith("HH_CHG_") and ch.lines[i].subject is not None and ch.lines[i].subject[1] == "media_state":
@@ -809,6 +937,7 @@ def test_e13_seeded_r0_pipeline_fuzz_with_restarts_and_malformed_pushes(tmp_path
     r = Rig(tmp_path / f"fz{seed}")
     try:
         now, accepted, history = T0, 0, []
+        last_state, last_arrival = None, None
         for _ in range(rng.randint(6, 12)):
             now = now + timedelta(seconds=rng.randint(5, 200))
             state = rng.choice(MEDIA_STATES + ("standby",))
@@ -830,6 +959,7 @@ def test_e13_seeded_r0_pipeline_fuzz_with_restarts_and_malformed_pushes(tmp_path
             if res.accepted:
                 accepted += 1
                 history.append((raw, hdr))
+                last_state, last_arrival = r.rows()[-1]["state"], now
             assert len(r.rows()) == accepted
             if rng.random() < 0.25:
                 r.restart_receiver()
@@ -838,6 +968,10 @@ def test_e13_seeded_r0_pipeline_fuzz_with_restarts_and_malformed_pushes(tmp_path
             shown = r0_media(expl)
             if shown is not None:
                 assert shown in MEDIA_STATES + ("other",)
+            if last_state is not None and (now + SEC) - last_arrival <= timedelta(minutes=12) \
+                    and "POST_WAKE" not in json.dumps(r.rows()[-1].get("flags", [])):
+                expected = last_state if last_state in MEDIA_STATES + ("other",) else None
+                assert shown == expected, (seed, shown, last_state)
             if "INF_MEDIA_ON" in r0_tids(expl):
                 assert shown == "playing"
             if rng.random() < 0.25:
