@@ -142,6 +142,32 @@ def _row_state(row: dict):
     return "unavailable" if raw is None else raw
 
 
+def _readable_rows(rows: list) -> list[dict]:
+    """Inbox rows the adapter can read without crashing.
+
+    A corrupt line is None and non-object JSON ([], 123, "str", true) is returned as-is by read_rows; both are
+    dropped.  A dict whose received_at is missing or is neither a string nor null cannot be ordered or ingested
+    (TypeError / KeyError), so it is dropped too.  A null received_at never crashed and keeps its meaning.
+    """
+    readable = []
+    for row in rows:
+        if not isinstance(row, dict) or "received_at" not in row:
+            continue
+        receipt = row["received_at"]
+        if receipt is not None and not isinstance(receipt, str):
+            continue
+        readable.append(row)
+    return readable
+
+
+def _no_value(raw) -> bool:
+    """True when raw is an outage word.  An unhashable state (list, dict) is not an outage; it is no reading."""
+    try:
+        return raw in NO_VALUE
+    except TypeError:
+        return False
+
+
 def _payload(row: dict) -> bytes:
     raw = _row_state(row)
     state = normalize_state(raw)
@@ -706,13 +732,13 @@ class Adapter:
             raise AdapterRefused("ingested-receipts.json is unusable") from exc
         rows = self._rows()
         self._note_first_receipt(rows)
-        for row in rows:
+        for row in _readable_rows(rows):
             receipt = row.get("received_at")
             if receipt in seen:
                 continue
             raw = _row_state(row)
             state = normalize_state(raw)
-            if state is None and raw not in NO_VALUE:
+            if state is None and not _no_value(raw):
                 seen.add(receipt)
                 continue
             kernel.ingest(SOURCE_ID, _payload(row))
@@ -809,12 +835,12 @@ def _change_since(rows: list[dict], current_state: str | None) -> datetime | Non
         return None
     change = None
     previous = None
-    ordered = sorted(rows, key=lambda row: row.get("received_at") or "")
+    ordered = sorted(_readable_rows(rows), key=lambda row: row.get("received_at") or "")
     for row in ordered:
         raw = _row_state(row)
         state = normalize_state(raw)
         if state is None:
-            if raw is None or raw in NO_VALUE:
+            if raw is None or _no_value(raw):
                 # An outage (null, unavailable, unknown) breaks the run: the next value is a new change.
                 previous = None
             continue
@@ -950,11 +976,20 @@ def _case(state: str) -> ConformanceCase:
 
 def _flags_for(adapter: Adapter, rows: list[dict], current_state: str | None, last_receipt: datetime | None) -> frozenset:
     flags = set()
-    for row in rows:
+    for row in _readable_rows(rows):
         if normalize_state(_row_state(row)) != current_state:
             continue
-        for raw in row.get("flags") or ():
-            if raw in _CARRIED:
+        carried = row.get("flags")
+        try:
+            items = iter(carried) if carried else iter(())
+        except TypeError:
+            continue  # flags is not a list (e.g. an int): the row is still a reading, its flags are unreadable
+        for raw in items:
+            try:
+                known = raw in _CARRIED
+            except TypeError:
+                continue  # an unhashable flag item is not a carried code
+            if known:
                 flags.add(raw)
     if last_receipt is not None and C.post_wake(last_receipt, adapter._woke_at):
         flags.add("POST_WAKE")

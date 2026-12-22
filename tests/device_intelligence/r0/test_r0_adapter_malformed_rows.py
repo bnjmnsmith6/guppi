@@ -20,6 +20,7 @@ from guppi.r0.adapter import Adapter
 
 NOW = T0 + timedelta(seconds=30)
 LATER = T0 + timedelta(seconds=10)
+LATER_TEXT_2 = (T0 + timedelta(seconds=15)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def _line(row) -> bytes:
@@ -100,7 +101,11 @@ MALFORMED_DICTS = {
 }
 
 
-@pytest.mark.parametrize("row", list(MALFORMED_DICTS.values()), ids=list(MALFORMED_DICTS))
+BAD_FLAGS = {k: v for k, v in MALFORMED_DICTS.items() if k.startswith("flags-")}
+UNREADABLE_DICTS = {k: v for k, v in MALFORMED_DICTS.items() if not k.startswith("flags-")}
+
+
+@pytest.mark.parametrize("row", list(UNREADABLE_DICTS.values()), ids=list(UNREADABLE_DICTS))
 def test_malformed_dict_row_appended_after_start_is_ignored(tmp_path, row):
     rig, base = _started(tmp_path)
     try:
@@ -108,6 +113,20 @@ def test_malformed_dict_row_appended_after_start_is_ignored(tmp_path, row):
         assert rig.texts() == base
     finally:
         rig.close()
+
+
+@pytest.mark.parametrize("row", list(BAD_FLAGS.values()), ids=list(BAD_FLAGS))
+def test_row_with_malformed_flags_is_still_a_reading_and_carries_no_flag(tmp_path, row):
+    """flags is metadata: a valid state + receipt with unreadable flags is still ingested, with no carried flag."""
+    rig, base = _started(tmp_path)
+    try:
+        rig.append(_line(row))
+        texts = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "playing" (last heard 20 s ago; since 2026-11-18T20:09:00Z)')
+    assert not any("carries forward" in t for t in texts)
+    assert texts[1:] == base[1:]
 
 
 @pytest.mark.parametrize("row", list(MALFORMED_DICTS.values()), ids=list(MALFORMED_DICTS))
@@ -125,10 +144,15 @@ def test_malformed_dict_row_present_before_start_does_not_crash_start(tmp_path, 
 def test_every_malformed_kind_together_is_ignored(tmp_path):
     rig, base = _started(tmp_path)
     try:
-        rig.append(*NON_OBJECT_LINES.values(), *[_line(r) for r in MALFORMED_DICTS.values()])
+        rig.append(*NON_OBJECT_LINES.values(), *[_line(r) for r in UNREADABLE_DICTS.values()])
         assert rig.texts() == base
+        # A state-list / state-dict row already marked this receipt time as seen, so rows sharing it are duplicates.
+        rig.append(*[_line(dict(r, received_at=LATER_TEXT_2)) for r in BAD_FLAGS.values()])
+        texts = rig.texts()
     finally:
         rig.close()
+    assert texts[0].startswith('HA still reports "playing" (last heard 15 s ago')
+    assert not any("carries forward" in t for t in texts)
 
 
 def test_malformed_flags_do_not_hide_the_rows_own_state(tmp_path):
@@ -187,3 +211,29 @@ def test_null_received_at_keeps_existing_behavior(tmp_path):
         rig.close()
     assert texts[0].startswith('HA still reports "playing" (last heard 30 s ago')
     assert any("quarantined" in t for t in texts)
+
+
+def test_unhashable_state_is_no_reading_not_an_outage(tmp_path):
+    """A list/dict state is ignored like an int state; unlike an outage it does not break the run, so 'since' stays."""
+    rig, base = _started(tmp_path)
+    try:
+        rig.append(_line(_row(state=[])), _line(_row("playing", LATER + timedelta(seconds=5), seq=4)))
+        texts = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "playing"')
+    assert "since 2026-11-18T20:09:00Z" in texts[0]
+    assert "20:09:15Z" not in texts[0]
+
+
+def test_flags_on_a_row_with_a_different_state_are_not_carried(tmp_path):
+    rig = Rig(tmp_path, [inbox_row("playing", T0 - timedelta(minutes=5), flags=["CLOCK_AHEAD"]),
+                         inbox_row("paused", T0, seq=2)])
+    try:
+        rig.adapter.start()
+        rig.append(b"null")
+        texts = rig.texts()
+    finally:
+        rig.close()
+    assert texts[0].startswith('HA still reports "paused"')
+    assert not any("clock ahead" in t for t in texts)
