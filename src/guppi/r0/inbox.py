@@ -268,11 +268,20 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
         fd = os.open(str(erasures_log), OPEN_APPEND, 0o600)
     except OSError as exc:
         _refuse_write("log", exc)
+    prior_size = None
     try:
         _check_reg(fd, "log")
+        prior_size = os.fstat(fd).st_size
         _write_all(fd, line.encode())
         os.fsync(fd)
     except OSError as exc:
+        if prior_size is not None:
+            # A failed append may have written part of the line.  Cut it back, so the next good record is not
+            # fused onto a half line (which read_rows would read as one malformed line).
+            try:
+                os.ftruncate(fd, prior_size)
+            except OSError:
+                pass
         _refuse_write("log", exc)
     finally:
         try:

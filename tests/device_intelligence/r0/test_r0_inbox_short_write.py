@@ -174,3 +174,77 @@ def test_normal_writes_are_unchanged(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o600
     I.write_rows(path, [])
     assert not path.exists()
+
+
+@pytest.fixture
+def fail_after_partial(monkeypatch):
+    """Make os.write store 20 bytes on the first call, then return 0 or raise OSError."""
+    real = os.write
+
+    def install(mode):
+        calls = []
+
+        def w(fd, data):
+            calls.append(1)
+            if len(calls) == 1:
+                return real(fd, bytes(memoryview(data)[:20]))
+            if mode == "zero":
+                return 0
+            raise OSError(5, "simulated I/O error")
+
+        monkeypatch.setattr(os, "write", w)
+
+    return install
+
+
+def _erase(log, n):
+    return I.append_erase(log, now=NOW, files_removed=1, records_removed=n, nbytes=n)
+
+
+@pytest.mark.parametrize("mode", ["zero", "oserror"])
+@pytest.mark.parametrize("prior_records", [0, 2])
+def test_failed_append_erase_is_cut_back_and_next_record_is_intact(tmp_path, monkeypatch, fail_after_partial,
+                                                                  deadline, mode, prior_records):
+    """Bedrock F59-1: a failed append_erase left a half line that fused with (and destroyed) the next record."""
+    log = tmp_path / "erasures.log"
+    for n in range(prior_records):
+        _erase(log, n + 1)
+    before = log.read_bytes() if log.exists() else b""
+    fail_after_partial(mode)
+    with pytest.raises(I.Refuse):
+        _erase(log, 9)
+    monkeypatch.undo()
+    after_failure = log.read_bytes() if log.exists() else b""
+    assert after_failure == before
+    _erase(log, 7)
+    rows = I.read_rows(log)
+    assert None not in rows
+    assert [r["records_removed"] for r in rows] == list(range(1, prior_records + 1)) + [7]
+    assert log.read_bytes().endswith(b"\n")
+
+
+def test_failed_append_erase_still_refuses_when_truncate_fails(tmp_path, monkeypatch, fail_after_partial, deadline):
+    log = tmp_path / "erasures.log"
+    _erase(log, 1)
+
+    def bad_truncate(fd, size):
+        raise OSError(1, "truncate refused")
+
+    fail_after_partial("oserror")
+    monkeypatch.setattr(os, "ftruncate", bad_truncate)
+    with pytest.raises(I.Refuse) as info:
+        _erase(log, 9)
+    assert isinstance(info.value.__cause__, OSError) and info.value.__cause__.errno == 5
+
+
+def test_oserror_before_size_is_recorded_still_refuses_write_fail(tmp_path, monkeypatch):
+    """If the failure happens before prior_size is known, nothing is truncated and the refusal is unchanged."""
+    import errno
+
+    def full(*_a, **_k):
+        raise OSError(errno.ENOSPC, "full")
+
+    monkeypatch.setattr(I, "_check_reg", full)
+    with pytest.raises(I.Refuse) as raised:
+        _erase(tmp_path / "erasures.log", 1)
+    assert raised.value.word == "WRITE_FAIL"
