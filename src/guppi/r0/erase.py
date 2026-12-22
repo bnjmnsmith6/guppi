@@ -22,6 +22,17 @@ from . import inbox as I
 from . import kill as K
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 TOMBSTONE_SUFFIX = ".ERASED"
 
 
@@ -62,7 +73,7 @@ def _write_tombstone(trial_dir: Path, when: datetime) -> None:
             return
         raise EraseTrialError("could not write the erase marker; nothing was deleted") from exc
     try:
-        os.write(fd, text)
+        _write_all(fd, text)
         os.fsync(fd)
     finally:
         os.close(fd)
@@ -101,7 +112,7 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
         return
     try:
         I._check_reg(fd, "log")
-        os.write(fd, line.encode())
+        _write_all(fd, line.encode())
         os.fsync(fd)
     except (OSError, I.Refuse):
         pass

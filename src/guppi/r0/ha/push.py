@@ -181,11 +181,22 @@ while the lock is held."""
     return epoch, seq
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 def _write_atomically(base_dir: str, path: str, tmp: str, data: bytes) -> None:
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
-            os.write(fd, data)
+            _write_all(fd, data)
             os.fsync(fd)
         finally:
             os.close(fd)

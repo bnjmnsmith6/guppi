@@ -145,21 +145,31 @@ def test_erase_failed_line_completes_a_short_write(tmp_path, monkeypatch, short_
     trial = _killed_trial(tmp_path)
     _fail_rmdir(monkeypatch)
     log = tmp_path / "erasures.log"
-    short_write(n)
+    real_tombstone = E._write_tombstone
+
+    def tombstone_then_short_writes(path, when):
+        real_tombstone(path, when)      # the marker is written normally; only the later failure line is short
+        short_write(n)
+
+    monkeypatch.setattr(E, "_write_tombstone", tombstone_then_short_writes)
     with pytest.raises(EraseTrialFailed):
         erase_trial(trial, now=T0, erasures_log=log)
     lines = _jsonl_ok(log.read_bytes())
     assert lines[-1]["kind"] == "erase_failed"
 
 
-def test_erase_failed_line_zero_byte_write_does_not_spin(tmp_path, monkeypatch, short_write, deadline):
-    trial = _killed_trial(tmp_path)
-    _fail_rmdir(monkeypatch)
+def test_erase_failed_line_zero_byte_write_does_not_spin(tmp_path, short_write, deadline):
     log = tmp_path / "erasures.log"
     short_write(0)
-    with pytest.raises(EraseTrialFailed):
-        erase_trial(trial, now=T0, erasures_log=log)
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})   # best effort: swallowed, never raised
     assert not log.exists() or log.read_bytes() == b""
+
+
+def test_append_failure_writes_the_whole_line_normally(tmp_path):
+    log = tmp_path / "erasures.log"
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    assert _jsonl_ok(log.read_bytes()) == [
+        {"ts": "2026-11-18", "kind": "erase_failed", "files_removed": 2, "records_removed": 1, "bytes": 8}]
 
 
 # --- ha.push._write_atomically (ha/push.py) -----------------------------------------------------------------

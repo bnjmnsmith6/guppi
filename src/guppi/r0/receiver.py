@@ -539,6 +539,17 @@ def trial_lock(trial_dir):
         os.close(dfd)
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 class Receiver:
     def __init__(self, *, entity_id: str, bind_address: str, port: int, trial_dir: Path, trial_end: datetime,
                  key: bytes, key_path: Path, erasures_log: Path, clock, host_only_cidrs=None):
@@ -764,7 +775,7 @@ class Receiver:
             return
         try:
             I._check_reg(fd, "log")
-            os.write(fd, text.encode())
+            _write_all(fd, text.encode())
             os.fsync(fd)
         except (I.Refuse, OSError):
             return
