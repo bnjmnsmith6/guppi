@@ -12,6 +12,7 @@ only, no TV data.  Removing it is an owner action.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
@@ -107,14 +108,21 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(log), I.OPEN_APPEND, 0o600)
+        # O_RDWR so the last byte can be read (os.pread) to see whether an earlier writer left a half line.
+        fd = os.open(str(log), (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK, 0o600)
     except OSError:
         return
     prior_size = None
     try:
+        # erasures.log is shared (receiver, adapter and erase-trial append to it).  Hold an exclusive lock from before
+        # the size is read until the fd is closed, so the rollback below can never cut off another writer's record.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         I._check_reg(fd, "log")
         prior_size = os.fstat(fd).st_size
-        _write_all(fd, line.encode())
+        data = line.encode()
+        if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+            data = b"\n" + data      # an earlier half line (crash, kill) is closed off instead of fused with this one
+        _write_all(fd, data)
         os.fsync(fd)
     except (OSError, I.Refuse):
         if prior_size is not None:

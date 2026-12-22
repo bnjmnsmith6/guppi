@@ -347,3 +347,145 @@ def test_erase_failed_line_refused_by_the_file_check_leaves_the_log_unchanged(tm
     os.chmod(log, 0o640)
     E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
     assert log.read_bytes() == before
+
+
+
+# --- shared-log locking and half-line separation (GUPPI Auditor finding on PR #59) -----------------------------
+
+import fcntl
+import threading
+
+
+def _lock_is_held_by_someone_else(path) -> bool:
+    """True if an exclusive flock on the file is currently held (flock is per open file description, so a separate
+    open in this process conflicts with a lock the writer holds on its own fd)."""
+    fd = os.open(str(path), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _observing_write(monkeypatch, path, seen):
+    real = os.write
+
+    def w(fd, data):
+        seen.append(_lock_is_held_by_someone_else(path))
+        return real(fd, data)
+
+    monkeypatch.setattr(os, "write", w)
+
+
+def test_erase_failed_append_holds_an_exclusive_lock_while_writing(tmp_path, monkeypatch):
+    log = tmp_path / "erasures.log"
+    seen = []
+    _observing_write(monkeypatch, log, seen)
+    E._append_failure(log, T0, {"files": 1, "records": 1, "bytes": 1})
+    assert seen and all(seen), seen
+    assert not _lock_is_held_by_someone_else(log)
+
+
+def test_counts_line_append_holds_an_exclusive_lock_while_writing(tmp_path, monkeypatch):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        seen = []
+        _observing_write(monkeypatch, paths["log"], seen)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    assert seen and all(seen), seen
+
+
+def test_erase_failed_append_waits_for_another_lock_holder(tmp_path, deadline):
+    log = tmp_path / "erasures.log"
+    E._append_failure(log, T0, {"files": 1, "records": 1, "bytes": 1})
+    before = log.read_bytes()
+    holder = os.open(str(log), os.O_RDWR)
+    fcntl.flock(holder, fcntl.LOCK_EX)
+    done = threading.Event()
+
+    def worker():
+        E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 2})
+        done.set()
+
+    t = threading.Thread(target=worker)
+    t.start()
+    try:
+        assert not done.wait(0.5), "the append did not wait for the holder of the exclusive lock"
+        assert log.read_bytes() == before
+    finally:
+        fcntl.flock(holder, fcntl.LOCK_UN)
+        os.close(holder)
+    t.join(10)
+    assert done.is_set()
+    assert [line["files_removed"] for line in _jsonl_ok(log.read_bytes())] == [1, 2]
+
+
+def test_counts_line_waits_for_another_lock_holder(tmp_path, deadline):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        rec.write_counts_line(now=T0)
+        before = paths["log"].read_bytes()
+        holder = os.open(str(paths["log"]), os.O_RDWR)
+        fcntl.flock(holder, fcntl.LOCK_EX)
+        done = threading.Event()
+
+        def worker():
+            rec.write_counts_line(now=T0)
+            done.set()
+
+        t = threading.Thread(target=worker)
+        t.start()
+        try:
+            assert not done.wait(0.5), "the counts line did not wait for the holder of the exclusive lock"
+            assert paths["log"].read_bytes() == before
+        finally:
+            fcntl.flock(holder, fcntl.LOCK_UN)
+            os.close(holder)
+        t.join(10)
+        assert done.is_set()
+        assert len(_jsonl_ok(paths["log"].read_bytes())) == len(before.splitlines()) + 1
+    finally:
+        rec.close()
+
+
+def test_erase_failed_line_after_a_half_line_starts_on_its_own_line(tmp_path):
+    log = tmp_path / "erasures.log"
+    log.write_bytes(b'{"bytes":1,"files_removed":1')        # a writer killed mid-line
+    log.chmod(0o600)
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    lines = log.read_bytes().splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[1])["files_removed"] == 2
+
+
+def test_counts_line_after_a_half_line_starts_on_its_own_line(tmp_path):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        paths["log"].write_bytes(b'{"accepted":0,"dropped"')
+        paths["log"].chmod(0o600)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    lines = paths["log"].read_bytes().splitlines()
+    assert len(lines) == 2
+    assert json.loads(lines[1])["kind"] == "counts"
+
+
+def test_half_line_then_failed_append_rolls_back_only_its_own_bytes(tmp_path, fail_after_partial, monkeypatch,
+                                                                   deadline):
+    log = tmp_path / "erasures.log"
+    log.write_bytes(b'{"half"')
+    log.chmod(0o600)
+    fail_after_partial("oserror")
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    monkeypatch.undo()
+    assert log.read_bytes() == b'{"half"'

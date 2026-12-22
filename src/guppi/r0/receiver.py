@@ -767,17 +767,25 @@ class Receiver:
         # Never create the trial folder. Open relative to the folder this run started in, so after erase-trial the
         # write fails (ENOENT) even if the owner has already made a fresh folder at the same path.
         try:
+            # O_RDWR so the last byte can be read (os.pread) to see whether an earlier run left a half line.
             if self._dir_fd is not None:
-                fd = os.open(self.log_path.name, I.OPEN_APPEND, 0o600, dir_fd=self._dir_fd)
+                fd = os.open(self.log_path.name, (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK,
+                            0o600, dir_fd=self._dir_fd)
             else:
-                fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
+                fd = os.open(str(self.log_path), (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK, 0o600)
         except OSError:
             return
         prior_size = None
         try:
+            # Exclusive lock on the log itself from before the size is read until the fd is closed, so the rollback
+            # below can never cut off another writer's line.
+            fcntl.flock(fd, fcntl.LOCK_EX)
             I._check_reg(fd, "log")
             prior_size = os.fstat(fd).st_size
-            _write_all(fd, text.encode())
+            data = text.encode()
+            if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+                data = b"\n" + data  # an earlier half line (crash, kill) is closed off instead of fused with this one
+            _write_all(fd, data)
             os.fsync(fd)
         except (I.Refuse, OSError):
             if prior_size is not None:
