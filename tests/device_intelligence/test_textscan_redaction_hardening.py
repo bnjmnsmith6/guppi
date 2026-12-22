@@ -1,0 +1,207 @@
+"""Hardening of ``textscan.redact_url`` after PR #60 (percent-encoded credential parameter names).
+
+Closes the gaps recorded by the PR #60 reviews, all synthetic (``.test`` hosts, made-up values):
+
+* ``+`` in a query or fragment name is a space to a form decoder (``urllib.parse.parse_qsl``): ``token+`` is ``token `` and
+  ``api+key`` is ``api key``.  ``%2B`` is a literal ``+`` and is not a space.
+* ``%20`` inside a name is a space too (``api%20key``).
+* compound credential names that DI-0-SPEC 4.5 ("name contains ... key") covers but the exact list missed: ``access_key``,
+  ``private_key``, ``AWSAccessKeyId``, ``oauth``; and the hyphen spelling ``api-key``.
+* single-page-app fragments that carry the query after a route: ``#/cb?sig=...``.
+* a parameter value that is itself a URL with a credential query: ``?next=https://e.test/?token=...``.
+* PR #60 mutant M02 (drop the raw-name check) is not equivalent: ``?%2apikey=...`` needs the raw spelling.
+* boundary inputs must not raise, and benign names and values must stay byte for byte.
+"""
+from __future__ import annotations
+
+from urllib.parse import parse_qsl
+
+import pytest
+
+from guppi.device_intelligence import identity
+from guppi.device_intelligence import textscan
+from guppi.device_intelligence.textscan import redact_url
+
+S = "SYNTHSECRET1"
+
+
+def _leaks(text: str, secret: str = S) -> bool:
+    return secret in redact_url(text)
+
+
+# ---------------------------------------------------------------- '+' and spaces in parameter names
+PLUS_NAMES = [
+    "token+", "token++", "+sig", "pwd+", "sig+", "auth+", "key+", "+key", "+auth", "+code", "+p",
+    "api+key", "api%20key", "api+%20key", "x+auth", "session+id", "%20token+", "token+%20", "+token+",
+    "my+secret", "API+KEY", "%74oken+",
+]
+
+
+@pytest.mark.parametrize("name", PLUS_NAMES)
+@pytest.mark.parametrize("where", ["?", "#"])
+def test_a_plus_or_space_in_a_credential_name_is_redacted(name, where):
+    url = f"https://cam.test/x{where}{name}={S}&b=2"
+    tail = url.split(where, 1)[1]
+    decoded = [n for n, _ in parse_qsl(tail.replace(";", "&"), keep_blank_values=True)]
+    # a form decoder reads a credential name, possibly with spaces where the stored spelling has '_' (``api key`` is ``api_key``)
+    assert any(textscan._sensitive_name(n) or textscan._sensitive_name("_".join(n.split())) for n in decoded), (url, decoded)
+    out = redact_url(url)
+    assert S not in out, out
+    assert out == f"https://cam.test/x{where}{name}=REDACTED&b=2"                   # the name itself is kept as written
+
+
+def test_plus_names_separated_by_semicolons_and_inside_text():
+    assert not _leaks("https://cam.test/x?a=1;token+=" + S)
+    assert not _leaks("see https://cam.test/x?api+key=" + S + " now")
+    assert not _leaks("//cam.test/x?token+=" + S)
+
+
+def test_reconciliation_stores_no_value_of_a_plus_padded_credential_name():
+    rec = {"record_id": "r1", "channel": "mdns", "keys": {"name": "https://cam.test/x?token+=" + S, "model": "m"}}
+    assert S not in identity.sanitize_record(rec)["keys"]["name"]
+
+
+LITERAL_PLUS_OR_BENIGN_PLUS = [
+    "https://cam.test/x?api%2Bkey=KEEP",          # %2B is a literal '+', not a space
+    "https://cam.test/x?q=a+b",
+    "https://cam.test/x?sort=name+asc",
+    "https://cam.test/x?a+b=c",
+    "https://cam.test/x?user+name=bob",
+    "https://cam.test/x?page=2+3",
+    "https://cam.test/x?hot+key=1",
+]
+
+
+@pytest.mark.parametrize("text", LITERAL_PLUS_OR_BENIGN_PLUS)
+def test_literal_plus_and_benign_plus_names_are_left_alone(text):
+    assert redact_url(text) == text
+
+
+# ---------------------------------------------------------------- compound credential names (DI-0-SPEC 4.5 drift)
+COMPOUND = [
+    "access_key", "ACCESS_KEY", "Access-Key", "accessKey", "access+key", "private_key", "privateKey", "private-key",
+    "AWSAccessKeyId", "awsaccesskeyid", "aws_access_key_id", "oauth", "OAuth", "api-key", "x-api-key", "X-Api-Key",
+    "%61ccess_key", "access%5Fkey",
+]
+
+
+@pytest.mark.parametrize("name", COMPOUND)
+def test_compound_credential_names_are_redacted(name):
+    assert redact_url(f"https://cam.test/x?{name}={S}") == f"https://cam.test/x?{name}=REDACTED"
+    assert redact_url(f"https://cam.test/x#{name}={S}") == f"https://cam.test/x#{name}=REDACTED"
+
+
+BENIGN_KEY_LIKE = [
+    "monkey", "keyboard", "turkey", "keynote", "keyword", "keys", "hockey", "donkey", "jockey", "turnkey", "hotkey",
+    "sort_key", "cache_key", "primary_key", "public_key", "foreign_key", "key_id", "key_name", "key_type", "key_count",
+    "oauth_provider", "access_keys", "author", "signal", "country_code", "country-code", "design", "assign", "model",
+    "sig-nal", "monkey_key_board", "keyboard_layout",
+]
+
+
+@pytest.mark.parametrize("name", BENIGN_KEY_LIKE)
+def test_benign_names_that_merely_contain_key_are_left_alone(name):
+    text = f"https://cam.test/x?{name}=KEEP&b=2"
+    assert redact_url(text) == text
+
+
+# ---------------------------------------------------------------- single-page-app fragments
+SPA = [
+    "https://app.test/#/cb?sig=", "https://app.test/#/cb?code=", "https://app.test/#/cb?auth=", "https://app.test/#/cb?key=",
+    "https://app.test/#/cb?token=", "https://app.test/#/x/y?%73ig=", "https://app.test/#/cb?token+=", "https://app.test/#/cb?api+key=",
+    "https://app.test/#!?sig=",
+]
+
+
+@pytest.mark.parametrize("prefix", SPA)
+def test_a_query_inside_a_fragment_route_is_redacted(prefix):
+    assert redact_url(prefix + S) == prefix + "REDACTED"
+    assert redact_url(prefix + S + "&state=xyz") == prefix + "REDACTED&state=xyz"
+
+
+def test_fragment_routes_with_benign_parameters_are_left_alone():
+    for text in ["https://app.test/#/cb?state=xyz", "https://app.test/#/home", "https://app.test/#section", "https://app.test/#/a?b=c"]:
+        assert redact_url(text) == text
+
+
+# ---------------------------------------------------------------- a URL nested in a parameter value
+NESTED = [
+    ("https://cam.test/x?next=https://e.test/?token=" + S, "https://cam.test/x?next=https://e.test/?token=REDACTED"),
+    ("https://cam.test/x?next=https://e.test/?token=" + S + "&z=2", "https://cam.test/x?next=https://e.test/?token=REDACTED&z=2"),
+    ("https://cam.test/x?next=//e.test/?sig=" + S, "https://cam.test/x?next=//e.test/?sig=REDACTED"),
+    ("https://cam.test/x?next=https://e.test/?%74oken=" + S, "https://cam.test/x?next=https://e.test/?%74oken=REDACTED"),
+    ("https://cam.test/x?next=https://u:" + S + "@e.test/", "https://cam.test/x?next=https://REDACTED@e.test/"),
+    ("https://cam.test/x#next=https://e.test/?token=" + S, "https://cam.test/x#next=https://e.test/?token=REDACTED"),
+    ("https://cam.test/x?a=https://e.test/?next=https://f.test/?sig=" + S,
+     "https://cam.test/x?a=https://e.test/?next=https://f.test/?sig=REDACTED"),
+]
+
+
+@pytest.mark.parametrize("text,expected", NESTED)
+def test_a_url_nested_in_a_parameter_value_is_redacted_too(text, expected):
+    assert redact_url(text) == expected
+
+
+def test_nested_benign_urls_and_question_marks_in_values_are_left_alone():
+    for text in ["https://cam.test/x?redirect=https://e.test/?model=TCL", "https://cam.test/x?next=/home?tab=2",
+                 "https://cam.test/x?note=see?token=notasecret", "https://cam.test/x?flag"]:
+        assert redact_url(text) == text
+    assert redact_url("https://cam.test/x?token=ab?cd") == "https://cam.test/x?token=REDACTED"
+
+
+# ---------------------------------------------------------------- PR #60 mutant M02 and older mutation gaps
+def test_m02_the_raw_name_check_is_needed_when_an_escape_eats_a_letter():
+    # '%2a' decodes to '*', so the decoded name '*pikey' is not sensitive but the raw name '%2apikey' ends with 'apikey'
+    assert redact_url("https://cam.test/x?%2apikey=" + S) == "https://cam.test/x?%2apikey=REDACTED"
+
+
+def test_an_equals_sign_inside_a_credential_value_is_redacted_whole():
+    assert redact_url("https://cam.test/x?token=a=b=c") == "https://cam.test/x?token=REDACTED"
+
+
+def test_space_padding_around_a_credential_name_is_redacted():
+    assert redact_url("https://cam.test/x?%20sig=" + S) == "https://cam.test/x?%20sig=REDACTED"
+    assert redact_url("https://cam.test/x?sig%20=" + S) == "https://cam.test/x?sig%20=REDACTED"
+
+
+def test_part_and_separator_rules_are_pinned():
+    assert redact_url("https://cam.test/x?x.auth=" + S) == "https://cam.test/x?x.auth=REDACTED"
+    assert redact_url("https://cam.test/x?x-session=" + S) == "https://cam.test/x?x-session=REDACTED"
+    assert redact_url("https://cam.test/x?data[jwt]=" + S) == "https://cam.test/x?data[jwt]=REDACTED"
+    assert redact_url("https://cam.test/x?credential=" + S) == "https://cam.test/x?credential=REDACTED"
+
+
+# ---------------------------------------------------------------- boundary inputs: never raise, never change non-URLs
+BOUNDARY = [None, 5, b"https://a.test/?token=S", "", "https://", "?", "#", "https://a.test/?", "https://a.test/#",
+            "https://a.test/?=", "https://a.test/?=token", "https://a.test/?%ED%A0%80token=" + S, "https://a.test/?%FF%FE=S",
+            "https://a.test/?%%37%34oken=" + S, "https://a.test/?%2574oken=LITERAL", "https://a.test/?TOKEN=" + S,
+            "HTTPS://A.TEST/?token+=" + S, "http://[::1]/?token=" + S, "https://a.test/?token", "https://a.test/?&token=" + S,
+            "https://a.test/?token=" + S + "#", "javascript:alert(1)?token=" + S, "plain text with token+=NOTAURL",
+            "https://a.test/?next=https://a.test/?next=https://a.test/?token=" + S, "https://a.test/?+++++=S",
+            "https://a.test/#?", "https://a.test/?%", "https://a.test/?%2", "https://a.test/?+", "https://a.test/?+=" + S]
+
+
+@pytest.mark.parametrize("text", BOUNDARY)
+def test_boundary_inputs_do_not_raise(text):
+    out = redact_url(text)
+    if not isinstance(text, str):
+        assert out is text
+
+
+def test_boundary_inputs_that_carry_a_credential_are_redacted():
+    for text in ["HTTPS://A.TEST/?token+=" + S, "http://[::1]/?token=" + S, "https://a.test/?&token=" + S,
+                 "https://a.test/?next=https://a.test/?next=https://a.test/?token=" + S, "https://a.test/?%ED%A0%80token=" + S]:
+        assert S not in redact_url(text), text
+
+
+def test_non_url_text_is_returned_unchanged():
+    for text in ["plain text with token+=NOTAURL", "Kitchen:Speaker", "SN:ABC123", "?token+=" + S]:
+        assert redact_url(text) == text
+
+
+def test_other_public_functions_reject_non_strings_without_raising():
+    for bad in [None, 5, b"password: x", [], {}]:
+        assert textscan.is_secret_shaped(bad) is False
+        assert textscan.is_instruction_like(bad) is False
+        assert textscan.has_keyword_secret(bad) is False
+        assert textscan.looks_like_url(bad) is False
