@@ -248,3 +248,139 @@ def test_oserror_before_size_is_recorded_still_refuses_write_fail(tmp_path, monk
     with pytest.raises(I.Refuse) as raised:
         _erase(tmp_path / "erasures.log", 1)
     assert raised.value.word == "WRITE_FAIL"
+
+
+def _records(log):
+    return I.read_rows(log)
+
+
+def test_rollback_never_deletes_another_writers_acknowledged_record(tmp_path, monkeypatch, deadline):
+    """GUPPI Auditor: writer 1 fails after a partial write while writer 2 (another open file) appends.
+
+    flock locks belong to the open file description, so a second open in this process contends like a second
+    process (the DI-0 offline guard refuses subprocesses).
+    """
+    import threading
+
+    log = tmp_path / "erasures.log"
+    _erase(log, 1)
+    before = log.read_bytes()
+    started, done = threading.Event(), threading.Event()
+    errors = []
+
+    def writer2():
+        started.set()
+        try:
+            _erase(log, 42)
+        except BaseException as exc:  # reported by the assertions below
+            errors.append(exc)
+        done.set()
+
+    real = os.write
+    calls = []
+    threads = []
+    state = {"done_before_failure": None}
+
+    def w(fd, data):
+        calls.append(1)
+        if len(calls) == 1:
+            return real(fd, bytes(memoryview(data)[:20]))
+        t = threading.Thread(target=writer2, daemon=True)
+        threads.append(t)
+        t.start()
+        assert started.wait(10)
+        # Without a lock, writer 2 finishes here; with the lock, it waits for writer 1 to close.
+        state["done_before_failure"] = done.wait(2)
+        return 0
+
+    monkeypatch.setattr(os, "write", w)
+    with pytest.raises(I.Refuse):
+        _erase(log, 9)
+    monkeypatch.undo()
+    assert threads, "second writer was not started"
+    threads[0].join(30)
+    assert not threads[0].is_alive() and not errors
+    rows = _records(log)
+    assert log.read_bytes().startswith(before)
+    assert None not in rows
+    assert sorted(r["records_removed"] for r in rows) == [1, 42]
+
+
+def test_append_erase_holds_an_exclusive_lock_while_writing(tmp_path, monkeypatch):
+    import fcntl
+
+    log = tmp_path / "erasures.log"
+    seen = []
+    real = os.write
+
+    def w(fd, data):
+        other = os.open(str(log), os.O_RDWR)
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seen.append("unlocked")
+            fcntl.flock(other, fcntl.LOCK_UN)
+        except BlockingIOError:
+            seen.append("locked")
+        finally:
+            os.close(other)
+        return real(fd, data)
+
+    monkeypatch.setattr(os, "write", w)
+    _erase(log, 1)
+    assert seen and set(seen) == {"locked"}
+
+
+def test_erase_failure_writer_takes_the_same_lock(tmp_path, monkeypatch):
+    import fcntl
+    from guppi.r0 import erase as E
+
+    log = tmp_path / "erasures.log"
+    seen = []
+    real = os.write
+
+    def w(fd, data):
+        other = os.open(str(log), os.O_RDWR)
+        try:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            seen.append("unlocked")
+            fcntl.flock(other, fcntl.LOCK_UN)
+        except BlockingIOError:
+            seen.append("locked")
+        finally:
+            os.close(other)
+        return real(fd, data)
+
+    monkeypatch.setattr(os, "write", w)
+    E._append_failure(log, NOW, {"files": 1, "records": 1, "bytes": 1})
+    assert seen == ["locked"]
+
+
+def test_partial_line_left_by_a_killed_writer_does_not_fuse_with_the_next_record(tmp_path):
+    log = tmp_path / "erasures.log"
+    _erase(log, 1)
+    with open(log, "ab") as f:
+        f.write(b'{"bytes":9,"files_r')  # SIGKILL mid-write: half a line, no newline
+    _erase(log, 3)
+    rows = _records(log)
+    assert [None if r is None else r["records_removed"] for r in rows] == [1, None, 3]
+    assert log.read_bytes().endswith(b"\n")
+    _erase(log, 4)
+    rows = _records(log)
+    assert [None if r is None else r["records_removed"] for r in rows] == [1, None, 3, 4]
+
+
+def test_log_ending_in_newline_gets_no_extra_blank_line(tmp_path):
+    log = tmp_path / "erasures.log"
+    _erase(log, 1)
+    _erase(log, 2)
+    assert b"\n\n" not in log.read_bytes()
+    assert len(log.read_bytes().splitlines()) == 2
+
+
+def test_one_byte_partial_line_is_also_separated(tmp_path):
+    log = tmp_path / "erasures.log"
+    log.write_bytes(b"{")
+    log.chmod(0o600)
+    _erase(log, 3)
+    rows = _records(log)
+    assert [None if r is None else r["records_removed"] for r in rows] == [None, 3]

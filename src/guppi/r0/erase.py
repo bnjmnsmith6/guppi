@@ -12,6 +12,7 @@ only, no TV data.  Removing it is an owner action.
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
@@ -100,6 +101,8 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
     except OSError:
         return
     try:
+        # Same exclusive lock as inbox.append_erase, so its rollback never cuts off this record.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         I._check_reg(fd, "log")
         os.write(fd, line.encode())
         os.fsync(fd)

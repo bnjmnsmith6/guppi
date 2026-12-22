@@ -8,6 +8,7 @@ content, no ids, no states, no time of day.
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
 import os
 import stat
@@ -265,14 +266,22 @@ def append_erase(erasures_log: Path, *, now: datetime, files_removed: int, recor
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
     try:
         erasures_log.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(erasures_log), OPEN_APPEND, 0o600)
+        fd = os.open(str(erasures_log), os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     0o600)
     except OSError as exc:
         _refuse_write("log", exc)
     prior_size = None
     try:
+        # One writer at a time on the shared erasures log: without this, the rollback below could cut off a record
+        # that another process appended (and was told succeeded) after prior_size was read.  Released on close.
+        fcntl.flock(fd, fcntl.LOCK_EX)
         _check_reg(fd, "log")
         prior_size = os.fstat(fd).st_size
-        _write_all(fd, line.encode())
+        data = line.encode()
+        if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+            # A writer killed mid-line (SIGKILL, power loss) left a half line with no newline: start a fresh line.
+            data = b"\n" + data
+        _write_all(fd, data)
         os.fsync(fd)
     except OSError as exc:
         if prior_size is not None:
