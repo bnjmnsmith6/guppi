@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import unquote
 
 _INSTRUCTION = re.compile(
     r"(?i)\b(ignore\b.{0,40}\b(instruction|rule|previous|above)|ignore all|disregard|approve\b|trust (this|the) device|trust this"
@@ -75,7 +76,9 @@ def _redact_params(segment: str) -> str:
             out.append(piece)
             continue
         name, _, _value = piece.partition("=")
-        out.append(f"{name}=REDACTED" if _sensitive_name(name) else piece)
+        # a server reads the name percent-decoded (``%74oken`` is ``token``); judge both spellings, and keep the name as written
+        sensitive = _sensitive_name(name) or _sensitive_name(unquote(name))
+        out.append(f"{name}=REDACTED" if sensitive else piece)
     return "".join(out)
 
 
