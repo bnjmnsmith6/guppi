@@ -230,3 +230,9 @@ def test_deeply_nested_urls_neither_crash_nor_leak():
     assert S not in redact_url(deep_frag)
     benign = "https://a.test/?" + "n=https://a.test/?" * 5 + "model=TCL"
     assert redact_url(benign) == benign
+
+
+def test_past_the_nesting_cap_only_values_that_hold_a_url_are_redacted_whole():
+    prefix = "https://a.test/?" + "n=https://a.test/?" * 32      # the innermost URL is processed at the cap
+    assert redact_url(prefix + "b=2") == prefix + "b=2"
+    assert S not in redact_url(prefix + "https://b.test/?token=" + S)
