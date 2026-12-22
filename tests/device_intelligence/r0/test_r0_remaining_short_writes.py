@@ -322,3 +322,28 @@ def test_failed_erase_failed_line_still_returns_when_truncate_fails(tmp_path, mo
     fail_after_partial("oserror")
     monkeypatch.setattr(os, "ftruncate", bad_truncate)
     E._append_failure(tmp_path / "erasures.log", T0, {"files": 2, "records": 1, "bytes": 8})
+
+
+def test_counts_line_refused_by_the_file_check_leaves_the_log_unchanged(tmp_path):
+    """A log the file check refuses (group-readable) is skipped before its size is recorded: nothing is cut."""
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        rec.write_counts_line(now=T0)
+        before = paths["log"].read_bytes()
+        assert before
+        os.chmod(paths["log"], 0o640)
+        rec.write_counts_line(now=T0)
+        assert paths["log"].read_bytes() == before
+    finally:
+        rec.close()
+
+
+def test_erase_failed_line_refused_by_the_file_check_leaves_the_log_unchanged(tmp_path):
+    log = tmp_path / "erasures.log"
+    E._append_failure(log, T0, {"files": 1, "records": 1, "bytes": 1})
+    before = log.read_bytes()
+    assert before
+    os.chmod(log, 0o640)
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    assert log.read_bytes() == before
