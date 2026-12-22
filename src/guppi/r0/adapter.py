@@ -56,6 +56,7 @@ move the end later; that needs three deliberate edits in the owner's home.
 from __future__ import annotations
 
 import enum
+import fcntl
 import json
 import os
 import sqlite3
@@ -475,17 +476,37 @@ class Adapter:
         path = self._ledger_path()
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(str(path), I.OPEN_APPEND, 0o600)
+            # Read-write (not write-only) so the last byte can be read back; same create/append/no-follow/non-block
+            # flags and mode as before.
+            fd = os.open(str(path), os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         except OSError:
             return
+        prior_size = None
         try:
+            # One ledger writer at a time: without this, the rollback below could cut off a line that another
+            # process appended (and finished) after prior_size was read.  Released on close.
+            fcntl.flock(fd, fcntl.LOCK_EX)
             I._check_reg(fd, "trial-end")
-            os.write(fd, line.encode())
+            prior_size = os.fstat(fd).st_size
+            data = line.encode()
+            if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+                # A writer killed mid-line (SIGKILL, power loss) left a half line with no newline: start a fresh line.
+                data = b"\n" + data
+            I._write_all(fd, data)
             os.fsync(fd)
         except (OSError, I.Refuse):
-            pass
+            if prior_size is not None:
+                # A failed append may have written part of the line.  Cut it back, so the next recorded end is not
+                # fused onto a half line (which _read_ledger would skip as one malformed line).
+                try:
+                    os.ftruncate(fd, prior_size)
+                except OSError:
+                    pass
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     def _remember_end(self, entry: dict | None) -> None:
         if entry is None or entry.get("trial_end") is None:
