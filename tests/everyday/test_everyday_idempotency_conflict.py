@@ -141,3 +141,29 @@ def test_refused_first_submission_does_not_reserve_the_key(rig):
     assert isinstance(bad, Refusal) and bad.reason == "invalid_parameter"
     ok = rig.engine.submit(ANN, DIRECT, TV_OFF, "A")
     assert not isinstance(ok, Refusal) and ok.action == TV_OFF
+
+
+def test_duplicate_of_a_later_request_returns_that_request_not_the_first(rig):
+    first = rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
+    second = rig.engine.submit(ANN, DIRECT, TV_OFF, "B")
+    dup = rig.engine.submit(ANN, DIRECT, TV_OFF, "B")
+    assert dup.request_id == second.request_id and dup.request_id != first.request_id
+    assert dup.action == TV_OFF
+
+
+def test_new_key_while_paused_is_refused_paused(rig):
+    rig.engine.pause()
+    out = rig.engine.submit(ANN, DIRECT, LAMP_ON, "P")
+    assert isinstance(out, Refusal) and out.reason == "paused"
+    assert not _requested(rig)
+
+
+def test_duplicate_returns_this_principals_request_when_another_principal_used_the_same_key_first(rig):
+    other = rig.engine.submit(VOICE, DIRECT, LAMP_ON, "A")
+    mine = rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
+    assert mine.request_id != other.request_id
+    dup = rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
+    assert dup.request_id == mine.request_id
+    conflict = rig.engine.submit(ANN, DIRECT, TV_OFF, "A")
+    assert isinstance(conflict, Refusal) and conflict.reason == "action_mismatch"
+    assert rig.engine.view(other.request_id).state is State.REQUESTED
