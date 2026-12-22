@@ -168,3 +168,30 @@ def test_an_interrupt_mid_append_rolls_back_and_leaves_the_connection_usable(tmp
     log.append("resumed", None, {})
     assert [r.kind for r in log.records()] == ["paused", "resumed"] and log.verify_chain() is None
     log.close()
+
+
+
+def test_a_commit_blocked_by_a_reader_rolls_back_and_leaves_the_connection_usable(tmp_path):
+    """COMMIT needs an exclusive lock.  If another connection holds a read transaction past the busy timeout, COMMIT fails
+    with SQLITE_BUSY; the append must roll back so the connection is usable again and the uncommitted row is not visible."""
+    path = tmp_path / "exec.db"
+    log = ExecutionLog(path, FakeClock())
+    log.append("paused", None, {})
+    log._conn.execute("PRAGMA busy_timeout = 100")
+    reader = sqlite3.connect(path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT COUNT(*) FROM log").fetchone()           # holds a SHARED lock
+    try:
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            log.append("resumed", None, {})
+        assert not log._conn.in_transaction
+        assert [r.kind for r in log.records()] == ["paused"]         # the uncommitted row is not visible
+    finally:
+        reader.execute("ROLLBACK")
+        reader.close()
+    log.append("resumed", None, {})                                  # the connection is usable again
+    assert [r.kind for r in log.records()] == ["paused", "resumed"] and log.verify_chain() is None
+    log.close()
+    check = sqlite3.connect(path)
+    assert check.execute("SELECT COUNT(*) FROM log").fetchone()[0] == 2
+    check.close()

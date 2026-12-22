@@ -32,7 +32,8 @@ CREATE TRIGGER log_no_delete BEFORE DELETE ON log BEGIN SELECT RAISE(ABORT, 'log
 """
 
 # One request id is recorded once.  A second engine on the same log has its own in-memory fold, so its own check cannot see a
-# request another engine recorded; the store refuses the duplicate, and the log stays replayable.
+# request another engine recorded; the store refuses the duplicate.  It prevents duplicate `requested` rows for the same
+# request id only: a stale engine can still append other records, so this alone does not keep the log replayable.
 REQUEST_ONCE = """
 CREATE TRIGGER IF NOT EXISTS log_request_id_once BEFORE INSERT ON log
     WHEN NEW.kind = 'requested' AND EXISTS (SELECT 1 FROM log WHERE kind = 'requested' AND request_id = NEW.request_id)
@@ -94,10 +95,11 @@ class ExecutionLog:
             cur = self._conn.execute("INSERT INTO log(at_us, kind, request_id, body, prev_hash, row_hash) VALUES (?,?,?,?,?,?)",
                                      (at_us, kind, request_id, text, prev, rhash))
             seq = cur.lastrowid
+            self._conn.execute("COMMIT")
         except BaseException:
-            self._conn.execute("ROLLBACK")
+            if self._conn.in_transaction:                              # a failed COMMIT can leave the transaction open
+                self._conn.execute("ROLLBACK")
             raise
-        self._conn.execute("COMMIT")
         return Record(seq, at_us, kind, request_id, json.loads(text), rhash)
 
     def records(self) -> list[Record]:
