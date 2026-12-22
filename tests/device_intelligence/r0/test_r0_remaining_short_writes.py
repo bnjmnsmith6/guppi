@@ -1,0 +1,227 @@
+"""R0: a short os.write must not silently truncate the receiver counts line, the erase marker, the erase_failed line
+or the HA sender's seq.json (Bedrock audit of main 6d926a43, ticket 2, remaining disjoint sites).
+
+Synthetic data only; offline.  os.write(fd, data) may write fewer bytes than len(data) and return that count.
+receiver.write_counts_line, erase._write_tombstone, erase._append_failure and ha.push._write_atomically ignored the
+returned count, so a short write left a cut counts line, a cut erase marker, a cut erase_failed line, or replaced
+seq.json with a truncated counter, with no error.
+"""
+from __future__ import annotations
+
+import errno
+import json
+import os
+import signal
+from datetime import datetime, timezone
+
+import pytest
+
+from guppi.r0 import erase as E
+from guppi.r0 import receiver as R
+from guppi.r0.erase import EraseTrialFailed, erase_trial
+from guppi.r0.ha import push
+from guppi.r0.kill import request_stop
+from r0_adapter_util import inbox_row, write_inbox
+from r0_helpers import make_base
+from r0_receiver_util import T0, make_trial, signed
+
+UTC = timezone.utc
+
+
+@pytest.fixture
+def short_write(monkeypatch):
+    """Make os.write accept at most n bytes per call, as a real short write would."""
+    real = os.write
+
+    def install(n):
+        calls = []
+
+        def w(fd, data):
+            calls.append(len(data))
+            if len(calls) > 10000:
+                raise AssertionError("os.write called too many times (loop not progressing)")
+            return real(fd, bytes(memoryview(data)[:n]))
+
+        monkeypatch.setattr(os, "write", w)
+        return calls
+
+    return install
+
+
+@pytest.fixture
+def deadline():
+    def boom(*_):
+        raise TimeoutError("write loop did not finish")
+
+    previous = signal.signal(signal.SIGALRM, boom)
+    signal.alarm(10)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _jsonl_ok(data: bytes) -> list[dict]:
+    assert data == b"" or data.endswith(b"\n"), data
+    return [json.loads(line) for line in data.splitlines()]
+
+
+# --- receiver.write_counts_line (receiver.py) ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("n", [7, 1])
+def test_counts_line_completes_a_short_write(tmp_path, short_write, deadline, n):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        rec.handle(*signed(seq=1), received_at=T0)
+        short_write(n)
+        rec.write_counts_line(now=T0)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    lines = _jsonl_ok(paths["log"].read_bytes())
+    counts = [line for line in lines if line["kind"] == "counts"]
+    assert len(counts) == 2
+    assert counts[0]["accepted"] == 1
+
+
+def test_counts_line_zero_byte_write_does_not_spin_or_add_a_partial_line(tmp_path, short_write, deadline):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        before = paths["log"].read_bytes() if paths["log"].exists() else b""
+        short_write(0)
+        rec.write_counts_line(now=T0)       # best effort: a failed counts line is skipped, never raised
+    finally:
+        rec.close()
+    after = paths["log"].read_bytes() if paths["log"].exists() else b""
+    assert after == before
+
+
+# --- erase._write_tombstone (erase.py) ----------------------------------------------------------------------
+
+
+def _killed_trial(tmp_path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    write_inbox(trial, [inbox_row("playing", T0)])
+    (trial / "a.bin").write_bytes(b"x" * 8)
+    request_stop(trial)
+    return trial
+
+
+@pytest.mark.parametrize("n", [7, 1])
+def test_erase_marker_completes_a_short_write(tmp_path, short_write, deadline, n):
+    trial = _killed_trial(tmp_path)
+    short_write(n)
+    erase_trial(trial, now=T0, erasures_log=tmp_path / "erasures.log")
+    assert E.tombstone_path(trial).read_bytes() == b"erased 2026-11-18\n"
+
+
+def test_erase_marker_zero_byte_write_raises_and_deletes_nothing(tmp_path, short_write, deadline):
+    trial = _killed_trial(tmp_path)
+    before = sorted(p.name for p in trial.iterdir())
+    short_write(0)
+    with pytest.raises(OSError, match="^short write returned 0 bytes$"):
+        erase_trial(trial, now=T0, erasures_log=tmp_path / "erasures.log")
+    assert trial.is_dir()
+    assert sorted(p.name for p in trial.iterdir()) == before
+
+
+# --- erase._append_failure (erase.py) -----------------------------------------------------------------------
+
+
+def _fail_rmdir(monkeypatch):
+    def busy(path, *a, **k):
+        raise OSError(errno.EBUSY, "busy")
+
+    monkeypatch.setattr(E.os, "rmdir", busy)
+
+
+@pytest.mark.parametrize("n", [7, 1])
+def test_erase_failed_line_completes_a_short_write(tmp_path, monkeypatch, short_write, deadline, n):
+    trial = _killed_trial(tmp_path)
+    _fail_rmdir(monkeypatch)
+    log = tmp_path / "erasures.log"
+    short_write(n)
+    with pytest.raises(EraseTrialFailed):
+        erase_trial(trial, now=T0, erasures_log=log)
+    lines = _jsonl_ok(log.read_bytes())
+    assert lines[-1]["kind"] == "erase_failed"
+
+
+def test_erase_failed_line_zero_byte_write_does_not_spin(tmp_path, monkeypatch, short_write, deadline):
+    trial = _killed_trial(tmp_path)
+    _fail_rmdir(monkeypatch)
+    log = tmp_path / "erasures.log"
+    short_write(0)
+    with pytest.raises(EraseTrialFailed):
+        erase_trial(trial, now=T0, erasures_log=log)
+    assert not log.exists() or log.read_bytes() == b""
+
+
+# --- ha.push._write_atomically (ha/push.py) -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("n", [7, 1])
+def test_sender_seq_file_completes_a_short_write(tmp_path, short_write, deadline, n):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 4})
+    short_write(n)
+    assert push.next_seq(str(base)) == ("0123456789abcdef", 5)
+    assert json.loads((base / "seq.json").read_text()) == {"epoch": "0123456789abcdef", "seq": 5}
+    assert push.next_seq(str(base)) == ("0123456789abcdef", 6)
+
+
+def test_sender_new_seq_file_completes_a_short_write(tmp_path, short_write, deadline):
+    base = make_base(tmp_path)
+    short_write(1)
+    epoch, seq = push.next_seq(str(base))
+    assert seq == 1
+    assert json.loads((base / "seq.json").read_text()) == {"epoch": epoch, "seq": 1}
+
+
+def test_sender_zero_byte_write_refuses_and_keeps_the_old_counter(tmp_path, short_write, deadline):
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 4})
+    before = (base / "seq.json").read_bytes()
+    short_write(0)
+    with pytest.raises(push.Refused) as info:
+        push.next_seq(str(base))
+    assert info.value.word == "seq"
+    assert (base / "seq.json").read_bytes() == before
+    assert not (base / "seq.json.tmp").exists()
+
+
+# --- the helpers themselves ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mod", [R, E, push], ids=["receiver", "erase", "push"])
+def test_write_all_writes_everything_under_short_writes(tmp_path, short_write, deadline, mod):
+    fd = os.open(str(tmp_path / "f"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        short_write(3)
+        assert mod._write_all(fd, b"abcdefghij") is None
+    finally:
+        os.close(fd)
+    assert (tmp_path / "f").read_bytes() == b"abcdefghij"
+
+
+@pytest.mark.parametrize("mod", [R, E, push], ids=["receiver", "erase", "push"])
+def test_write_all_zero_raises_oserror(tmp_path, short_write, deadline, mod):
+    fd = os.open(str(tmp_path / "f"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        short_write(0)
+        with pytest.raises(OSError, match="^short write returned 0 bytes$"):
+            mod._write_all(fd, b"abc")
+    finally:
+        os.close(fd)
+
+
+def test_normal_writes_are_unchanged(tmp_path):
+    trial = _killed_trial(tmp_path)
+    erase_trial(trial, now=T0, erasures_log=tmp_path / "erasures.log")
+    assert E.tombstone_path(trial).read_bytes() == b"erased 2026-11-18\n"
+    base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 4})
+    assert push.next_seq(str(base)) == ("0123456789abcdef", 5)
+    assert T0 == datetime(2026, 11, 18, 19, 30, tzinfo=UTC)
