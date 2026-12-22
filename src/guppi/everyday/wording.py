@@ -36,6 +36,7 @@ _REFUSALS = {
     "lookup_not_allowed": "I cannot look that up for you.",
     "invalid_parameter": "That is not a setting I can use, so I did nothing.",
     "authorization_mismatch": "That approval is not the one I recorded for this request, so I did nothing.",
+    "insufficient_strength": "You are not verified strongly enough to continue that request, so I did nothing.",
 }
 _LAPSED = {
     "window_expired": "The approval ran out before I could act, so I did nothing. Ask again to start over.",

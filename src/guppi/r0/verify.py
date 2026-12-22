@@ -30,7 +30,7 @@ SIG_RE = re.compile(r"v1=([0-9a-f]{64})")
 STATE_RE = re.compile(r"[a-z_]{1,32}")
 EPOCH_RE = re.compile(r"[0-9a-f]{16}")
 ENTITY_RE = re.compile(r"media_player\.[a-z0-9_]{1,64}")
-SENT_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z")
+SENT_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z", re.ASCII)  # ASCII digits only (spec 3.3)
 
 REASONS = ("KILLED", "RATE", "TOO_LARGE", "SIG_HEADER", "BAD_SIG", "NOT_JSON", "KEYS", "FORMAT", "TYPES", "ENTITY_NOT_ALLOWED",
            "STATE_SHAPE", "REPLAY", "REPLAY_SECOND_EPOCH", "CLOCK_SKEW")

@@ -125,7 +125,17 @@ class Engine:
             except InvalidParameter:
                 return self._refuse("invalid_parameter", who, channel, f"{action}({param})")
         if (who.id, key) in self._f.by_key:
-            return self.view(self._f.by_key[(who.id, key)])                                  # a duplicate submission is the same request
+            prior = self._f.requests[self._f.by_key[(who.id, key)]]
+            if prior.action_hash != action.digest():
+                # the key identifies a submission including its typed action (4.4): the same key with a different action is a
+                # conflict, never the earlier request (whose view a caller could then authorize and issue)
+                return self._refuse("action_mismatch", who, channel, action.canonical())
+            if who.strength < prior.strength:
+                # the key identifies a submission by a principal, and a principal is its id plus its AuthStrength (3.5): a caller
+                # presenting the same id with a weaker strength is not the duplicate submitter, and the request would be authorized
+                # and issued under the strength recorded for the original submitter (3.5, B1, B2).  Refuse; the request is untouched
+                return self._refuse("insufficient_strength", who, channel, action.canonical())
+            return self.view(prior.request_id)                                               # a duplicate submission is the same request
         if self._f.paused:
             return self._refuse("paused", who, channel, action.canonical())
         if action.capability not in self._bindings.supported:
