@@ -127,8 +127,23 @@ def _aware(now: datetime) -> datetime:
     return now
 
 
-def _payload(row: dict) -> bytes:
+def _row_state(row: dict):
+    """The row's state as the adapter reads it, honoring the receiver's outage form.
+
+    The receiver writes an unavailable / unknown push as state: null plus
+    availability: "unavailable" / "unknown".  A null state is an outage (no value),
+    and an outage flag in availability is never ignored in favor of state.  Rows
+    written directly with state: "unavailable" keep their meaning.
+    """
+    availability = row.get("availability")
+    if availability is not None:
+        return availability if availability in ("unavailable", "unknown") else "unavailable"
     raw = row.get("state")
+    return "unavailable" if raw is None else raw
+
+
+def _payload(row: dict) -> bytes:
+    raw = _row_state(row)
     state = normalize_state(raw)
     stored = state if state is not None else (raw if raw in NO_VALUE else None)
     body = {"schema": SCHEMA, "state": stored, "received_at": row["received_at"]}
@@ -695,7 +710,7 @@ class Adapter:
             receipt = row.get("received_at")
             if receipt in seen:
                 continue
-            raw = row.get("state")
+            raw = _row_state(row)
             state = normalize_state(raw)
             if state is None and raw not in NO_VALUE:
                 seen.add(receipt)
@@ -796,7 +811,7 @@ def _change_since(rows: list[dict], current_state: str | None) -> datetime | Non
     previous = None
     ordered = sorted(rows, key=lambda row: row.get("received_at") or "")
     for row in ordered:
-        raw = row.get("state")
+        raw = _row_state(row)
         state = normalize_state(raw)
         if state is None:
             if raw is None or raw in NO_VALUE:
@@ -936,7 +951,7 @@ def _case(state: str) -> ConformanceCase:
 def _flags_for(adapter: Adapter, rows: list[dict], current_state: str | None, last_receipt: datetime | None) -> frozenset:
     flags = set()
     for row in rows:
-        if normalize_state(row.get("state")) != current_state:
+        if normalize_state(_row_state(row)) != current_state:
             continue
         for raw in row.get("flags") or ():
             if raw in _CARRIED:
