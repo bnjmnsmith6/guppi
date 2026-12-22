@@ -117,6 +117,9 @@ def _clean_value(v: Any, flags: set[str], depth: int = 0) -> Any:
 def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
     """A copy of the record with over-long, NUL-bearing or undecodable values dropped and credential-like URL parameters redacted."""
     flags = set() if flags is None else flags
+    if not isinstance(record, dict):                      # as reconcile: a non-object record is malformed and holds no fields
+        flags.add("MALFORMED")
+        record = {}
     out: dict[str, Any] = {}
     for k in ("record_id", "channel", "config_entry", "derived_from", "sw_version", "hw_version"):
         v = record.get(k)
@@ -139,7 +142,11 @@ def sanitize_record(record: dict, flags: set[str] | None = None) -> dict:
     out["keys"] = keys
     if record.get("derivation_unresolved") is True:      # only ever narrows independence (root_of)
         out["derivation_unresolved"] = True
-    out["attributes"] = _clean_value(record.get("attributes") or {}, flags) or {}     # builds new objects; no deepcopy (recursion)
+    attributes = record.get("attributes")
+    if attributes is not None and not isinstance(attributes, dict):   # attributes are an object; anything else is dropped
+        flags.add("FIELD_REJECTED")
+        attributes = None
+    out["attributes"] = _clean_value(attributes or {}, flags) or {}     # builds new objects; no deepcopy (recursion)
     return out
 
 
