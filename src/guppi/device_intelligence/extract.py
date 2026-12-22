@@ -90,6 +90,7 @@ def validate_extractor_output(snap: Snapshot, items: list) -> list[str]:
 
 def accepted_claims(snap: Snapshot, items: list) -> list[dict]:
     """The accepted items as claims, with the tier from the registry (the snapshot), never from the item."""
+    items = items if isinstance(items, list) else []   # as validate_extractor_output: a non-list output has no items
     return [_claim(snap, it["kind"], it["value"], it["span"]) for it, r in zip(items, validate_extractor_output(snap, items))
             if r == "ACCEPTED"]
 
