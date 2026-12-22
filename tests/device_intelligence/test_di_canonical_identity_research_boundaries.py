@@ -31,6 +31,9 @@ def redirect(to, host="docs.vendor-a.test"):
     return {"status": 302, "headers": {"location": to}, "tls": {**TLS, "cert_names": [host]}}
 
 
+_MISSING = object()
+
+
 class _Returns(ReplayTransport):
     """A transport whose fetch returns a fixed value (a malformed transport answer)."""
 
@@ -44,10 +47,10 @@ class _Returns(ReplayTransport):
 
 
 class Run:
-    def __init__(self, responses, clock=None, ret=None):
+    def __init__(self, responses, clock=None, ret=_MISSING):
         self.reg = netpolicy.SourceRegistry.from_dict({"policy_version": "t", "sources": [REGD["sources"][0]]})
         self.proxy = netpolicy.ProxyPolicy(self.reg, lambda h: {"cnames": [], "addresses": [PUB]})
-        self.transport = ReplayTransport({"responses": responses}) if ret is None else _Returns({"responses": responses}, ret)
+        self.transport = ReplayTransport({"responses": responses}) if ret is _MISSING else _Returns({"responses": responses}, ret)
         self.quarantine = QuarantineArea()
         self.researcher = Researcher(self.reg, self.proxy, self.transport, clock or (lambda: NOW), self.quarantine)
 
@@ -394,3 +397,51 @@ def test_view_valid_unchanged():
 
 def test_python_recursion_limit_is_default():
     assert sys.getrecursionlimit() >= 1000
+
+
+# ---------------------------------------------------------------- mutation pins
+@pytest.mark.parametrize("obj", [(1.5,), {"a": (1, [2.0])}, ((float("inf"),),)])
+def test_canonical_floats_inside_tuples_still_type_error(obj):
+    with pytest.raises(TypeError):
+        canonical.canonical_bytes(obj)
+
+
+def test_sanitize_record_attribute_flags():
+    flags: set[str] = set()
+    identity.sanitize_record({"record_id": "r1", "attributes": None}, flags)
+    assert flags == set()                                   # absent attributes are not a rejected field
+    for attrs in ([1], "text", 5):
+        flags = set()
+        identity.sanitize_record({"record_id": "r1", "attributes": attrs}, flags)
+        assert flags == {"FIELD_REJECTED"}, attrs
+    flags = set()
+    identity.sanitize_record({"record_id": "r1", "attributes": {"a": 1.5}}, flags)
+    assert flags == {"FIELD_REJECTED"}                      # rejected inside the object, as before
+
+
+def test_research_long_url_is_recorded_by_length_only_and_boundary_is_exact():
+    from guppi.device_intelligence import research
+    loc = "https://user:SECRETPW@" + "a:" * 40_000 + "x"
+    run = Run({START: redirect(loc)})
+    r = run.go()
+    assert r.events[0]["url"] == f"<URL of {len(loc)} characters not recorded>"
+    assert "SECRETPW" not in repr(r.events) and "a:a:a" not in repr(r.events)
+    limit = research._MAX_RECORDED_URL
+    exact = "https://docs.vendor-a.test/manuals/" + "p" * (limit - len("https://docs.vendor-a.test/manuals/"))
+    assert len(exact) == limit
+    assert research._recorded_url(exact) == exact            # exactly at the limit: recorded (redacted) as before
+    assert research._recorded_url(exact + "p") == f"<URL of {limit + 1} characters not recorded>"
+    assert research._recorded_url("https://u:SECRETPW@h/x") == "https://REDACTED@h/x"
+
+
+def test_view_float_times_are_judged_as_before():
+    state = {"state": "playing", "last_reported": 5}
+    assert views.media_state_view(state, [], 8.5, 5)["status"] == "CURRENT"
+    assert views.media_state_view(state, [], 8, 2.5)["status"] == "STALE"
+    assert views.media_state_view(state, [], 8.5, 2.5)["status"] == "STALE"
+
+
+def test_view_boolean_now_or_ttl_is_not_a_time():
+    state = {"state": "playing", "last_reported": 0}
+    assert views.media_state_view(state, [], True, 5)["status"] == "UNKNOWN"
+    assert views.media_state_view(state, [], 0, True)["status"] == "UNKNOWN"
