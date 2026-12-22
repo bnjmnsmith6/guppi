@@ -46,6 +46,13 @@ def sleep_between(samples: list[tuple[datetime, float]]) -> datetime | None:
     return woke
 
 
+def _naive(when: datetime) -> bool:
+    try:
+        return when.tzinfo is None or when.utcoffset() is None
+    except AttributeError:
+        return False
+
+
 def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mono_now: float) -> datetime | None:
     """Across a restart, the cut-off before which a reading may predate a host sleep, or None if there was none.
 
@@ -60,7 +67,11 @@ def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mo
     """
     try:
         gap = now - last_wall
-    except TypeError:   # a naive saved wall time cannot be compared with the aware clock: unreadable samples
+    except TypeError:   # a naive saved wall time cannot be compared with the aware clock
+        if _naive(last_wall) and not _naive(now):
+            # Unreadable sleep evidence: assume the shortest sleep (the unknown-monotonic rule), so a reading
+            # taken before a possible host sleep is not shown as current (fail closed).
+            return now - SLEEP_JUMP + timedelta(microseconds=1)
         raise ValueError("last_wall") from None
     if gap < SLEEP_JUMP:
         return None

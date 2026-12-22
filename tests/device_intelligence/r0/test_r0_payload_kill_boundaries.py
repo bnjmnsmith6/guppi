@@ -117,7 +117,8 @@ def test_samples_woke_at_with_non_ascii_year_digits_is_not_restored(tmp_path, di
     adapter, _, _ = _rig(tmp_path, {"woke_at": _year(digits).replace("20:09", "20:08")})
     try:
         adapter.start()
-        assert adapter._woke_at is None
+        # Not restored as the (loose) saved time; an unreadable wake time fails closed to the unknown-sleep cut-off.
+        assert adapter._woke_at == T0 - C.SLEEP_JUMP + timedelta(microseconds=1)
     finally:
         adapter.close()
 
@@ -249,9 +250,9 @@ def test_is_current_keeps_its_answers_for_aware_times():
     assert C.is_current(None, T0, NAIVE) is False
 
 
-def test_restart_wake_reports_a_naive_saved_wall_time_as_unreadable():
-    with pytest.raises(ValueError):
-        C.restart_wake(NAIVE, 1.0, T0, 2.0)
+def test_restart_wake_treats_a_naive_saved_wall_time_as_an_unknown_sleep():
+    # Fail closed: assume the shortest sleep, as for an unknown monotonic clock.
+    assert C.restart_wake(NAIVE, 1.0, T0, 2.0) == T0 - C.SLEEP_JUMP + timedelta(microseconds=1)
     with pytest.raises(ValueError):
         C.restart_wake(T0, 1.0, NAIVE, 2.0)
 
@@ -281,20 +282,25 @@ def test_sleep_between_skips_pairs_it_cannot_compare():
 
 
 def test_adapter_start_survives_a_naive_saved_last_wall(tmp_path):
-    adapter, _, _ = _rig(tmp_path, {"last_wall": "2026-11-18T20:00:00", "last_mono": 1.0})
+    # A reading from 20:04 with the last sample at 20:00 and the clock at 20:09: the sleep boundary is unknown
+    # because last_wall is naive, so the stale reading must not be shown (fail closed).
+    adapter, _, _ = _rig(tmp_path, {"last_wall": "2026-11-18T20:00:00", "last_mono": 1.0},
+                         rows=[inbox_row("playing", T0 - timedelta(minutes=5))])
     try:
         adapter.start()
         texts = [line.text for line in adapter.answer().lines]
     finally:
         adapter.close()
-    assert texts[0].startswith('HA still reports "playing"')
+    assert texts[0].startswith("no current reading")
 
 
 def test_adapter_keeps_a_saved_aware_wake_when_last_wall_is_naive(tmp_path):
     adapter, _, _ = _rig(tmp_path, {"woke_at": "2026-11-18T20:08:00.000000Z", "last_wall": "2026-11-18T20:00:00"})
     try:
         adapter.start()
-        assert adapter._woke_at == T0 - timedelta(minutes=1)
+        # The saved aware wake (20:08) is kept, and the unknown sleep from the naive last_wall moves the cut-off
+        # 1 us later (20:08:00.000001).
+        assert adapter._woke_at == T0 - timedelta(minutes=1) + timedelta(microseconds=1)
         texts = [line.text for line in adapter.answer().lines]
     finally:
         adapter.close()
@@ -340,3 +346,168 @@ def test_restart_wake_equal_monotonic_with_a_long_gap_is_the_same_boot():
     # Same boot, monotonic unchanged, wall moved 10 minutes: 10 minutes of sleep, cut-off at last_wall + 1 us.
     now = T0 + timedelta(minutes=10)
     assert C.restart_wake(T0, 1000.0, now, 1000.0) == T0 + timedelta(microseconds=1)
+
+
+# --------------------------------------------------------------------------- 4. restart sleep boundary fails closed
+# GUPPI Auditor report 2026-12-22-12: after a restart, a reading from 20:04 (clock 20:09, last sample 20:00) must
+# not be shown as current when a saved clock value is malformed.
+
+_AWARE_WALL = "2026-11-18T20:00:00.000000Z"
+_STALE = T0 - timedelta(minutes=5)
+_UNKNOWN_CUTOFF = T0 - C.SLEEP_JUMP + timedelta(microseconds=1)
+
+BAD_SAVED_CLOCKS = {
+    "aware last_wall (control)": {"last_wall": _AWARE_WALL},
+    "naive last_wall": {"last_wall": _AWARE_WALL[:19]},
+    "arabic-year woke_at + aware last_wall": {"woke_at": "\u0662\u0660\u0662\u0666-11-18T19:00:00Z",
+                                              "last_wall": _AWARE_WALL},
+    "lowercase-z woke_at + aware last_wall": {"woke_at": "2026-11-18T19:00:00z", "last_wall": _AWARE_WALL},
+    "unpadded woke_at + aware last_wall": {"woke_at": "2026-11-18T19:0:00Z", "last_wall": _AWARE_WALL},
+    "garbage woke_at + aware last_wall": {"woke_at": "garbage", "last_wall": _AWARE_WALL},
+}
+
+
+def _answer(adapter):
+    return adapter.answer().lines[0].text
+
+
+@pytest.mark.parametrize("case", list(BAD_SAVED_CLOCKS))
+def test_stale_reading_is_not_current_after_restart_with_a_bad_saved_clock(tmp_path, case):
+    adapter, _, trial = _rig(tmp_path, BAD_SAVED_CLOCKS[case], rows=[inbox_row("playing", _STALE)])
+    try:
+        adapter.start()
+        first = _answer(adapter)
+        second = _answer(adapter)
+        woke = adapter._woke_at
+    finally:
+        adapter.close()
+    assert first.startswith("no current reading"), first
+    assert second.startswith("no current reading"), second
+    assert woke == _UNKNOWN_CUTOFF
+    saved = json.loads((trial / "clock-samples.json").read_text())
+    assert saved["woke_at"] == "2026-11-18T20:08:00.000001Z"   # the sleep boundary is kept, not erased
+
+
+UNREADABLE_WAKES = {
+    "naive woke_at only": {"woke_at": "2026-11-18T20:00:00"},
+    "naive woke_at + aware last_wall": {"woke_at": "2026-11-18T20:00:00", "last_wall": _AWARE_WALL},
+    "arabic-year woke_at only": {"woke_at": "\u0662\u0660\u0662\u0666-11-18T19:00:00Z"},
+    "garbage woke_at only": {"woke_at": "garbage"},
+    "non-string woke_at only": {"woke_at": [1]},
+}
+
+
+@pytest.mark.parametrize("case", list(UNREADABLE_WAKES))
+def test_an_unreadable_saved_wake_fails_closed_without_crashing(tmp_path, case):
+    adapter, _, _ = _rig(tmp_path, UNREADABLE_WAKES[case], rows=[inbox_row("playing", _STALE)])
+    try:
+        adapter.start()
+        text = _answer(adapter)
+    finally:
+        adapter.close()
+    assert text.startswith("no current reading"), text
+
+
+def test_a_reading_after_the_unknown_sleep_cutoff_is_still_current(tmp_path):
+    # Fail closed does not hide everything: a reading taken after the assumed wake is still shown.
+    adapter, _, _ = _rig(tmp_path, {"woke_at": "garbage"}, rows=[inbox_row("playing", T0 - timedelta(seconds=30))])
+    try:
+        adapter.start()
+        text = _answer(adapter)
+    finally:
+        adapter.close()
+    assert text.startswith('HA still reports "playing"'), text
+
+
+def test_a_valid_saved_wake_is_restored_unchanged_with_an_offset_form(tmp_path):
+    adapter, _, _ = _rig(tmp_path, {"woke_at": "2026-11-18T14:08:00-06:00"})
+    try:
+        adapter.start()
+        assert adapter._woke_at == T0 - timedelta(minutes=1)
+    finally:
+        adapter.close()
+
+
+# --------------------------------------------------------------------------- 5. r0 stop races and fd leaks
+
+def _race_after_check(monkeypatch, trial: Path, plant) -> None:
+    """Make an entry named KILL appear right after request_stop's lstat check found none."""
+    real = os.lstat
+    target = str(trial / "KILL")
+    state = {"done": False}
+
+    def fake(path, *args, **kwargs):
+        if not state["done"] and os.fspath(path) == target:
+            state["done"] = True
+            plant()
+            raise FileNotFoundError(target)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(K.os, "lstat", fake)
+
+
+RACE_KINDS = ["dangling", "link-to-file", "file", "directory", "fifo"]
+
+
+def _plant(kind, kill: Path, outside: Path):
+    def plant():
+        if kind == "dangling":
+            kill.symlink_to(outside / "created-by-stop")
+        elif kind == "link-to-file":
+            (outside / "keep.txt").write_text("keep")
+            kill.symlink_to(outside / "keep.txt")
+        elif kind == "file":
+            kill.write_text("stop")
+        elif kind == "directory":
+            kill.mkdir()
+        else:
+            os.mkfifo(kill)
+    return plant
+
+
+@pytest.mark.parametrize("kind", RACE_KINDS)
+def test_r0_stop_is_safe_when_a_kill_entry_appears_after_the_check(tmp_path, monkeypatch, kind):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    kill = trial / "KILL"
+    _race_after_check(monkeypatch, trial, _plant(kind, kill, outside))
+    K.request_stop(trial)   # must not raise: the entry that appeared already means stop
+    monkeypatch.undo()
+    assert sorted(os.listdir(outside)) == ([] if kind != "link-to-file" else ["keep.txt"])
+    if kind == "link-to-file":
+        assert (outside / "keep.txt").read_text() == "keep"
+    assert kill.is_symlink() == kind.startswith("dangling") or kind == "link-to-file"
+    if kind == "file":
+        assert kill.read_text() == "stop"
+    assert K.is_killed(trial) is True
+
+
+def _open_fds() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_r0_stop_does_not_leak_file_descriptors(tmp_path):
+    trials = []
+    for i in range(20):
+        t = tmp_path / f"t{i}"
+        t.mkdir()
+        trials.append(t)
+    before = _open_fds()
+    for t in trials:
+        K.request_stop(t)
+        K.request_stop(t)   # already present: returns at the check
+    assert _open_fds() == before
+
+
+def test_r0_stop_race_does_not_leak_file_descriptors(tmp_path, monkeypatch):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    before = _open_fds()
+    _race_after_check(monkeypatch, trial, _plant("file", trial / "KILL", outside))
+    K.request_stop(trial)
+    monkeypatch.undo()
+    assert _open_fds() == before

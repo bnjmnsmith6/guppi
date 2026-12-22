@@ -62,7 +62,7 @@ import sqlite3
 import stat
 import time
 from dataclasses import replace
-from datetime import date, datetime, time as dtime, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 
 from guppi.awareness import explain as ex
@@ -341,9 +341,20 @@ class Adapter:
         first = _receipt_time(data.get("first_receipt"))
         if first is not None:
             self._first_receipt = first
+        unknown_wake = False
+        if woke is not None:
+            # The saved wake time is parsed on its own: an unreadable one must not skip the last_wall sleep check,
+            # and must not be dropped silently (that showed a pre-sleep reading as current).
+            try:
+                if not isinstance(woke, str):
+                    raise ValueError("woke_at")
+                parsed = parse_utc(woke) if woke.endswith("Z") else datetime.fromisoformat(woke)
+                if parsed.tzinfo is None or parsed.utcoffset() is None:
+                    raise ValueError("woke_at")   # naive: cannot be compared with the aware clock
+                self._woke_at = parsed.astimezone(timezone.utc)
+            except (ValueError, TypeError, OverflowError):
+                unknown_wake = True
         try:
-            if isinstance(woke, str):
-                self._woke_at = parse_utc(woke) if woke.endswith("Z") else datetime.fromisoformat(woke)
             if isinstance(last_wall, str):
                 previous = parse_utc(last_wall) if last_wall.endswith("Z") else datetime.fromisoformat(last_wall)
                 raw_mono = data.get("last_mono")
@@ -352,7 +363,13 @@ class Adapter:
                 if woke is not None and (self._woke_at is None or woke > self._woke_at):
                     self._woke_at = woke
         except ValueError:
-            return
+            unknown_wake = True   # unreadable last_wall: sleep evidence unknown
+        if unknown_wake:
+            # Fail closed: assume the shortest sleep ended at the restart (as currency.restart_wake does for an
+            # unknown monotonic clock), so readings from before it are not current.
+            cutoff = self._now() - C.SLEEP_JUMP + timedelta(microseconds=1)
+            if self._woke_at is None or cutoff > self._woke_at:
+                self._woke_at = cutoff
 
     def _ensure_samples_loaded(self) -> None:
         """Load persisted samples once per process, before any write."""
