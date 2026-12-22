@@ -71,7 +71,7 @@ def test_a_second_connection_cannot_write_a_duplicate_request_id(tmp_path):
     other = ExecutionLog(rig.log_path, rig.clock)
     second = _engine(rig, other)
     assert rig.engine.submit(ANN, DIRECT, ON, "k1").request_id == "r1"
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(sqlite3.IntegrityError):
         second.submit(ANN, DIRECT, OFF, "k2")                     # stale engine: believes the log is still empty
     rig.log.close()
     other.close()
@@ -83,7 +83,7 @@ def test_a_second_engine_on_the_same_log_object_cannot_write_a_duplicate_request
     rig = Rig(tmp_path)
     second = _engine(rig, rig.log)
     rig.engine.submit(ANN, DIRECT, ON, "k1")
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(sqlite3.IntegrityError):
         second.submit(ANN, DIRECT, OFF, "k2")
     rig.log.close()
     assert _rows(rig.log_path) == [(1, "requested", "r1")]
@@ -104,7 +104,7 @@ def test_a_log_created_before_the_guard_gets_it_on_open(tmp_path):
     body = {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
             "capability": "lamp.power.set", "param": "on", "action_hash": "h"}
     first.append("requested", "r1", body)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(sqlite3.IntegrityError):
         first.append("requested", "r1", dict(body, key="k2"))
     first.append("requested", "r2", dict(body, key="k2"))          # a new request id is still accepted
     first.close()
@@ -117,9 +117,54 @@ def test_a_refused_append_leaves_the_connection_usable(tmp_path):
     body = {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
             "capability": "lamp.power.set", "param": "on", "action_hash": "h"}
     log.append("requested", "r1", body)
-    with pytest.raises(sqlite3.DatabaseError):
+    with pytest.raises(sqlite3.IntegrityError):
         log.append("requested", "r1", dict(body, key="k2"))
     assert not log._conn.in_transaction
     log.append("authorized", "r1", {"nonce": "n1", "expires_us": 100, "action_hash": "h"})
     assert log.verify_chain() is None and [r.kind for r in log.records()] == ["requested", "authorized"]
+    log.close()
+
+
+def test_the_guard_counts_only_earlier_requested_records(tmp_path):
+    """Only an earlier `requested` record with the same id blocks a request; the guard is not a general request-id ban."""
+    path = tmp_path / "exec.db"
+    log = ExecutionLog(path, FakeClock())
+    log.append("late_evidence", "r1", {"note": "a stored record that is not a request"})
+    log.append("requested", "r1", {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
+                                   "capability": "lamp.power.set", "param": "on", "action_hash": "h"})
+    assert [r.kind for r in log.records()] == ["late_evidence", "requested"]
+    log.close()
+
+
+def test_append_returns_the_stored_seq(tmp_path):
+    log = ExecutionLog(tmp_path / "exec.db", FakeClock())
+    seqs = [log.append("paused", None, {}).seq, log.append("resumed", None, {}).seq, log.append("paused", None, {}).seq]
+    assert seqs == [1, 2, 3] == [r.seq for r in log.records()]
+    log.close()
+
+
+def test_an_interrupt_mid_append_rolls_back_and_leaves_the_connection_usable(tmp_path, monkeypatch):
+    log = ExecutionLog(tmp_path / "exec.db", FakeClock())
+    log.append("paused", None, {})
+    real = log._conn
+
+    class InterruptOnce:
+        fired = False
+
+        def execute(self, sql, *args):
+            if sql.startswith("INSERT") and not self.fired:
+                self.fired = True
+                raise KeyboardInterrupt
+            return real.execute(sql, *args)
+
+        def __getattr__(self, name):
+            return getattr(real, name)
+
+    monkeypatch.setattr(log, "_conn", InterruptOnce())
+    with pytest.raises(KeyboardInterrupt):
+        log.append("resumed", None, {})
+    monkeypatch.setattr(log, "_conn", real)
+    assert not real.in_transaction
+    log.append("resumed", None, {})
+    assert [r.kind for r in log.records()] == ["paused", "resumed"] and log.verify_chain() is None
     log.close()

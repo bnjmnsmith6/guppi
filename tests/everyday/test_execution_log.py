@@ -90,6 +90,7 @@ def test_the_log_is_not_the_evidence_ledger(tmp_path):
     _fill(log)
     k = EvidenceKernel(tmp_path / "evidence.db", FakeClock())
     before = k.last_seq
-    _fill(_log(tmp_path))
+    _log(tmp_path).append("requested", "r2", {"key": "k2", "principal": "ann", "strength": 2, "channel": "principal_direct",
+                                             "capability": "lamp.power.set", "param": "on", "action_hash": "h"})
     assert k.last_seq == before and k.verify_chain() is None
     k.close()
