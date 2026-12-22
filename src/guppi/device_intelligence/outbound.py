@@ -10,7 +10,10 @@ DROPPED: deque = deque(maxlen=1000)   # a bounded log of dropped tokens: the fie
 
 
 def outbound_tokens(record: dict) -> dict[str, str]:
-    keys = record.get("keys") or {}
+    if not isinstance(record, dict):
+        return {}
+    keys = record.get("keys")
+    keys = keys if isinstance(keys, dict) else {}
     raw = {"manufacturer": keys.get("manufacturer"), "model": keys.get("model"), "firmware": record.get("sw_version")}
     out = {}
     for name, value in raw.items():
@@ -26,9 +29,14 @@ def outbound_tokens(record: dict) -> dict[str, str]:
 
 def fill_template(template: str, tokens: dict[str, str]) -> str | None:
     """The template with each placeholder replaced by its percent-encoded token, or ``None`` if a placeholder has no token."""
+    if not isinstance(template, str) or not isinstance(tokens, dict):
+        return None
     out = template
     for name in re.findall(r"\{([a-z]+)\}", template):
         if name not in ("manufacturer", "model", "firmware") or name not in tokens:
             return None
-        out = out.replace("{" + name + "}", quote(tokens[name], safe=""))
+        value = tokens[name]
+        if not isinstance(value, (str, bytes)):
+            return None
+        out = out.replace("{" + name + "}", quote(value, safe=""))
     return out

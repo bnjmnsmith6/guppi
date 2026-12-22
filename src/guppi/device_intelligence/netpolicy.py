@@ -51,13 +51,39 @@ class SourceRegistry:
 
     @classmethod
     def from_dict(cls, d: dict) -> "SourceRegistry":
+        # Malformed registry data is refused with ValueError (as an unknown tier already is), never with an incidental
+        # AttributeError / KeyError / TypeError / OverflowError.  Messages are fixed: no input text is echoed.
+        if not isinstance(d, dict):
+            raise ValueError("registry must be an object")
+        sources = d.get("sources", [])
+        try:
+            entries = list(sources)
+        except TypeError:
+            raise ValueError("sources must be a list") from None
         out = []
-        for s in d.get("sources", []):
-            out.append(Source(source_id=s["source_id"], host=s["host"].lower(), path_prefixes=tuple(s.get("path_prefixes", ())),
-                              tier=s.get("tier", "T4"), content_types=tuple(s.get("content_types", ("text/plain",))),
-                              max_bytes=int(s.get("max_bytes", 200_000)), max_pages=int(s.get("max_pages", 1)),
-                              max_depth=int(s.get("max_depth", 0)), query_template=s.get("query_template", ""),
-                              max_attempts=int(s.get("max_attempts", 10)), allow_query=s.get("allow_query") is True))
+        for s in entries:
+            if not isinstance(s, dict):
+                raise ValueError("source must be an object")
+            if "source_id" not in s or "host" not in s:
+                raise ValueError("source requires source_id and host")
+            host = s["host"]
+            if not hasattr(host, "lower"):
+                raise ValueError("source host must be a string")
+            try:
+                path_prefixes = tuple(s.get("path_prefixes", ()))
+                content_types = tuple(s.get("content_types", ("text/plain",)))
+            except TypeError:
+                raise ValueError("source path_prefixes and content_types must be lists") from None
+            try:
+                limits = [int(s.get("max_bytes", 200_000)), int(s.get("max_pages", 1)), int(s.get("max_depth", 0)),
+                          int(s.get("max_attempts", 10))]
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("source limits must be integers") from None
+            out.append(Source(source_id=s["source_id"], host=host.lower(), path_prefixes=path_prefixes,
+                              tier=s.get("tier", "T4"), content_types=content_types,
+                              max_bytes=limits[0], max_pages=limits[1],
+                              max_depth=limits[2], query_template=s.get("query_template", ""),
+                              max_attempts=limits[3], allow_query=s.get("allow_query") is True))
         return cls(out, d.get("policy_version", "unversioned"))
 
     def by_host(self, host: str) -> Source | None:
