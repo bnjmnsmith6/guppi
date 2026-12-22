@@ -235,3 +235,90 @@ def test_normal_writes_are_unchanged(tmp_path):
     base = make_base(tmp_path, seq={"epoch": "0123456789abcdef", "seq": 4})
     assert push.next_seq(str(base)) == ("0123456789abcdef", 5)
     assert T0 == datetime(2026, 11, 18, 19, 30, tzinfo=UTC)
+
+
+# --- failed partial appends are cut back (Bedrock F59-1 class) ----------------------------------------------
+
+
+@pytest.fixture
+def fail_after_partial(monkeypatch):
+    """Make os.write store 20 bytes on the first call, then return 0 or raise OSError."""
+    real = os.write
+
+    def install(mode):
+        calls = []
+
+        def w(fd, data):
+            calls.append(1)
+            if len(calls) == 1:
+                return real(fd, bytes(memoryview(data)[:20]))
+            if mode == "zero":
+                return 0
+            raise OSError(5, "simulated I/O error")
+
+        monkeypatch.setattr(os, "write", w)
+
+    return install
+
+
+@pytest.mark.parametrize("mode", ["zero", "oserror"])
+def test_failed_partial_counts_line_is_cut_back_and_next_line_is_intact(tmp_path, monkeypatch, fail_after_partial,
+                                                                       deadline, mode):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        rec.write_counts_line(now=T0)
+        before = paths["log"].read_bytes()
+        assert before.endswith(b"\n") and before
+        fail_after_partial(mode)
+        rec.write_counts_line(now=T0)          # best effort: skipped, never raised
+        monkeypatch.undo()
+        assert paths["log"].read_bytes() == before
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+    lines = _jsonl_ok(paths["log"].read_bytes())
+    assert [line["kind"] for line in lines].count("counts") == 2
+    assert len(lines) == len(before.splitlines()) + 1
+
+
+@pytest.mark.parametrize("mode", ["zero", "oserror"])
+@pytest.mark.parametrize("prior", [False, True])
+def test_failed_partial_erase_failed_line_is_cut_back_and_next_record_is_intact(tmp_path, monkeypatch,
+                                                                               fail_after_partial, deadline,
+                                                                               mode, prior):
+    log = tmp_path / "erasures.log"
+    if prior:
+        E._append_failure(log, T0, {"files": 1, "records": 1, "bytes": 1})
+    before = log.read_bytes() if log.exists() else b""
+    fail_after_partial(mode)
+    E._append_failure(log, T0, {"files": 2, "records": 1, "bytes": 8})
+    monkeypatch.undo()
+    assert (log.read_bytes() if log.exists() else b"") == before
+    E._append_failure(log, T0, {"files": 3, "records": 1, "bytes": 9})
+    lines = _jsonl_ok(log.read_bytes())
+    assert [line["files_removed"] for line in lines] == ([1] if prior else []) + [3]
+
+
+def test_failed_counts_line_still_returns_when_truncate_fails(tmp_path, monkeypatch, fail_after_partial, deadline):
+    paths = make_trial(tmp_path)
+    rec = R.Receiver.from_config(paths["cfg_path"], now=T0)
+    try:
+        def bad_truncate(fd, size):
+            raise OSError(1, "truncate refused")
+
+        fail_after_partial("oserror")
+        monkeypatch.setattr(os, "ftruncate", bad_truncate)
+        rec.write_counts_line(now=T0)
+    finally:
+        rec.close()
+
+
+def test_failed_erase_failed_line_still_returns_when_truncate_fails(tmp_path, monkeypatch, fail_after_partial,
+                                                                    deadline):
+    def bad_truncate(fd, size):
+        raise OSError(1, "truncate refused")
+
+    fail_after_partial("oserror")
+    monkeypatch.setattr(os, "ftruncate", bad_truncate)
+    E._append_failure(tmp_path / "erasures.log", T0, {"files": 2, "records": 1, "bytes": 8})

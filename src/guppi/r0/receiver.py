@@ -773,11 +773,20 @@ class Receiver:
                 fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
         except OSError:
             return
+        prior_size = None
         try:
             I._check_reg(fd, "log")
+            prior_size = os.fstat(fd).st_size
             _write_all(fd, text.encode())
             os.fsync(fd)
         except (I.Refuse, OSError):
+            if prior_size is not None:
+                # A failed append may have written part of the line.  Cut it back, so the next counts line is not
+                # fused onto a half line (which would make both unreadable).
+                try:
+                    os.ftruncate(fd, prior_size)
+                except OSError:
+                    pass
             return
         finally:
             os.close(fd)

@@ -110,12 +110,20 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
         fd = os.open(str(log), I.OPEN_APPEND, 0o600)
     except OSError:
         return
+    prior_size = None
     try:
         I._check_reg(fd, "log")
+        prior_size = os.fstat(fd).st_size
         _write_all(fd, line.encode())
         os.fsync(fd)
     except (OSError, I.Refuse):
-        pass
+        if prior_size is not None:
+            # A failed append may have written part of the line.  Cut it back, so the next erase record is not
+            # fused onto a half line (which read_rows would read as one malformed line).
+            try:
+                os.ftruncate(fd, prior_size)
+            except OSError:
+                pass
     finally:
         os.close(fd)
 
