@@ -515,3 +515,30 @@ def test_concurrent_ledger_writers_never_fuse_or_lose_lines(tmp_path):
     for ad in writers:
         mine = sorted(p["trial_end"] for p in parsed if p["trial"] == ad._ledger_key())
         assert mine == sorted(f"2026-12-{28 - r:02d}" for r in range(rounds))
+
+
+def test_close_error_after_a_good_append_is_swallowed(tmp_path, monkeypatch):
+    """The ledger append is best effort: an error reported by close must not escape, as before the fix."""
+    a = _adapter(tmp_path)
+    log = _ledger(tmp_path)
+    real_open, real_close = os.open, os.close
+    ours = set()
+
+    def spy_open(path, fl, *args, **kw):
+        fd = real_open(path, fl, *args, **kw)
+        if str(path) == str(log) and fl & os.O_APPEND:
+            ours.add(fd)
+        return fd
+
+    def close_then_fail(fd):
+        mine = fd in ours
+        real_close(fd)
+        if mine:
+            raise OSError(errno.EIO, "simulated close failure")
+
+    monkeypatch.setattr(os, "open", spy_open)
+    monkeypatch.setattr(os, "close", close_then_fail)
+    assert a._append_ledger({"trial_end": "2026-12-02"}) is None
+    monkeypatch.undo()
+    assert ours
+    assert log.read_bytes() == _line(a, "2026-12-02")
