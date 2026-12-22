@@ -236,3 +236,60 @@ def test_past_the_nesting_cap_only_values_that_hold_a_url_are_redacted_whole():
     prefix = "https://a.test/?" + "n=https://a.test/?" * 32      # the innermost URL is processed at the cap
     assert redact_url(prefix + "b=2") == prefix + "b=2"
     assert S not in redact_url(prefix + "https://b.test/?token=" + S)
+
+
+# ---------------------------------------------------------------- linear-time redaction (audit report 2026-12-22-13 blocker)
+def _seconds(text: str) -> float:
+    import time
+    start = time.perf_counter()
+    redact_url(text)
+    return time.perf_counter() - start
+
+
+def _nested(levels: int, tail: str) -> str:
+    return "https://a.test/" + "?n=https://a.test/" * levels + "?q=" + tail
+
+
+def test_nested_urls_with_a_long_letter_tail_are_redacted_in_linear_time():
+    # 22.7 s on the previous head: nesting re-ran the quadratic URL pattern once per level
+    assert _seconds(_nested(32, "a" * 10000)) < 1.0
+    assert _seconds(_nested(32, "a" * 100000)) < 1.0
+    assert S not in redact_url(_nested(32, "a" * 10000) + "&token=" + S)
+
+
+def test_repeated_scheme_colons_are_redacted_in_linear_time():
+    assert _seconds("https://a.test/?q=" + "a:" * 50000) < 1.0
+    assert _seconds("https://a.test/?q=" + "a:" * 100000) < 1.0
+    assert _seconds("https://a.test/?q=" + "a:" * 100000 + "u@h") < 1.0
+
+
+def test_repeated_letters_plus_dots_and_dashes_are_redacted_in_linear_time():
+    assert _seconds("a+" * 50000) < 1.0
+    assert _seconds("a+" * 100000) < 1.0
+    assert _seconds("https://a.test/?q=" + "a" * 100000) < 1.0
+    assert _seconds("https://a.test/?q=" + "a+" * 100000) < 1.0
+    assert _seconds("a." * 50000) < 1.0
+    assert _seconds("a-" * 50000) < 1.0
+    assert _seconds("aA" * 50000) < 1.0
+    assert _seconds("https://a.test/?" + "token" * 100000) < 1.0
+
+
+def test_linear_patterns_keep_redacting_credentials():
+    assert redact_url("a+a+ https://u:" + S + "@h.test/x?sig=" + S) == "a+a+ https://REDACTED@h.test/x?sig=REDACTED"
+    assert redact_url("a:a:a://cam.test/?token=" + S) == "a:a:a://cam.test/?token=REDACTED"
+    assert redact_url("see //cam.test/x?pwd=" + S) == "see //cam.test/x?pwd=REDACTED"
+    assert redact_url("_https://cam.test/?sig=" + S) == "_https://cam.test/?sig=" + S      # no word boundary: unchanged
+    assert redact_url("http:/" + S) == "http:/" + S                                        # one slash and nothing else: no URL
+
+
+# ---------------------------------------------------------------- mutation pins (audit report 2026-12-22-13)
+def test_dot_before_oauth_is_a_compound_separator():
+    # kills dropping "." from the compound-name separator class
+    assert redact_url("https://a.test/?.oauth=" + S) == "https://a.test/?.oauth=REDACTED"
+    assert redact_url("https://a.test/#/cb?.oauth=" + S) == "https://a.test/#/cb?.oauth=REDACTED"
+
+
+def test_trailing_underscore_after_private_key_is_stripped():
+    # kills dropping .strip("_") from the compound-name normalisation
+    assert redact_url("https://a.test/?privateKey_=" + S) == "https://a.test/?privateKey_=REDACTED"
+    assert redact_url("https://a.test/?_privateKey=" + S) == "https://a.test/?_privateKey=REDACTED"
