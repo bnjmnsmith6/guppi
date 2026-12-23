@@ -632,3 +632,153 @@ def test_restart_wake_cutoff_equal_to_last_wall_is_just_after_it():
     assert C.restart_wake(last_wall, 0.0, NOW, 10.0) == NOW - timedelta(seconds=80) + timedelta(microseconds=1)
     # slept shorter: cut-off is just after now - slept, later than last_wall
     assert C.restart_wake(last_wall, 0.0, NOW, 40.0) is None  # slept 50 s: no sleep
+
+
+# --------------------------------------------------------------------------- v2: restart_wake contract and adapter clock
+
+from datetime import date  # noqa: E402
+
+
+@pytest.mark.parametrize("bad", [None, "x", 5, date(2026, 1, 1), 3.5, [], True], ids=repr)
+def test_restart_wake_non_datetime_last_wall_raises_value_error(bad):
+    # main raised ValueError("last_wall"); unbound datetime.__sub__ returned NotImplemented and leaked TypeError.
+    with pytest.raises(ValueError, match="^last_wall$") as info:
+        C.restart_wake(bad, None, NOW, 0.0)
+    assert type(info.value) is ValueError
+    with pytest.raises(ValueError, match="^last_wall$"):
+        C.restart_wake(bad, 0.0, NOW, 10.0)
+
+
+def test_restart_wake_naive_datetime_last_wall_behaviour_unchanged():
+    naive = (NOW - timedelta(days=1)).replace(tzinfo=None)
+    assert C.restart_wake(naive, None, NOW, 0.0) == NOW - C.SLEEP_JUMP + timedelta(microseconds=1)
+
+
+class ClockGeTrue(datetime):
+    """Claims to be at or after everything (would end the trial early)."""
+
+    def __ge__(self, other):
+        return True
+
+    def __gt__(self, other):
+        return True
+
+
+class ClockSubZero(datetime):
+    """Subtracts to zero / a non-timedelta (crashed receipt pruning)."""
+
+    def __sub__(self, other):
+        return timedelta(0)
+
+    def __rsub__(self, other):
+        return timedelta(0)
+
+
+class ClockLateDay(datetime):
+    """Reports a calendar day far in the future (would expire the owner exception)."""
+
+    def date(self):
+        return date(2099, 1, 1)
+
+    def astimezone(self, tz=None):
+        return self
+
+
+def _clock_adapter(tmp_path: Path, rows=None):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    write_inbox(trial, rows or [inbox_row("playing", T0)])
+    clock = DualClock(T0)
+    a = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=fixture_gate(tmp_path / "gate.json"),
+                erasures_log=tmp_path / "erasures.log")
+    return a, trial, clock
+
+
+def _as_clock(cls, wall):
+    return cls(wall.year, wall.month, wall.day, wall.hour, wall.minute, wall.second, wall.microsecond,
+               tzinfo=wall.tzinfo)
+
+
+def _trial_files(trial):
+    return sorted(p.name for p in trial.iterdir())
+
+
+@pytest.mark.parametrize("cls", [ClockGeTrue, AlwaysLate, AlwaysEarly, Plain], ids=lambda c: c.__name__)
+def test_adapter_subclass_clock_cannot_expire_or_erase_the_trial_early(tmp_path, cls):
+    from guppi.r0.adapter import TrialExpired
+    ref_dir = tmp_path / "ref"
+    ref_dir.mkdir()
+    ref, ref_trial, _ = _clock_adapter(ref_dir)
+    ref.start()
+    ref_lines = _texts(ref)
+
+    a, trial, clock = _clock_adapter(tmp_path)
+    clock.wall = _as_clock(cls, T0)
+    try:
+        a.start()
+    except TrialExpired as exc:  # pragma: no cover - the defect being pinned
+        pytest.fail(f"subclass clock ended the trial early: {exc}")
+    assert (trial / "r0-kernel.sqlite").exists()
+    assert _trial_files(trial) == _trial_files(ref_trial)
+    assert _texts(a) == ref_lines
+
+
+def test_adapter_real_trial_end_still_expires_with_plain_clock(tmp_path):
+    from guppi.r0.adapter import TrialExpired
+    a, trial, clock = _clock_adapter(tmp_path)
+    a.start()
+    clock.wall = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    with pytest.raises(TrialExpired):
+        a.answer()
+    assert not (trial / "r0-kernel.sqlite").exists()
+
+
+@pytest.mark.parametrize("cls", [ClockSubZero, AlwaysEarly, AlwaysLate], ids=lambda c: c.__name__)
+def test_adapter_subclass_clock_cannot_crash_or_change_receipt_pruning(tmp_path, cls):
+    def run(base: Path, clock_cls):
+        base.mkdir()
+        a, trial, clock = _clock_adapter(base, [inbox_row("playing", T0, seq=1),
+                                                inbox_row("paused", T0 + timedelta(minutes=1), seq=2)])
+        a.start()
+        p = trial / "ingested-receipts.json"
+        old = (T0 - timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        kept = json.loads(p.read_text())
+        p.write_text(json.dumps(kept + [old]))
+        p.chmod(0o600)
+        if clock_cls is not None:
+            clock.wall = _as_clock(clock_cls, clock.wall)
+        a._ingest()
+        return sorted(json.loads(p.read_text())), _texts(a), old
+
+    expected, expected_lines, old = run(tmp_path / "ref", None)
+    assert old not in expected and len(expected) == 2
+    got, got_lines, _ = run(tmp_path / "sub", cls)
+    assert got == expected
+    assert got_lines == expected_lines
+
+
+def test_adapter_subclass_clock_cannot_change_the_chicago_day(tmp_path):
+    from guppi.r0.adapter import AdapterRefused
+    ref_dir = tmp_path / "ref"
+    ref_dir.mkdir()
+    ref, _, _ = _clock_adapter(ref_dir)
+    ref.start()
+    a, trial, clock = _clock_adapter(tmp_path)
+    clock.wall = _as_clock(ClockLateDay, T0)
+    try:
+        a.start()
+    except AdapterRefused as exc:  # pragma: no cover - the defect being pinned
+        pytest.fail(f"subclass clock changed the owner-exception day: {exc}")
+    assert _texts(a) == _texts(ref)
+
+
+def test_adapter_answer_with_explicit_subclass_now_matches_plain(tmp_path):
+    ref_dir = tmp_path / "ref"
+    ref_dir.mkdir()
+    ref, _, _ = _clock_adapter(ref_dir)
+    ref.start()
+    expected = [line.text for line in ref.answer(T0).lines]
+    a, _, _ = _clock_adapter(tmp_path)
+    a.start()
+    for cls in (ClockGeTrue, ClockSubZero, AlwaysLate):
+        assert [line.text for line in a.answer(_as_clock(cls, T0)).lines] == expected

@@ -75,6 +75,9 @@ def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mo
     - A sleep of length S that ended by ``now`` cannot follow a reading younger than S, and every reading up to
       the last sample came before it.  So readings at or before ``max(now - S, last_wall)`` are not current.
     """
+    if not isinstance(last_wall, datetime):
+        # As before the unbound subtraction: a non-datetime last_wall is unreadable (ValueError, not TypeError).
+        raise ValueError("last_wall")
     try:
         gap = _minus(now, last_wall)
     except TypeError:   # a naive saved wall time cannot be compared with the aware clock
