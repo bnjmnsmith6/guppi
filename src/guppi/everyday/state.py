@@ -125,7 +125,7 @@ def check(f: Folded, kind: str, rid: str | None, body: dict[str, Any]) -> None:
     precedes the one actuator call, additionally needs the request to hold its own recorded authorization, unused and unexpired."""
     kind, rid = _text(kind), _text(rid)
     if isinstance(body, Mapping):
-        body = {k: _stored(v) for k, v in (dict.items(body) if isinstance(body, dict) else body.items())}
+        body = {k: _stored(v) for k, v in body.items()}
     if kind == "requested":
         if rid in f.requests or _key(body["principal"], body["key"]) in f.by_key:
             raise IllegalTransition(f"{rid}: a request that already exists")
@@ -162,7 +162,7 @@ def apply(f: Folded, rec: Record) -> None:
     kind = _text(rec.kind)
     check(f, kind, rid, body)
     if isinstance(body, Mapping):
-        body = {k: _stored(v) for k, v in (dict.items(body) if isinstance(body, dict) else body.items())}       # fold what the log stores: plain values
+        body = {k: _stored(v) for k, v in body.items()}       # fold what the log stores: plain values
     if kind == "requested":
         f.requests[rid] = Req(rid, body["key"], body["principal"], body["strength"], body["channel"], body["capability"], body["param"],
                               body["action_hash"])
