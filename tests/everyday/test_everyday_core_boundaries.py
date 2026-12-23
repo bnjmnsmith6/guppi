@@ -20,6 +20,7 @@ Each test pins one defect found on main 325fd55:
    made `append` fail with `database is locked` (CI run 51223395828 attempt 1 failed this way in
    `test_concurrent_processes_never_fork_the_hash_chain`).
 """
+import collections
 import sqlite3
 import threading
 import time
@@ -422,20 +423,15 @@ class ItemsLie(dict):
         return list(d.items())
 
 
-def test_a_dict_subclass_body_is_checked_as_the_log_stores_it(tmp_path):
-    log = ExecutionLog(tmp_path / "exec.db", FakeClock())
+def test_a_dict_subclass_body_is_refused_before_it_is_written():
+    # commit 54dd9b2 checked a dict subclass through its own items(), but `append` reads items() again, so a body whose items()
+    # changes between the two reads could pass the check and be stored as an illegal record (audit of 5f92259).  A dict-subclass
+    # body is now refused before it is written, whatever its items() shows; only plain bodies reach the log through the engine.
     f = _fold_authorized()
     body = ItemsLie(_issue(nonce="zzz"))
     body.shown = "n1"
-    try:
+    with pytest.raises(st.IllegalTransition):
         st.check(f, "issue_started", "r1", body)
-        checked_ok = True
-    except st.IllegalTransition:
-        checked_ok = False
-    stored = log.append("issue_started", "r1", body).body
-    log.close()
-    assert stored["nonce"] == "n1"                     # what json writes for this dict
-    assert checked_ok                                  # the stored record is legal, so the pre-write check must agree
 
 
 def test_a_kind_spelled_by_a_str_subclass_is_checked_as_its_text(tmp_path):
@@ -485,3 +481,140 @@ def test_apply_folds_a_kind_spelled_by_a_str_subclass_as_its_text():
                                                               "channel": "principal_direct", "capability": "lamp.power.set",
                                                               "param": "on", "action_hash": "h"}, "h"))
     assert list(g.requests) == ["r1"] and g.requests["r1"].state is State.REQUESTED
+
+
+# ----------------------------------------------------------------------------- audit follow-up: double read of a dict-subclass body
+
+
+class FlipItems(dict):
+    """A dict subclass whose items() shows `first` for `field` on its first call and what it holds afterwards."""
+
+    def __init__(self, data, field, first):
+        super().__init__(data)
+        self.field, self.first, self.calls = field, first, 0
+
+    def items(self):
+        self.calls += 1
+        d = dict(dict.items(self))
+        if self.calls == 1:
+            d[self.field] = self.first
+        return list(d.items())
+
+
+def _second_request(rig):
+    rig.engine.authorize(rig.engine.submit(ANN, DIRECT, LAMP_ON, "k1").request_id)
+    rig.engine.submit(ANN, DIRECT, LAMP_OFF, "k2")
+    return rig
+
+
+def _flip_after_window(rig):
+    req = _authorized(rig)
+    auth = rig.engine.folded.requests[req.request_id].authorization
+    body = {"t_issue_us": auth["expires_us"] + 10**9, "n": 1, "baseline": None, "deadline_us": 99, "nonce": auth["nonce"]}
+    return "issue_started", req.request_id, FlipItems(body, "t_issue_us", 5)
+
+
+def _flip_duplicate_key(rig):
+    _authorized(rig)
+    body = {"key": "k", "principal": ANN.id, "strength": 2, "channel": "principal_direct", "capability": "lamp.power.set",
+            "param": "off", "action_hash": LAMP_OFF.digest()}
+    return "requested", "rX", FlipItems(body, "key", "fresh")
+
+
+def _flip_reused_nonce(rig):
+    reqs = rig.engine.folded.requests
+    used = next(r.authorization["nonce"] for r in reqs.values() if r.authorization)
+    other = next(rid for rid, r in reqs.items() if r.authorization is None)
+    body = {"nonce": used, "action_hash": reqs[other].action_hash, "issued_us": 0, "expires_us": 10**18, "policy_version": "p"}
+    return "authorized", other, FlipItems(body, "nonce", "fresh-nonce")
+
+
+@pytest.mark.parametrize("setup,flip", [(_authorized, _flip_after_window), (_authorized, _flip_duplicate_key),
+                                        (_second_request, _flip_reused_nonce)],
+                         ids=["issue-after-window", "duplicate-idempotency-key", "reused-nonce"])
+def test_a_dict_subclass_body_whose_items_flip_between_reads_never_poisons_the_log(make_rig, setup, flip):
+    # at 5f92259d the check passed on the first items() read, the append stored the second, and the log no longer reopened;
+    # on main 325fd55 the record was refused before it was written
+    rig = make_rig()
+    setup(rig)
+    kind, rid, body = flip(rig)
+    before = rows(rig)
+    with pytest.raises(st.IllegalTransition):
+        rig.engine._append(kind, rid, body)
+    assert rows(rig) == before
+    assert _reopens(rig)
+
+
+def test_a_nested_container_subclass_in_a_body_is_refused_before_it_is_written(make_rig):
+    rig = make_rig()
+    _authorized(rig)
+    req_id = next(iter(rig.engine.folded.requests))
+    auth = rig.engine.folded.requests[req_id].authorization
+    before = rows(rig)
+    for nested in (ItemsLie({"a": 1}), type("L", (list,), {})([1]), collections.OrderedDict()):
+        body = dict(_started(auth["nonce"]), baseline=nested)
+        with pytest.raises(st.IllegalTransition):
+            rig.engine._append("issue_started", req_id, body)
+    assert rows(rig) == before and _reopens(rig)
+
+
+def test_plain_bodies_holding_lists_tuples_and_subclass_scalars_are_still_checked(make_rig):
+    f = _fold_authorized()
+    st.check(f, "issue_started", "r1", dict(_issue(nonce=spoof("n1", "x")), baseline=[1, (2, "a")], n=LyingInt(1)))
+    cyclic = _issue()
+    cyclic["baseline"] = cyclic                                  # not refused here; the append itself refuses it
+    st.check(f, "issue_started", "r1", cyclic)
+
+
+class LyingNaNFloat(float):
+    def __float__(self):
+        return 2.0
+
+    def __lt__(self, other):
+        return False
+
+
+NON_FINITE = [float("nan"), float("inf"), float("-inf"), LyingNaNFloat("nan"), LyingNaNFloat("inf")]
+@pytest.mark.parametrize("strength", NON_FINITE)
+def test_a_non_finite_float_strength_is_denied(strength):
+    policy = _policy()
+    decision = policy.decide(Principal("bob", strength), Capability.LAMP_POWER_SET)
+    assert decision.allow is False and decision.reason == "insufficient_strength"
+
+
+class LyingStoredFloat(float):
+    """A float subclass whose __float__ and comparisons lie about the value it stores."""
+
+    def __float__(self):
+        return 99.0
+
+    def __gt__(self, other):
+        return False
+
+    def __lt__(self, other):
+        return True
+
+
+def test_the_fold_stores_a_float_subclass_issue_time_by_its_real_value():
+    # pins state._stored's float.__float__: float() would trust the subclass and store 99.0
+    f = _fold_authorized()
+    with pytest.raises(st.IllegalTransition):
+        st.apply(f, Record(3, 0, "issue_started", "r1", _issue(t=LyingStoredFloat(500.0)), "h"))
+    f = _fold_authorized()
+    st.apply(f, Record(3, 0, "issue_started", "r1", _issue(t=LyingStoredFloat(5.0)), "h"))
+    stored = f.requests["r1"].t_issue_us
+    assert stored == 5.0 and type(stored) is float
+
+
+def test_the_fold_stores_plain_values_nested_inside_a_body():
+    # pins state._stored's JSON round trip for container values
+    class NeverSame(str):
+        def __eq__(self, other):
+            return False
+
+        def __hash__(self):
+            return str.__hash__(self)
+    f = _fold_authorized()
+    st.apply(f, Record(3, 0, "issue_started", "r1", dict(_issue(), baseline={"x": [NeverSame("k")]}), "h"))
+    baseline = f.requests["r1"].baseline
+    assert baseline == {"x": ["k"]} and type(baseline["x"][0]) is str

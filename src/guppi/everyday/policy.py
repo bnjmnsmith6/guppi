@@ -44,7 +44,8 @@ class Policy:
         if isinstance(strength, int):
             weak = int.__lt__(int.__int__(strength), AuthStrength.SIMULATED_STRONG)   # the stored value, never a subclass `__lt__`
         elif isinstance(strength, float):
-            weak = float.__lt__(strength, AuthStrength.SIMULATED_STRONG)
+            real = float.__float__(strength)                   # NaN and infinities are not strengths: default deny
+            weak = real != real or real in (float("inf"), float("-inf")) or float.__lt__(real, AuthStrength.SIMULATED_STRONG)
         else:
             weak = True                                           # not a strength at all: default deny
         if weak:

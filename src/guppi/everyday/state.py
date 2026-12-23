@@ -120,11 +120,34 @@ def _key(principal: Any, key: Any) -> tuple[Any, Any]:
     return _text(principal), _text(key)
 
 
+def _plain_json(value: Any) -> bool:
+    """True unless `value` holds a container subclass (a `dict` subclass with its own `items()`, say) anywhere inside it.  `check`
+    reads the body once and `append` serializes it again, so a container that can answer differently on a second read could pass
+    the pre-write check and still be stored as an illegal record that the log no longer folds.  Plain containers, and `str`/`int`/
+    `float` subclasses (read by value), are stored exactly as they read."""
+    stack, seen = [value], set()
+    while stack:
+        v = stack.pop()
+        t = type(v)
+        if id(v) in seen:
+            continue                                    # a cycle: `append` refuses it (ValueError), nothing is written
+        seen.add(id(v))
+        if t is dict:
+            stack.extend(dict.values(v))
+        elif t is list or t is tuple:
+            stack.extend(v)
+        elif isinstance(v, (dict, list, tuple, Mapping)):
+            return False
+    return True
+
+
 def check(f: Folded, kind: str, rid: str | None, body: dict[str, Any]) -> None:
     """Raise IllegalTransition unless this record may follow the request's current state.  `issue_started`, the write-ahead record that
     precedes the one actuator call, additionally needs the request to hold its own recorded authorization, unused and unexpired."""
     kind, rid = _text(kind), _text(rid)
     if isinstance(body, Mapping):
+        if not _plain_json(body):
+            raise IllegalTransition(f"{rid}: {kind} body holding a container subclass is refused before it is written")
         body = {k: _stored(v) for k, v in body.items()}
     if kind == "requested":
         if rid in f.requests or _key(body["principal"], body["key"]) in f.by_key:
