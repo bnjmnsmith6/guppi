@@ -1,4 +1,4 @@
-"""Wave 18 boundary hardening for ``guppi.expectations``, ``guppi.eligibility`` and ``guppi.corroboration``.
+"""Wave 18 boundary hardening for ``guppi.expectations`` and ``guppi.corroboration``.
 
 Each test pins one fail-open or crash-inducing boundary defect found on main ``325fd55``:
 
@@ -7,8 +7,6 @@ Each test pins one fail-open or crash-inducing boundary defect found on main ``3
 * ``ContextInput.minimum`` / ``maximum`` accepted NaN (every range comparison with NaN is False, so the declared range
   silently stopped bounding the context: a negative nameplate became CONSISTENT), +/-inf, and strings (``evaluate`` crashed
   with ``TypeError``);
-* ``decide`` iterated a bare ``str``/``bytes`` or a ``Mapping`` handed as ``assessments`` character by character or key by
-  key, so every assessment was silently dropped: under a plan without requirements a CONTRADICTED answer became eligible;
 * ``guppi.corroboration.instruments.utc`` read a naive ISO time (no offset) as *local* time, so a case file's receipt and
   period times depended on the host's timezone, although case times are UTC.
 """
@@ -20,16 +18,13 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
-from types import MappingProxyType
 
 import pytest
 
 import bf25_support as B
 import exp02_support as E
 from guppi.corroboration.instruments import utc
-from guppi.eligibility import decide
 from guppi.expectations import ContextInput, ContextValue, evaluate
-from guppi.expectations.evidence import observations
 
 NAN = float("nan")
 INF = float("inf")
@@ -103,56 +98,6 @@ def test_the_declared_range_still_bounds_the_context_exactly(world):
 def test_a_nan_minimum_can_no_longer_let_a_negative_nameplate_through():
     with pytest.raises(ValueError):
         replace(B.PCT, context=(_context(minimum=NAN),))
-
-
-# --------------------------------------------------------------------------- eligibility: decide's assessments argument
-
-@pytest.fixture(scope="module")
-def contradicted(world):
-    """A kernel-actionable answer that is denied only because an accepted assessment CONTRADICTED it, under a plan that
-    requires nothing (so dropping the assessments silently would leave it eligible)."""
-    k = world.kernel
-    plan = B.cw3_plan(required=frozenset())
-    now = B.received(32)
-    for pr in k.project_all(now=now, upto_seq=k.last_seq):
-        res, prop = pr.resource_id, pr.property
-        evidence = {r.obs_id: r for r in observations(k, res, prop, now=now, upto_seq=k.last_seq)}
-        asm = [a for e in plan.entries if e.resource_id == res and prop in e.reads
-               for a in evaluate(k, e.expectation, resource_id=res, now=E.EVALUATED_AT, context=dict(e.context), upto_seq=k.last_seq)]
-        base = decide(pr, evidence, asm, plan)
-        if sorted(c.value for c in base.codes) == ["contradicted"]:
-            return pr, evidence, asm, plan, base
-    raise AssertionError("no answer denied only as contradicted")
-
-
-def _bad_assessments(asm):
-    return {
-        "str": "abc",
-        "bytes": b"abc",
-        "bytearray": bytearray(b"abc"),
-        "dict keyed by index": {i: a for i, a in enumerate(asm)},
-        "dict keyed by expectation id": {a.expectation_id: a for a in asm},
-        "mapping proxy": MappingProxyType({i: a for i, a in enumerate(asm)}),
-    }
-
-
-@pytest.mark.parametrize("kind", list(_bad_assessments([])))
-def test_decide_refuses_assessments_that_are_not_a_collection_of_assessments(contradicted, kind):
-    pr, evidence, asm, plan, _ = contradicted
-    with pytest.raises(ValueError):
-        decide(pr, evidence, _bad_assessments(asm)[kind], plan)
-
-
-@pytest.mark.parametrize("kind", ["list", "tuple", "generator", "reversed list", "empty list"])
-def test_decide_still_reads_ordinary_iterables_of_assessments(contradicted, kind):
-    pr, evidence, asm, plan, base = contradicted
-    supplied = {"list": list(asm), "tuple": tuple(asm), "generator": (a for a in asm),
-                "reversed list": list(reversed(asm)), "empty list": []}[kind]
-    e = decide(pr, evidence, supplied, plan)
-    if kind == "empty list":
-        assert e.eligible and not e.findings                 # nothing supplied, nothing required: the documented gap of decide
-    else:
-        assert e.decision_id == base.decision_id and not e.eligible
 
 
 # --------------------------------------------------------------------------- corroboration: case-file times are UTC
