@@ -80,7 +80,13 @@ class Registrar:
 
     def passport_version(self, subject_id: str, version: int | None = None) -> dict:
         versions = self._passports[subject_id]
-        return copy.deepcopy(versions[-1] if version is None else versions[version - 1])
+        if version is None:
+            return copy.deepcopy(versions[-1])
+        if isinstance(version, int) and not isinstance(version, bool) and version < 1:
+            raise IndexError(f"passport versions are numbered from 1, not {version!r}")   # 0 returned the latest, -1 the previous
+        if isinstance(version, bool):
+            raise TypeError("a passport version is an integer numbered from 1, not a bool")
+        return copy.deepcopy(versions[version - 1])
 
     def passports(self, subject_id: str) -> list[dict]:
         return copy.deepcopy(self._passports[subject_id])
