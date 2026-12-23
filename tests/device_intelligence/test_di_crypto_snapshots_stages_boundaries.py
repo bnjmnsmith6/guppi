@@ -279,3 +279,56 @@ def test_non_int_stage_arguments_are_malformed(bad):
     assert structural_check(1, bad, 2) == "MALFORMED_REQUEST"
     assert structural_check(1, 1, bad) == "MALFORMED_REQUEST"
     assert structural_check(bad, 1, 2) == "MALFORMED_REQUEST"
+
+
+# ------------------------------------------------------------------ pins for mutation survivors
+
+
+class BytesToZeros(bytes):
+    def __bytes__(self):
+        return bytes(len(self))
+
+
+class ShortLenLie(bytes):
+    def __len__(self):
+        return 32
+
+
+def test_seed_subclass_length_lie_does_not_pass_the_32_byte_check():
+    for fn in (ed.public_from_seed, lambda s: ed.sign(s, MSG)):
+        with pytest.raises(ValueError):
+            fn(ShortLenLie(SEED[:5]))
+        with pytest.raises(ValueError):
+            fn(SEED + b"x")
+    assert ed.public_from_seed(BytesToZeros(SEED)) == PUB
+    assert ed.sign(BytesToZeros(SEED), MSG) == SIG
+
+
+def test_bytes_subclass_overriding_dunder_bytes_is_judged_by_real_contents():
+    assert ed.verify(BytesToZeros(PUB), MSG, BytesToZeros(SIG))
+    assert ed.is_usable_public_key(BytesToZeros(PUB))
+    assert not ed.is_usable_public_key(BytesToZeros(IDENTITY))
+
+
+def test_is_usable_public_key_reads_real_slices():
+    lie = SliceLie(PUB)
+    lie.real = IDENTITY
+    assert ed.is_usable_public_key(lie)
+    lie = SliceLie(IDENTITY)
+    lie.real = PUB
+    assert not ed.is_usable_public_key(lie)
+
+
+def test_created_and_stored_bodies_are_plain_bytes():
+    snap = mk(body=BytesLie(b"doc A"))
+    assert type(snap.body) is bytes
+    s = SnapshotStore()
+    s.put(dataclasses.replace(mk(), body=BytesLie(b"doc A")))
+    assert type(s.get(snap.snapshot_id).body) is bytes
+    assert s.get(snap.snapshot_id).body == b"doc A"
+
+
+def test_store_refuses_non_snapshot_with_value_error():
+    for bad in (None, "x", {}):
+        with pytest.raises(ValueError):
+            SnapshotStore().put(bad)
