@@ -18,7 +18,9 @@ _LOOKUP = re.compile(r"when is the (ufc|nfl|nba) (?:fight|game|match)(?: (today|
 
 
 def normalise(utterance: str) -> str:
-    return " ".join(_NOISE.sub(" ", utterance.lower()).split())
+    if isinstance(utterance, str):                                   # read the text itself: a subclass may override lower() or split()
+        utterance = str.__str__(utterance)
+    return " ".join(str.split(_NOISE.sub(" ", str.lower(utterance))))
 
 
 def interpret(utterance: str) -> "TypedAction | tuple[Topic, League, TimeScope] | None":

@@ -103,7 +103,10 @@ class TypedAction:
     def __post_init__(self) -> None:
         if not isinstance(self.capability, Capability):
             raise InvalidParameter(f"not a capability: {self.capability!r}")
-        if self.param not in PARAMS[self.capability]:
+        if isinstance(self.param, str):
+            object.__setattr__(self, "param", str.__str__(self.param))     # judged and kept by its text, not by a subclass's methods
+        allowed = PARAMS[self.capability]
+        if not any(self.param is p or (type(self.param) is str and type(p) is str and str.__eq__(self.param, p)) for p in allowed):
             raise InvalidParameter(f"{self.capability.value}: parameter {self.param!r} is outside {PARAMS[self.capability]}")
 
     def canonical(self) -> str:
