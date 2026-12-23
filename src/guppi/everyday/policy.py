@@ -10,6 +10,11 @@ from .registry import CapabilityRegistry
 POLICY_VERSION = "sim-policy-1"
 
 
+def _principal_id(principal_id):
+    """The id's text, so a `str` subclass cannot match another principal's grant through its own `__hash__`/`__eq__`."""
+    return str.__str__(principal_id) if isinstance(principal_id, str) else principal_id
+
+
 @dataclass(frozen=True)
 class Decision:
     allow: bool
@@ -22,10 +27,10 @@ class Policy:
         self._grants: set[tuple[str, Capability]] = set()
 
     def grant(self, principal_id: str, capability: Capability) -> None:
-        self._grants.add((principal_id, capability))
+        self._grants.add((_principal_id(principal_id), capability))
 
     def revoke(self, principal_id: str, capability: Capability) -> None:
-        self._grants.discard((principal_id, capability))
+        self._grants.discard((_principal_id(principal_id), capability))
 
     def decide(self, principal: Principal, capability: Capability) -> Decision:
         try:
@@ -35,8 +40,15 @@ class Policy:
         if spec.kind is Kind.LOOKUP:
             return Decision(True, "public_information")           # household context is forbidden by type, not by this rule (6)
         # a command, or a read of anything unclassified or sensitive (D2, D3, VISION section 2): a strong principal AND a grant
-        if principal.strength < AuthStrength.SIMULATED_STRONG:
+        strength = principal.strength
+        if isinstance(strength, int):
+            weak = int.__lt__(int.__int__(strength), AuthStrength.SIMULATED_STRONG)   # the stored value, never a subclass `__lt__`
+        elif isinstance(strength, float):
+            weak = float.__lt__(strength, AuthStrength.SIMULATED_STRONG)
+        else:
+            weak = True                                           # not a strength at all: default deny
+        if weak:
             return Decision(False, "insufficient_strength")       # a recognized voice is never a key (D3)
-        if (principal.id, capability) not in self._grants:
+        if (_principal_id(principal.id), capability) not in self._grants:
             return Decision(False, "no_grant")
         return Decision(True, "granted")

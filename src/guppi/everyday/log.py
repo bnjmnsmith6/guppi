@@ -13,6 +13,9 @@ from typing import Any, Callable, Mapping
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _ONE_US = timedelta(microseconds=1)
 GENESIS = "0" * 64
+# How long a connection waits for another connection's lock before `database is locked`.  SQLite's default is 5 s; a competing
+# writer stalled past that (a loaded CI runner) made a concurrent append fail instead of wait.
+BUSY_TIMEOUT_S = 30.0
 
 SCHEMA = """
 CREATE TABLE log(
@@ -73,7 +76,7 @@ def _hash(prev: str, at_us: int, kind: str, request_id: str | None, body_text: s
 class ExecutionLog:
     def __init__(self, path: str | Path, clock: Callable[[], datetime]):
         self._clock = clock
-        self._conn = sqlite3.connect(str(path), isolation_level=None)
+        self._conn = sqlite3.connect(str(path), isolation_level=None, timeout=BUSY_TIMEOUT_S)
         if not self._conn.execute("SELECT name FROM sqlite_master WHERE name = 'log'").fetchone():
             self._conn.executescript(SCHEMA)
         self._conn.executescript(REQUEST_ONCE)                          # also guards a log created before this trigger existed
