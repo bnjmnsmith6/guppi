@@ -348,3 +348,47 @@ def test_ordinary_wording_unchanged():
     assert "already" in say(A, "matched", effect_attributable=False)
     with pytest.raises(KeyError):
         say(A, "nonsense")
+
+
+# ------------------------------------------------------------------ contract: enum lookup by value (Bedrock LOW-3)
+class EvilStr(str):
+    """Spells ``real`` but compares and hashes as ``lie``."""
+    def __new__(cls, real, lie):
+        obj = str.__new__(cls, real)
+        obj.lie = lie
+        return obj
+
+    def __eq__(self, other):
+        return str.__eq__(self.lie, other) or str.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
+    def __hash__(self):
+        return hash(self.lie)
+
+
+def test_capability_lookup_uses_the_text_not_a_lying_subclass():
+    from guppi.everyday.contract import Role
+    with pytest.raises(ValueError):
+        Capability(EvilStr("lock.unlock", "lamp.power.set"))
+    with pytest.raises(ValueError):
+        Role(EvilStr("lock.unlock", "tv.power"))
+    with pytest.raises(ValueError):
+        TypedAction(Capability(EvilStr("lock.unlock", "lamp.power.set")), "on")
+
+
+def test_enum_lookup_of_a_subclass_spelling_a_real_member_still_finds_it():
+    assert Capability(Lie("lamp.power.set")) is Capability.LAMP_POWER_SET
+    assert Capability(EvilStr("lamp.power.set", "lock.unlock")) is Capability.LAMP_POWER_SET
+    assert Capability("tv.power.set") is Capability.TV_POWER_SET
+    assert Capability(Capability.TV_POWER_SET) is Capability.TV_POWER_SET
+    with pytest.raises(ValueError):
+        Capability("lock.unlock")
+
+
+def test_lying_strength_conversion_is_never_issued(rig):
+    v = rig.engine.submit(Principal("voice", IntAs2(1)), DIRECT, LAMP_ON, "A")
+    rig.engine.authorize(v.request_id)
+    rig.engine.issue(v.request_id)
+    assert rig.calls == []
