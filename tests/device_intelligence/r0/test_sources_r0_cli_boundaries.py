@@ -5,6 +5,7 @@ already promises.  On the base commit the defect tests fail; the ``ok_`` tests p
 All fixtures are synthetic.
 """
 import json
+import sys
 from datetime import date, datetime
 
 import pytest
@@ -76,7 +77,9 @@ def deep(adapter, depth: str) -> bytes:
     head = b"{" + (b'"entity_id": ' + json.dumps(str.__str__(entity)).encode() + b", " if entity is not None else b"")
     if depth == "deep_list":
         return b"[" * 5000 + b"]" * 5000
-    d = 600 if depth == "mid" else 20000
+    # "mid" must be deep enough to exhaust the recursion limit on every supported interpreter: CPython 3.11 raises
+    # RecursionError near depth 600, while 3.12 and 3.13 parse depth 600 and fail only past about 1,000.
+    d = max(1500, sys.getrecursionlimit() + 500) if depth == "mid" else 20000
     return head + b'"x": ' + b'{"x":' * d + b"1" + b"}" * d + b"}"
 
 
@@ -95,6 +98,65 @@ def test_ok_deeply_nested_json_declares_no_version_without_raising(adapter, dept
     except RecursionError:
         pytest.fail("declared_version raised RecursionError")
     assert declared is None or isinstance(declared, str)
+
+
+@pytest.mark.parametrize("adapter", PARSERS, ids=IDS)
+def test_ok_depth_600_json_never_leaks_recursion_error(adapter):
+    """Depth 600 is refused on 3.11 and may parse on 3.12/3.13; either way no RecursionError may escape parse()."""
+    entity = getattr(adapter, "entity_id", None)
+    head = b"{" + (b'"entity_id": ' + json.dumps(str.__str__(entity)).encode() + b", " if entity is not None else b"")
+    payload = head + b'"x": ' + b'{"x":' * 600 + b"1" + b"}" * 600 + b"}"
+    try:
+        adapter.parse(payload)
+    except ValueError:
+        pass
+    except RecursionError:
+        pytest.fail("parse raised RecursionError")
+
+
+# ------------------------------------------------------------------ entity comparison when a side is not text
+
+def outcome(fn):
+    try:
+        return ("ok", fn())
+    except Exception as exc:  # the exception type is part of what is pinned
+        return ("raised", type(exc).__name__)
+
+
+MISMATCH = ("raised", "ValueError")
+
+
+@pytest.mark.parametrize("reported", [None, 123, 5.5, True, ["light.a"], {"id": "light.a"}])
+def test_ha_non_text_reported_entity_is_a_different_entity(reported):
+    result = outcome(lambda: LAMP.parse(enc({"entity_id": reported, "state": "on"})))
+    assert result == MISMATCH
+
+
+def test_ha_missing_reported_entity_is_a_different_entity():
+    assert outcome(lambda: LAMP.parse(enc({"state": "on"}))) == MISMATCH
+
+
+@pytest.mark.parametrize("reported", [None, "5", 6, True])
+def test_ha_non_text_configured_entity_does_not_match_other_values(reported):
+    a = lamp(entity_id=5)
+    doc = {"entity_id": reported, "state": "on"}
+    assert outcome(lambda: a.parse(enc(doc))) == MISMATCH
+
+
+def test_ok_ha_equal_non_text_entities_still_match():
+    a = lamp(entity_id=5)
+    c, = a.parse(enc({"entity_id": 5, "state": "on"})).claims
+    assert c.value is True
+
+
+@pytest.mark.parametrize("reported", [None, 123, 5.5, True, ["light.a"]])
+def test_snapshot_non_text_reported_entity_is_a_different_entity(reported):
+    result = outcome(lambda: SNAP_B.parse(enc({"entity_id": reported, "state": "on"})))
+    assert result == MISMATCH
+
+
+def test_snapshot_missing_reported_entity_is_a_different_entity():
+    assert outcome(lambda: SNAP_B.parse(enc({"state": "on"}))) == MISMATCH
 
 
 # ------------------------------------------------------------------ ha_sim lamp: a non-text state is never read as on/off
