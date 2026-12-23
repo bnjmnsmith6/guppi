@@ -251,3 +251,28 @@ def test_ok_ordinary_reports_parse_as_before():
     assert PROBE_L.parse(enc({"fw": "1", "on": True})).claims[0].value is True
     assert SNAP.parse(enc({"entity_id": "media_player.a", "state": "playing"})).claims[0].property == "media_state"
     assert TSTAT.parse(enc({"fw": "1", "temp_c": 21})).claims[0].value == 21
+
+
+class EqualToEverything:
+    """A non-text object that compares equal to every kind name."""
+
+    def __eq__(self, other):
+        return True
+
+    def __hash__(self):
+        return 0
+
+
+def test_ha_non_text_kind_is_refused():
+    with pytest.raises(ValueError):
+        lamp(kind=EqualToEverything())
+
+
+def test_probe_non_text_kind_is_refused():
+    with pytest.raises(ValueError):
+        ProbeAdapter(kind=EqualToEverything(), resource_id="r", properties={"power": "power"})
+
+
+def test_snapshot_non_text_target_kind_is_refused():
+    with pytest.raises(ValueError):
+        SnapshotEntityAdapter(entity_id="light.a", emits={("r", "power"): (EqualToEverything(), None)})
