@@ -451,9 +451,9 @@ def _no_rewind(steps: tuple) -> tuple:
     view to its own earlier stamp and appear as a reported change.  Every other step is returned unchanged."""
     out, latest = [], None
     for s in steps:
-        if s.refused is not None and latest is not None and s.received_at < latest:
+        if s.refused is not None and latest is not None and datetime.__lt__(s.received_at, latest):
             s = replace(s, received_at=latest)
-        elif latest is None or s.received_at > latest:
+        elif latest is None or datetime.__gt__(s.received_at, latest):
             latest = s.received_at
         out.append(s)
     return tuple(out)
