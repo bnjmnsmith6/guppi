@@ -79,6 +79,21 @@ def _no_duplicates(pairs):
     return dict(pairs)
 
 
+def _read_upto(fd: int, size: int) -> bytes:
+    """Read up to `size` bytes from `fd`, continuing after a short os.read.  os.read may return fewer bytes than asked
+    before end of file; an empty result is end of file and stops the loop, so a short read never truncates the data
+    and the loop never spins."""
+    chunks = []
+    got = 0
+    while got < size:
+        chunk = os.read(fd, size - got)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        got += len(chunk)
+    return b"".join(chunks)
+
+
 def read_owner_only(path: str, word: str, code: int) -> bytes:
     """Read a regular, owner-only file without following symlinks."""
     try:
@@ -89,7 +104,7 @@ def read_owner_only(path: str, word: str, code: int) -> bytes:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > MAX_FILE:
             raise Refused(word, code)
-        data = os.read(fd, MAX_FILE + 1)
+        data = _read_upto(fd, MAX_FILE + 1)
     finally:
         os.close(fd)
     if len(data) > MAX_FILE:                     # the file grew between fstat and read
@@ -162,7 +177,7 @@ while the lock is held."""
                 st = os.fstat(fd)
                 if not stat.S_ISREG(st.st_mode) or st.st_size > MAX_FILE:
                     raise Refused("seq", EXIT_SEQ)
-                raw = os.read(fd, MAX_FILE + 1)
+                raw = _read_upto(fd, MAX_FILE + 1)
             finally:
                 os.close(fd)
             if raw == b"" or len(raw) > MAX_FILE:

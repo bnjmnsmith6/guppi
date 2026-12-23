@@ -101,8 +101,10 @@ def _remove_tree(path: Path, tally: dict) -> None:
     tally["bytes"] += size
 
 
-def _append_failure(log: Path, when: datetime, tally: dict) -> None:
-    """One counts-only ``erase_failed`` line: date and counts of what was removed, no content and no ids."""
+def _append_failure(log: Path, when: datetime, tally: dict) -> bool:
+    """One counts-only ``erase_failed`` line: date and counts of what was removed, no content and no ids.
+
+    Returns True only if that line was written and synced; False if it could not be."""
     record = {"ts": I.fmt_date(when), "kind": "erase_failed", "files_removed": tally["files"],
               "records_removed": tally["records"], "bytes": tally["bytes"]}
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
@@ -111,7 +113,7 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
         # O_RDWR so the last byte can be read (os.pread) to see whether an earlier writer left a half line.
         fd = os.open(str(log), (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK, 0o600)
     except OSError:
-        return
+        return False
     prior_size = None
     try:
         # erasures.log is shared (receiver, adapter and erase-trial append to it).  Hold an exclusive lock from before
@@ -124,6 +126,7 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
             data = b"\n" + data      # an earlier half line (crash, kill) is closed off instead of fused with this one
         _write_all(fd, data)
         os.fsync(fd)
+        return True
     except (OSError, I.Refuse):
         if prior_size is not None:
             # A failed append may have written part of the line.  Cut it back, so the next erase record is not
@@ -132,6 +135,7 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
                 os.ftruncate(fd, prior_size)
             except OSError:
                 pass
+        return False
     finally:
         os.close(fd)
 
@@ -156,10 +160,11 @@ def erase_trial(trial_dir, *, now: datetime | None = None, erasures_log: Path | 
     try:
         _remove_tree(path, tally)
     except OSError as exc:
-        _append_failure(log, when, tally)
+        wrote = _append_failure(log, when, tally)
         raise EraseTrialFailed(
             f"erase-trial stopped part-way after removing {tally['files']} entries; "
-            "an erase_failed line was written and the stop marker kept; run it again"
+            f"{'an erase_failed line was written' if wrote else 'the erase_failed line could NOT be written'} "
+            "and the stop marker kept; run it again"
         ) from exc
     # The record is written only after the deletes, with what was actually removed.
     try:
