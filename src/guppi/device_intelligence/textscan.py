@@ -122,10 +122,7 @@ def _ui_matches(s: str):
             # no match here: a later start whose group 2 is in this same segment fails too; only a later scheme with its
             # own slashes (or a scheme-relative "//") can reach past the segment's end, so resume at the next such start
             resume = seg_end
-            k = _UI_COLON.search(s, e + 1, seg_end)
-            if k is not None:
-                resume = _ui_scheme_start(s, k.start())
-            elif seg_end < n and s[seg_end] in _UI_DELIMS:
+            if seg_end < n and s[seg_end] in _UI_DELIMS:
                 if s[seg_end] == "/" and seg_end > 0 and s[seg_end - 1] == "/" and seg_end - 1 > seg_start:
                     resume = seg_end - 1
                 else:
