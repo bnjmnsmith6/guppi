@@ -22,7 +22,7 @@ LAN_TARGETS = ("lan", "home_assistant", "device")
 
 
 def allowed(role: str, action: str, target: str) -> bool:
-    if not (isinstance(role, str) and isinstance(action, str) and isinstance(target, str)):
+    if not (type(role) is str and type(action) is str and type(target) is str):   # a str subclass may override __eq__
         return False                                      # a non-string target could compare equal to every allowed name
     p = PROFILES.get(role)
     if p is None:

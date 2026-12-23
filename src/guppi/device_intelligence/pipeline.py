@@ -17,9 +17,11 @@ TV_QUESTIONS = ("OBSERVE power_state", "OBSERVE standby_representation", "OBSERV
 def discover(export: dict, enrolled=(), trust: identity.TrustPolicy | None = None) -> identity.Reconciliation:
     records, rejected = inventory.load_ha_export_with_report(export)
     try:
-        enrolled = list(enrolled)                        # generators are materialized, as before
+        it = iter(enrolled)
     except TypeError:
         enrolled = []                                    # not iterable (None, int, ...): reconcile treats a non-list enrolled as none
+    else:
+        enrolled = list(it)                              # generators are materialized, as before; errors raised mid-iteration propagate
     rec = identity.reconcile(records, enrolled, trust)
     rec.input_rejected = rejected                        # final narrow review R6: nothing the loader could not map disappears silently
     return rec

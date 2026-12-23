@@ -86,6 +86,10 @@ class Registrar:
             raise IndexError(f"passport versions are numbered from 1, not {version!r}")   # 0 returned the latest, -1 the previous
         if isinstance(version, bool):
             raise TypeError("a passport version is an integer numbered from 1, not a bool")
+        if isinstance(version, int):
+            version = int.__index__(version)             # an int subclass may override __lt__; compare and index the plain value
+            if version < 1:
+                raise IndexError(f"passport versions are numbered from 1, not {version!r}")
         return copy.deepcopy(versions[version - 1])
 
     def passports(self, subject_id: str) -> list[dict]:
