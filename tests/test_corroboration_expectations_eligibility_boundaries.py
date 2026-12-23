@@ -70,6 +70,43 @@ def test_a_context_maximum_that_is_not_an_exact_number_is_refused(bound):
         _context(maximum=bound)
 
 
+class _Decimal:                              # not decimal.Decimal, although it is named Decimal and claims to be finite
+    __module__ = "elsewhere"
+
+    def is_finite(self):
+        return True
+
+
+_Decimal.__name__ = "Decimal"
+_Decimal.__qualname__ = "Decimal"
+
+
+class _ContextLike:
+    """Another class from the decimal module: not a Decimal, even if it answered is_finite."""
+    __module__ = "decimal"
+
+    def is_finite(self):
+        return True
+
+
+NONFINITE_DECIMALS = [Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity"), Decimal("-Infinity")]
+
+
+@pytest.mark.parametrize("bound", NONFINITE_DECIMALS)
+def test_a_non_finite_decimal_context_bound_is_refused(bound):
+    for side in ("minimum", "maximum"):
+        with pytest.raises(ValueError):
+            _context(**{side: bound})
+
+
+def test_only_decimal_decimals_count_as_decimal_bounds():
+    for side in ("minimum", "maximum"):
+        with pytest.raises(ValueError):
+            _context(**{side: _Decimal()})
+        with pytest.raises(ValueError):
+            _context(**{side: _ContextLike()})
+
+
 @pytest.mark.parametrize("changes", [{}, {"minimum": None}, {"maximum": None}, {"minimum": 1}, {"maximum": 2500},
                                      {"minimum": Fraction(1, 2), "maximum": Fraction(5000, 2)}, {"minimum": Decimal(1)},
                                      {"minimum": -3, "maximum": 0}])
