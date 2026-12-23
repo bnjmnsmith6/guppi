@@ -437,3 +437,79 @@ def test_utterance_subclass_overriding_split_is_read_by_its_text():
             return ["turn", "on", "the", "lamp"]
 
     assert interpret(SplitLie("unlock the front door")) is None
+
+
+# ------------------------------------------------------------------ contract: enum lookup works on every supported Python
+# Bedrock HIGH-1 (PR #84 v1): the lookup metaclass passed ``names=None``, which Python 3.12+ reads as a second value, so every
+# value lookup failed there.  CI runs Python 3.11 only, so these pin the plain lookups on whichever interpreter runs them.
+_ENUM_MEMBERS = [
+    ("Capability", "tv.power.set"),
+    ("Kind", "command"),
+    ("Role", "tv.power"),
+    ("Channel", "principal_direct"),
+    ("ProvenanceClass", "probe_measured"),
+    ("State", "requested"),
+]
+
+
+def _enum(name):
+    import guppi.everyday.contract as contract
+    return getattr(contract, name)
+
+
+@pytest.mark.parametrize("name,value", _ENUM_MEMBERS)
+def test_enum_value_lookup_finds_its_member(name, value):
+    cls = _enum(name)
+    member = cls(value)
+    assert type(member) is cls and str.__str__(member.value) == value
+    assert cls(member) is member
+    assert cls(value=value) is member
+    sub = type("PlainSub", (str,), {})
+    assert cls(sub(value)) is member
+    assert cls(EvilStr(value, "lock.unlock")) is member
+
+
+@pytest.mark.parametrize("name,value", _ENUM_MEMBERS)
+def test_enum_value_lookup_judges_a_lying_subclass_by_its_text(name, value):
+    cls = _enum(name)
+    with pytest.raises(ValueError):
+        cls(EvilStr("lock.unlock", value))
+    with pytest.raises(ValueError):
+        cls(always("lock.unlock", value))
+    with pytest.raises(ValueError):
+        cls("lock.unlock")
+
+
+# ------------------------------------------------------------------ mutant pins (GUPPI Auditor, PR #84 v1)
+class TupleSub(tuple):
+    pass
+
+
+@pytest.mark.parametrize("key,pid", [(TupleSub(("A",)), "ann"), ("A", TupleSub(("ann",)))])
+def test_tuple_subclass_key_or_principal_is_rejected_before_anything_is_written(rig, key, pid):
+    with pytest.raises(TypeError):
+        rig.engine.submit(Principal(pid, AuthStrength.SIMULATED_STRONG), DIRECT, LAMP_ON, key)
+    assert rig.log.records() == []
+    assert restarts(rig)
+
+
+@pytest.mark.parametrize("name", [n for n, _ in _ENUM_MEMBERS])
+@pytest.mark.parametrize("bad", [None, 5, b"x"])
+def test_enum_lookup_of_a_non_string_raises_value_error(name, bad):
+    with pytest.raises(ValueError):
+        _enum(name)(bad)
+
+
+@pytest.mark.parametrize("bad", [b"deadbeef", 5])
+def test_non_string_confirmed_hash_is_a_mismatch_not_an_error(rig, bad):
+    authorized(rig)
+    out = rig.engine.issue("r1", confirmed_action_hash=bad)
+    assert isinstance(out, Refusal) and out.reason == "action_mismatch" and rig.calls == []
+
+
+@pytest.mark.parametrize("field", ["action_hash", "nonce", "request_id", "policy_version"])
+@pytest.mark.parametrize("bad", [b"x", 5, None])
+def test_non_string_presented_authorization_field_is_refused_not_an_error(rig, field, bad):
+    auth = authorized(rig).authorization
+    out = rig.engine.issue("r1", authorization=replace(auth, **{field: bad}))
+    assert isinstance(out, Refusal) and rig.calls == []

@@ -14,10 +14,12 @@ from typing import Any, Mapping
 
 class _TextLookupMeta(enum.EnumMeta):
     """Looks a value up by its text: a str subclass whose ``__eq__`` or ``__hash__`` lies cannot name a member its text does not."""
-    def __call__(cls, value, names=None, *args, **kwargs):
-        if names is None and isinstance(value, str) and not isinstance(value, cls):
+    def __call__(cls, value, *args, **kwargs):
+        # Forward every other argument unchanged: on Python 3.12+ an explicit ``names=None`` turns the lookup into
+        # ``(value, None)`` and breaks every value lookup.
+        if not args and not kwargs and isinstance(value, str) and type(value) is not str:
             value = str.__str__(value)
-        return super().__call__(value, names, *args, **kwargs)
+        return super().__call__(value, *args, **kwargs)
 
 
 class Capability(str, enum.Enum, metaclass=_TextLookupMeta):
