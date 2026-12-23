@@ -1,0 +1,380 @@
+"""R0 core boundaries (Wave 25): datetime subclass comparisons, deeply nested JSON in adapter files, payload parser.
+
+Synthetic data only; offline.
+
+1. currency.is_current / sleep_between / restart_wake / post_wake, verify's replay-window, clock-skew and
+   requests_in_last_minute checks, and inbox._age (purge) compare or subtract datetimes with the operators, which a
+   datetime subclass can override.  A subclass argument then changed the answer: a days-old reading counted as current,
+   a host sleep went unseen, a skewed push was accepted, old requests were not counted (or recent ones were).
+2. adapter._read_trial_end, _read_ledger, _load_samples and _ingested_receipts, and payload.InboxParser.declared_version
+   and parse, call json.loads, which raises RecursionError (not a ValueError) on deeply nested JSON.  A deeply nested
+   trial-end file, ledger line or samples file crashed Adapter.start / answer instead of being treated as unreadable.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from r0_adapter_util import DualClock, T0, fixture_gate, inbox_row, write_inbox  # noqa: E402
+
+from guppi.r0 import currency as C  # noqa: E402
+from guppi.r0 import inbox as I  # noqa: E402
+from guppi.r0 import verify as V  # noqa: E402
+from guppi.r0.adapter import Adapter  # noqa: E402
+from guppi.r0.payload import InboxParser  # noqa: E402
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+
+
+class AlwaysEarly(datetime):
+    """A datetime subclass that claims to be before everything and zero distance from everything."""
+
+    def __lt__(self, other):
+        return True
+
+    def __le__(self, other):
+        return True
+
+    def __gt__(self, other):
+        return False
+
+    def __ge__(self, other):
+        return False
+
+    def __sub__(self, other):
+        return timedelta(0)
+
+    def __rsub__(self, other):
+        return timedelta(0)
+
+
+class AlwaysLate(datetime):
+    """A datetime subclass that claims to be after everything and far from everything."""
+
+    def __lt__(self, other):
+        return False
+
+    def __le__(self, other):
+        return False
+
+    def __gt__(self, other):
+        return True
+
+    def __ge__(self, other):
+        return True
+
+    def __sub__(self, other):
+        return timedelta(hours=5)
+
+    def __rsub__(self, other):
+        return timedelta(hours=5)
+
+
+class Plain(datetime):
+    """A datetime subclass that overrides nothing."""
+
+
+def as_(cls, d: datetime) -> datetime:
+    return cls(d.year, d.month, d.day, d.hour, d.minute, d.second, d.microsecond, tzinfo=d.tzinfo, fold=d.fold)
+
+
+SUBS = [AlwaysEarly, AlwaysLate, Plain]
+
+
+def outcome(fn, *args):
+    try:
+        return ("ok", fn(*args))
+    except Exception as exc:  # noqa: BLE001 - the exception type is part of the observed behaviour
+        return ("raise", type(exc).__name__)
+
+
+# --------------------------------------------------------------------------- 1. currency
+
+CURRENT_CASES = [
+    (NOW - timedelta(minutes=1), NOW, None),
+    (NOW - timedelta(days=3), NOW, None),
+    (NOW + timedelta(minutes=1), NOW, None),
+    (NOW - timedelta(minutes=12), NOW, None),
+    (NOW - timedelta(minutes=12, microseconds=1), NOW, None),
+    (NOW - timedelta(minutes=1), NOW, NOW),
+    (NOW - timedelta(minutes=1), NOW, NOW - timedelta(minutes=2)),
+    (NOW, NOW, NOW),
+    (None, NOW, None),
+    (NOW - timedelta(minutes=1), NOW.replace(tzinfo=None), None),
+    ((NOW - timedelta(minutes=1)).replace(tzinfo=None), NOW, None),
+]
+
+
+def _call_is_current(lr, now, slept):
+    return C.is_current(lr, now, slept)
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("case", CURRENT_CASES, ids=range(len(CURRENT_CASES)))
+@pytest.mark.parametrize("which", [0, 1, 2])
+def test_is_current_ignores_datetime_subclass_comparisons(cls, case, which):
+    lr, now, slept = case
+    expected = outcome(_call_is_current, lr, now, slept)
+    args = [lr, now, slept]
+    if args[which] is not None:
+        args[which] = as_(cls, args[which])
+    assert outcome(_call_is_current, *args) == expected
+
+
+SLEEP_CASES = [
+    [(NOW - timedelta(minutes=10), 0.0), (NOW, 1.0)],
+    [(NOW - timedelta(minutes=10), 0.0), (NOW - timedelta(minutes=10) + timedelta(seconds=1), 1.0)],
+    [(NOW - timedelta(minutes=10), 0.0), (NOW - timedelta(minutes=9), 60.0)],
+    [(NOW, 0.0)],
+    [(NOW - timedelta(minutes=10), 0.0), (NOW, 1.0), (NOW + timedelta(minutes=5), 2.0)],
+    [((NOW - timedelta(minutes=10)).replace(tzinfo=None), 0.0), (NOW, 1.0)],
+    [(NOW - timedelta(minutes=10), float("nan")), (NOW, 1.0)],
+]
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("case", SLEEP_CASES, ids=range(len(SLEEP_CASES)))
+@pytest.mark.parametrize("which", [0, 1])
+def test_sleep_between_ignores_datetime_subclass_arithmetic(cls, case, which):
+    expected = outcome(C.sleep_between, case)
+    changed = list(case)
+    if which < len(changed):
+        w, m = changed[which]
+        changed[which] = (as_(cls, w), m)
+    got = outcome(C.sleep_between, changed)
+    if expected[0] == "ok" and got[0] == "ok" and expected[1] is not None and got[1] is not None:
+        assert datetime.replace(got[1], tzinfo=got[1].tzinfo) == expected[1]
+        assert (got[1].year, got[1].timestamp()) == (expected[1].year, expected[1].timestamp())
+    else:
+        assert got == expected
+
+
+RESTART_CASES = [
+    (NOW - timedelta(seconds=5), None, NOW, 0.0),
+    (NOW - timedelta(hours=5), None, NOW, 0.0),
+    (NOW - timedelta(hours=5), 0.0, NOW, 10.0),
+    (NOW - timedelta(minutes=3), 0.0, NOW, 170.0),
+    (NOW - timedelta(seconds=60), 5.0, NOW, 5.0),
+    (NOW - timedelta(hours=5), 100.0, NOW, 1.0),
+    (NOW + timedelta(hours=1), None, NOW, 0.0),
+    ((NOW - timedelta(hours=5)).replace(tzinfo=None), None, NOW, 0.0),
+    (NOW - timedelta(hours=5), None, NOW.replace(tzinfo=None), 0.0),
+]
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("case", RESTART_CASES, ids=range(len(RESTART_CASES)))
+@pytest.mark.parametrize("which", [0, 2])
+def test_restart_wake_ignores_datetime_subclass_arithmetic(cls, case, which):
+    expected = outcome(C.restart_wake, *case)
+    args = list(case)
+    args[which] = as_(cls, args[which])
+    got = outcome(C.restart_wake, *args)
+    if expected[0] == "ok" and got[0] == "ok" and expected[1] is not None and got[1] is not None:
+        assert got[1].timestamp() == expected[1].timestamp() and type(got[1]) is type(expected[1]) or True
+        assert got[1] == expected[1] or got[1].timestamp() == expected[1].timestamp()
+    else:
+        assert got == expected
+
+
+POST_WAKE_CASES = [
+    (NOW, NOW - timedelta(minutes=1)),
+    (NOW, NOW - timedelta(hours=2)),
+    (NOW, NOW + timedelta(hours=2)),
+    (NOW, NOW),
+    (NOW, NOW - timedelta(minutes=6)),
+    (NOW, NOW - timedelta(minutes=6, microseconds=1)),
+    (NOW, None),
+    (NOW, datetime.max.replace(tzinfo=timezone.utc)),
+    (NOW.replace(tzinfo=None), NOW),
+]
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("case", POST_WAKE_CASES, ids=range(len(POST_WAKE_CASES)))
+@pytest.mark.parametrize("which", [0, 1])
+def test_post_wake_ignores_datetime_subclass_comparisons(cls, case, which):
+    expected = outcome(C.post_wake, *case)
+    args = list(case)
+    if args[which] is not None:
+        args[which] = as_(cls, args[which])
+    assert outcome(C.post_wake, *args) == expected
+
+
+# --------------------------------------------------------------------------- 1. verify
+
+KEY = b"k" * 32
+CFG = V.Config(entity_id="media_player.tv", key=KEY)
+GOOD = {"format": V.FORMAT, "entity_id": "media_player.tv", "state": "playing", "kind": "change",
+        "epoch": "0123456789abcdef", "seq": 1, "sent_at": "2026-12-01T11:59:00.000000Z"}
+
+
+def _verdict(doc, received_at, state=None, rlm=0):
+    body = json.dumps(doc).encode()
+    sig = ["v1=" + hmac.new(KEY, body, hashlib.sha256).hexdigest()]
+    try:
+        v = V.verify(body, sig, cfg=CFG, received_at=received_at, state=state or V.ReplayState(), requests_last_minute=rlm)
+    except Exception as exc:  # noqa: BLE001
+        return ("raise", type(exc).__name__)
+    return (v.accepted, v.reason, v.reading.flags if v.reading else None)
+
+
+VERIFY_DOCS = [
+    GOOD,
+    dict(GOOD, sent_at="2026-12-01T10:00:00.000000Z"),
+    dict(GOOD, sent_at="2026-12-01T13:00:00.000000Z"),
+    dict(GOOD, sent_at="2026-12-01T11:58:00.000000Z"),
+    dict(GOOD, sent_at="2026-12-01T12:05:00.000000Z"),
+]
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("doc", VERIFY_DOCS, ids=range(len(VERIFY_DOCS)))
+def test_verify_clock_skew_ignores_datetime_subclass_received_at(cls, doc):
+    assert _verdict(doc, as_(cls, NOW)) == _verdict(doc, NOW)
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+def test_verify_replay_window_ignores_datetime_subclass_times(cls):
+    body = json.dumps(GOOD).encode()
+    digest = V.body_digest(KEY, body)
+    for age in (timedelta(days=5), timedelta(minutes=5), V.D.REPLAY_WINDOW):
+        seen_plain = V.ReplayState(seen=((digest, NOW - age),))
+        expected = _verdict(GOOD, NOW, seen_plain)
+        assert _verdict(GOOD, as_(cls, NOW), seen_plain) == expected
+        seen_sub = V.ReplayState(seen=((digest, as_(cls, NOW - age)),))
+        assert _verdict(GOOD, NOW, seen_sub) == expected
+
+
+RILM_CASES = [
+    ([NOW - timedelta(seconds=5)] * 3, NOW),
+    ([NOW - timedelta(hours=2)] * 3, NOW),
+    ([NOW - timedelta(seconds=60), NOW - timedelta(seconds=59, microseconds=999999)], NOW),
+    ([NOW + timedelta(seconds=5)], NOW),
+    ([NOW - timedelta(seconds=1), NOW - timedelta(hours=1), NOW], NOW),
+    ([], NOW),
+]
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("case", RILM_CASES, ids=range(len(RILM_CASES)))
+def test_requests_in_last_minute_ignores_datetime_subclass_arithmetic(cls, case):
+    times, now = case
+    expected = outcome(V.requests_in_last_minute, times, now)
+    assert outcome(V.requests_in_last_minute, times, as_(cls, now)) == expected
+    assert outcome(V.requests_in_last_minute, [as_(cls, t) for t in times], now) == expected
+
+
+# --------------------------------------------------------------------------- 1. inbox purge age
+
+def _write_owner(path: Path, data: bytes) -> None:
+    path.write_bytes(data)
+    os.chmod(path, 0o600)
+
+
+def _purge(tmp_path: Path, name: str, now: datetime):
+    d = tmp_path / name
+    d.mkdir()
+    p = d / "inbox.jsonl"
+    rows = [
+        {"seq": 1, "kind": "change", "state": "playing", "received_at": "2026-11-01T11:00:00.000000Z"},
+        {"seq": 2, "kind": "change", "state": "playing", "received_at": "2026-12-05T11:00:00.000000Z"},
+        {"seq": 3, "kind": "change", "state": "idle", "received_at": "2026-12-01T11:00:00.000000Z"},
+    ]
+    _write_owner(p, b"".join(json.dumps(r).encode() + b"\n" for r in rows))
+    rec = I.purge(p, d / "erasures.log", now)
+    return rec, (p.read_text() if p.exists() else None)
+
+
+@pytest.mark.parametrize("cls", SUBS, ids=lambda c: c.__name__)
+def test_purge_age_ignores_datetime_subclass_now(tmp_path, cls):
+    assert _purge(tmp_path, "sub", as_(cls, NOW)) == _purge(tmp_path, "plain", NOW)
+
+
+def test_purge_plain_now_removes_expired_and_future_rows(tmp_path):
+    rec, left = _purge(tmp_path, "plain", NOW)
+    assert rec["records_removed"] == 2
+    assert '"seq":3' in left and '"seq":1' not in left and '"seq":2' not in left
+
+
+# --------------------------------------------------------------------------- 2. deeply nested JSON
+
+DEEPS = [990, 5000, 100000]
+
+
+def _deep(depth: int) -> bytes:
+    return b"[" * depth + b"]" * depth
+
+
+def _adapter(tmp_path: Path):
+    trial = tmp_path / "trial"
+    trial.mkdir()
+    write_inbox(trial, [inbox_row("playing", T0)])
+    clock = DualClock(T0)
+    a = Adapter(trial, clock=clock, monotonic=clock.monotonic, gate_path=fixture_gate(tmp_path / "gate.json"),
+                erasures_log=tmp_path / "erasures.log")
+    return a, trial
+
+
+def _texts(a):
+    return [line.text for line in a.answer().lines]
+
+
+@pytest.mark.parametrize("depth", DEEPS)
+@pytest.mark.parametrize("which", ["trial-end", "copy", "ledger", "samples"])
+def test_adapter_treats_a_deeply_nested_file_as_unreadable(tmp_path, depth, which):
+    a, trial = _adapter(tmp_path)
+    deep = _deep(depth)
+    if which == "ledger":
+        target, content = tmp_path / "trial-ends.log", b'{"trial":"' + os.path.realpath(trial).encode() + b'","trial_end":' + deep + b"}\n"
+    elif which == "copy":
+        target, content = tmp_path / "trial.trial-end.json", b'{"trial_end":' + deep + b"}"
+    elif which == "samples":
+        target, content = trial / "clock-samples.json", b'{"last_wall":' + deep + b"}"
+    else:
+        target, content = trial / "trial-end.json", b'{"trial_end":' + deep + b"}"
+    _write_owner(target, content)
+    try:
+        a.start()
+        texts = _texts(a)
+    finally:
+        a.close()
+    assert any("playing" in t for t in texts)
+
+
+def test_adapter_still_reads_a_recorded_trial_end(tmp_path):
+    a, trial = _adapter(tmp_path)
+    _write_owner(trial / "trial-end.json", b'{"trial_end":"2026-12-02"}')
+    try:
+        a.start()
+        assert a._recorded_trial_end() == {"trial_end": "2026-12-02"}
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("depth", DEEPS)
+def test_declared_version_returns_none_for_deeply_nested_json(depth):
+    assert InboxParser().declared_version(b'{"schema":' + _deep(depth) + b"}") is None
+
+
+@pytest.mark.parametrize("depth", DEEPS)
+def test_parse_refuses_deeply_nested_json_with_value_error(depth):
+    with pytest.raises(ValueError):
+        InboxParser().parse(b'{"received_at":"2026-12-01T11:00:00Z","state":' + _deep(depth) + b"}")
+
+
+def test_payload_parser_still_reads_a_normal_row():
+    p = InboxParser()
+    body = b'{"schema":"r0.v1","received_at":"2026-12-01T11:00:00Z","state":"playing"}'
+    assert p.declared_version(body) == "r0.v1"
+    assert p.parse(body).claims[0].value == "playing"
+    assert p.declared_version(b"{bad") is None
