@@ -11,13 +11,11 @@ Red on main 325fd55:
 """
 from __future__ import annotations
 
-import sys
 
 import pytest
 
-from di_helpers import CEREMONY, World, fixture, keypair
+from di_helpers import World, fixture, keypair
 from guppi.device_intelligence import approvals, launch, pipeline
-from guppi.device_intelligence.registrar import Registrar
 
 
 def deep_list(depth: int) -> list:
