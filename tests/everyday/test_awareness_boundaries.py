@@ -335,3 +335,109 @@ def test_layout_dict_subclass_getitem_cannot_change_the_returned_layout(tmp_path
     assert out == d.layout()
     rooms = hh.registry(s, GetLies(d.layout())).devices["dev_tv_a"].rooms
     assert rooms == ("living room",)
+
+
+# --------------------------------------------------------------------------- v2 (Bedrock v1 follow-ups): M1, M2, L1, L2
+
+
+class AlwaysBeforeDT(datetime):
+    """A datetime subclass that claims to be before everything."""
+
+    def __lt__(self, other):
+        return True
+
+
+class NeverBeforeDT(datetime):
+    """A datetime subclass that claims never to be before anything."""
+
+    def __lt__(self, other):
+        return False
+
+
+def _as(cls, t: datetime):
+    return cls(t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond, tzinfo=t.tzinfo)
+
+
+def _texts(a):
+    return a.short.text, [x.text for x in a.lines]
+
+
+def test_changes_since_subclass_lt_true_cannot_widen_the_window(tmp_path):
+    s = scene(tmp_path)
+    plain = an.changes(s, d.layout(), "living room", since=d.at(90), now=d.at(120))
+    assert plain.short.text.startswith('No reported change in "living room"')
+    spoof = an.changes(s, d.layout(), "living room", since=_as(AlwaysBeforeDT, d.at(90)), now=d.at(120))
+    assert _texts(spoof) == _texts(plain)
+
+
+def test_changes_since_subclass_lt_false_cannot_hide_a_change(tmp_path):
+    s = scene(tmp_path)
+    plain = an.changes(s, d.layout(), "living room", since=d.at(0), now=d.at(120))
+    assert plain.short.text.startswith('Reported changes in "living room"')
+    spoof = an.changes(s, d.layout(), "living room", since=_as(NeverBeforeDT, d.at(0)), now=d.at(120))
+    assert _texts(spoof) == _texts(plain)
+    flat_since = an.changes(s, d.layout(), "living room", since=flat(d.at(0)), now=d.at(120))
+    assert _texts(flat_since) == _texts(plain)
+
+
+def test_layout_non_dict_mapping_is_refused_as_a_whole(tmp_path):
+    import collections
+
+    class HidesBad(collections.abc.Mapping):
+        def __init__(self, data):
+            self._d = dict(data)
+
+        def __getitem__(self, k):
+            return self._d[k]
+
+        def __iter__(self):
+            return iter(self._d)
+
+        def __len__(self):
+            return len(self._d)
+
+        def items(self):
+            return [("tv_a", "living room")]
+
+    s = scene(tmp_path)
+    for bad in (dict(d.layout(), bogus=123), dict(d.layout(), tv_a="   ")):
+        for rooms in (collections.UserDict(bad), HidesBad(bad)):
+            with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+                hh.check_layout(s, rooms)
+            with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+                hh.registry(s, rooms)
+    # even a well-formed custom mapping is refused: only plain dict storage is read
+    with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+        hh.check_layout(s, HidesBad(d.layout()))
+
+
+def test_layout_mappingproxy_is_read_from_its_backing_dict(tmp_path):
+    from types import MappingProxyType
+
+    s = scene(tmp_path)
+    out = hh.check_layout(s, MappingProxyType(d.layout()))
+    assert type(out) is dict and out == d.layout()
+
+    class ItemsHide(dict):
+        def items(self):
+            return [("tv_a", "living room")]
+
+    with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+        hh.check_layout(s, MappingProxyType(ItemsHide(dict(d.layout(), bogus=123))))
+    with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+        hh.check_layout(s, MappingProxyType(dict(d.layout(), tv_a="   ")))
+
+
+def test_freshness_lines_memoryview_devices_is_refused(tmp_path):
+    s = scene(tmp_path)
+    with pytest.raises(TypeError, match="devices must be a collection of device ids"):
+        an.freshness_lines(s, now=d.at(120), devices=memoryview(b"dev_tv_a"))
+
+
+def test_freshness_lines_str_subclass_element_cannot_widen_the_filter(tmp_path):
+    s = scene(tmp_path)
+    assert len(an.freshness_lines(s, now=d.at(120), devices=["zzz"])) == 0
+    for dv in ([EvilStr("zzz")], (EvilStr("zzz"),), {EvilStr("zzz")}, {EvilStr("zzz"): 1}):
+        assert len(an.freshness_lines(s, now=d.at(120), devices=dv)) == 0
+    want = [x.text for x in an.freshness_lines(s, now=d.at(120), devices=["dev_tv_a"])]
+    assert want and want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices=[EvilStr("dev_tv_a")])]
