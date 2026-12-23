@@ -3,8 +3,9 @@ function, and a restart rebuilds its state by folding the log, so a replay repro
 (F4) and nothing is held that the log does not say."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Mapping
 
 from .contract import TERMINAL, State
 from .log import Record
@@ -92,11 +93,64 @@ _FROM = {
 }
 
 
+def _text(value: Any) -> Any:
+    """The text of a string, so a comparison reads what a `str` subclass spells and never its own `__eq__`/`__hash__`."""
+    return str.__str__(value) if isinstance(value, str) else value
+
+
+def _stored(value: Any) -> Any:
+    """What the log keeps for a value: `append` stores `canonical(body)` and returns the JSON it wrote, so the pre-write check
+    must judge the plain `str`/`int` that will be stored, not a subclass's own comparison methods.  Anything JSON cannot
+    represent is left as it is (the append itself refuses it)."""
+    if type(value) in (str, int, float, bool) or value is None:
+        return value
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, int):
+        return int.__int__(value)
+    if isinstance(value, float):
+        return float.__float__(value)
+    try:
+        return json.loads(json.dumps(value))
+    except (TypeError, ValueError, RecursionError):
+        return value
+
+
+def _key(principal: Any, key: Any) -> tuple[Any, Any]:
+    return _text(principal), _text(key)
+
+
+def _plain_json(value: Any) -> bool:
+    """True unless `value` holds a container subclass (a `dict` subclass with its own `items()`, say) anywhere inside it.  `check`
+    reads the body once and `append` serializes it again, so a container that can answer differently on a second read could pass
+    the pre-write check and still be stored as an illegal record that the log no longer folds.  Plain containers, and `str`/`int`/
+    `float` subclasses (read by value), are stored exactly as they read."""
+    stack, seen = [value], set()
+    while stack:
+        v = stack.pop()
+        t = type(v)
+        if id(v) in seen:
+            continue                                    # a cycle: `append` refuses it (ValueError), nothing is written
+        seen.add(id(v))
+        if t is dict:
+            stack.extend(dict.values(v))
+        elif t is list or t is tuple:
+            stack.extend(v)
+        elif isinstance(v, (dict, list, tuple, Mapping)):
+            return False
+    return True
+
+
 def check(f: Folded, kind: str, rid: str | None, body: dict[str, Any]) -> None:
     """Raise IllegalTransition unless this record may follow the request's current state.  `issue_started`, the write-ahead record that
     precedes the one actuator call, additionally needs the request to hold its own recorded authorization, unused and unexpired."""
+    kind, rid = _text(kind), _text(rid)
+    if isinstance(body, Mapping):
+        if not _plain_json(body):
+            raise IllegalTransition(f"{rid}: {kind} body holding a container subclass is refused before it is written")
+        body = {k: _stored(v) for k, v in body.items()}
     if kind == "requested":
-        if rid in f.requests or (body["principal"], body["key"]) in f.by_key:
+        if rid in f.requests or _key(body["principal"], body["key"]) in f.by_key:
             raise IllegalTransition(f"{rid}: a request that already exists")
         return
     if kind not in _FROM:
@@ -109,28 +163,33 @@ def check(f: Folded, kind: str, rid: str | None, body: dict[str, Any]) -> None:
     if r.state not in _FROM[kind]:
         raise IllegalTransition(f"{rid}: {kind} cannot follow {r.state.value}")
     if kind == "authorized":
-        if body["action_hash"] != r.action_hash:
+        if _text(body["action_hash"]) != _text(r.action_hash):
             raise IllegalTransition(f"{rid}: an authorization for a different action")
-        if any(o.authorization and o.authorization["nonce"] == body["nonce"] for o in f.requests.values()) or body["nonce"] in f.consumed:
+        nonce = _text(body["nonce"])
+        if any(o.authorization and _text(o.authorization["nonce"]) == nonce for o in f.requests.values()) or nonce in f.consumed:
             raise IllegalTransition(f"{rid}: a nonce that was already granted")
     if kind == "issue_started":
         auth = r.authorization
-        if auth is None or body["nonce"] != auth["nonce"] or auth["action_hash"] != r.action_hash:
+        if auth is None or _text(body["nonce"]) != _text(auth["nonce"]) or _text(auth["action_hash"]) != _text(r.action_hash):
             raise IllegalTransition(f"{rid}: issue_started without the request's own recorded authorization")
-        if body["nonce"] in f.consumed:
+        if _text(body["nonce"]) in f.consumed:
             raise IllegalTransition(f"{rid}: a nonce that was already consumed")
-        if body["t_issue_us"] > auth["expires_us"]:
+        t_issue, expires = body["t_issue_us"], auth["expires_us"]
+        after = int.__gt__(t_issue, expires) if type(t_issue) is int and type(expires) is int else t_issue > expires
+        if after:
             raise IllegalTransition(f"{rid}: issue_started after the recorded window")
 
 
 def apply(f: Folded, rec: Record) -> None:
-    body, rid = rec.body, rec.request_id
-    kind = rec.kind
+    body, rid = rec.body, _text(rec.request_id)
+    kind = _text(rec.kind)
     check(f, kind, rid, body)
+    if isinstance(body, Mapping):
+        body = {k: _stored(v) for k, v in body.items()}       # fold what the log stores: plain values
     if kind == "requested":
         f.requests[rid] = Req(rid, body["key"], body["principal"], body["strength"], body["channel"], body["capability"], body["param"],
                               body["action_hash"])
-        f.by_key[(body["principal"], body["key"])] = rid
+        f.by_key[_key(body["principal"], body["key"])] = rid
         return
     if kind == "paused":
         f.paused = True
@@ -158,7 +217,7 @@ def apply(f: Folded, rec: Record) -> None:
     elif kind == "issue_started":
         r.state = State.ISSUE_STARTED
         r.t_issue_us, r.n, r.baseline, r.deadline_us, r.nonce = body["t_issue_us"], body["n"], body["baseline"], body["deadline_us"], body["nonce"]
-        f.consumed.add(body["nonce"])
+        f.consumed.add(_text(body["nonce"]))
         r.calls += 1                            # the write-ahead record is the one permitted attempt (4.4)
     elif kind == "command_issued":
         r.state = State.COMMAND_ISSUED
