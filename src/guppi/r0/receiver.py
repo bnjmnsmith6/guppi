@@ -95,9 +95,11 @@ def read_owner_only(path: Path, word: str, *, max_bytes: int = MAX_FILE) -> byte
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o077 or st.st_size > max_bytes:
             raise RefuseToStart(word)
-        data = os.read(fd, max_bytes + 1)
+        data = I._read_upto(fd, max_bytes + 1)
     finally:
         os.close(fd)
+    if len(data) > max_bytes:                     # the file grew between fstat and read
+        raise RefuseToStart(word)
     return data
 
 
