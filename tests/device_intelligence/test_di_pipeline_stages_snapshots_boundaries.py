@@ -235,3 +235,84 @@ def test_discover_non_iterable_enrolled_means_no_enrolled_devices(enrolled):
 def test_discover_bare_string_enrolled_still_enrolls_nothing():
     ex = _export()
     assert pipeline.discover(ex, "dev:dev_cast_1").flags == pipeline.discover(ex).flags
+
+
+# ------------------------------------------------------------------ mutation pins (commit 3)
+class _RoleLike:
+    """Not a ``str``, but hashes and compares equal to a role name."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def __eq__(self, other):
+        return other == self.name
+
+    def __hash__(self):
+        return hash(self.name)
+
+
+def test_passport_version_bool_raises_type_error_and_zero_or_negative_index_error():
+    w = _three_versions()
+    for bad in (True, False):
+        with pytest.raises(TypeError):
+            w.reg.passport_version("S", bad)
+    for bad in (0, -1, -2):
+        with pytest.raises(IndexError):
+            w.reg.passport_version("S", bad)
+
+
+@pytest.mark.parametrize("bad", [0.5, -0.5, 1.0, 2.0, "1"])
+def test_passport_version_non_integer_keeps_raising_type_error(bad):
+    w = _three_versions()
+    with pytest.raises(TypeError):
+        w.reg.passport_version("S", bad)
+
+
+def test_non_hex_or_float_bearing_approval_is_refused_not_raised():
+    w = World()
+    assert w.go(1, 2) == "OK"
+    a = w.sign(w.reviewer, 2, 3)
+    assert w.go(2, 3, dict(a, signature="zz")) == "SIGNATURE_INVALID"
+    assert w.go(2, 3, dict(a, extra=1.5)) == "SIGNATURE_INVALID"
+    assert approvals.check_signature(dict(a, signature="xyz"), w.keys) == "SIGNATURE_INVALID"
+    assert w.reg.record_revocation(dict(approvals.sign_revocation(w.owner, "owner", "q", 1), signature="zz"), 3) == \
+        "SIGNATURE_INVALID"
+    assert int(w.reg.stage("S")) == 2
+
+
+def test_non_hex_or_float_bearing_registry_authorization_is_refused_not_raised():
+    w = World()
+    new = keypair("mutation-pin-reviewer")
+    ch = approvals.sign_registry_change(w.owner, "add", new.public, "reviewer")
+    assert w.keys.add_key(new.public, "reviewer", dict(ch, signature="zz")) == "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
+    assert w.keys.add_key(new.public, "reviewer", dict(ch, extra=1.5)) == "KEY_REGISTRY_CHANGE_UNAUTHORIZED"
+    assert w.keys.role_of(new.key_id) is None
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_launch_role_that_only_looks_like_a_role_name_is_never_allowed(role):
+    impostor = _RoleLike(role)
+    for action, target in (("read", "quarantine"), ("read", "source_registry"), ("write", "quarantine"),
+                           ("connect", "egress_proxy"), ("connect", "r0_gateway"), ("sign", "x")):
+        assert launch.allowed(impostor, action, target) is False
+
+
+_CONNECT_TARGET = {"discovery_reader": "r0_gateway", "researcher": "egress_proxy", "egress_proxy": "approved_host"}
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_launch_non_string_action_is_never_allowed(role):
+    targets = ["quarantine", "source_registry", "owner_export", "egress_proxy", "r0_gateway", "approved_host", "x"]
+    for target in targets:
+        assert launch.allowed(role, _AlwaysEqual(), target) is False
+    if role in _CONNECT_TARGET:
+        assert launch.allowed(role, "connect", _CONNECT_TARGET[role]) is True      # the same target with the real action
+
+
+def test_discover_propagates_errors_raised_while_reading_enrolled():
+    class _Broken:
+        def __iter__(self):
+            raise ValueError("broken enrolled iterable")
+
+    with pytest.raises(ValueError):
+        pipeline.discover(_export(), _Broken())
