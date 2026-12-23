@@ -441,3 +441,63 @@ def test_freshness_lines_str_subclass_element_cannot_widen_the_filter(tmp_path):
         assert len(an.freshness_lines(s, now=d.at(120), devices=dv)) == 0
     want = [x.text for x in an.freshness_lines(s, now=d.at(120), devices=["dev_tv_a"])]
     assert want and want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices=[EvilStr("dev_tv_a")])]
+
+
+# --------------------------------------------------------------------------- v2 follow-ups: _no_rewind comparisons, mutant pins
+
+
+class NeverLessDT(datetime):
+    """A datetime subclass that claims never to be before or after anything."""
+
+    def __lt__(self, other):
+        return False
+
+    def __gt__(self, other):
+        return False
+
+
+def test_changes_refused_step_with_datetime_subclass_stamp_is_rewound_like_a_plain_stamp(tmp_path):
+    lamp = "light.lamp_e"
+    plain = scene(tmp_path, [(d.at(5), d.snap([d.st(lamp, "off", d.at(0))], sid="a")),
+                             (d.at(15), d.snap([d.st(lamp, "on", d.at(12))], sid="b")),
+                             (d.at(10), d.snap([d.st(lamp, "off", d.at(0))], sid="c")),
+                             (d.at(19), d.snap([d.st(lamp, "off", d.at(17))], sid="e"))])
+    # a datetime subclass receipt whose __lt__ is False is not refused as BACKWARDS by replay, but an undecodable payload is
+    # still refused, carrying the earlier subclass stamp
+    spoof = scene(tmp_path, [(d.at(5), d.snap([d.st(lamp, "off", d.at(0))], sid="a")),
+                             (d.at(15), d.snap([d.st(lamp, "on", d.at(12))], sid="b")),
+                             (_as(NeverLessDT, d.at(10)), b"not json"),
+                             (d.at(19), d.snap([d.st(lamp, "off", d.at(17))], sid="e"))])
+    assert plain.steps[2].refused is not None and spoof.steps[2].refused is not None
+    a = an.changes(plain, d.layout(), "bedroom", since=d.at(0), now=d.at(20))
+    b = an.changes(spoof, d.layout(), "bedroom", since=d.at(0), now=d.at(20))
+    assert any('reported "on", then "off"' in x.text for x in a.lines)
+    assert _texts(b) == _texts(a)
+
+
+def test_changes_step_received_exactly_at_since_is_not_in_the_window(tmp_path):
+    s = scene(tmp_path)
+    a = an.changes(s, d.layout(), "living room", since=d.at(60), now=d.at(120))
+    assert a.short.text.startswith('No reported change in "living room"')
+    assert not any("paused" in x.text for x in a.lines)
+
+
+def test_layout_mappingproxy_over_a_non_dict_mapping_is_layout_invalid(tmp_path):
+    import collections
+    from types import MappingProxyType
+
+    s = scene(tmp_path)
+    for backing in (collections.UserDict(d.layout()), collections.UserDict(dict(d.layout(), bogus=123))):
+        with pytest.raises(ValueError, match=hh.LAYOUT_INVALID):
+            hh.check_layout(s, MappingProxyType(backing))
+
+
+def test_freshness_lines_list_subclass_contains_cannot_widen_the_filter(tmp_path):
+    class ContainsAll(list):
+        def __contains__(self, item):
+            return True
+
+    s = scene(tmp_path)
+    assert len(an.freshness_lines(s, now=d.at(120), devices=ContainsAll(["zzz"]))) == 0
+    want = [x.text for x in an.freshness_lines(s, now=d.at(120), devices=["dev_tv_a"])]
+    assert want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices=ContainsAll(["dev_tv_a"]))]
