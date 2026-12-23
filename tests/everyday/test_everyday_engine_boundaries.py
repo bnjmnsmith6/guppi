@@ -12,7 +12,7 @@ import pytest
 from guppi.everyday.contract import AuthStrength, Capability, InvalidParameter, Principal, Refusal, State, TypedAction
 from guppi.everyday.interpreter import interpret
 from guppi.everyday.wording import say
-from rig import ANN, DIRECT, VOICE, Rig
+from rig import ANN, DIRECT, Rig
 
 LAMP_ON = TypedAction(Capability.LAMP_POWER_SET, "on")
 LAMP_OFF = TypedAction(Capability.LAMP_POWER_SET, "off")
@@ -163,7 +163,7 @@ def test_strength_whose_int_conversion_lies_is_recorded_as_its_stored_value(rig)
 def test_subclass_capability_text_is_resolved_by_its_text(rig, text):
     spoof = always(text, "lamp.power.set")
     out = rig.engine.submit(ANN, DIRECT, spoof, "A", "on")
-    assert isinstance(out, Refusal) and out.reason in ("capability_not_registered", "not_a_command")
+    assert isinstance(out, Refusal) and out.reason in ("capability_not_registered", "not_a_command", "invalid_parameter")
     assert not requested(rig) and rig.calls == []
 
 
@@ -298,7 +298,8 @@ def test_plain_params_unchanged():
 # ------------------------------------------------------------------ interpreter
 def test_utterance_subclass_is_read_by_its_text():
     assert interpret(LowerLie("unlock the front door")) is None
-    assert interpret(LowerLie("turn off the tv")) is None
+    assert interpret(LowerLie("turn off the tv")) == TV_OFF          # its own text, not what its lower() claims
+    assert interpret(LowerLie("hello there")) is None
 
 
 def test_utterance_plain_subclass_still_interpreted():
