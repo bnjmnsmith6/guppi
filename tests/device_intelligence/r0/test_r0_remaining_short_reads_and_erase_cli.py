@@ -238,12 +238,14 @@ def test_erase_failure_message_says_so_when_the_append_itself_fails(tmp_path, mo
     trial = _killed_trial(tmp_path)
     log = tmp_path / "erasures.log"
     log.write_bytes(b'{"kind": "earlier"}\n')
-    _fail_removal(monkeypatch)
+    def busy(path, *a, **k):                       # removal fails, and from here on every write fails (no space)
+        def no_space(fd, data):
+            raise OSError(28, "no space")
 
-    def no_space(fd, data):
-        raise OSError(28, "no space")
+        monkeypatch.setattr(E.os, "write", no_space)
+        raise OSError(16, "busy")
 
-    monkeypatch.setattr(E.os, "write", no_space)
+    monkeypatch.setattr(E.os, "rmdir", busy)
     with pytest.raises(E.EraseTrialFailed) as exc:
         E.erase_trial(trial, now=WHEN, erasures_log=log)
     assert "the erase_failed line could NOT be written" in str(exc.value)
