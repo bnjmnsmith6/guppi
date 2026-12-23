@@ -28,10 +28,14 @@ class SnapshotEntityAdapter:
     def __init__(self, *, entity_id: str, emits: Mapping[tuple[str, str], tuple[str, str | None]], assumed: bool = False):
         if not isinstance(entity_id, str) or not entity_id or not emits or not isinstance(assumed, bool):
             raise ValueError("an entity id, at least one target and a boolean 'assumed' are required")
-        for (resource_id, prop), (kind, _unit) in emits.items():
-            if kind not in KINDS or not resource_id or not prop:
+        checked = {}
+        for target, (kind, unit) in emits.items():
+            resource_id, prop = target
+            kind = str.__str__(kind) if isinstance(kind, str) else kind     # judged by its real characters, stored plain
+            if not isinstance(kind, str) or kind not in KINDS or not resource_id or not prop:
                 raise ValueError("each target needs a resource, a property and a known kind")
-        self.entity_id, self.assumed, self.emits = entity_id, assumed, dict(emits)
+            checked[target] = (kind, unit)
+        self.entity_id, self.assumed, self.emits = entity_id, assumed, checked
 
     def declared_version(self, payload: bytes) -> str | None:
         try:
@@ -41,10 +45,21 @@ class SnapshotEntityAdapter:
         return SCHEMA_VERSION if isinstance(doc, dict) else None
 
     def parse(self, payload: bytes) -> ParsedPayload:
+        try:
+            return self._parse(payload)
+        except RecursionError:
+            raise ValueError("JSON nested too deeply") from None     # malformed, refused like any other malformed document
+
+    def _parse(self, payload: bytes) -> ParsedPayload:
         doc = strict_json_loads(payload)
         if not isinstance(doc, dict):
             raise ValueError("expected a JSON object")
-        if doc.get("entity_id") != self.entity_id:
+        reported = doc.get("entity_id")
+        if isinstance(reported, str) and isinstance(self.entity_id, str):
+            same_entity = str.__str__(reported) == str.__str__(self.entity_id)     # real characters, not a subclass's equality
+        else:
+            same_entity = reported == self.entity_id
+        if not same_entity:
             raise ValueError("a report for a different entity reached this source")
         if "attributes" in doc and not isinstance(doc["attributes"], dict):
             raise ValueError("attributes must be an object when present")     # malformed is never read as 'not assumed'
