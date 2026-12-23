@@ -126,9 +126,24 @@ def read_bytes(path: Path, word: str = "inbox", *, missing_ok: bool = False, max
     try:
         st = _check_reg(fd, word)
         cap = st.st_size if max_bytes is None else min(st.st_size, max_bytes) + 1
-        return os.read(fd, cap if cap > 0 else 1)
+        return _read_upto(fd, cap if cap > 0 else 1)
     finally:
         os.close(fd)
+
+
+def _read_upto(fd: int, size: int) -> bytes:
+    """Read up to `size` bytes from `fd`, continuing after a short os.read.  os.read may return fewer bytes than asked
+    before end of file; an empty result is end of file and stops the loop, so a short read never truncates the data
+    and the loop never spins."""
+    chunks = []
+    got = 0
+    while got < size:
+        chunk = os.read(fd, size - got)
+        if not chunk:
+            break
+        chunks.append(chunk)
+        got += len(chunk)
+    return b"".join(chunks)
 
 
 def read_rows(path: Path, *, dir_fd: int | None = None) -> list:
