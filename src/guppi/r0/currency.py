@@ -10,11 +10,16 @@ POST_WAKE_FOR = timedelta(minutes=6)
 
 
 def is_current(last_receipt: datetime | None, now: datetime, slept_at: datetime | None) -> bool:
-    if last_receipt is None or now < last_receipt:
+    if last_receipt is None:
         return False
-    if now - last_receipt > D.CURRENT_FOR:
-        return False
-    if slept_at is not None and last_receipt < slept_at:
+    try:
+        if now < last_receipt:
+            return False
+        if now - last_receipt > D.CURRENT_FOR:
+            return False
+        if slept_at is not None and last_receipt < slept_at:
+            return False
+    except TypeError:   # a timezone-naive time mixed with aware ones cannot be compared: not current (fail closed)
         return False
     return True
 
@@ -30,11 +35,22 @@ def sleep_between(samples: list[tuple[datetime, float]]) -> datetime | None:
         return None
     woke = None
     for (w0, m0), (w1, m1) in zip(samples, samples[1:]):
-        wall = w1 - w0
-        mono = timedelta(seconds=m1 - m0)
-        if wall - mono >= SLEEP_JUMP:
+        try:
+            wall = w1 - w0
+            mono = timedelta(seconds=m1 - m0)
+            jumped = wall - mono >= SLEEP_JUMP
+        except (TypeError, ValueError, OverflowError):   # naive/aware mix, NaN or infinite monotonic: not comparable
+            continue
+        if jumped:
             woke = w1
     return woke
+
+
+def _naive(when: datetime) -> bool:
+    try:
+        return when.tzinfo is None or when.utcoffset() is None
+    except AttributeError:
+        return False
 
 
 def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mono_now: float) -> datetime | None:
@@ -49,7 +65,14 @@ def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mo
     - A sleep of length S that ended by ``now`` cannot follow a reading younger than S, and every reading up to
       the last sample came before it.  So readings at or before ``max(now - S, last_wall)`` are not current.
     """
-    gap = now - last_wall
+    try:
+        gap = now - last_wall
+    except TypeError:   # a naive saved wall time cannot be compared with the aware clock
+        if _naive(last_wall) and not _naive(now):
+            # Unreadable sleep evidence: assume the shortest sleep (the unknown-monotonic rule), so a reading
+            # taken before a possible host sleep is not shown as current (fail closed).
+            return now - SLEEP_JUMP + timedelta(microseconds=1)
+        raise ValueError("last_wall") from None
     if gap < SLEEP_JUMP:
         return None
     if last_mono is not None and mono_now >= last_mono:
@@ -62,4 +85,9 @@ def restart_wake(last_wall: datetime, last_mono: float | None, now: datetime, mo
 
 
 def post_wake(now: datetime, woke_at: datetime | None) -> bool:
-    return woke_at is not None and woke_at <= now <= woke_at + POST_WAKE_FOR
+    if woke_at is None:
+        return False
+    try:
+        return woke_at <= now <= woke_at + POST_WAKE_FOR
+    except (TypeError, OverflowError):   # naive/aware mix, or woke_at within 6 minutes of datetime.max
+        return False

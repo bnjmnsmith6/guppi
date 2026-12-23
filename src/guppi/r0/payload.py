@@ -16,7 +16,15 @@ NO_VALUE = frozenset({"unavailable", "unknown", "none"})
 _SHAPE = re.compile(r"^[a-z_]{1,32}$")
 
 
+# Exactly YYYY-MM-DDTHH:MM:SS[.f{1,6}]Z in ASCII digits and an uppercase Z (the forms strptime read before), as
+# dates.parse_trial_end requires ASCII.  strptime alone also reads Unicode decimal digits in the year, a lowercase z,
+# and unpadded fields.
+_UTC_Z = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", re.ASCII)
+
+
 def parse_utc(text: str) -> datetime:
+    if isinstance(text, str) and _UTC_Z.fullmatch(text) is None:
+        raise ValueError(f"not a UTC timestamp: {text!r}")
     for fmt in ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
