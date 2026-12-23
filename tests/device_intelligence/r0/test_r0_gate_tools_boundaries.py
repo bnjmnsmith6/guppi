@@ -169,7 +169,7 @@ def test_render_refuses_duplicate_keys(tmp_path):
 def test_fifo_gate_is_refused_without_hanging(tmp_path):
     fifo = tmp_path / "fifo.json"
     os.mkfifo(fifo)
-    done = _validate(fifo, timeout=10)
+    done = _validate(fifo)
     assert done.returncode == 1 and "regular file" in done.stderr
 
 
