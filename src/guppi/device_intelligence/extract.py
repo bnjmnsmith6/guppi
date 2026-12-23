@@ -66,8 +66,13 @@ def _claim(snap: Snapshot, kind: str, value: str, span: str) -> dict:
     return c
 
 
+def _kind_is(kind, expected: str) -> bool:
+    # compare the characters themselves: a str subclass overriding __eq__ cannot pose as another kind
+    return isinstance(kind, str) and str.__eq__(kind, expected)
+
+
 def applicability(claims: list[dict]) -> str:
-    ranges = sorted({c["value"] for c in claims if c["kind"] == "applies_firmware"})
+    ranges = sorted({c["value"] for c in claims if _kind_is(c["kind"], "applies_firmware")})
     return ranges[0] if len(ranges) == 1 else ("unstated" if not ranges else "conflicting")
 
 
@@ -77,7 +82,7 @@ def validate_extractor_output(snap: Snapshot, items: list) -> list[str]:
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict) or set(item) != {"kind", "value", "span"}:
             out.append("EXTRA_FIELDS")
-        elif item["kind"] not in KINDS:
+        elif not any(_kind_is(item["kind"], k) for k in KINDS):
             out.append("BAD_KIND")
         elif not isinstance(item["span"], str) or item["span"] == "" or item["span"] not in body:
             out.append("SPAN_NOT_VERBATIM")
