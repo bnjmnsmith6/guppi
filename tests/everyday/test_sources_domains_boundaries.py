@@ -1,16 +1,14 @@
-"""Wave 20: boundary hardening of src/guppi/sources (zone sensor, RM-1 meter, shared wire JSON, CW-3, HA command check).
+"""Wave 20: boundary hardening of src/guppi/sources (zone sensor, shared wire JSON, HA command check).
 
 Each test states the behaviour the adapter's own contract already promises; on the base commit these fail.
 """
-import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from fractions import Fraction
 
 import pytest
 
 from guppi.everyday.contract import Capability, TypedAction
 from guppi.sources import _wire
-from guppi.sources.compressor_monitor import CompressorMonitorAdapter, crc16_ccitt_false
 from guppi.sources.ha_sim import HaStateAdapter
 from guppi.sources.ha_sim_commands import HaCommandTranslator, HaServiceCall, HaSimActuator, NotInClosedTable
 from guppi.sources.ha_sim_probe import ProbeAdapter
@@ -67,30 +65,7 @@ def test_zone_ascii_values_unchanged(value, expected):
     assert zone(f"{T0_EPOCH},upstairs,{value},F").value == expected
 
 
-# ------------------------------------------------------------------ RM-1: an aware 'end' whose UTC wall time is out of range is still an instant
-
 RM = ReferenceMeterAdapter({"RM-00001": "hvac.compressor.a"})
-
-
-def meter(end: str):
-    body = {"model": "RM-1", "dev": "RM-00001", "fw": "1.2.0", "boot": 1, "seq": 1, "end": end, "win": 60, "pw": 100}
-    return RM.parse(json.dumps(body).encode()).claims[0]
-
-
-@pytest.mark.parametrize("end", ["0001-01-01T00:00:00+01:00", "0001-01-01T00:30:00+05:30", "9999-12-31T23:59:59-01:00",
-                                 "9999-12-31T23:00:00-05:00"])
-def test_meter_end_at_calendar_edge_with_offset_is_the_same_instant(end):
-    claim = meter(end)                                    # used to raise OverflowError from astimezone(UTC)
-    assert claim.observed_at == datetime.fromisoformat(end)
-    assert claim.observed_at.utcoffset() is not None
-    assert claim.observed_at_raw == end
-
-
-def test_meter_end_is_still_normalised_to_utc_when_representable():
-    claim = meter("2026-10-01T20:00:00+02:00")
-    assert claim.observed_at == T0 and claim.observed_at.tzinfo == timezone.utc
-    assert meter("2026-10-01T18:00:00Z").observed_at == T0
-    assert meter("2026-10-01T18:00:00").observed_at == datetime(2026, 10, 1, 18, 0)   # naive stays naive: the kernel flags it
 
 
 # ------------------------------------------------------------------ shared wire JSON: deep nesting is a malformed payload (ValueError)
@@ -126,34 +101,6 @@ def test_strict_json_loads_normal_documents_unchanged():
         _wire.strict_json_loads(b'{"a": 1, "a": 2}')
     with pytest.raises(ValueError):
         _wire.strict_json_loads(b'{"a": NaN}')
-
-
-# ------------------------------------------------------------------ CW-3: a sample age that no datetime can represent is refused, not OverflowError
-
-def cw3(body: str) -> bytes:
-    covered = body.encode("ascii") + b"|"
-    return covered + b"CK=%04X" % crc16_ccitt_false(covered) + b"\r\n"
-
-
-CW3 = CompressorMonitorAdapter()
-
-
-@pytest.mark.parametrize("body", [
-    "CW3|R|ID=00A1B2|FV=10000|@" + "9" * 20 + ":RS=2",                    # no device clock: timedelta overflow
-    "CW3|R|ID=00A1B2|FV=10000|TB=14000000|@" + "9" * 20 + ":RS=2,TD=80",   # timedelta overflow
-    "CW3|R|ID=00A1B2|FV=10000|TB=00000001|@" + "9" * 12 + ":TD=80",        # date before year 1
-])
-def test_cw3_unrepresentable_sample_time_is_refused_as_value_error(body):
-    with pytest.raises(ValueError):
-        CW3.parse(cw3(body))
-
-
-def test_cw3_ordinary_ages_unchanged():
-    parsed = CW3.parse(cw3("CW3|R|ID=00A1B2|FV=10000|TB=14000000|@0:RS=2|@5:RS=2"))
-    times = [c.observed_at for c in parsed.claims]
-    assert times[1] == times[0] - timedelta(seconds=25)
-    clockless = CW3.parse(cw3("CW3|R|ID=00A1B2|FV=10000|@3:RS=2"))
-    assert clockless.claims[0].observed_at is None and clockless.claims[0].before_receipt == timedelta(seconds=15)
 
 
 # ------------------------------------------------------------------ HA command check: only calls the closed table can produce

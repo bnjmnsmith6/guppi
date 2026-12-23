@@ -78,11 +78,7 @@ class ReferenceMeterAdapter:
         if end is None:
             raise ValueError("end must be an ISO-8601 time")
         if end.tzinfo is not None:
-            try:
-                end = end.astimezone(timezone.utc)
-            except OverflowError:
-                pass        # the same instant, whose UTC wall time lies outside years 1..9999: keep it with its offset
-                            # (the kernel reads the instant from the offset; it is not an adapter error)
+            end = end.astimezone(timezone.utc)
         resource = self.resource_by_device[device]
         return ParsedPayload([Claim(resource, POWER, Fraction(watts), "W", end, text)],
                              {"dev": device, "fw": body["fw"], "boot": boot, "seq": seq})
