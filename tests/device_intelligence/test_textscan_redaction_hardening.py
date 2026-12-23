@@ -311,3 +311,50 @@ def test_a_later_scheme_inside_a_failed_segment_is_still_redacted():
     # a failed match at "au" must not skip the later "a:a://SEKRET@" start
     assert redact_url("https://h/au@a:a://SEKRET@e.test/") == "https://h/au@a:a://REDACTED@e.test/"
     assert redact_url("au@a:a://SEKRET@e.test/") == "au@a:a://REDACTED@e.test/"
+
+
+# ---------------------------------------------------------------- userinfo mutation pins (audit report 2026-12-22-13, PR #68 v2)
+USERINFO_PINS = [
+    ('1a://u@h.test/', '1a://u@h.test/'),
+    ('9https://u@h/', '9https://u@h/'),
+    ('https://https://a://u@h/', 'https://https://a://REDACTED@h/'),
+    ('a://+a://u@h/', 'a://+a://REDACTED@h/'),
+    ('a:/==(:u@@<=', 'a:/REDACTED@<='),
+    ('//a.://b@c]u@', '//a.://REDACTED@'),
+    ('https://https://a@b +_', 'https://https://REDACTED@b +_'),
+    ('//a//b/c:-d@', '//a//b/c:REDACTED@'),
+    ("a://x'b(//u@h", "a://x'b(//REDACTED@h"),
+    ('a://"//u@h/', 'a://"//REDACTED@h/'),
+    ("(https://'//u@h", "(https://'//REDACTED@h"),
+    ('https:/u@h', 'https:/REDACTED@h'),
+    ('https://https://a@b', 'https://https://REDACTED@b'),
+    ('a:/b://u@h', 'a:/b://REDACTED@h'),
+    ('a:/b:\\u@h', 'a:/b:\\REDACTED@h'),
+    ('foo:/bar://user@host', 'foo:/bar://REDACTED@host'),
+    ('http://a://b@c', 'http://a://REDACTED@c'),
+    ('https://a.test/@x', 'https://a.test/@x'),
+    ('https://@h', 'https://@h'),
+    ('a://@h', 'a://@h'),
+    ('https://]@', 'https://REDACTED@'),
+    ('//u:p@h.test/', '//REDACTED@h.test/'),
+    (' //u:p@h.test/', ' //REDACTED@h.test/'),
+    ('"//u@h.test/', '"//REDACTED@h.test/'),
+    ('=//u@h', '=//REDACTED@h'),
+    ('x//u@h.test/', 'x//u@h.test/'),
+    ('@//u@h', '@//u@h'),
+    ('http:\\\\u@h.test/', 'http:\\\\REDACTED@h.test/'),
+    ('https:////u@h.test/', 'https:////REDACTED@h.test/'),
+    ('1a://u@h', '1a://u@h'),
+    ('+a://u@h', '+a://REDACTED@h'),
+    ('https://h/au@a:a://SEKRET@e.test/', 'https://h/au@a:a://REDACTED@e.test/'),
+    ('au@a:a://SEKRET@e.test/', 'au@a:a://REDACTED@e.test/'),
+    ('//u@h//v@w', '//REDACTED@h//v@w'),
+    ('https://u@h/v@w', 'https://REDACTED@h/v@w'),
+]
+
+
+@pytest.mark.parametrize("text,expected", USERINFO_PINS)
+def test_userinfo_edge_shapes_are_redacted_exactly_as_before(text, expected):
+    # scheme-relative boundaries, a leading "@" in the segment, backslash delimiters, schemes that start with a digit,
+    # and later schemes after a failed segment or an earlier match
+    assert redact_url(text) == expected
