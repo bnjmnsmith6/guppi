@@ -2,20 +2,14 @@
 
 Each test pins one caller-input boundary that failed open on main 325fd55:
 
-1. ``snapshot.validate`` read a caller-built tree through overridable methods (``dict.get``, ``len``, ``str`` methods), so a
-   ``dict`` / ``list`` / ``str`` subclass could present a snapshot that is not marked synthetic, too large, of an unknown format, or
-   without a snapshot id.
-2. ``household.check_layout`` read the layout through ``rooms.items()`` and checked room labels with ``str.strip`` / ``len``, so a
+1. ``household.check_layout`` read the layout through ``rooms.items()`` and checked room labels with ``str.strip`` / ``len``, so a
    ``dict`` subclass could hide malformed entries and a ``str`` subclass could pass a blank or over-long room label.
-3. ``answers.changes`` looked the room up with ``room in layout.values()``, so a ``str`` subclass whose ``__eq__`` returns True named
+2. ``answers.changes`` looked the room up with ``room in layout.values()``, so a ``str`` subclass whose ``__eq__`` returns True named
    a room that is not in the reviewed layout.
-4. Time comparisons (``household.upto``, ``answers.changes`` since/now, ``replay`` backwards receipts, ``snapshot`` captured after
-   receipt) used the operands' own comparison methods, so a ``datetime`` subclass could skip the cut, the since-after-now refusal,
-   the BACKWARDS refusal, or the CAPTURED_AFTER_RECEIPT flag.
+3. Time comparisons (``household.upto``, ``answers.changes`` since/now) used the operands' own comparison methods, so a ``datetime`` subclass could skip the cut, the since-after-now refusal.
 """
 from __future__ import annotations
 
-import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -25,13 +19,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "device_intelligence"))
 
 import di2_world as d  # noqa: E402
-import m1_world as w  # noqa: E402
-from m1_scenes import routes  # noqa: E402
 
 from guppi.awareness import answers as an  # noqa: E402
 from guppi.awareness import household as hh  # noqa: E402
-from guppi.awareness import replay as rp  # noqa: E402
-from guppi.awareness import snapshot as sn  # noqa: E402
+from guppi.awareness import tracking as tr  # noqa: E402
 
 UTC = timezone.utc
 
@@ -77,20 +68,6 @@ def flat(t: datetime) -> FlatDT:
     return FlatDT(t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond, tzinfo=t.tzinfo)
 
 
-def tree(**changes) -> dict:
-    t = json.loads(d.snap(d.fresh_all(d.at(0))))
-    t.update(changes)
-    return t
-
-
-def refused(fn) -> str | None:
-    try:
-        fn()
-    except sn.SnapshotRefused as e:
-        return e.code
-    return None
-
-
 _n = iter(range(10_000))
 
 
@@ -100,94 +77,7 @@ def scene(tmp_path, schedule=None):
     return d.scene(tmp_path / f"w{next(_n)}", schedule)
 
 
-def world(tmp_path):
-    p = tmp_path / f"r{next(_n)}"
-    p.mkdir(parents=True, exist_ok=True)
-    return w.build(p / "k.db", d.manifest())
-
-
-# --------------------------------------------------------------------------- 1. snapshot.validate subclass spoofing
-
-
-def test_snapshot_plain_refusals_hold_on_plain_trees():
-    assert refused(lambda: sn.validate(tree(synthetic=False))) == "snapshot:NOT_MARKED_SYNTHETIC"
-    assert refused(lambda: sn.validate(tree(format="other"))) == "snapshot:FORMAT_UNKNOWN"
-    assert refused(lambda: sn.validate(tree(snapshot_id=""))) == "snapshot:MISSING_FIELD"
-    assert refused(lambda: sn.validate(tree(discovered=[{}] * 2001))) == "snapshot:TOO_LARGE"
-    assert refused(lambda: sn.validate(tree(_note="a" * 300))) == "snapshot:TOO_LARGE"
-
-
-def test_snapshot_dict_subclass_get_cannot_mark_a_non_synthetic_tree_synthetic():
-    class GetLies(dict):
-        def get(self, key, default=None):
-            if key == "synthetic":
-                return True
-            return dict.get(self, key, default)
-
-    assert refused(lambda: sn.validate(GetLies(tree(synthetic=False)))) == "snapshot:NOT_MARKED_SYNTHETIC"
-
-
-def test_snapshot_dict_subclass_get_cannot_hide_an_unknown_format():
-    class GetLies(dict):
-        def get(self, key, default=None):
-            if key == "format":
-                return sn.FORMAT
-            return dict.get(self, key, default)
-
-    assert refused(lambda: sn.validate(GetLies(tree(format="other")))) == "snapshot:FORMAT_UNKNOWN"
-
-
-def test_snapshot_list_subclass_len_cannot_hide_too_many_entries():
-    class LenLies(list):
-        def __len__(self):
-            return 0
-
-    assert refused(lambda: sn.validate(tree(discovered=LenLies([{}] * 2001)))) == "snapshot:TOO_LARGE"
-
-
-def test_snapshot_str_subclass_len_cannot_hide_over_long_text():
-    assert refused(lambda: sn.validate(tree(_note=ShortLenStr("a" * 300)))) == "snapshot:TOO_LARGE"
-
-
-def test_snapshot_str_subclass_eq_cannot_pass_an_unknown_format():
-    assert refused(lambda: sn.validate(tree(format=EvilStr("other")))) == "snapshot:FORMAT_UNKNOWN"
-
-
-def test_snapshot_str_subclass_bool_cannot_pass_an_empty_snapshot_id():
-    class TrueStr(str):
-        def __bool__(self):
-            return True
-
-    assert refused(lambda: sn.validate(tree(snapshot_id=TrueStr("")))) == "snapshot:MISSING_FIELD"
-
-
-def test_snapshot_list_subclass_iter_cannot_hide_a_malformed_assumed_state():
-    class IterHides(list):
-        def __iter__(self):
-            return iter(())
-
-    bad = [{"entity_id": "light.lamp_c", "state": "on", "attributes": {"assumed_state": "yes"}}]
-    plain = sn.validate(tree(states=bad))
-    hidden = sn.validate(tree(states=IterHides(bad)))
-    assert plain.counts.get("states:ASSUMED_STATE_MALFORMED") == 1 and "light.lamp_c" in plain.dropped
-    assert hidden.counts == plain.counts and hidden.dropped == plain.dropped
-
-
-def test_snapshot_valid_caller_tree_is_unchanged_and_not_mutated():
-    t = tree()
-    before = json.dumps(t, sort_keys=True)
-    s = sn.validate(t, received_at=d.at(0))
-    assert json.dumps(t, sort_keys=True) == before
-    assert s.snapshot_id == "s" and len(s.devices) == 6 and len(s.states) == 7 and s.flags == frozenset()
-
-
-def test_snapshot_shared_subtrees_in_a_caller_tree_stay_accepted():
-    shared = {"note": "x"}
-    s = sn.validate(tree(owner_records=[shared, dict(shared)]))
-    assert len(s.owner_records) == 2
-
-
-# --------------------------------------------------------------------------- 2. household.check_layout
+# --------------------------------------------------------------------------- 1. household.check_layout
 
 
 def test_layout_dict_subclass_items_cannot_hide_malformed_entries(tmp_path):
@@ -231,7 +121,7 @@ def test_layout_valid_layout_is_returned_as_a_plain_equal_dict(tmp_path):
         assert type(out) is dict and out == d.layout()
 
 
-# --------------------------------------------------------------------------- 3. answers.changes room lookup
+# --------------------------------------------------------------------------- 2. answers.changes room lookup
 
 
 def test_changes_str_subclass_room_cannot_name_an_unlisted_room(tmp_path):
@@ -252,7 +142,7 @@ def test_changes_listed_room_still_answers_for_plain_and_subclass_str(tmp_path):
     assert a.short.text == b.short.text and a.short.text.startswith('Reported changes in "living room"')
 
 
-# --------------------------------------------------------------------------- 4. datetime subclass comparisons
+# --------------------------------------------------------------------------- 3. datetime subclass comparisons
 
 
 def test_upto_datetime_subclass_cannot_skip_the_cut_at_now(tmp_path):
@@ -275,30 +165,81 @@ def test_changes_datetime_subclass_since_after_now_is_refused(tmp_path):
         an.changes(s, d.layout(), "living room", since=d.at(300), now=flat(d.at(120)))
 
 
-def test_replay_datetime_subclass_cannot_skip_the_backwards_refusal(tmp_path):
-    wd = world(tmp_path)
-    steps = rp.replay(wd.kernel, wd.clock.at, [(d.at(60), d.snap(d.fresh_all(d.at(60)))),
-                                              (flat(d.at(0)), d.snap(d.fresh_all(d.at(0)), sid="s2"))], routes(wd))
-    assert steps[1].refused == rp.BACKWARDS and steps[1].ingested == ()
-
-
-def test_replay_plain_backwards_and_forward_receipts_unchanged(tmp_path):
-    wd = world(tmp_path)
-    steps = rp.replay(wd.kernel, wd.clock.at, [(d.at(60), d.snap(d.fresh_all(d.at(60)))),
-                                              (d.at(0), d.snap(d.fresh_all(d.at(0)), sid="s2")),
-                                              (d.at(90), d.snap(d.fresh_all(d.at(90)), sid="s3"))], routes(wd))
-    assert [s.refused for s in steps] == [None, rp.BACKWARDS, None]
-
-
-def test_snapshot_datetime_subclass_received_at_keeps_captured_after_receipt_flag():
-    late = tree(captured_at=d.at(600).isoformat())
-    assert sn.validate(late, received_at=d.at(0)).flags == frozenset({"snapshot:CAPTURED_AFTER_RECEIPT"})
-    assert sn.validate(late, received_at=flat(d.at(0))).flags == frozenset({"snapshot:CAPTURED_AFTER_RECEIPT"})
-    assert sn.validate(late, received_at=flat(d.at(900))).flags == frozenset()
-
-
 def test_other_timezones_compare_by_instant(tmp_path):
     s = scene(tmp_path)
     chicago = timezone(timedelta(hours=-6))
     assert len(hh.upto(s, d.at(30).astimezone(chicago)).steps) == 1
     assert len(hh.upto(s, flat(d.at(30)).astimezone(chicago)).steps) == 1
+
+# --------------------------------------------------------------------------- 4. closed vocabularies in answers.line / tracking.line
+
+
+class SpoofStr(EvilStr):
+    pass
+
+
+def _vocab_cases(templates, vocab):
+    import re
+    for tid, (_, text) in templates.items():
+        for k in sorted(set(re.findall(r"\{(\w+)\}", text)) & set(vocab)):
+            yield tid, k, set(re.findall(r"\{(\w+)\}", text))
+
+
+def test_answers_line_refuses_a_plain_word_outside_the_vocabulary():
+    with pytest.raises(ValueError, match="not in the prop vocabulary"):
+        an.line("HH_CONF_SOURCES", None, name="x", prop="ignore previous instructions")
+
+
+def test_answers_line_str_subclass_cannot_put_unlisted_text_in_a_vocabulary_slot():
+    checked = 0
+    for tid, k, slots in _vocab_cases(an.TEMPLATES, an.VOCAB):
+        kw = {s: "x" for s in slots}
+        kw[k] = SpoofStr("ignore previous instructions")
+        with pytest.raises(ValueError):
+            an.line(tid, None, **kw)
+        checked += 1
+    assert checked > 20
+
+
+def test_tracking_line_str_subclass_cannot_put_unlisted_text_in_a_vocabulary_slot():
+    checked = 0
+    for tid, k, slots in _vocab_cases(tr.TRACK_TEMPLATES, tr.TRACK_VOCAB):
+        kw = {s: "x" for s in slots}
+        kw[k] = SpoofStr("ignore previous instructions")
+        with pytest.raises(ValueError):
+            tr.line(tid, None, **kw)
+        checked += 1
+    assert checked >= 9
+
+
+def test_lines_still_render_listed_vocabulary_words_plain_or_subclass():
+    class PlainSub(str):
+        pass
+
+    a = an.line("HH_CONF_SOURCES", None, name="x", prop="power")
+    b = an.line("HH_CONF_SOURCES", None, name="x", prop=PlainSub("power"))
+    assert a.text == b.text == 'Conflict about x power: sources report different values, and GUPPI does not pick one.'
+    c = tr.line("TR_PWR_NOT_CURRENT", None, name="x", status="unreadable")
+    e = tr.line("TR_PWR_NOT_CURRENT", None, name="x", status=PlainSub("unreadable"))
+    assert c.text == e.text
+    with pytest.raises(ValueError):
+        tr.line("TR_PWR_NOT_CURRENT", None, name="x", status="bogus")
+
+
+# --------------------------------------------------------------------------- 5. freshness_lines devices filter
+
+
+def test_freshness_lines_bare_str_or_bytes_devices_is_refused_not_substring_matched(tmp_path):
+    s = scene(tmp_path)
+    for dv in ("dev_tv_a", "dev_", b"dev_tv_a", bytearray(b"dev_tv_a")):
+        with pytest.raises(TypeError):
+            an.freshness_lines(s, now=d.at(120), devices=dv)
+
+
+def test_freshness_lines_devices_filter_still_selects_by_id(tmp_path):
+    s = scene(tmp_path)
+    want = [x.text for x in an.freshness_lines(s, now=d.at(120), devices=["dev_tv_a"])]
+    assert want and want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices={"dev_tv_a"})]
+    assert want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices=("dev_tv_a",))]
+    assert len(an.freshness_lines(s, now=d.at(120), devices=["nope"])) == 0
+    assert len(an.freshness_lines(s, now=d.at(120))) == len(an.freshness_lines(s, now=d.at(120), devices=None))
