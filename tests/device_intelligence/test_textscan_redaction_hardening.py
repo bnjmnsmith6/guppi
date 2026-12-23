@@ -293,3 +293,21 @@ def test_trailing_underscore_after_private_key_is_stripped():
     # kills dropping .strip("_") from the compound-name normalisation
     assert redact_url("https://a.test/?privateKey_=" + S) == "https://a.test/?privateKey_=REDACTED"
     assert redact_url("https://a.test/?_privateKey=" + S) == "https://a.test/?_privateKey=REDACTED"
+
+
+# ---------------------------------------------------------------- quadratic userinfo rescan (audit report 2026-12-22-13, PR #68 v2 blocker)
+def test_nested_urls_with_repeated_colons_ending_in_slash_at_are_redacted_in_linear_time():
+    # a failed userinfo match resumed at the next colon inside the same segment and rescanned it: ~20 s end to end on 09bd9e7
+    assert _seconds(_nested(32, "a:" * 8000 + "/@")) < 1.0
+    assert _seconds(_nested(32, "a:" * 8000 + "x/@")) < 1.0
+
+
+def test_un_nested_repeated_colons_ending_in_slash_at_are_redacted_in_linear_time():
+    assert _seconds("a:" * 100000 + " x/@") < 1.0
+    assert _seconds("https://a.test/?q=" + "a:" * 100000 + " x/@") < 1.0
+
+
+def test_a_later_scheme_inside_a_failed_segment_is_still_redacted():
+    # a failed match at "au" must not skip the later "a:a://SEKRET@" start
+    assert redact_url("https://h/au@a:a://SEKRET@e.test/") == "https://h/au@a:a://REDACTED@e.test/"
+    assert redact_url("au@a:a://SEKRET@e.test/") == "au@a:a://REDACTED@e.test/"
