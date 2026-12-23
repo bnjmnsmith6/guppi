@@ -66,14 +66,20 @@ class HaCommandTranslator:
 
     def check(self, call: HaServiceCall) -> HaServiceCall:
         """Accept only a call that ``translate`` can produce: the service on *its* entity, with exactly the data the table sends."""
-        if (call.domain, call.service) not in ALLOWED_SERVICES or not isinstance(call.entity_id, str) \
+        # Every field must be an exact built-in: a str or tuple subclass can override equality and compare equal to anything allowed.
+        if type(call) is not HaServiceCall or type(call.domain) is not str or type(call.service) is not str \
+                or type(call.entity_id) is not str or type(call.data) is not tuple:
+            raise NotInClosedTable(f"{call!r} is not an exact HaServiceCall of built-in str and tuple fields")
+        if (call.domain, call.service) not in ALLOWED_SERVICES \
                 or call.entity_id not in (self.tv_entity, self.lamp_entity):
             raise NotInClosedTable(f"{call.domain}.{call.service} on {call.entity_id!r}")
         entity = self.lamp_entity if call.domain == "light" else self.tv_entity
         if call.service == "select_source":
-            data_ok = isinstance(call.data, tuple) and any(call.data == (("source", name),) for name in self.tv_sources.values())
+            data_ok = len(call.data) == 1 and type(call.data[0]) is tuple and len(call.data[0]) == 2 \
+                and type(call.data[0][0]) is str and type(call.data[0][1]) is str \
+                and any(call.data == (("source", name),) for name in self.tv_sources.values())
         else:
-            data_ok = isinstance(call.data, tuple) and call.data == ()
+            data_ok = call.data == ()
         if call.entity_id != entity or not data_ok:
             raise NotInClosedTable(f"{call.domain}.{call.service} on {call.entity_id!r} with {call.data!r}")
         return call
