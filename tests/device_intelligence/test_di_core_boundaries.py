@@ -187,7 +187,7 @@ def test_owner_record_kind_subclass_is_rejected_as_unknown(kind):
 @pytest.mark.parametrize("kind", ["owner_label", "owner_observation", "purchase_record"])
 def test_owner_record_known_kind_subclass_denying_equality_is_accepted(kind):
     records, rejected = inv.load_ha_export_with_report({"owner_records": [{"kind": NeverEqStr(kind)}]})
-    assert [r["channel"] for r in records] == [kind]
+    assert [str.__str__(r["channel"]) for r in records] == [kind]
     assert rejected == {}
 
 
