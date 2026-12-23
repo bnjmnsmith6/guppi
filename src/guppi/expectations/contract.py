@@ -80,6 +80,19 @@ UNEVALUABLE_REASONS = frozenset({Why.INPUT_MISSING, Why.INPUT_NOT_CO_SAMPLED, Wh
                                  Why.UNIT_MISMATCH, Why.CONTEXT_MISSING, Why.CONTEXT_INVALID})
 
 
+def _bound(value: object) -> bool:
+    """A declared range bound: None (unbounded) or an exact, finite number (an ``int`` other than ``bool``, a ``Fraction``, or a
+    finite ``Decimal``).  A float (NaN and +/-inf included), ``bool``, string or bytes bound is refused: NaN compares False with
+    everything, so it would silently lift the bound, and a string would crash the comparison."""
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, Fraction)):
+        return True
+    return type(value).__module__ == "decimal" and type(value).__name__ == "Decimal" and value.is_finite()
+
+
 # --------------------------------------------------------------------------- declarations
 
 @dataclass(frozen=True)
@@ -99,6 +112,10 @@ class ContextInput:
     description: str
     minimum: Fraction | None = None
     maximum: Fraction | None = None
+
+    def __post_init__(self) -> None:
+        if not _bound(self.minimum) or not _bound(self.maximum):
+            raise ValueError("context minimum and maximum must be None or an exact finite number")
 
 
 @dataclass(frozen=True)
@@ -156,8 +173,8 @@ class Expectation:
             raise ValueError("sidedness, alignment and independence must be members of their declared vocabularies")
         if not isinstance(self.tolerance, Fraction) or self.tolerance < 0:
             raise ValueError("tolerance must be a non-negative Fraction")
-        if not self.version >= 1:
-            raise ValueError("versions start at 1")
+        if isinstance(self.version, bool) or not isinstance(self.version, int) or self.version < 1:
+            raise ValueError("versions start at 1 and must be integers")
 
     def record(self) -> dict:
         """The canonical, JSON-ready declaration."""

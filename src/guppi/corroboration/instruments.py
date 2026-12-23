@@ -80,4 +80,9 @@ def meter_identity(parsed) -> MeterIdentity | None:
 
 
 def utc(text: str) -> datetime:
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+    """An ISO-8601 case time, as UTC.  Case times are UTC; a naive time (no offset) would be read as the host's local time, so
+    it is refused (ValueError: the case is unverifiable) rather than shifted by the host's timezone."""
+    parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if parsed.utcoffset() is None:
+        raise ValueError("a case time must state its UTC offset")
+    return parsed.astimezone(timezone.utc)

@@ -264,6 +264,8 @@ def decide(projection: StateProjection, evidence: Mapping[int, InputRef], assess
     ``evidence`` are the kernel's reads at that horizon (a doctored projection or evidence ref is not detected), that no
     assessment was left out (omitting a CONTRADICTED one removes its denial), and the values of inputs that are not supporting
     observations.  ``gate`` and ``gate_all`` read and evaluate everything themselves and need no such trust."""
+    if isinstance(assessments, (str, bytes, bytearray, memoryview, Mapping)):
+        raise ValueError("assessments must be an iterable of assessments, not a bare string, bytes-like object or mapping")
     r, p = projection.resource_id, projection.property
     basis: list[InputRef] = []
     for obs_id in projection.supporting:
