@@ -166,10 +166,13 @@ class CompressorMonitorAdapter:
                 frame_time = CW_EPOCH + timedelta(seconds=int(tb_text, 16))
 
         def stamp(age: int = 0) -> tuple[datetime | None, timedelta | None, str]:
-            offset = timedelta(seconds=TICK_SECONDS * age)
-            if frame_time is None:            # no device clock: only "this long before assembly", and assembly <= receipt
-                return None, offset, f"no TB; {TICK_SECONDS}*{age} s before frame assembly; assembly not after receipt"
-            return frame_time - offset, None, f"TB={tb_text}-{TICK_SECONDS}*{age}"
+            try:
+                offset = timedelta(seconds=TICK_SECONDS * age)
+                if frame_time is None:        # no device clock: only "this long before assembly", and assembly <= receipt
+                    return None, offset, f"no TB; {TICK_SECONDS}*{age} s before frame assembly; assembly not after receipt"
+                return frame_time - offset, None, f"TB={tb_text}-{TICK_SECONDS}*{age}"
+            except OverflowError:
+                raise ValueError("sample age puts the sample time outside the representable range") from None
 
         claims: list[Claim] = []
         unmapped: dict[str, Any] = {k: v for k, v in header.items() if k not in self._HEADER_KEYS}

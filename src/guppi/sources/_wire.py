@@ -22,7 +22,10 @@ def strict_json_loads(payload: bytes) -> Any:
             out[key] = value
         return out
 
-    return json.loads(payload.decode("utf-8"), parse_float=Fraction, parse_constant=no_constant, object_pairs_hook=no_duplicates)
+    try:
+        return json.loads(payload.decode("utf-8"), parse_float=Fraction, parse_constant=no_constant, object_pairs_hook=no_duplicates)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None     # malformed, refused like any other malformed document
 
 
 def parse_iso8601(text: str) -> datetime | None:

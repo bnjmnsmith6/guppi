@@ -65,9 +65,17 @@ class HaCommandTranslator:
         return HaServiceCall(domain, service, self.tv_entity, data)
 
     def check(self, call: HaServiceCall) -> HaServiceCall:
+        """Accept only a call that ``translate`` can produce: the service on *its* entity, with exactly the data the table sends."""
         if (call.domain, call.service) not in ALLOWED_SERVICES or not isinstance(call.entity_id, str) \
                 or call.entity_id not in (self.tv_entity, self.lamp_entity):
             raise NotInClosedTable(f"{call.domain}.{call.service} on {call.entity_id!r}")
+        entity = self.lamp_entity if call.domain == "light" else self.tv_entity
+        if call.service == "select_source":
+            data_ok = isinstance(call.data, tuple) and any(call.data == (("source", name),) for name in self.tv_sources.values())
+        else:
+            data_ok = isinstance(call.data, tuple) and call.data == ()
+        if call.entity_id != entity or not data_ok:
+            raise NotInClosedTable(f"{call.domain}.{call.service} on {call.entity_id!r} with {call.data!r}")
         return call
 
 
