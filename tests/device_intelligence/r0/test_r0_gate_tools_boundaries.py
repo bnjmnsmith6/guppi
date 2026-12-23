@@ -257,3 +257,92 @@ def test_plan_symlink_to_regular_file_still_works(tmp_path):
     link = tmp_path / "link.json"
     link.symlink_to(target)
     assert _plan(link).returncode == 0
+
+
+# --------------------------------------------------------------------------- mutation follow-ups (kill surviving mutants)
+
+PAD = " " * 70000  # more than one 65,536-byte read chunk
+
+
+def test_gate_larger_than_one_read_chunk_is_read_whole(tmp_path):
+    done = _validate(_write(tmp_path, "g.json", PAD + _entry_text()))
+    assert done.returncode == 0 and done.stdout == "owner_exceptions: ok\n"
+    done = _render(_write(tmp_path, "live.json", PAD + _live_text()))
+    assert done.returncode == 0 and done.stdout == _entry_text()
+
+
+def test_plan_larger_than_one_read_chunk_is_read_whole(tmp_path):
+    text = PAD + json.dumps([{"number": 38, "headRefName": "h", "baseRefName": "agent/x"}])
+    done = _plan(_prs_file(tmp_path, text))
+    assert done.returncode == 1 and "#38 merges into agent/x" in done.stdout
+
+
+def _open_fds() -> int:
+    return len(os.listdir("/proc/self/fd"))
+
+
+def test_gate_reads_do_not_leak_file_descriptors(tmp_path):
+    good = _write(tmp_path, "g.json", _entry_text())
+    bad = _write(tmp_path, "d.json", _replace_once(_live_text(), '"status": "open"', '"status": "open", "status": "open"'))
+    fifo = tmp_path / "fifo.json"
+    os.mkfifo(fifo)
+    for p in (good, bad, fifo, tmp_path):
+        _validate(p)
+    before = _open_fds()
+    for _ in range(20):
+        for p in (good, bad, fifo, tmp_path):
+            _validate(p)
+    assert _open_fds() == before
+
+
+def test_plan_reads_do_not_leak_file_descriptors(tmp_path):
+    good = _prs_file(tmp_path, "[]")
+    bad = _prs_file(tmp_path, "[", "bad.json")
+    fifo = tmp_path / "fifo.json"
+    os.mkfifo(fifo)
+    paths = (good, bad, fifo, tmp_path, tmp_path / "missing.json")
+    for p in paths:
+        _plan(p)
+    before = _open_fds()
+    for _ in range(20):
+        for p in paths:
+            _plan(p)
+    assert _open_fds() == before
+
+
+def _repo_with_gate(tmp_path, text) -> Path:
+    target = tmp_path / "docs" / "integration" / "di-enrollment-gate.json"
+    target.parent.mkdir(parents=True)
+    target.write_text(text)
+    return tmp_path
+
+
+def test_load_and_validate_repo_reads_strictly(tmp_path):
+    import datetime
+    day = datetime.date(2026, 12, 22)
+    GATE.load_and_validate_repo(_repo_with_gate(tmp_path / "ok", _entry_text()), day)
+    dup = _replace_once(_entry_text(), '"mode": "read-only"', '"mode": "control", "mode": "read-only"')
+    with pytest.raises(ValueError, match="duplicate key"):
+        GATE.load_and_validate_repo(_repo_with_gate(tmp_path / "dup", dup), day)
+    nan = _replace_once(_live_text(), '"owner_decision": null', '"owner_decision": NaN')
+    with pytest.raises(ValueError, match="NaN or Infinity"):
+        GATE.load_and_validate_repo(_repo_with_gate(tmp_path / "nan", nan), day)
+
+
+def test_character_device_is_refused_without_hanging(tmp_path):
+    done = _validate("/dev/zero")
+    assert done.returncode == 1 and "regular file" in done.stderr
+    done = _plan("/dev/zero")
+    assert done.returncode == 2 and "regular file" in done.stdout
+
+
+def test_directory_plan_names_the_regular_file_rule(tmp_path):
+    done = _plan(tmp_path)
+    assert done.returncode == 2 and "regular file" in done.stdout
+
+
+def test_plan_invalid_utf8_is_malformed(tmp_path):
+    path = tmp_path / "prs.json"
+    path.write_bytes(b'[{"number": 1, "headRefName": "a\xff", "baseRefName": "main"}]')
+    done = _plan(path)
+    assert done.returncode == 2 and "malformed PR list" in done.stdout
