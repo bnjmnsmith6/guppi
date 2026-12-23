@@ -359,7 +359,7 @@ class Adapter:
             return
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):  # deeply nested: unreadable
             return
         if not isinstance(data, dict):
             return
@@ -477,7 +477,7 @@ class Adapter:
                 if not isinstance(data, dict) or data.get("trial") != key:
                     continue
                 day = date.fromisoformat(data["trial_end"])
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if best is None or day < best:
                 best = day
@@ -571,7 +571,7 @@ class Adapter:
             return None
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             return None
         if not isinstance(data, dict):
             return None
@@ -836,7 +836,7 @@ def _ingested_receipts(trial_dir: Path) -> set[str]:
         return set()
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return set()
     return set(data) if isinstance(data, list) else set()
 

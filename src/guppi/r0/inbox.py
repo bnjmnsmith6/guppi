@@ -328,9 +328,10 @@ def _age(row, now: datetime, ahead_max=None):
         return None
     if ahead_max is None:
         ahead_max = D.AHEAD_MAX
-    if when - now > ahead_max:
+    # datetime.__sub__: a datetime subclass `now` cannot override the subtraction and keep expired rows.
+    if datetime.__sub__(when, now) > ahead_max:
         return None
-    return now - when
+    return datetime.__sub__(now, when)
 
 
 def purge_tmp(directory: Path, *, dir_fd: int | None = None) -> int:
