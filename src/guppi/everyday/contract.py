@@ -12,7 +12,17 @@ from datetime import datetime
 from typing import Any, Mapping
 
 
-class Capability(str, enum.Enum):
+class _TextLookupMeta(enum.EnumMeta):
+    """Looks a value up by its text: a str subclass whose ``__eq__`` or ``__hash__`` lies cannot name a member its text does not."""
+    def __call__(cls, value, *args, **kwargs):
+        # Forward every other argument unchanged: on Python 3.12+ an explicit ``names=None`` turns the lookup into
+        # ``(value, None)`` and breaks every value lookup.
+        if not args and not kwargs and isinstance(value, str) and type(value) is not str:
+            value = str.__str__(value)
+        return super().__call__(value, *args, **kwargs)
+
+
+class Capability(str, enum.Enum, metaclass=_TextLookupMeta):
     """The closed set (3.2).  There is no toggle and no lock command."""
     TV_POWER_SET = "tv.power.set"
     TV_INPUT_SELECT = "tv.input.select"
@@ -21,13 +31,13 @@ class Capability(str, enum.Enum):
     INFO_LOOKUP = "info.lookup"
 
 
-class Kind(str, enum.Enum):
+class Kind(str, enum.Enum, metaclass=_TextLookupMeta):
     COMMAND = "command"
     READ = "read"
     LOOKUP = "lookup"
 
 
-class Role(str, enum.Enum):
+class Role(str, enum.Enum, metaclass=_TextLookupMeta):
     """The logical thing a capability acts on or reads.  Which kernel resource and property it is comes from a binding."""
     TV_POWER = "tv.power"
     TV_INPUT = "tv.input"
@@ -41,20 +51,20 @@ class AuthStrength(enum.IntEnum):
     SIMULATED_STRONG = 2          # a simulation of the shape, not authentication; no credential stands behind it
 
 
-class Channel(str, enum.Enum):
+class Channel(str, enum.Enum, metaclass=_TextLookupMeta):
     PRINCIPAL_DIRECT = "principal_direct"
     AMBIENT_AUDIO = "ambient_audio"
     DEVICE_OUTPUT = "device_output"
     EXTERNAL_TEXT = "external_text"
 
 
-class ProvenanceClass(str, enum.Enum):
+class ProvenanceClass(str, enum.Enum, metaclass=_TextLookupMeta):
     """5.2: where a state report comes from.  Only PROBE_MEASURED can qualify as outcome evidence."""
     PROBE_MEASURED = "probe_measured"
     HUB_REPORTED = "hub_reported"
 
 
-class State(str, enum.Enum):
+class State(str, enum.Enum, metaclass=_TextLookupMeta):
     """4.1."""
     REQUESTED = "requested"
     REFUSED = "refused"
@@ -94,8 +104,17 @@ PARAMS: Mapping[Capability, tuple[str | None, ...]] = {
 }
 
 
+class _PlainParamMeta(type):
+    """Normalises a str-subclass ``param`` to its plain text before the frozen instance is built, so the closed-set check and the
+    stored parameter see the text itself and never a subclass's ``__eq__`` or ``__hash__``."""
+    def __call__(cls, capability: Any, param: Any = None) -> "TypedAction":
+        if isinstance(param, str):
+            param = str.__str__(param)
+        return super().__call__(capability, param)
+
+
 @dataclass(frozen=True)
-class TypedAction:
+class TypedAction(metaclass=_PlainParamMeta):
     """The exact thing a principal approves (3.5): never a paraphrase."""
     capability: Capability
     param: str | None = None
@@ -103,7 +122,8 @@ class TypedAction:
     def __post_init__(self) -> None:
         if not isinstance(self.capability, Capability):
             raise InvalidParameter(f"not a capability: {self.capability!r}")
-        if self.param not in PARAMS[self.capability]:
+        allowed = PARAMS[self.capability]
+        if not any(self.param is p or (type(self.param) is str and type(p) is str and str.__eq__(self.param, p)) for p in allowed):
             raise InvalidParameter(f"{self.capability.value}: parameter {self.param!r} is outside {PARAMS[self.capability]}")
 
     def canonical(self) -> str:
