@@ -501,3 +501,21 @@ def test_freshness_lines_list_subclass_contains_cannot_widen_the_filter(tmp_path
     assert len(an.freshness_lines(s, now=d.at(120), devices=ContainsAll(["zzz"]))) == 0
     want = [x.text for x in an.freshness_lines(s, now=d.at(120), devices=["dev_tv_a"])]
     assert want == [x.text for x in an.freshness_lines(s, now=d.at(120), devices=ContainsAll(["dev_tv_a"]))]
+
+
+def test_changes_latest_receipt_that_is_a_datetime_subclass_still_advances_the_rewind_mark(tmp_path):
+    lamp = "light.lamp_e"
+    plain = scene(tmp_path, [(d.at(5), d.snap([d.st(lamp, "off", d.at(0))], sid="a")),
+                             (d.at(15), d.snap([d.st(lamp, "on", d.at(12))], sid="b")),
+                             (d.at(10), b"not json"),
+                             (d.at(19), d.snap([d.st(lamp, "off", d.at(17))], sid="e"))])
+    # the accepted step at 15 carries a subclass stamp whose __gt__ is False; it must still become the latest mark
+    spoof = scene(tmp_path, [(d.at(5), d.snap([d.st(lamp, "off", d.at(0))], sid="a")),
+                             (_as(NeverLessDT, d.at(15)), d.snap([d.st(lamp, "on", d.at(12))], sid="b")),
+                             (d.at(10), b"not json"),
+                             (d.at(19), d.snap([d.st(lamp, "off", d.at(17))], sid="e"))])
+    assert spoof.steps[1].refused is None and spoof.steps[2].refused is not None
+    a = an.changes(plain, d.layout(), "bedroom", since=d.at(0), now=d.at(20))
+    b = an.changes(spoof, d.layout(), "bedroom", since=d.at(0), now=d.at(20))
+    assert any('reported "on", then "off"' in x.text for x in a.lines)
+    assert _texts(b) == _texts(a)
