@@ -314,3 +314,102 @@ def test_discover_propagates_errors_raised_while_reading_enrolled():
 
     with pytest.raises(ValueError):
         pipeline.discover(_export(), _Broken())
+
+# ------------------------------------------------------------------ v2: audit follow-ups (str-subclass spoofing, mid-iteration TypeError,
+# int-subclass comparison spoofing)
+class _EqAnyStr(str):
+    """A real str subclass that claims to equal every object."""
+
+    def __eq__(self, other):
+        return True
+
+    def __ne__(self, other):
+        return False
+
+    def __hash__(self):
+        return str.__hash__(self)
+
+
+class _LtNeverInt(int):
+    """A real int subclass whose < is always False."""
+
+    def __lt__(self, other):
+        return False
+
+    def __ge__(self, other):
+        return True
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_v2_launch_str_subclass_target_overriding_eq_is_never_allowed(role):
+    for action in ("read", "write", "connect", "sign"):
+        for name in ("owner_secrets", "registry", "quarantine", "egress_proxy", "r0_gateway", "approved_host"):
+            assert launch.allowed(role, action, _EqAnyStr(name)) is False
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_v2_launch_str_subclass_action_overriding_eq_is_never_allowed(role):
+    for target in ("quarantine", "source_registry", "owner_export", "egress_proxy", "r0_gateway", "approved_host", "x"):
+        for action in ("read", "write", "connect", "sign", "zzz"):
+            assert launch.allowed(role, _EqAnyStr(action), target) is False
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_v2_launch_str_subclass_role_overriding_eq_is_never_allowed(role):
+    for spoof in (_EqAnyStr(role), _EqAnyStr("zz")):
+        for action, target in (("read", "quarantine"), ("read", "source_registry"), ("read", "owner_export"),
+                               ("write", "quarantine"), ("write", "ledger"), ("connect", "egress_proxy"),
+                               ("connect", "r0_gateway"), ("connect", "approved_host"), ("sign", "x")):
+            assert launch.allowed(spoof, action, target) is False
+
+
+def test_v2_launch_plain_strings_still_allowed_after_subclass_hardening():
+    assert launch.allowed("researcher", "connect", "egress_proxy") is True
+    assert launch.allowed("extractor", "read", "quarantine") is True
+    assert launch.allowed("approver_device", "sign", "x") is True
+
+
+def _type_error_mid_iteration(items):
+    def gen():
+        for item in items:
+            yield item
+        raise TypeError("enrolled raised TypeError mid-iteration")
+    return gen()
+
+
+def test_v2_discover_type_error_mid_iteration_propagates():
+    with pytest.raises(TypeError, match="mid-iteration"):
+        pipeline.discover(_export(), _type_error_mid_iteration(_enrolled()))
+
+
+def test_v2_discover_type_error_mid_iteration_of_empty_generator_propagates():
+    with pytest.raises(TypeError, match="mid-iteration"):
+        pipeline.discover(_export(), _type_error_mid_iteration([]))
+
+
+class _IterRaisesTypeError:
+    def __iter__(self):
+        raise TypeError("not really iterable")
+
+
+def test_v2_discover_iter_itself_raising_type_error_still_means_no_enrolled_devices():
+    assert pipeline.discover(_export(), _IterRaisesTypeError()).flags == pipeline.discover(_export()).flags
+
+
+@pytest.mark.parametrize("bad", [0, -1])
+def test_v2_passport_version_int_subclass_overriding_lt_is_refused(bad):
+    w = _three_versions()
+    with pytest.raises(IndexError):
+        w.reg.passport_version("S", _LtNeverInt(bad))
+
+
+def test_v2_passport_version_int_subclass_valid_versions_unchanged():
+    w = _three_versions()
+    assert [w.reg.passport_version("S", _LtNeverInt(n))["version"] for n in (1, 2, 3)] == [1, 2, 3]
+
+    class _PlainInt(int):
+        pass
+
+    assert [w.reg.passport_version("S", _PlainInt(n))["version"] for n in (1, 2, 3)] == [1, 2, 3]
+    with pytest.raises(IndexError):
+        w.reg.passport_version("S", _LtNeverInt(4))
