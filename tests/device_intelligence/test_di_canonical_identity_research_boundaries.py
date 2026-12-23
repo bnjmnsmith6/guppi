@@ -445,3 +445,108 @@ def test_view_boolean_now_or_ttl_is_not_a_time():
     state = {"state": "playing", "last_reported": 0}
     assert views.media_state_view(state, [], True, 5)["status"] == "UNKNOWN"
     assert views.media_state_view(state, [], 0, True)["status"] == "UNKNOWN"
+
+
+# ---------------------------------------------------------------- v2: URLs longer than the recording limit are refused before fetching
+PREFIX = "https://docs.vendor-a.test/manuals/"
+
+
+def long_url(fill, n=5000):
+    u = PREFIX + fill * (n - len(PREFIX))
+    assert len(u) == n
+    return u
+
+
+def missing(host="docs.vendor-a.test"):
+    return {"status": 404, "tls": {**TLS, "cert_names": [host]}}
+
+
+def requested(run):
+    return [u for _, u in run.transport.requests]
+
+
+def test_two_long_equal_length_urls_with_different_bodies_are_refused_unfetched():
+    a, b = long_url("a"), long_url("b")
+    run = Run({START: ok(f"see {a} and {b}"), a: ok("body-a"), b: ok("body-b")})
+    r = run.go()
+    assert requested(run) == [START]
+    assert [s.url for s in r.snapshots] == [START]
+    assert run.researcher.store.changes() == []
+    refused = [e for e in r.events if e.get("reason") == "URL_TOO_LONG"]
+    assert len(refused) == 2 and all(e["event"] == "REFUSED" for e in refused)
+    assert sorted(e["url"] for e in refused) == [f"<URL of {len(a)} characters not recorded>"] * 2
+
+
+def test_two_long_equal_length_urls_with_same_body_are_refused_unfetched():
+    a, b = long_url("a"), long_url("b")
+    run = Run({START: ok(f"see {a} and {b}"), a: ok("same"), b: ok("same")})
+    r = run.go()
+    assert requested(run) == [START]
+    assert len(r.snapshots) == 1 and len(run.researcher.store.all()) == 1
+    assert [e.get("reason") for e in r.events].count("URL_TOO_LONG") == 2
+
+
+def test_long_url_404_does_not_flag_another_long_document_unavailable():
+    a, b = long_url("a"), long_url("b")
+    run = Run({START: ok(f"see {a} and {b}"), a: ok("body-a"), b: missing()})
+    r = run.go()
+    assert requested(run) == [START]
+    assert not [e for e in r.events if e["event"] == "SOURCE_UNAVAILABLE"]
+    unavailable = [e["url"] for e in r.events if e["event"] == "SOURCE_UNAVAILABLE"]
+    assert not [s for s in r.snapshots if s.url in unavailable]
+    assert [e.get("reason") for e in r.events].count("URL_TOO_LONG") == 2
+
+
+def test_long_start_url_is_refused_before_fetching():
+    start = long_url("s")
+    registry = {"policy_version": "t", "sources": [{**REGD["sources"][0], "query_template": start}]}
+    reg = netpolicy.SourceRegistry.from_dict(registry)
+    proxy = netpolicy.ProxyPolicy(reg, lambda h: {"cnames": [], "addresses": [PUB]})
+    transport = ReplayTransport({"responses": {start: ok("x")}})
+    r = Researcher(reg, proxy, transport, lambda: NOW, QuarantineArea()).research("S", TOKENS)
+    assert transport.requests == [] and r.snapshots == []
+    assert events(r) == [("REFUSED", "URL_TOO_LONG")]
+    assert r.events[0]["url"] == f"<URL of {len(start)} characters not recorded>"
+
+
+def test_long_redirect_location_is_refused_without_fetching_it():
+    a = long_url("a")
+    run = Run({START: redirect(a), a: ok("x")})
+    r = run.go()
+    assert requested(run) == [START] and r.snapshots == []
+    assert events(r) == [("REFUSED", "URL_TOO_LONG")]
+    assert r.events[0]["url"] == f"<URL of {len(a)} characters not recorded>"
+
+
+def test_url_length_boundary_4096_fetched_4097_refused():
+    ok_url = long_url("p", 4096)
+    long_ = long_url("q", 4097)
+    run = Run({START: ok(f"see {ok_url} and {long_}"), ok_url: ok("fine"), long_: ok("no")})
+    r = run.go()
+    assert requested(run) == [START, ok_url]
+    stored = [s.url for s in r.snapshots]
+    assert stored == [START, ok_url]
+    assert ("REFUSED", "URL_TOO_LONG") in events(r)
+    from guppi.device_intelligence import research
+    assert research._MAX_RECORDED_URL == 4096
+
+
+def test_boundary_snapshot_url_with_credentials_is_redacted():
+    # a 4096-character URL is still fetched only if approved; approved URLs carry no userinfo, so check redaction directly
+    from guppi.device_intelligence import research
+    u = "https://user:SECRETPW@docs.vendor-a.test/manuals/" + "p" * 10 + "?token=SECRETTOK"
+    assert research._recorded_url(u) == "https://REDACTED@docs.vendor-a.test/manuals/" + "p" * 10 + "?token=REDACTED"
+    exact = long_url("p", 4096)
+    assert research._recorded_url(exact) == exact
+
+
+def test_long_rejected_link_is_recorded_without_echoing_secrets():
+    link = "https://user:SECRETPW@evil.test/manuals/" + "z" * 5000 + "?token=SECRETTOK"
+    assert len(link) > 4096
+    run = Run({START: ok("see " + link)})
+    r = run.go()
+    assert requested(run) == [START]
+    blob = repr(r.events)
+    assert "SECRETPW" not in blob and "SECRETTOK" not in blob and "zzzz" not in blob
+    followed = [e for e in r.events if e["event"] == "LINK_NOT_FOLLOWED"]
+    assert len(followed) == 1 and followed[0]["url"] == f"<URL of {len(link)} characters not recorded>"
