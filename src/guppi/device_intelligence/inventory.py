@@ -151,4 +151,19 @@ def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]
 
 def load_states(export: dict) -> dict[str, dict]:
     """Entity states by entity id (used only by the media-state view; a state is never a power value)."""
-    return {s["entity_id"]: dict(s) for s in export.get("states") or [] if isinstance(s, dict) and "entity_id" in s}
+    if not isinstance(export, dict):
+        return {}
+    states = export.get("states") or []
+    try:
+        iter(states)
+    except TypeError:                                  # a non-iterable "states" value holds no states
+        return {}
+    out: dict[str, dict] = {}
+    for s in states:
+        if isinstance(s, dict) and "entity_id" in s:
+            try:
+                hash(s["entity_id"])
+            except TypeError:                          # an unhashable entity id cannot key the result: skipped
+                continue
+            out[s["entity_id"]] = dict(s)
+    return out
