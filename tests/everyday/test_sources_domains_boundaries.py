@@ -153,3 +153,131 @@ def test_hand_built_call_outside_the_closed_table_is_rejected(call):
     with pytest.raises(NotInClosedTable):
         HaSimActuator(TR, transport).send(call)
     assert transport.calls == []
+
+
+# ------------------------------------------------------------------ v2: HA command check compares by value, so every field must be an exact built-in
+
+class EvilEq(str):
+    """A str whose equality always holds: it compares equal to any allowed entity, service or source name."""
+
+    def __eq__(self, other):
+        return True
+
+    def __ne__(self, other):
+        return False
+
+    __hash__ = str.__hash__
+
+
+class EvilTuple(tuple):
+    """A tuple whose equality always holds: it compares equal to the data the table sends."""
+
+    def __eq__(self, other):
+        return True
+
+    def __ne__(self, other):
+        return False
+
+    __hash__ = tuple.__hash__
+
+
+class PlainStr(str):
+    pass
+
+
+class PlainTuple(tuple):
+    pass
+
+
+class CallSubclass(HaServiceCall):
+    pass
+
+
+NOT_EXACT = [
+    HaServiceCall("light", "turn_on", EvilEq("lock.front")),
+    HaServiceCall("media_player", "turn_on", EvilEq("lock.front")),
+    HaServiceCall(EvilEq("lock"), "turn_on", "light.lamp"),
+    HaServiceCall("light", EvilEq("unlock"), "light.lamp"),
+    HaServiceCall("media_player", "select_source", "media_player.tv", (("source", EvilEq("Netflix")),)),
+    HaServiceCall("media_player", "select_source", "media_player.tv", ((EvilEq("brightness"), "HDMI 1"),)),
+    HaServiceCall("light", "turn_on", "light.lamp", EvilTuple((("brightness", 255),))),
+    HaServiceCall("media_player", "select_source", "media_player.tv", (EvilTuple(("brightness", "HDMI 1")),)),
+    HaServiceCall("media_player", "select_source", "media_player.tv", EvilTuple(((EvilEq("x"), "y"),))),
+    HaServiceCall("light", "turn_on", PlainStr("light.lamp")),
+    HaServiceCall(PlainStr("light"), "turn_on", "light.lamp"),
+    HaServiceCall("light", PlainStr("turn_on"), "light.lamp"),
+    HaServiceCall("media_player", "select_source", "media_player.tv", (("source", PlainStr("HDMI 1")),)),
+    HaServiceCall("media_player", "select_source", "media_player.tv", ((PlainStr("source"), "HDMI 1"),)),
+    HaServiceCall("light", "turn_on", "light.lamp", PlainTuple()),
+    HaServiceCall("media_player", "select_source", "media_player.tv", PlainTuple(((PlainStr("source"), "HDMI 1"),))),
+    HaServiceCall("media_player", "select_source", "media_player.tv", (PlainTuple(("source", "HDMI 1")),)),
+    CallSubclass("light", "turn_on", "light.lamp"),
+]
+
+
+@pytest.mark.parametrize("call", NOT_EXACT, ids=lambda c: f"{type(c).__name__}:{c.domain}.{c.service}:{c.entity_id!r}:{c.data!r}")
+def test_call_whose_fields_are_not_exact_builtins_is_rejected(call):
+    with pytest.raises(NotInClosedTable):
+        TR.check(call)
+    transport = Transport()
+    with pytest.raises(NotInClosedTable):
+        HaSimActuator(TR, transport).send(call)
+    assert transport.calls == []
+
+
+def test_every_translated_call_is_still_sent_unchanged():
+    expected = [
+        ("media_player", "turn_on", "media_player.tv", {}), ("media_player", "turn_off", "media_player.tv", {}),
+        ("media_player", "select_source", "media_player.tv", {"source": "HDMI 1"}),
+        ("media_player", "select_source", "media_player.tv", {"source": "HDMI 2"}),
+        ("media_player", "select_source", "media_player.tv", {"source": "HDMI 3"}),
+        ("light", "turn_on", "light.lamp", {}), ("light", "turn_off", "light.lamp", {}),
+    ]
+    transport = Transport()
+    actuator = HaSimActuator(TR, transport)
+    for call in PRODUCED:
+        assert TR.check(call) is call
+        actuator.send(call)
+    assert transport.calls == expected
+
+
+# ------------------------------------------------------------------ v2: JSON nested 500-990 deep is refused as ValueError, never RecursionError
+
+MID_DEEP_OBJECTS = [b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 990)]
+MID_DEEP_ARRAYS = [b"[" * d + b"]" * d for d in (500, 900, 990)]
+ALL_DEEP = [b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 1000, 5000)] + [b"[" * d + b"]" * d for d in (500, 900, 1000, 5000)]
+
+
+@pytest.mark.parametrize("payload", MID_DEEP_OBJECTS + MID_DEEP_ARRAYS)
+def test_to_jsonable_refuses_mid_deep_nesting_with_value_error(payload):
+    doc = _wire.strict_json_loads(payload)                  # the parser accepts these depths
+    with pytest.raises(ValueError):
+        _wire.to_jsonable(doc)
+
+
+@pytest.mark.parametrize("adapter", JSON_ADAPTERS, ids=lambda a: type(a).__name__)
+@pytest.mark.parametrize("payload", ALL_DEEP)
+def test_json_adapters_refuse_every_deep_nesting_with_value_error(adapter, payload):
+    with pytest.raises(ValueError):
+        adapter.parse(payload)
+
+
+@pytest.mark.parametrize("payload", ALL_DEEP)
+def test_strict_json_loads_or_to_jsonable_refuses_every_deep_nesting_with_value_error(payload):
+    with pytest.raises(ValueError):
+        _wire.to_jsonable(_wire.strict_json_loads(payload))
+
+
+def test_to_jsonable_normal_nesting_unchanged():
+    doc = _wire.strict_json_loads(b'{"a": [1, 2.5, {"b": [0.25, "x", null, true]}], "c": {}}')
+    out = _wire.to_jsonable(doc)
+    assert out == {"a": [1, 2.5, {"b": [0.25, "x", None, True]}], "c": {}}
+    assert type(out["a"][1]) is float and type(out["a"][0]) is int
+    nested = {"k": [{"k": [(Fraction(1, 3),)]}]}
+    assert _wire.to_jsonable(nested) == {"k": [{"k": [[1 / 3]]}]}
+    deep = cur = []
+    for _ in range(300):
+        nxt = []
+        cur.append(nxt)
+        cur = nxt
+    assert _wire.to_jsonable(deep) == deep                  # moderately deep documents still convert
