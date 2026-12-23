@@ -22,11 +22,22 @@ def make_version(passport_id: str, version: int, prev_hash: str | None, sections
 
 def verify_passport_chain(versions: list[dict]) -> int | None:
     """The first version number whose content hash or link to its predecessor does not verify, or ``None``."""
+    try:
+        entries = list(versions)                      # a non-iterable chain has no verifiable version 1
+    except TypeError:
+        return 1
     prev = None
-    for i, v in enumerate(versions, start=1):
+    for i, v in enumerate(entries, start=1):
         number = v.get("version", i) if isinstance(v, dict) else i
-        if not isinstance(v, dict) or v.get("version") != i or v.get("content_hash") != content_hash(v) or v.get("prev_hash") != prev:
-            return number if isinstance(number, int) else i
+        failed = number if isinstance(number, int) else i
+        if not isinstance(v, dict) or v.get("version") != i:
+            return failed
+        try:
+            hashed = content_hash(v)
+        except (TypeError, ValueError, RecursionError):   # not canonical JSON (float, non-string key, cycle, ...): cannot verify
+            return failed
+        if v.get("content_hash") != hashed or v.get("prev_hash") != prev:
+            return failed
         prev = v["content_hash"]
     return None
 
