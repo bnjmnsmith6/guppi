@@ -22,7 +22,9 @@ REDIRECTS = (301, 302, 303, 307, 308)
 MAX_REDIRECTS = 5
 _LINK = re.compile(r"https://[^\s\"'<>)\]]+")
 # redact_url (textscan) backtracks quadratically on some hostile spellings, and a redirect Location is not bounded by any response
-# limit.  No URL that passes the source checks is anywhere near this long; a longer one is recorded by its length only, never echoed.
+# limit.  The source checks have no length limit, so an approved URL can be longer than this.  Such a URL is refused before it is
+# fetched (URL_TOO_LONG): recording it by its length only would give distinct URLs of the same length one shared identity.  Any
+# refused or logged URL longer than this is still recorded by its length only, never echoed.
 _MAX_RECORDED_URL = 4096
 
 
@@ -204,6 +206,8 @@ class Researcher:
                 return self._refuse(result, "REFUSED", verdict, url)
             if hops and not self._query_allowed(url, src):
                 return self._refuse(result, "REFUSED", "QUERY_NOT_ALLOWED", url)
+            if len(url) > _MAX_RECORDED_URL:              # PR #71 review M1: never fetch what cannot be recorded distinctly
+                return self._refuse(result, "REFUSED", "URL_TOO_LONG", url)
             host = (urlsplit(url).hostname or "").lower()
             if _canon(url) in self._attempted:            # re-check G6: one resource, however it is spelled
                 return self._refuse(result, "REFUSED", "ALREADY_ATTEMPTED", url)
