@@ -139,10 +139,19 @@ def check_layout(scene, rooms) -> dict:
     known = resources(scene)
     if not isinstance(rooms, Mapping):
         raise ValueError(LAYOUT_INVALID)
-    for k, v in rooms.items():
+    # base-type reads and exact built-in strings: a dict subclass cannot hide entries through items(), and a str subclass cannot
+    # pass a blank or over-long label through strip() / __len__ or match an undeclared resource through __eq__ / __hash__
+    items = dict.items(rooms) if isinstance(rooms, dict) else rooms.items()
+    layout = {}
+    for k, v in items:
+        if isinstance(k, str):
+            k = str.__str__(k)
+        if isinstance(v, str):
+            v = str.__str__(v)
         if not (isinstance(k, str) and k in known and isinstance(v, str) and v.strip() and len(v) <= ROOM_MAX):
             raise ValueError(LAYOUT_INVALID)
-    return dict(rooms)
+        layout[k] = v
+    return layout
 
 
 def latest_step(scene):
@@ -164,7 +173,7 @@ def upto(scene, now: datetime):
     and M1's ``explain`` reads every observation when given no step (fail closed, never the later data).  A caller that can answer
     such a ``now`` (``answers.changes``: nothing had arrived) catches this refusal explicitly."""
     check_now(now)
-    k = next((i for i, step in enumerate(scene.steps) if step.received_at > now), None)     # the first step received after now
+    k = next((i for i, step in enumerate(scene.steps) if datetime.__gt__(step.received_at, now)), None)     # the first step received after now
     if k is None:
         return scene
     if k == 0:

@@ -142,8 +142,12 @@ class Answer:
 def line(tid: str, subject=None, **slots) -> Line:
     kind, text = TEMPLATES[tid]
     for k, v in slots.items():
-        if k in VOCAB and v not in VOCAB[k]:
-            raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
+        if k in VOCAB:
+            # exact built-in strings compared from the vocabulary side: a str subclass whose __eq__ returns True is not a word
+            if isinstance(v, str):
+                v = slots[k] = str.__str__(v)
+            if type(v) is not str or not any(str.__eq__(word, v) is True for word in VOCAB[k]):
+                raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
     if set(re.findall(r"\{(\w+)\}", text)) != set(slots):
         raise ValueError(f"{tid}: slots {sorted(slots)} do not match the template")
     rendered = re.sub(r"\{(\w+)\}", lambda m: slots[m.group(1)], text)        # one pass: slot text is never re-substituted
@@ -238,6 +242,8 @@ def registry_lines(scene, rooms) -> tuple:
 
 
 def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
+    if isinstance(devices, (str, bytes, bytearray)):     # a bare string would be matched as a substring, not as device ids
+        raise TypeError("devices must be a collection of device ids, not a single string or bytes")
     scene = hh.at_now(scene, now)              # spec "Answers at now": only what had arrived by now
     f = hh.staleness(scene, now=now)
     latest = hh.latest_step(scene)
@@ -453,10 +459,13 @@ def _no_rewind(steps: tuple) -> tuple:
 def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answer:
     hh.check_now(since)
     hh.check_now(now)
-    if since > now:
+    if datetime.__gt__(since, now):            # base comparison: a datetime subclass cannot skip the refusal
         raise ValueError("since must not be after now")
     layout = hh.check_layout(scene, rooms)
-    if not isinstance(room, str) or room not in layout.values():
+    # compared from the plain layout side: a str subclass whose __eq__ returns True cannot name a room the layout does not have
+    if isinstance(room, str):
+        room = str.__str__(room)              # the rest of the answer compares and quotes the plain text
+    if not isinstance(room, str) or not any(str.__eq__(v, room) is True for v in layout.values()):
         raise ValueError(ROOM_UNKNOWN)
     members = {res for res, r in layout.items() if r == room}
     targets = sorted({r.target for r in scene.routes.values() if r.target[0] in members})
