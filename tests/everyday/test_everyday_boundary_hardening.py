@@ -1,5 +1,6 @@
 """Boundary hardening for the Everyday lookup seam: a malformed approval list never approves a provider, and a malformed
 rate limit never lifts the limit or crashes the lookup.  Offline and synthetic only."""
+import array
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -110,3 +111,16 @@ def test_default_rate_limit_is_ten_and_the_window_is_one_minute():
     assert tokens(svc, 1) == ["Unavailable(rate_limited)"]
     now[0] = T0 + timedelta(seconds=60)
     assert tokens(svc, 1) == ["Unavailable(answered)"]
+
+
+@pytest.mark.parametrize("provider_id, approved", [
+    (112, b"p"),                          # frozenset(bytes) is a set of ints
+    (112, bytearray(b"p")),
+    (112, memoryview(b"p")),
+    (112, array.array("B", b"p")),
+    ("p", memoryview(b"p")),
+])
+def test_a_bytes_like_approval_list_approves_nothing_even_for_integer_provider_ids(provider_id, approved):
+    p = Counting(provider_id)
+    assert tokens(service(p, approved), 1) == ["Unavailable(no_provider_approved)"]
+    assert p.calls == 0
