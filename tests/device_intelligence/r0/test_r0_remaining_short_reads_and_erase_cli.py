@@ -256,3 +256,58 @@ def test_append_failure_returns_false_when_the_log_is_not_a_regular_file(tmp_pat
     fifo = tmp_path / "fifo.log"
     os.mkfifo(fifo, 0o600)
     assert E._append_failure(fifo, WHEN, {"files": 0, "records": 0, "bytes": 0}) is False
+
+
+# --- pins added after mutation testing -------------------------------------------------------------------------
+
+
+def _grow_after_fstat(monkeypatch, module, path: Path, extra: int):
+    real_fstat = os.fstat
+    target = os.stat(path).st_ino
+
+    def grow(fd):
+        st = real_fstat(fd)
+        if st.st_ino != target:                   # e.g. the seq lock file: leave it alone
+            return st
+        with open(path, "ab") as fh:
+            fh.write(b" " * extra)
+        return st
+
+    monkeypatch.setattr(module.os, "fstat", grow)
+
+
+def test_push_next_seq_refuses_a_counter_that_grew_past_the_cap_after_fstat(tmp_path, monkeypatch):
+    d = _seq_dir(tmp_path, SEQ)
+    _grow_after_fstat(monkeypatch, P, d / "seq.json", P.MAX_FILE)
+    with pytest.raises(P.Refused) as exc:
+        P.next_seq(str(d))
+    assert exc.value.word == "seq"
+
+
+def test_push_read_owner_only_accepts_a_file_of_exactly_the_cap(tmp_path):
+    data = b"x" * P.MAX_FILE
+    p = _owner_file(tmp_path / "c", data)
+    assert P.read_owner_only(str(p), "config", P.EXIT_CONFIG) == data
+
+
+def test_push_next_seq_accepts_a_counter_of_exactly_the_cap(tmp_path):
+    raw = SEQ + b" " * (P.MAX_FILE - len(SEQ))
+    assert len(raw) == P.MAX_FILE
+    d = _seq_dir(tmp_path, raw)
+    assert P.next_seq(str(d)) == ("0123456789abcdef", 6)
+
+
+def test_erase_failure_messages_are_exact(tmp_path, monkeypatch):
+    trial = _killed_trial(tmp_path, "t1")
+    _fail_removal(monkeypatch)
+    with pytest.raises(E.EraseTrialFailed) as exc:
+        E.erase_trial(trial, now=WHEN, erasures_log=tmp_path / "erasures.log")
+    assert str(exc.value) == ("erase-trial stopped part-way after removing 2 entries; an erase_failed line was written "
+                              "and the stop marker kept; run it again")
+    trial2 = _killed_trial(tmp_path, "t2")
+    log = tmp_path / "logdir2"
+    log.mkdir()
+    with pytest.raises(E.EraseTrialFailed) as exc:
+        E.erase_trial(trial2, now=WHEN, erasures_log=log)
+    assert str(exc.value) == ("erase-trial stopped part-way after removing 2 entries; the erase_failed line could NOT "
+                              "be written and the stop marker kept; run it again")
