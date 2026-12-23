@@ -85,6 +85,20 @@ def _decompress(s: bytes):
     return (x, y, 1, x * y % _P)
 
 
+def _plain(b):
+    """The real contents of a ``bytes`` object as a plain ``bytes`` (a subclass may override ``len``, slicing or ``__bytes__``)."""
+    return b if type(b) is bytes else memoryview(b).tobytes()
+
+
+def _plain_like(b):
+    """Like ``_plain`` but also for ``bytearray``/``memoryview`` inputs, which ``sign`` and key derivation accept."""
+    if type(b) is bytes:
+        return b
+    if isinstance(b, (bytes, bytearray, memoryview)):
+        return memoryview(b).tobytes()
+    return b
+
+
 def _expand(secret: bytes):
     if len(secret) != 32:
         raise ValueError("an Ed25519 seed is 32 bytes")
@@ -96,12 +110,13 @@ def _expand(secret: bytes):
 
 
 def public_from_seed(seed: bytes) -> bytes:
-    a, _ = _expand(seed)
+    a, _ = _expand(_plain_like(seed))
     return _compress(_mul(a, _G))
 
 
 def sign(seed: bytes, msg: bytes) -> bytes:
-    a, prefix = _expand(seed)
+    a, prefix = _expand(_plain_like(seed))
+    msg = _plain_like(msg)
     A = _compress(_mul(a, _G))
     r = _sha512_mod_l(prefix + msg)
     R = _compress(_mul(r, _G))
@@ -112,6 +127,9 @@ def sign(seed: bytes, msg: bytes) -> bytes:
 
 def is_usable_public_key(public: bytes) -> bool:
     """A canonical point that is not of small order (review fix R9: the identity point verifies forged signatures)."""
+    if not isinstance(public, (bytes, bytearray, memoryview)):
+        return False
+    public = _plain_like(public)
     A = _decompress(public)
     if A is None or _compress(A) != public:
         return False
@@ -119,10 +137,15 @@ def is_usable_public_key(public: bytes) -> bool:
 
 
 def verify(public: bytes, msg: bytes, signature: bytes) -> bool:
-    if not isinstance(public, bytes) or not isinstance(signature, bytes) or len(public) != 32 or len(signature) != 64:
+    if not isinstance(public, bytes) or not isinstance(signature, bytes):
         return False
+    public, signature = _plain(public), _plain(signature)
+    if len(public) != 32 or len(signature) != 64:
+        return False
+    if isinstance(msg, (bytes, bytearray, memoryview)):
+        msg = _plain_like(msg)
     A = _decompress(public)
-    if A is None:
+    if A is None or _equal(_mul(8, A), (0, 1, 1, 0)):
         return False
     R = _decompress(signature[:32])
     if R is None:
