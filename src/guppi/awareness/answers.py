@@ -242,8 +242,11 @@ def registry_lines(scene, rooms) -> tuple:
 
 
 def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
-    if isinstance(devices, (str, bytes, bytearray)):     # a bare string would be matched as a substring, not as device ids
+    if isinstance(devices, (str, bytes, bytearray, memoryview)):     # a bare string would be matched as a substring, not as device ids
         raise TypeError("devices must be a collection of device ids, not a single string or bytes")
+    if devices is not None:
+        # membership from the plain device id side: a str subclass whose __eq__ returns True cannot select every device
+        devices = tuple(str.__str__(x) if isinstance(x, str) else x for x in devices)
     scene = hh.at_now(scene, now)              # spec "Answers at now": only what had arrived by now
     f = hh.staleness(scene, now=now)
     latest = hh.latest_step(scene)
@@ -477,7 +480,7 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
         if str(refused) != hh.NOW_BEFORE_FIRST:
             raise
         steps = ()                             # nothing had arrived by now: no change (no now-function reads this scene)
-    window = {s.index: s for s in _no_rewind(steps) if since < s.received_at}   # arrival order, as household.upto
+    window = {s.index: s for s in _no_rewind(steps) if datetime.__lt__(since, s.received_at)}   # base comparison: a datetime subclass cannot widen or hide the window
     timeline = tl.timeline(scene.kernel, _no_rewind(steps), targets, hh.roots_of(scene))
     out = []
     position = {s.index: k for k, s in enumerate(steps)}          # timeline.points hold one point per step, in step order
