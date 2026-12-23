@@ -23,6 +23,17 @@ from . import inbox as I
 from . import kill as K
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 TOMBSTONE_SUFFIX = ".ERASED"
 
 
@@ -63,7 +74,7 @@ def _write_tombstone(trial_dir: Path, when: datetime) -> None:
             return
         raise EraseTrialError("could not write the erase marker; nothing was deleted") from exc
     try:
-        os.write(fd, text)
+        _write_all(fd, text)
         os.fsync(fd)
     finally:
         os.close(fd)
@@ -97,17 +108,30 @@ def _append_failure(log: Path, when: datetime, tally: dict) -> None:
     line = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(str(log), I.OPEN_APPEND, 0o600)
+        # O_RDWR so the last byte can be read (os.pread) to see whether an earlier writer left a half line.
+        fd = os.open(str(log), (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK, 0o600)
     except OSError:
         return
+    prior_size = None
     try:
-        # Same exclusive lock as inbox.append_erase, so its rollback never cuts off this record.
+        # erasures.log is shared (receiver, adapter and erase-trial append to it).  Hold an exclusive lock from before
+        # the size is read until the fd is closed, so the rollback below can never cut off another writer's record.
         fcntl.flock(fd, fcntl.LOCK_EX)
         I._check_reg(fd, "log")
-        os.write(fd, line.encode())
+        prior_size = os.fstat(fd).st_size
+        data = line.encode()
+        if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+            data = b"\n" + data      # an earlier half line (crash, kill) is closed off instead of fused with this one
+        _write_all(fd, data)
         os.fsync(fd)
     except (OSError, I.Refuse):
-        pass
+        if prior_size is not None:
+            # A failed append may have written part of the line.  Cut it back, so the next erase record is not
+            # fused onto a half line (which read_rows would read as one malformed line).
+            try:
+                os.ftruncate(fd, prior_size)
+            except OSError:
+                pass
     finally:
         os.close(fd)
 

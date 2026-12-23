@@ -539,6 +539,17 @@ def trial_lock(trial_dir):
         os.close(dfd)
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of `data` to `fd`.  os.write may write fewer bytes than asked and return that count; a short write
+    is continued from where it stopped.  A return of 0 (or less) is an error, never a retry, so this cannot spin."""
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError("short write returned 0 bytes")
+        view = view[n:]
+
+
 class Receiver:
     def __init__(self, *, entity_id: str, bind_address: str, port: int, trial_dir: Path, trial_end: datetime,
                  key: bytes, key_path: Path, erasures_log: Path, clock, host_only_cidrs=None):
@@ -756,17 +767,34 @@ class Receiver:
         # Never create the trial folder. Open relative to the folder this run started in, so after erase-trial the
         # write fails (ENOENT) even if the owner has already made a fresh folder at the same path.
         try:
+            # O_RDWR so the last byte can be read (os.pread) to see whether an earlier run left a half line.
             if self._dir_fd is not None:
-                fd = os.open(self.log_path.name, I.OPEN_APPEND, 0o600, dir_fd=self._dir_fd)
+                fd = os.open(self.log_path.name, (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK,
+                            0o600, dir_fd=self._dir_fd)
             else:
-                fd = os.open(str(self.log_path), I.OPEN_APPEND, 0o600)
+                fd = os.open(str(self.log_path), (I.OPEN_APPEND & ~os.O_WRONLY) | os.O_RDWR | os.O_NONBLOCK, 0o600)
         except OSError:
             return
+        prior_size = None
         try:
+            # Exclusive lock on the log itself from before the size is read until the fd is closed, so the rollback
+            # below can never cut off another writer's line.
+            fcntl.flock(fd, fcntl.LOCK_EX)
             I._check_reg(fd, "log")
-            os.write(fd, text.encode())
+            prior_size = os.fstat(fd).st_size
+            data = text.encode()
+            if prior_size > 0 and os.pread(fd, 1, prior_size - 1) != b"\n":
+                data = b"\n" + data  # an earlier half line (crash, kill) is closed off instead of fused with this one
+            _write_all(fd, data)
             os.fsync(fd)
         except (I.Refuse, OSError):
+            if prior_size is not None:
+                # A failed append may have written part of the line.  Cut it back, so the next counts line is not
+                # fused onto a half line (which would make both unreadable).
+                try:
+                    os.ftruncate(fd, prior_size)
+                except OSError:
+                    pass
             return
         finally:
             os.close(fd)
