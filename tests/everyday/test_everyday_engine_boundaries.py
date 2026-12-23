@@ -221,6 +221,8 @@ def test_presented_authorization_subclass_field_with_wrong_text_is_a_mismatch(ri
     forged = replace(auth, **{field: always("wrong-value", "x")})
     out = rig.engine.issue("r1", authorization=forged)
     assert isinstance(out, Refusal) and rig.calls == []
+    if field == "action_hash":
+        assert out.reason == "action_mismatch"
 
 
 def test_correct_confirmed_hash_subclass_denying_equality_is_accepted(rig):
@@ -392,3 +394,46 @@ def test_lying_strength_conversion_is_never_issued(rig):
     rig.engine.authorize(v.request_id)
     rig.engine.issue(v.request_id)
     assert rig.calls == []
+
+
+# ------------------------------------------------------------------ mutation pins: __str__ overrides and split overrides
+class StrLie(str):
+    """Spells one text but its __str__ claims another."""
+    def __str__(self):
+        return "B"
+
+
+def test_key_subclass_overriding_str_is_keyed_by_its_text(rig):
+    first = rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
+    dup = rig.engine.submit(ANN, DIRECT, LAMP_ON, StrLie("A"))
+    assert not isinstance(dup, Refusal) and dup.request_id == first.request_id
+    other = rig.engine.submit(ANN, DIRECT, TV_OFF, StrLie("C"))
+    assert not isinstance(other, Refusal) and other.request_id != first.request_id
+    assert [x.body["key"] for x in requested(rig)] == ["A", "C"]
+
+
+def test_consumed_nonce_subclass_denying_equality_is_still_reported_consumed(rig):
+    from dataclasses import replace as _replace
+
+    class NonceLie(str):
+        def __eq__(self, other):
+            return False
+
+        def __hash__(self):
+            return str.__hash__(self)
+
+    rig.engine.submit(ANN, DIRECT, LAMP_ON, "A")
+    a1 = rig.engine.authorize("r1").authorization
+    rig.engine.issue("r1")
+    rig.engine.submit(ANN, DIRECT, TV_OFF, "B")
+    a2 = rig.engine.authorize("r2").authorization
+    out = rig.engine.issue("r2", authorization=_replace(a2, nonce=NonceLie(a1.nonce)))
+    assert isinstance(out, Refusal) and out.reason == "nonce_consumed"
+
+
+def test_utterance_subclass_overriding_split_is_read_by_its_text():
+    class SplitLie(str):
+        def split(self, *args):
+            return ["turn", "on", "the", "lamp"]
+
+    assert interpret(SplitLie("unlock the front door")) is None
