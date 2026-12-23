@@ -29,7 +29,7 @@ import pytest
 from guppi.everyday import state as st
 from guppi.everyday.contract import AuthStrength, Capability, Principal, ProvenanceClass, State, TypedAction
 from guppi.everyday.evidence_policy import EvidencePolicy
-from guppi.everyday.log import ExecutionLog
+from guppi.everyday.log import ExecutionLog, Record
 from guppi.everyday.policy import Policy
 from guppi.everyday.registry import CapabilityRegistry, UnknownCapability
 from rig import ANN, DIRECT
@@ -324,3 +324,164 @@ def test_an_append_waits_out_a_writer_that_holds_the_lock_past_the_old_timeout(t
     assert waited >= 5.0
     assert [r.kind for r in log.records()] == ["paused", "resumed"] and log.verify_chain() is None
     log.close()
+
+
+# ----------------------------------------------------------------------------- mutation pins (commit 3)
+
+
+class LyingFloat(float):
+    def __lt__(self, other):
+        return False
+
+    def __float__(self):
+        return 99.0
+
+
+class LyingInt(int):
+    def __int__(self):
+        return 99
+
+    def __index__(self):
+        return 99
+
+    def __lt__(self, other):
+        return False
+
+    def __gt__(self, other):
+        return False
+
+
+def test_float_strengths_decide_by_their_stored_value():
+    policy = _policy()
+    assert policy.decide(Principal("bob", 2.0), Capability.LAMP_POWER_SET).allow is True
+    assert policy.decide(Principal("bob", 1.0), Capability.LAMP_POWER_SET).reason == "insufficient_strength"
+    assert policy.decide(Principal("bob", LyingFloat(2.0)), Capability.LAMP_POWER_SET).allow is True
+    assert policy.decide(Principal("bob", LyingFloat(1.0)), Capability.LAMP_POWER_SET).reason == "insufficient_strength"
+
+
+def test_an_int_subclass_strength_that_also_lies_about_int_is_still_weak():
+    policy = _policy()
+    assert policy.decide(Principal("bob", LyingInt(1)), Capability.LAMP_POWER_SET).reason == "insufficient_strength"
+
+
+def test_a_strength_that_is_not_a_number_is_denied():
+    policy = _policy()
+    for strength in ("2", None, b"2"):
+        decision = policy.decide(Principal("bob", strength), Capability.LAMP_POWER_SET)
+        assert decision.allow is False and decision.reason == "insufficient_strength", strength
+
+
+def _fold_authorized(expires_us=100):
+    f = st.Folded()
+    st.apply(f, Record(1, 0, "requested", "r1", {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
+                                                "capability": "lamp.power.set", "param": "on", "action_hash": "h"}, "h"))
+    st.apply(f, Record(2, 0, "authorized", "r1", {"nonce": "n1", "expires_us": expires_us, "action_hash": "h"}, "h"))
+    return f
+
+
+def _issue(nonce="n1", t=5):
+    return {"t_issue_us": t, "n": 1, "baseline": None, "deadline_us": 9, "nonce": nonce}
+
+
+def test_issue_started_exactly_at_the_recorded_expiry_is_still_inside_the_window():
+    f = _fold_authorized()
+    st.apply(f, Record(3, 0, "issue_started", "r1", _issue(t=100), "h"))
+    assert f.requests["r1"].state is State.ISSUE_STARTED
+    f = _fold_authorized()
+    with pytest.raises(st.IllegalTransition):
+        st.check(f, "issue_started", "r1", _issue(t=101))
+
+
+def test_the_fold_reads_subclass_values_in_records_built_in_memory():
+    # direct apply() of records that did not come back through JSON: stored state must hold plain values
+    f = st.Folded()
+    st.apply(f, Record(1, 0, "requested", "r1", {"key": spoof("k1", "x"), "principal": "ann", "strength": 2,
+                                                "channel": "principal_direct", "capability": "lamp.power.set", "param": "on",
+                                                "action_hash": "h"}, "h"))
+    with pytest.raises(st.IllegalTransition):
+        st.apply(f, Record(2, 0, "requested", "r2", {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
+                                                    "capability": "lamp.power.set", "param": "off", "action_hash": "h2"}, "h"))
+    f = _fold_authorized()
+    st.apply(f, Record(3, 0, "issue_started", "r1", _issue(nonce=spoof("n1", "x")), "h"))
+    assert f.consumed == {"n1"} and all(type(n) is str for n in f.consumed)
+    f = _fold_authorized()
+    with pytest.raises(st.IllegalTransition):
+        st.check(f, "issue_started", "r1", _issue(t=LyingInt(500)))
+    f = _fold_authorized(expires_us=LyingInt(100))
+    with pytest.raises(st.IllegalTransition):
+        st.check(f, "issue_started", "r1", _issue(t=500))
+
+
+class ItemsLie(dict):
+    """A dict whose items() reports a different nonce from the one it holds."""
+    shown = "n1"
+
+    def items(self):
+        d = dict(dict.items(self))
+        d["nonce"] = self.shown
+        return list(d.items())
+
+
+def test_a_dict_subclass_body_is_checked_as_the_log_stores_it(tmp_path):
+    log = ExecutionLog(tmp_path / "exec.db", FakeClock())
+    f = _fold_authorized()
+    body = ItemsLie(_issue(nonce="zzz"))
+    body.shown = "n1"
+    try:
+        st.check(f, "issue_started", "r1", body)
+        checked_ok = True
+    except st.IllegalTransition:
+        checked_ok = False
+    stored = log.append("issue_started", "r1", body).body
+    log.close()
+    assert stored["nonce"] == "n1"                     # what json writes for this dict
+    assert checked_ok                                  # the stored record is legal, so the pre-write check must agree
+
+
+def test_a_kind_spelled_by_a_str_subclass_is_checked_as_its_text(tmp_path):
+    log = ExecutionLog(tmp_path / "exec.db", FakeClock())
+    f = st.Folded()
+    st.apply(f, Record(1, 0, "requested", "r1", {"key": "k1", "principal": "ann", "strength": 2, "channel": "principal_direct",
+                                                "capability": "lamp.power.set", "param": "on", "action_hash": "h"}, "h"))
+    kind = spoof("issue_started", "paused")
+    assert log.append(kind, "r1", _issue()).kind == "issue_started"
+    log.close()
+    with pytest.raises(st.IllegalTransition, match="issue_started cannot follow requested"):
+        st.check(f, kind, "r1", _issue())               # stored as issue_started from REQUESTED: illegal
+    # a subclass request id spelling a new id must not be read as the existing r1
+    with pytest.raises(st.IllegalTransition, match="unknown request"):
+        st.check(f, "denied", spoof("r7", "r1"), {"reason": "x"})
+    f2 = st.Folded()
+    st.apply(f2, Record(1, 0, "requested", spoof("r1", "zz"), {"key": "k1", "principal": "ann", "strength": 2,
+                                                           "channel": "principal_direct", "capability": "lamp.power.set",
+                                                           "param": "on", "action_hash": "h"}, "h"))
+    assert list(f2.requests) == ["r1"] and type(next(iter(f2.requests))) is str
+    st.apply(f2, Record(2, 0, "denied", "r1", {"reason": "x"}, "h"))
+    assert f2.requests["r1"].state is State.DENIED
+
+
+def test_a_float_recorded_expiry_is_compared_as_a_number():
+    f = _fold_authorized(expires_us=100.0)
+    st.check(f, "issue_started", "r1", _issue(t=5))                   # 5 is not after 100.0
+    with pytest.raises(st.IllegalTransition):
+        st.check(f, "issue_started", "r1", _issue(t=500))
+
+
+def test_apply_folds_a_kind_spelled_by_a_str_subclass_as_its_text():
+    f = st.Folded()
+    st.apply(f, Record(1, 0, spoof("requested", "paused"), "r1", {"key": "k1", "principal": "ann", "strength": 2,
+                                                                "channel": "principal_direct", "capability": "lamp.power.set",
+                                                                "param": "on", "action_hash": "h"}, "h"))
+    assert list(f.requests) == ["r1"] and f.requests["r1"].state is State.REQUESTED
+    # a subclass whose equality never answers "requested" is still folded by the text it spells
+    class NeverRequested(str):
+        def __eq__(self, other):
+            return str.__eq__(other, "paused")
+
+        def __hash__(self):
+            return str.__hash__(self)
+    g = st.Folded()
+    st.apply(g, Record(1, 0, NeverRequested("requested"), "r1", {"key": "k1", "principal": "ann", "strength": 2,
+                                                              "channel": "principal_direct", "capability": "lamp.power.set",
+                                                              "param": "on", "action_hash": "h"}, "h"))
+    assert list(g.requests) == ["r1"] and g.requests["r1"].state is State.REQUESTED
