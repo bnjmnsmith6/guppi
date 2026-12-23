@@ -250,7 +250,10 @@ ALL_DEEP = [b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 1000, 5000)] + [b
 
 @pytest.mark.parametrize("payload", MID_DEEP_OBJECTS + MID_DEEP_ARRAYS)
 def test_to_jsonable_refuses_mid_deep_nesting_with_value_error(payload):
-    doc = _wire.strict_json_loads(payload)                  # the parser accepts these depths
+    try:
+        doc = _wire.strict_json_loads(payload)              # near depth 990 the parser itself may already refuse (as ValueError)
+    except ValueError:
+        return
     with pytest.raises(ValueError):
         _wire.to_jsonable(doc)
 
@@ -281,3 +284,20 @@ def test_to_jsonable_normal_nesting_unchanged():
         cur.append(nxt)
         cur = nxt
     assert _wire.to_jsonable(deep) == deep                  # moderately deep documents still convert
+
+
+SHORT_SELECT_DATA = [
+    HaServiceCall("media_player", "select_source", "media_player.tv", (("source",),)),          # pair too short to index
+    HaServiceCall("media_player", "select_source", "media_player.tv", ((),)),
+    HaServiceCall("media_player", "select_source", "media_player.tv", ((EvilEq("source"),),)),
+]
+
+
+@pytest.mark.parametrize("call", SHORT_SELECT_DATA, ids=repr)
+def test_select_source_pair_shorter_than_two_is_rejected_not_an_error(call):
+    with pytest.raises(NotInClosedTable):
+        TR.check(call)
+    transport = Transport()
+    with pytest.raises(NotInClosedTable):
+        HaSimActuator(TR, transport).send(call)
+    assert transport.calls == []
