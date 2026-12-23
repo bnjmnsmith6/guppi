@@ -378,3 +378,257 @@ def test_payload_parser_still_reads_a_normal_row():
     assert p.declared_version(body) == "r0.v1"
     assert p.parse(body).claims[0].value == "playing"
     assert p.declared_version(b"{bad") is None
+
+
+# --------------------------------------------------------------------------- 3. pins added after mutation testing
+
+class NoAdd(datetime):
+    """A datetime subclass whose addition ignores the addend."""
+
+    def __add__(self, other):
+        return self
+
+    def __radd__(self, other):
+        return self
+
+
+def test_is_current_exact_boundaries():
+    assert C.is_current(NOW + timedelta(microseconds=1), NOW, None) is False
+    assert C.is_current(NOW, NOW, None) is True
+    assert C.is_current(NOW - timedelta(minutes=12), NOW, None) is True
+    assert C.is_current(NOW - timedelta(minutes=12, microseconds=1), NOW, None) is False
+    assert C.is_current(NOW - timedelta(minutes=1), NOW, NOW) is False
+    assert C.is_current(NOW - timedelta(minutes=1), NOW, NOW - timedelta(minutes=2)) is True
+    assert C.is_current(NOW - timedelta(minutes=1), NOW, NOW - timedelta(minutes=1)) is True
+
+
+def test_sleep_between_exact_sixty_seconds_and_detection():
+    assert C.sleep_between([(NOW - timedelta(minutes=10), 0.0), (NOW - timedelta(minutes=9), 0.0)]) == NOW - timedelta(minutes=9)
+    assert C.sleep_between([(NOW - timedelta(minutes=10), 0.0),
+                            (NOW - timedelta(minutes=9) - timedelta(microseconds=1), 0.0)]) is None
+    assert C.sleep_between([(NOW - timedelta(minutes=10), 0.0), (NOW, 1.0)]) == NOW
+
+
+def test_restart_wake_exact_boundaries_and_cutoff_choice():
+    assert C.restart_wake(NOW - timedelta(seconds=60), None, NOW, 0.0) is not None
+    assert C.restart_wake(NOW - timedelta(seconds=60) + timedelta(microseconds=1), None, NOW, 0.0) is None
+    # unknown monotonic: shortest sleep, cut-off just after now - 60 s (later than last_wall)
+    assert C.restart_wake(NOW - timedelta(hours=5), None, NOW, 0.0) == NOW - timedelta(seconds=60) + timedelta(microseconds=1)
+    # same boot, slept 2 minutes: cut-off just after now - 2 min
+    assert C.restart_wake(NOW - timedelta(minutes=3), 0.0, NOW, 60.0) == NOW - timedelta(minutes=2) + timedelta(microseconds=1)
+    # slept less than the wall gap since last_wall? cut-off is just after last_wall when last_wall is later
+    got = C.restart_wake(NOW - timedelta(seconds=90), 0.0, NOW, 20.0)
+    assert got == NOW - timedelta(seconds=70) + timedelta(microseconds=1)
+    # naive saved wall: the fallback cut-off is one microsecond after now - 60 s
+    assert C.restart_wake(NAIVE_SAVED, None, NOW, 0.0) == NOW - timedelta(seconds=60) + timedelta(microseconds=1)
+
+
+NAIVE_SAVED = (NOW - timedelta(hours=5)).replace(tzinfo=None)
+
+
+def test_restart_wake_results_ignore_datetime_subclass_addition():
+    plain = C.restart_wake(NOW - timedelta(hours=5), None, NOW, 0.0)
+    sub_now = C.restart_wake(NOW - timedelta(hours=5), None, as_(NoAdd, NOW), 0.0)
+    assert sub_now == plain
+    sub_wall = C.restart_wake(as_(NoAdd, NOW - timedelta(seconds=90)), 0.0, NOW, 20.0)
+    assert sub_wall == C.restart_wake(NOW - timedelta(seconds=90), 0.0, NOW, 20.0)
+    naive = C.restart_wake(NAIVE_SAVED, None, as_(NoAdd, NOW), 0.0)
+    assert naive == plain
+
+
+def test_post_wake_exact_boundaries():
+    assert C.post_wake(NOW, NOW) is True
+    assert C.post_wake(NOW, NOW + timedelta(microseconds=1)) is False
+    assert C.post_wake(NOW, NOW - timedelta(minutes=6)) is True
+    assert C.post_wake(NOW, NOW - timedelta(minutes=6, microseconds=1)) is False
+    assert C.post_wake(NOW, datetime.max.replace(tzinfo=timezone.utc)) is False
+    assert C.post_wake(NOW, NOW - timedelta(hours=2)) is False
+
+
+def test_post_wake_upper_bound_ignores_datetime_subclass_addition():
+    woke = NOW - timedelta(minutes=6)
+    assert C.post_wake(NOW, as_(NoAdd, woke)) == C.post_wake(NOW, woke) is True
+    late = NOW - timedelta(minutes=7)
+    assert C.post_wake(NOW, as_(NoAdd, late)) == C.post_wake(NOW, late) is False
+
+
+def _stamp(d):
+    return d.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def test_requests_in_last_minute_exact_boundaries():
+    assert V.requests_in_last_minute([NOW], NOW) == 1
+    assert V.requests_in_last_minute([NOW + timedelta(microseconds=1)], NOW) == 0
+    assert V.requests_in_last_minute([NOW - timedelta(seconds=60)], NOW) == 0
+    assert V.requests_in_last_minute([NOW - timedelta(seconds=60) + timedelta(microseconds=1)], NOW) == 1
+
+
+def test_verify_replay_window_includes_exactly_the_window():
+    body = json.dumps(GOOD).encode()
+    digest = V.body_digest(KEY, body)
+    at_edge = V.ReplayState(seen=((digest, NOW - V.D.REPLAY_WINDOW),))
+    past_edge = V.ReplayState(seen=((digest, NOW - V.D.REPLAY_WINDOW - timedelta(microseconds=1)),))
+    assert _verdict(GOOD, NOW, at_edge)[:2] == (False, "REPLAY")
+    assert _verdict(GOOD, NOW, past_edge)[:2] == (True, None)
+
+
+def test_verify_skew_exact_boundaries():
+    def doc(sent):
+        return dict(GOOD, sent_at=_stamp(sent))
+    assert _verdict(doc(NOW - V.D.SKEW_PAST), NOW)[:2] == (True, None)
+    assert _verdict(doc(NOW - V.D.SKEW_PAST - timedelta(microseconds=1)), NOW)[:2] == (False, "CLOCK_SKEW")
+    assert _verdict(doc(NOW + V.D.AHEAD_MAX), NOW)[:2] == (True, None)
+    assert _verdict(doc(NOW + V.D.AHEAD_MAX + timedelta(microseconds=1)), NOW)[:2] == (False, "CLOCK_SKEW")
+    assert _verdict(doc(NOW + V.D.AHEAD_FLAG), NOW)[2] == ()
+    assert _verdict(doc(NOW + V.D.AHEAD_FLAG + timedelta(microseconds=1)), NOW)[2] == ("CLOCK_AHEAD",)
+
+
+def _purge_rows(tmp_path, name, stamps, now=NOW):  # returns seqs kept
+    d = tmp_path / name
+    d.mkdir()
+    p = d / "inbox.jsonl"
+    _write_owner(p, b"".join(json.dumps({"seq": i, "kind": "change", "state": "playing", "received_at": s}).encode() + b"\n"
+                             for i, s in enumerate(stamps)))
+    rec = I.purge(p, d / "erasures.log", now)
+    kept = [json.loads(line)["seq"] for line in p.read_text().splitlines()] if p.exists() else []
+    return rec, kept
+
+
+def test_purge_exact_boundaries(tmp_path):
+    from guppi.r0 import defaults as D
+    keep_old = _stamp(NOW - D.INBOX_RETENTION)
+    drop_old = _stamp(NOW - D.INBOX_RETENTION - timedelta(microseconds=1))
+    keep_ahead = _stamp(NOW + D.AHEAD_MAX)
+    drop_ahead = _stamp(NOW + D.AHEAD_MAX + timedelta(microseconds=1))
+    rec, left = _purge_rows(tmp_path, "a", [keep_old, keep_ahead])
+    assert rec is None and left == [0, 1]
+    rec, left = _purge_rows(tmp_path, "b", [drop_old, keep_ahead])
+    assert rec["records_removed"] == 1 and left == [1]
+    rec, left = _purge_rows(tmp_path, "c", [keep_old, drop_ahead])
+    assert rec["records_removed"] == 1 and left == [0]
+
+
+
+
+
+class NaiveLie(datetime):
+    """A naive datetime subclass whose utcoffset claims an offset."""
+
+    def utcoffset(self):
+        return timedelta(0)
+
+
+def test_naive_checks_use_the_real_tzinfo():
+    naive_sub = as_(NaiveLie, NOW.replace(tzinfo=None))
+    # restart_wake: a naive saved wall time is unreadable sleep evidence, so the fallback cut-off applies
+    assert C.restart_wake(naive_sub, None, NOW, 0.0) == C.restart_wake(NOW.replace(tzinfo=None), None, NOW, 0.0)
+    assert C.restart_wake(naive_sub, None, NOW, 0.0) == NOW - timedelta(seconds=60) + timedelta(microseconds=1)
+
+
+SUBS_ALL = SUBS + [NoAdd]
+
+
+RECEIPT_ROWS = [
+    {"received_at": "2026-11-18T20:09:00.000000Z", "state": "playing"},
+    {"received_at": "2026-11-18T20:10:00.000000Z", "state": "playing"},
+    {"received_at": "2026-11-18T20:11:00.000000Z", "state": "paused"},
+    {"received_at": "2026-11-18T20:12:00.000000Z", "state": None},
+    {"received_at": "2026-11-18T20:13:00.000000Z", "state": "paused"},
+]
+
+
+def _same_instant(a, b):
+    if a is None or b is None:
+        return a is b
+    return datetime.timestamp(a) == datetime.timestamp(b)
+
+
+SUB_CALLS = []
+for _case in CURRENT_CASES:
+    for _w in (0, 1, 2):
+        SUB_CALLS.append(("is_current", _case, _w))
+for _case in POST_WAKE_CASES:
+    for _w in (0, 1):
+        SUB_CALLS.append(("post_wake", _case, _w))
+for _case in RESTART_CASES:
+    for _w in (0, 2):
+        SUB_CALLS.append(("restart_wake", _case, _w))
+for _case in SLEEP_CASES:
+    for _w in (0, 1):
+        SUB_CALLS.append(("sleep_between", _case, _w))
+
+
+def _run_sub(fn, case, which, cls):
+    if fn == "sleep_between":
+        samples = list(case)
+        if which < len(samples):
+            w, m = samples[which]
+            samples[which] = (as_(cls, w), m)
+        return outcome(C.sleep_between, samples)
+    args = list(case)
+    if args[which] is not None:
+        args[which] = as_(cls, args[which])
+    return outcome(getattr(C, fn), *args)
+
+
+@pytest.mark.parametrize("cls", SUBS_ALL, ids=lambda c: c.__name__)
+@pytest.mark.parametrize("call", SUB_CALLS, ids=range(len(SUB_CALLS)))
+def test_currency_results_match_plain_datetimes_for_every_subclass(cls, call):
+    fn, case, which = call
+    expected = outcome(getattr(C, fn), *case) if fn != "sleep_between" else outcome(C.sleep_between, case)
+    got = _run_sub(fn, case, which, cls)
+    assert got[0] == expected[0]
+    if got[0] == "raise":
+        assert got == expected
+    elif fn in ("restart_wake", "sleep_between"):
+        assert _same_instant(got[1], expected[1])
+    else:
+        assert got[1] is expected[1]
+
+
+@pytest.mark.parametrize("cls", SUBS_ALL, ids=lambda c: c.__name__)
+def test_adapter_receipt_helpers_ignore_datetime_subclasses(cls):
+    from guppi.r0 import adapter as A
+    first = datetime(2026, 11, 18, 20, 0, tzinfo=timezone.utc)
+    for rows in (RECEIPT_ROWS, RECEIPT_ROWS[2:], []):
+        change = A._change_since(rows, "paused")
+        for f in (first, None, datetime(2026, 11, 18, 20, 11, tzinfo=timezone.utc)):
+            if change is None:
+                continue
+            expected = A._since_is_a_lower_bound(rows, change, f)
+            assert A._since_is_a_lower_bound(rows, as_(cls, change), f) == expected
+            if f is not None:
+                assert A._since_is_a_lower_bound(rows, change, as_(cls, f)) == expected
+        a = A._oldest_receipt(rows)
+        b = A._oldest_receipt(rows[1:] + rows[:1])
+        if a is not None and b is not None:
+            assert (as_(cls, a) < b) is not None  # sanity: subclass compares
+            assert datetime.__lt__(as_(cls, a), b) == datetime.__lt__(a, b)
+
+
+@pytest.mark.parametrize("depth", DEEPS)
+def test_ingested_receipts_deeply_nested_is_empty(tmp_path, depth):
+    from guppi.r0 import adapter as A
+    p = tmp_path / "ingested-receipts.json"
+    _write_owner(p, b"[" + _deep(depth) + b"]")
+    assert A._ingested_receipts(tmp_path) == set()
+    _write_owner(p, b'["a","b"]')
+    assert A._ingested_receipts(tmp_path) == {"a", "b"}
+
+
+def test_post_wake_near_datetime_max_is_false_not_overflow():
+    top = datetime.max.replace(tzinfo=timezone.utc)
+    # woke_at <= now holds, then woke_at + 6 min overflows: False, not OverflowError
+    assert C.post_wake(top, top) is False
+    assert C.post_wake(top, top - timedelta(minutes=1)) is False
+    assert C.post_wake(top, top - timedelta(minutes=7)) is False
+
+
+def test_restart_wake_cutoff_equal_to_last_wall_is_just_after_it():
+    # wall gap 90 s, monotonic unchanged: slept 90 s, so now - slept == last_wall exactly
+    last_wall = NOW - timedelta(seconds=90)
+    assert C.restart_wake(last_wall, 7.0, NOW, 7.0) == last_wall + timedelta(microseconds=1)
+    # monotonic advanced 10 s: slept 80 s, cut-off is just after now - 80 s (later than last_wall)
+    assert C.restart_wake(last_wall, 0.0, NOW, 10.0) == NOW - timedelta(seconds=80) + timedelta(microseconds=1)
+    # slept shorter: cut-off is just after now - slept, later than last_wall
+    assert C.restart_wake(last_wall, 0.0, NOW, 40.0) is None  # slept 50 s: no sleep
