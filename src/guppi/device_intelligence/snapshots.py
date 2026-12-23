@@ -16,7 +16,18 @@ def _plain_body(body):
         return body
     if isinstance(body, (bytes, bytearray, memoryview)):
         return memoryview(body).tobytes()
-    return bytes(body)
+    raise TypeError("body must be bytes-like")
+
+
+def _plain_retrieved_at(t):
+    """The exact ``int`` value of ``retrieved_at``; an ``int`` subclass could override comparisons used by later readers."""
+    if isinstance(t, bool):
+        raise TypeError("retrieved_at must be an int")
+    if type(t) is int:
+        return t
+    if isinstance(t, int):
+        return int.__int__(t)
+    return t
 
 
 def _retrieval_id(content_id, url, source_id, tier, content_type, retrieved_at, policy_version) -> str:
@@ -42,6 +53,7 @@ class Snapshot:
     def create(cls, *, url: str, source_id: str, tier: str, body: bytes, content_type: str, retrieved_at: int,
                policy_version: str) -> "Snapshot":
         body = _plain_body(body)
+        retrieved_at = _plain_retrieved_at(retrieved_at)
         content_id = sha256_hex(body)
         retrieval = _retrieval_id(content_id, url, source_id, tier, content_type, retrieved_at, policy_version)
         return cls(retrieval, url, source_id, tier, body, content_type, retrieved_at, policy_version, content_id)
@@ -60,17 +72,20 @@ def _checked(snap: Snapshot) -> Snapshot:
         fields = [_plain_str(x) for x in (snap.snapshot_id, snap.url, snap.source_id, snap.tier, snap.content_type,
                                           snap.policy_version, snap.content_id)]
         snapshot_id, url, source_id, tier, content_type, policy_version, stored_content_id = fields
-        retrieval = _retrieval_id(content_id, url, source_id, tier, content_type, snap.retrieved_at, policy_version)
+        retrieved_at = _plain_retrieved_at(snap.retrieved_at)
+        if isinstance(retrieved_at, bool):
+            raise TypeError("retrieved_at must be an int")
+        retrieval = _retrieval_id(content_id, url, source_id, tier, content_type, retrieved_at, policy_version)
     except (TypeError, ValueError, AttributeError):
         raise ValueError("snapshot contents cannot be checked") from None
     if stored_content_id != content_id or snapshot_id != retrieval:
         raise ValueError("snapshot ids do not match its contents")
     if (body is snap.body and snapshot_id is snap.snapshot_id and url is snap.url and source_id is snap.source_id
             and tier is snap.tier and content_type is snap.content_type and policy_version is snap.policy_version
-            and type(snap.content_id) is str):
+            and type(snap.content_id) is str and type(snap.retrieved_at) is int):
         return snap                                          # already plain and consistent: keep the caller's object
     return replace(snap, snapshot_id=snapshot_id, url=url, source_id=source_id, tier=tier, body=body, content_type=content_type,
-                   policy_version=policy_version, content_id=content_id)
+                   policy_version=policy_version, content_id=content_id, retrieved_at=retrieved_at)
 
 
 class SnapshotStore:

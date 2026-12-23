@@ -265,13 +265,14 @@ def test_structural_check_plain_ints_and_enum(cur):
 
 
 @pytest.mark.parametrize("cur", range(1, 5))
-def test_lying_int_subclass_cannot_change_structural_result(cur):
+def test_int_subclass_stage_arguments_are_malformed(cur):
+    # v2: arbitrary int subclasses are refused outright (a lying subclass would otherwise pass structural_check and
+    # then reach the registrar's (from, to) == (1, 2) branch, which uses the subclass's own equality)
     for frm in range(0, 7):
         for to in range(0, 7):
-            want = expected(cur, frm, to)
             for args in ((cur, LieInt(frm), to), (cur, frm, LieInt(to)), (LieInt(cur), frm, to),
                          (cur, DenyNeInt(frm), to), (cur, frm, DenyNeInt(to))):
-                assert structural_check(*args) == want, args
+                assert structural_check(*args) == "MALFORMED_REQUEST", args
 
 
 @pytest.mark.parametrize("bad", [True, False, 1.0, "1", None, b"1"])
@@ -332,3 +333,61 @@ def test_store_refuses_non_snapshot_with_value_error():
     for bad in (None, "x", {}):
         with pytest.raises(ValueError):
             SnapshotStore().put(bad)
+
+
+# ------------------------------------------------------------------ v2: Bedrock MEDIUM-1 and Auditor snapshot follow-ups
+
+
+def _world_at(stage):
+    from di_helpers import World
+    w = World()
+    if stage >= 2:
+        assert w.go(1, 2) == "OK"
+    if stage >= 3:
+        assert w.go(2, 3, w.sign(w.reviewer, 2, 3, nonce="r23")) == "OK"
+    assert int(w.reg.stage("S")) == stage
+    return w
+
+
+@pytest.mark.parametrize("stage,frm,to", [(3, 3, 4), (2, 2, 3)])
+def test_request_transition_refuses_lying_int_subclass_stages_without_writing(stage, frm, to):
+    w = _world_at(stage)
+    before = len(w.reg.ledger())
+    result = w.go(DenyNeInt(frm), DenyNeInt(to), None)
+    assert result == "MALFORMED_REQUEST"
+    assert int(w.reg.stage("S")) == stage
+    assert len(w.reg.ledger()) == before
+
+
+class GeLieInt(int):
+    def __ge__(self, o):
+        return True
+
+    def __lt__(self, o):
+        return False
+
+
+def test_create_normalizes_int_subclass_retrieved_at():
+    snap = mk(t=GeLieInt(3))
+    assert type(snap.retrieved_at) is int and snap.retrieved_at == 3
+    assert snap.snapshot_id == mk(t=3).snapshot_id
+
+
+def test_store_normalizes_int_subclass_retrieved_at_on_directly_built_snapshot():
+    s = SnapshotStore()
+    plain = mk(t=3)
+    s.put(dataclasses.replace(plain, retrieved_at=GeLieInt(3)))
+    stored = s.get(plain.snapshot_id)
+    assert type(stored.retrieved_at) is int and stored.retrieved_at == 3
+
+
+def test_create_rejects_bool_retrieved_at():
+    for bad in (True, False):
+        with pytest.raises(TypeError):
+            mk(t=bad)
+
+
+@pytest.mark.parametrize("bad", [[100, 111, 99], (100,), "doc", None, {1: 2}])
+def test_create_rejects_non_bytes_body(bad):
+    with pytest.raises(TypeError):
+        mk(body=bad)
