@@ -3,13 +3,16 @@
 Each test states the behaviour the adapter's own contract already promises; on the base commit these fail.
 """
 from datetime import datetime, timezone
+import json
 import sys
 from fractions import Fraction
 
 import pytest
 
 from guppi.everyday.contract import Capability, TypedAction
+from guppi.kernel.contract import ParsedPayload
 from guppi.sources import _wire
+from guppi.sources import ha_sim, sim_ha_snapshot, thermostat
 from guppi.sources.ha_sim import HaStateAdapter
 from guppi.sources.ha_sim_commands import HaCommandTranslator, HaServiceCall, HaSimActuator, NotInClosedTable
 from guppi.sources.ha_sim_probe import ProbeAdapter
@@ -281,22 +284,108 @@ def test_strict_json_loads_or_to_jsonable_refuses_every_deep_nesting_with_value_
         _wire.to_jsonable(_wire.strict_json_loads(payload))
 
 
+def _plain(payload: bytes):
+    """The document as plain JSON values (no Fraction), or None if the parser refuses the payload."""
+    try:
+        return json.loads(payload)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _assert_parsed_payload(adapter, result, doc):
+    """A returned adapter result is a well-formed ParsedPayload carrying the converted document, never None."""
+    name = type(adapter).__name__
+    assert isinstance(result, ParsedPayload), f"{name}.parse returned {result!r}, not a ParsedPayload"
+    assert isinstance(result.unmapped, dict), f"{name}.parse returned unmapped={result.unmapped!r}"
+    assert dict(result.unmapped) == doc, f"{name}.parse returned an annotation different from the document"
+    assert list(result.claims) == []
+
+
 @pytest.mark.parametrize("payload", SHALLOWER_DEEP)
 def test_shallower_deep_nesting_never_leaks_recursion_error(payload):
-    """Depths 500-1000 are refused on 3.11 and may convert on 3.12/3.13; either way no RecursionError escapes."""
+    """Depths 500-1000 are refused on 3.11 and may convert on 3.12/3.13; either way no RecursionError escapes, and a
+    call that returns gives the correctly converted document (or a well-formed ParsedPayload), never None."""
+    doc = _plain(payload)
     try:
-        _wire.to_jsonable(_wire.strict_json_loads(payload))
+        out = _wire.to_jsonable(_wire.strict_json_loads(payload))
     except ValueError:
         pass
     except RecursionError:
         pytest.fail("RecursionError escaped strict_json_loads/to_jsonable")
+    else:
+        assert doc is not None, "converted a payload the parser refuses"
+        assert out == doc, f"to_jsonable returned {type(out).__name__}, not the converted document"
     for adapter in JSON_ADAPTERS:
         try:
-            adapter.parse(payload)
+            result = adapter.parse(payload)
         except ValueError:
             pass
         except RecursionError:
             pytest.fail(f"{type(adapter).__name__}.parse raised RecursionError")
+        else:
+            assert doc is not None, f"{type(adapter).__name__}.parse accepted a payload the parser refuses"
+            _assert_parsed_payload(adapter, result, doc)
+
+
+# ------------------------------------------------------------------ to_jsonable's own refusal, independent of the JSON parser
+
+def _nested_dict(depth: int) -> dict:
+    cur: dict = {"leaf": 1}
+    for _ in range(depth):
+        cur = {"a": cur}
+    return cur
+
+
+def _nested_list(depth: int) -> list:
+    cur: list = []
+    for _ in range(depth):
+        cur = [cur]
+    return cur
+
+
+# Built directly in Python, so the JSON parser's own depth limit (about 1,000 on 3.11, about 10,000 on 3.12/3.13)
+# cannot hide to_jsonable's refusal.  Deeper than the recursion limit on every supported interpreter.
+PY_DEEP = max(1500, sys.getrecursionlimit() + 500)
+PY_DEEP_OBJECTS = {
+    "dicts": lambda: _nested_dict(PY_DEEP),
+    "lists": lambda: {"a": _nested_list(PY_DEEP)},
+}
+# The adapters whose parse() stores to_jsonable(...) as the annotation, with the module whose strict_json_loads
+# name parse() calls, and the adapter's configured entity_id (None when it has none).
+TO_JSONABLE_ADAPTERS = [
+    (thermostat, ThermostatAdapter(resource_id="t"), None),
+    (ha_sim, HaStateAdapter(kind="lamp", entity_id="light.a", resource_id="r", properties={"power": "power"}), None),
+    (sim_ha_snapshot, SnapshotEntityAdapter(entity_id="sensor.x", emits={("r", "p"): ("number", None)}), "sensor.x"),
+]
+
+
+@pytest.mark.parametrize("shape", sorted(PY_DEEP_OBJECTS))
+def test_to_jsonable_refuses_python_built_deep_objects_with_value_error(shape):
+    with pytest.raises(ValueError):
+        _wire.to_jsonable(PY_DEEP_OBJECTS[shape]())
+
+
+@pytest.mark.parametrize("shape", sorted(PY_DEEP_OBJECTS))
+@pytest.mark.parametrize("module,adapter,entity", TO_JSONABLE_ADAPTERS, ids=lambda v: getattr(v, "__name__", None) or "")
+def test_adapters_refuse_python_built_deep_documents_with_value_error(monkeypatch, module, adapter, entity, shape):
+    doc = PY_DEEP_OBJECTS[shape]()
+    if entity is not None:
+        doc["entity_id"] = entity                    # reach to_jsonable instead of the foreign-entity refusal
+    monkeypatch.setattr(module, "strict_json_loads", lambda payload: doc)
+    with pytest.raises(ValueError):
+        adapter.parse(b"{}")
+
+
+@pytest.mark.parametrize("module,adapter,entity", TO_JSONABLE_ADAPTERS, ids=lambda v: getattr(v, "__name__", None) or "")
+def test_adapters_still_annotate_python_built_shallow_documents(monkeypatch, module, adapter, entity):
+    doc = {"a": {"b": [1, 2]}}
+    if entity is not None:
+        doc["entity_id"] = entity
+    monkeypatch.setattr(module, "strict_json_loads", lambda payload: doc)
+    result = adapter.parse(b"{}")
+    assert isinstance(result, ParsedPayload)
+    expected = {k: v for k, v in doc.items() if k != "entity_id"}
+    assert dict(result.unmapped) == expected
 
 
 def test_to_jsonable_normal_nesting_unchanged():
