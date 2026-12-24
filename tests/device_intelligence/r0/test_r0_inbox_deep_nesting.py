@@ -44,8 +44,19 @@ def test_read_rows_never_crashes_on_a_5000_deep_line(tmp_path):
         rows = I.read_rows(path)
     except RecursionError:
         pytest.fail("read_rows raised RecursionError")
-    assert rows[0] == {"a": 1} and rows[2] == {"b": 2} and len(rows) == 3
-    assert rows[1] is None or isinstance(rows[1], list)
+    assert rows[0] == {"a": 1} and rows[2] == {"b": 2} and len(rows) == 3   # the line is kept, never dropped
+    # The exact outcome on each interpreter: None (unreadable) where json.loads raises RecursionError (3.11),
+    # otherwise the parsed list, nested 5,000 deep.
+    try:
+        json.loads(deep)
+    except RecursionError:
+        assert rows[1] is None
+    else:
+        expected: list = []
+        for _ in range(4999):
+            expected = [expected]
+        assert isinstance(rows[1], list)
+        assert rows[1] == expected
 
 
 def test_read_rows_still_returns_none_for_bad_json_and_skips_blank_lines(tmp_path):
