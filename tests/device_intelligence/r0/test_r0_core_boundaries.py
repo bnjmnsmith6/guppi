@@ -308,7 +308,12 @@ def test_purge_plain_now_removes_expired_and_future_rows(tmp_path):
 
 # --------------------------------------------------------------------------- 2. deeply nested JSON
 
-DEEPS = [990, 5000, 100000]
+# Depths that exhaust the JSON parser on every supported interpreter.  CPython 3.11 raises RecursionError from about
+# depth 990, but 3.12 and 3.13 parse nested arrays up to about 10,000 deep, so 990 and 5000 are valid JSON there.
+# The shallower depths are still checked below: whatever the parser does with them, no RecursionError may escape.
+DEEPEST = max(20000, 20 * sys.getrecursionlimit())
+DEEPS = [DEEPEST, 5 * DEEPEST]
+SHALLOWER_DEEPS = [990, 5000]
 
 
 def _deep(depth: int) -> bytes:
@@ -370,6 +375,36 @@ def test_declared_version_returns_none_for_deeply_nested_json(depth):
 def test_parse_refuses_deeply_nested_json_with_value_error(depth):
     with pytest.raises(ValueError):
         InboxParser().parse(b'{"received_at":"2026-12-01T11:00:00Z","state":' + _deep(depth) + b"}")
+
+
+@pytest.mark.parametrize("depth", SHALLOWER_DEEPS)
+def test_deeply_nested_json_below_the_parser_limit_never_leaks_recursion_error(tmp_path, depth):
+    """Depths 990 and 5000 are refused on 3.11 and may parse on 3.12/3.13; either way nothing raises RecursionError."""
+    from guppi.r0 import adapter as A
+    deep = _deep(depth)
+    parser = InboxParser()
+    try:
+        declared = parser.declared_version(b'{"schema":' + deep + b"}")
+    except RecursionError:
+        pytest.fail("declared_version raised RecursionError")
+    assert declared is None or isinstance(declared, (str, list))
+    try:
+        parser.parse(b'{"received_at":"2026-12-01T11:00:00Z","state":' + deep + b"}")
+    except ValueError:
+        pass
+    except RecursionError:
+        pytest.fail("parse raised RecursionError")
+    except TypeError:
+        pass                                            # a parsed nested list is not a state; refused as TypeError
+    p = tmp_path / "ingested-receipts.json"
+    _write_owner(p, b"[" + deep + b"]")
+    try:
+        receipts = A._ingested_receipts(tmp_path)
+    except RecursionError:
+        pytest.fail("_ingested_receipts raised RecursionError")
+    except TypeError:
+        receipts = set()                                # nested lists are unhashable: nothing usable was read
+    assert isinstance(receipts, set)
 
 
 def test_payload_parser_still_reads_a_normal_row():
