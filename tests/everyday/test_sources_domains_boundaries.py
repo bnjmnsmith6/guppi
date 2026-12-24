@@ -3,6 +3,7 @@
 Each test states the behaviour the adapter's own contract already promises; on the base commit these fail.
 """
 from datetime import datetime, timezone
+import sys
 from fractions import Fraction
 
 import pytest
@@ -70,7 +71,10 @@ RM = ReferenceMeterAdapter({"RM-00001": "hvac.compressor.a"})
 
 # ------------------------------------------------------------------ shared wire JSON: deep nesting is a malformed payload (ValueError)
 
-DEEP = [b"[" * 5000 + b"]" * 5000, b"{\"a\":" * 5000 + b"1" + b"}" * 5000]
+# CPython 3.12 and 3.13 parse nested JSON up to about 10,000 deep (3.11 stops near 1,000), so "deep" must be past that
+# on every supported interpreter.
+PARSER_DEEP = max(20000, 20 * sys.getrecursionlimit())
+DEEP = [b"[" * PARSER_DEEP + b"]" * PARSER_DEEP, b"{\"a\":" * PARSER_DEEP + b"1" + b"}" * PARSER_DEEP]
 
 
 @pytest.mark.parametrize("payload", DEEP)
@@ -243,9 +247,15 @@ def test_every_translated_call_is_still_sent_unchanged():
 
 # ------------------------------------------------------------------ v2: JSON nested 500-990 deep is refused as ValueError, never RecursionError
 
-MID_DEEP_OBJECTS = [b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 990)]
-MID_DEEP_ARRAYS = [b"[" * d + b"]" * d for d in (500, 900, 990)]
-ALL_DEEP = [b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 1000, 5000)] + [b"[" * d + b"]" * d for d in (500, 900, 1000, 5000)]
+# "Mid" depths must exhaust Python-level recursion (to_jsonable) on every supported interpreter: 3.12/3.13 convert
+# documents 500-990 deep without failing, and only fail from about 1,000.  PARSER_DEEP exhausts the parser itself.
+MID = max(1500, sys.getrecursionlimit() + 500)
+MID_DEEP_OBJECTS = [b'{"a":' * d + b"1" + b"}" * d for d in (MID,)]
+MID_DEEP_ARRAYS = [b"[" * d + b"]" * d for d in (MID,)]
+ALL_DEEP = ([b'{"a":' * d + b"1" + b"}" * d for d in (MID, 5000, PARSER_DEEP)]
+            + [b"[" * d + b"]" * d for d in (MID, 5000, PARSER_DEEP)])
+SHALLOWER_DEEP = ([b'{"a":' * d + b"1" + b"}" * d for d in (500, 900, 990, 1000)]
+                  + [b"[" * d + b"]" * d for d in (500, 900, 990, 1000)])
 
 
 @pytest.mark.parametrize("payload", MID_DEEP_OBJECTS + MID_DEEP_ARRAYS)
@@ -269,6 +279,24 @@ def test_json_adapters_refuse_every_deep_nesting_with_value_error(adapter, paylo
 def test_strict_json_loads_or_to_jsonable_refuses_every_deep_nesting_with_value_error(payload):
     with pytest.raises(ValueError):
         _wire.to_jsonable(_wire.strict_json_loads(payload))
+
+
+@pytest.mark.parametrize("payload", SHALLOWER_DEEP)
+def test_shallower_deep_nesting_never_leaks_recursion_error(payload):
+    """Depths 500-1000 are refused on 3.11 and may convert on 3.12/3.13; either way no RecursionError escapes."""
+    try:
+        _wire.to_jsonable(_wire.strict_json_loads(payload))
+    except ValueError:
+        pass
+    except RecursionError:
+        pytest.fail("RecursionError escaped strict_json_loads/to_jsonable")
+    for adapter in JSON_ADAPTERS:
+        try:
+            adapter.parse(payload)
+        except ValueError:
+            pass
+        except RecursionError:
+            pytest.fail(f"{type(adapter).__name__}.parse raised RecursionError")
 
 
 def test_to_jsonable_normal_nesting_unchanged():
