@@ -379,7 +379,11 @@ def test_parse_refuses_deeply_nested_json_with_value_error(depth):
 
 @pytest.mark.parametrize("depth", SHALLOWER_DEEPS)
 def test_deeply_nested_json_below_the_parser_limit_never_leaks_recursion_error(tmp_path, depth):
-    """Depths 990 and 5000 are refused on 3.11 and may parse on 3.12/3.13; either way nothing raises RecursionError."""
+    """Depths 990 and 5000 are refused on 3.11 and may parse on 3.12/3.13.
+
+    This test proves only that no RecursionError escapes at these depths.  It does not prove the input is refused:
+    on 3.12/3.13 a parsed nested list reaches code that raises TypeError (see the comments below).
+    """
     from guppi.r0 import adapter as A
     deep = _deep(depth)
     parser = InboxParser()
@@ -395,7 +399,9 @@ def test_deeply_nested_json_below_the_parser_limit_never_leaks_recursion_error(t
     except RecursionError:
         pytest.fail("parse raised RecursionError")
     except TypeError:
-        pass                                            # a parsed nested list is not a state; refused as TypeError
+        # Not a refusal: a list-valued state makes parse raise TypeError ("unhashable type: 'list'").  That crash
+        # already happens on main for shallow lists too, on every version; it is left as is here (source, out of scope).
+        pass
     p = tmp_path / "ingested-receipts.json"
     _write_owner(p, b"[" + deep + b"]")
     try:
@@ -403,7 +409,9 @@ def test_deeply_nested_json_below_the_parser_limit_never_leaks_recursion_error(t
     except RecursionError:
         pytest.fail("_ingested_receipts raised RecursionError")
     except TypeError:
-        receipts = set()                                # nested lists are unhashable: nothing usable was read
+        # Not a refusal either: nested lists are unhashable, and _ingested_receipts already raises TypeError on main
+        # for shallow input such as [[]].  Left as is here (source, out of scope).
+        receipts = set()
     assert isinstance(receipts, set)
 
 
