@@ -96,7 +96,8 @@ class Verdict:
 
 def requests_in_last_minute(times, now: datetime) -> int:
     """How many earlier requests fall in the trailing 60 s window (the receiver passes this in; RATE is checked before HMAC)."""
-    return sum(1 for t in times if timedelta(0) <= now - t < timedelta(seconds=60))
+    # datetime.__sub__: a datetime subclass of `now` or of an earlier time cannot override the subtraction.
+    return sum(1 for t in times if timedelta(0) <= datetime.__sub__(now, t) < timedelta(seconds=60))
 
 
 def _drop(reason: str, state: ReplayState, detail: str | None = None) -> Verdict:
@@ -162,7 +163,7 @@ def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state
         return _drop("STATE_SHAPE", state)
 
     digest = body_digest(cfg.key, raw)
-    seen = tuple((h, t) for h, t in state.seen if received_at - t <= cfg.replay_window)
+    seen = tuple((h, t) for h, t in state.seen if datetime.__sub__(received_at, t) <= cfg.replay_window)
     if any(h == digest for h, _ in seen):
         return _drop("REPLAY", state)
     flags = []
@@ -175,9 +176,10 @@ def verify(raw: bytes, sig_headers, *, cfg: Config, received_at: datetime, state
             return _drop("REPLAY_SECOND_EPOCH", state, "second_epoch")
         resets += 1
         flags.append("SEQ_RESET")
-    if received_at - sent_at > cfg.skew_past or sent_at - received_at > cfg.ahead_max:
+    if (datetime.__sub__(received_at, sent_at) > cfg.skew_past
+            or datetime.__sub__(sent_at, received_at) > cfg.ahead_max):
         return _drop("CLOCK_SKEW", state)
-    if sent_at - received_at > cfg.ahead:
+    if datetime.__sub__(sent_at, received_at) > cfg.ahead:
         flags.append("CLOCK_AHEAD")
 
     if value in RECORDED:

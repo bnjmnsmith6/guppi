@@ -82,7 +82,7 @@ from . import kill as K
 from . import receiver as R
 from .exception_check import (
     CHICAGO, KERNEL_DB_PATH, PROPERTY, RESOURCE, SOURCE_ID, OwnerExceptionError,
-    load_entry, load_gate, today_chicago,
+    load_entry, load_gate,
 )
 from .payload import NO_VALUE, SCHEMA, InboxParser, normalize_state, parse_utc
 
@@ -126,6 +126,19 @@ def _aware(now: datetime) -> datetime:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be timezone-aware")
     return now
+
+
+def _plain(value: datetime) -> datetime:
+    """The same instant as an exact datetime, so a datetime subclass cannot override comparisons or arithmetic.
+
+    Fields are read through datetime's own descriptors, so subclass properties or methods cannot change them.
+    """
+    if type(value) is datetime:
+        return value
+    return datetime(datetime.year.__get__(value), datetime.month.__get__(value), datetime.day.__get__(value),
+                    datetime.hour.__get__(value), datetime.minute.__get__(value), datetime.second.__get__(value),
+                    datetime.microsecond.__get__(value), tzinfo=datetime.tzinfo.__get__(value),
+                    fold=datetime.fold.__get__(value))
 
 
 def _row_state(row: dict):
@@ -340,10 +353,17 @@ class Adapter:
         return stat.S_ISDIR(st.st_mode)
 
     def _now(self) -> datetime:
-        return _aware(self.clock())
+        return _plain(_aware(self.clock()))
+
+    def _kernel_clock(self) -> datetime:
+        """The injected clock as an exact datetime, so the evidence kernel's own arithmetic sees no subclass."""
+        value = self.clock()
+        return _plain(value) if isinstance(value, datetime) else value
 
     def _today_date(self) -> date:
-        return today_chicago(now=self._now())
+        # Read the Chicago day through datetime's own methods: a subclass clock cannot override astimezone / date.
+        stamp = datetime.astimezone(self._now(), CHICAGO)
+        return datetime.date(stamp)
 
     def _samples_path(self) -> Path:
         return self.trial_dir / SAMPLES_NAME
@@ -359,7 +379,7 @@ class Adapter:
             return
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):  # deeply nested: unreadable
             return
         if not isinstance(data, dict):
             return
@@ -387,15 +407,15 @@ class Adapter:
                 raw_mono = data.get("last_mono")
                 last_mono = float(raw_mono) if isinstance(raw_mono, (int, float)) and not isinstance(raw_mono, bool) else None
                 woke = C.restart_wake(previous, last_mono, self._now(), float(self._monotonic()))
-                if woke is not None and (self._woke_at is None or woke > self._woke_at):
+                if woke is not None and (self._woke_at is None or datetime.__gt__(woke, self._woke_at)):
                     self._woke_at = woke
         except ValueError:
             unknown_wake = True   # unreadable last_wall: sleep evidence unknown
         if unknown_wake:
             # Fail closed: assume the shortest sleep ended at the restart (as currency.restart_wake does for an
             # unknown monotonic clock), so readings from before it are not current.
-            cutoff = self._now() - C.SLEEP_JUMP + timedelta(microseconds=1)
-            if self._woke_at is None or cutoff > self._woke_at:
+            cutoff = datetime.__add__(datetime.__sub__(self._now(), C.SLEEP_JUMP), timedelta(microseconds=1))
+            if self._woke_at is None or datetime.__gt__(cutoff, self._woke_at):
                 self._woke_at = cutoff
 
     def _ensure_samples_loaded(self) -> None:
@@ -441,14 +461,14 @@ class Adapter:
         if entry is None:
             raise AdapterRefused("owner exception is missing or invalid")
         expires = date.fromisoformat(entry["expires_on"])
-        if self._today_date() > expires:
+        if date.__gt__(self._today_date(), expires):
             raise AdapterRefused("owner exception is missing or invalid")
         return entry
 
     def _expired(self, entry: dict, now: datetime) -> bool:
         if entry.get("trial_end") is None:
             return True  # no readable trial end: fail toward erasing
-        return now >= _trial_end_at(entry)
+        return datetime.__ge__(_plain(now), _trial_end_at(entry))
 
     def _trial_end_path(self) -> Path:
         return self.trial_dir / TRIAL_END_NAME
@@ -477,7 +497,7 @@ class Adapter:
                 if not isinstance(data, dict) or data.get("trial") != key:
                     continue
                 day = date.fromisoformat(data["trial_end"])
-            except (ValueError, KeyError, TypeError):
+            except (ValueError, KeyError, TypeError, RecursionError):
                 continue
             if best is None or day < best:
                 best = day
@@ -571,7 +591,7 @@ class Adapter:
             return None
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             return None
         if not isinstance(data, dict):
             return None
@@ -735,7 +755,7 @@ class Adapter:
     def _note_first_receipt(self, rows: list[dict]) -> None:
         """Remember the oldest receipt ever seen, so 'since' can tell when older rows were purged."""
         oldest = _oldest_receipt(rows)
-        if oldest is not None and (self._first_receipt is None or oldest < self._first_receipt):
+        if oldest is not None and (self._first_receipt is None or datetime.__lt__(oldest, self._first_receipt)):
             self._first_receipt = oldest
             self._persist_samples()
 
@@ -745,7 +765,7 @@ class Adapter:
         self._require_safe_path()
         if not self._folder_ok():
             self._refuse(IDENTITY_REFUSAL)
-        kernel = EvidenceKernel(self.db_path, self.clock, {ADAPTER_REF: InboxParser()})
+        kernel = EvidenceKernel(self.db_path, self._kernel_clock, {ADAPTER_REF: InboxParser()})
         self._kernel = kernel
         self._opened = self._identity()
         if self._opened is None:
@@ -796,7 +816,7 @@ class Adapter:
         self._require_safe_path()
         self._ensure_samples_loaded()
         self._sample()
-        when = _aware(now) if now is not None else self._now()
+        when = _plain(_aware(now)) if now is not None else self._now()
         self._refuse_if_erased(when)
         if self._killed():
             return K.STOPPED_ANSWER
@@ -836,7 +856,7 @@ def _ingested_receipts(trial_dir: Path) -> set[str]:
         return set()
     try:
         data = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):
         return set()
     return set(data) if isinstance(data, list) else set()
 
@@ -867,11 +887,11 @@ def _receipt_time(stamp: str) -> datetime | None:
 
 def _prune_receipts(seen: set[str], now: datetime) -> set[str]:
     """Drop ingested receipt times older than the 48 h inbox retention."""
-    cutoff = now - D.INBOX_RETENTION
+    cutoff = datetime.__sub__(_plain(now), D.INBOX_RETENTION)
     kept = set()
     for stamp in seen:
         when = _receipt_time(stamp)
-        if when is not None and when >= cutoff:
+        if when is not None and datetime.__ge__(when, cutoff):
             kept.add(stamp)
     return kept
 
@@ -909,9 +929,9 @@ def _since_is_a_lower_bound(rows: list[dict], change: datetime, first_receipt: d
     receiver purged before this adapter ever read the inbox cannot be seen (stated limit).
     """
     oldest = _oldest_receipt(rows)
-    if oldest is None or change != oldest:
+    if oldest is None or datetime.__ne__(change, oldest):
         return False
-    return first_receipt is None or first_receipt < oldest
+    return first_receipt is None or datetime.__lt__(first_receipt, oldest)
 
 
 def _second_epoch_lines(adapter: "Adapter") -> list:
@@ -1071,7 +1091,7 @@ def _explain(adapter: Adapter, now: datetime):
     current = C.is_current(last_receipt, now, slept_at)
     valued = media.status in (Status.KNOWN, Status.ESTIMATED) and media.estimate in _DISPLAYABLE
     if not valued or not current:
-        stamp = slept_at if slept_at is not None and last_receipt is not None and slept_at >= last_receipt else last_receipt
+        stamp = slept_at if slept_at is not None and last_receipt is not None and datetime.__ge__(slept_at, last_receipt) else last_receipt
         lines.append(ex._line("UNK_R0_NO_CURRENT", (RESOURCE, PROPERTY), time=ex._time(stamp)))
         lines.append(ex._line("UNK_NO_SOURCE", (RESOURCE, "power"), name=name, prop="power"))
         lines.extend(_second_epoch_lines(adapter))
