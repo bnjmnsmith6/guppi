@@ -8,6 +8,7 @@ test_read_rows_skips_blank_lines_and_purge_rewrites_non_json), and purge drops n
 from __future__ import annotations
 
 import json
+import sys
 
 import pytest
 
@@ -18,17 +19,44 @@ from guppi.r0 import inbox as I
 from guppi.r0.adapter import Adapter
 from guppi.r0.receiver import Receiver
 
+# Every line here must be too deep for json.loads on every supported interpreter.  CPython 3.11 raises
+# RecursionError from about depth 1,000, but 3.12 and 3.13 parse nested arrays up to about 10,000 deep, so a
+# 5,000-deep line is valid JSON there (it is still a non-object line, dropped like "[]").
+PARSER_DEEP = max(20000, 20 * sys.getrecursionlimit())
 DEEP_LINES = [
-    b"[" * 20000 + b"]" * 20000,
-    b'{"a":' + b"[" * 20000 + b"]" * 20000 + b"}",
-    b"[" * 5000 + b"]" * 5000,
+    b"[" * PARSER_DEEP + b"]" * PARSER_DEEP,
+    b'{"a":' + b"[" * PARSER_DEEP + b"]" * PARSER_DEEP + b"}",
+    b"[" * (PARSER_DEEP // 2) + b"]" * (PARSER_DEEP // 2),
 ]
 
 
-@pytest.mark.parametrize("deep", DEEP_LINES, ids=["array-20000", "object-20000", "array-5000"])
+@pytest.mark.parametrize("deep", DEEP_LINES, ids=["array-20000", "object-20000", "array-10000"])
 def test_read_rows_returns_none_for_a_deeply_nested_line(tmp_path, deep):
     path = write_owner(tmp_path / "inbox.jsonl", b'{"a":1}\n' + deep + b'\n{"b":2}\n')
     assert I.read_rows(path) == [{"a": 1}, None, {"b": 2}]
+
+
+def test_read_rows_never_crashes_on_a_5000_deep_line(tmp_path):
+    """A 5,000-deep line is unreadable (None) on 3.11 and a parsed non-object list on 3.12/3.13; never a crash."""
+    deep = b"[" * 5000 + b"]" * 5000
+    path = write_owner(tmp_path / "inbox.jsonl", b'{"a":1}\n' + deep + b'\n{"b":2}\n')
+    try:
+        rows = I.read_rows(path)
+    except RecursionError:
+        pytest.fail("read_rows raised RecursionError")
+    assert rows[0] == {"a": 1} and rows[2] == {"b": 2} and len(rows) == 3   # the line is kept, never dropped
+    # The exact outcome on each interpreter: None (unreadable) where json.loads raises RecursionError (3.11),
+    # otherwise the parsed list, nested 5,000 deep.
+    try:
+        json.loads(deep)
+    except RecursionError:
+        assert rows[1] is None
+    else:
+        expected: list = []
+        for _ in range(4999):
+            expected = [expected]
+        assert isinstance(rows[1], list)
+        assert rows[1] == expected
 
 
 def test_read_rows_still_returns_none_for_bad_json_and_skips_blank_lines(tmp_path):

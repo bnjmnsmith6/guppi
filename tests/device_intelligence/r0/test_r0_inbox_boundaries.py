@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 import signal
+import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -240,9 +241,14 @@ def test_append_erase_holds_the_exclusive_lock_during_rollback(tmp_path, monkeyp
     assert log.read_bytes() == b'{"bytes":1}\n'
 
 
+# Too deep for json.loads on every supported interpreter: CPython 3.12 and 3.13 parse nested arrays up to about
+# 10,000 deep, while 3.11 stops near 1,000.
+PARSER_DEEP = max(20000, 20 * sys.getrecursionlimit())
+
+
 def test_malformed_lines_are_none_and_good_rows_survive(tmp_path):
     good = _serialized([ROWS[0]])
-    data = (good + b"\xff\xfe\n\x00\n[1, 2]\n\"str\"\n" + b"[" * 5000 + b"]" * 5000 + b"\n"
+    data = (good + b"\xff\xfe\n\x00\n[1, 2]\n\"str\"\n" + b"[" * PARSER_DEEP + b"]" * PARSER_DEEP + b"\n"
             + b'{"seq": ' + b"9" * 5000 + b"}\n\n" + _serialized([ROWS[1]]))
     path = _owner(tmp_path / "inbox.jsonl", data)
     assert I.read_rows(path) == [ROWS[0], None, None, [1, 2], "str", None, None, ROWS[1]]
