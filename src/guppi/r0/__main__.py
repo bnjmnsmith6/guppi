@@ -18,13 +18,21 @@ import sys
 from pathlib import Path
 
 
+class _EmptyTrialDir(str):
+    """An empty TRIAL_DIR argument, kept distinct: ``Path("")`` is ``Path(".")``, the current directory."""
+
+
+def _trial_dir(text: str):
+    return _EmptyTrialDir(text) if text == "" else Path(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
     stop = sub.add_parser("stop", help="K2: create a KILL file in the trial directory")
-    stop.add_argument("trial_dir", type=Path)
+    stop.add_argument("trial_dir", type=_trial_dir)
     erase = sub.add_parser("erase-trial", help="after K2, delete the trial directory and write an erase record")
-    erase.add_argument("trial_dir", type=Path)
+    erase.add_argument("trial_dir", type=_trial_dir)
     erase.add_argument("--erasures-log", type=Path, default=None)
     sub.add_parser("check-home", help="go-live check: refuse if the home folder or ~/guppi-r0 resolves through a symlink")
     args = parser.parse_args(argv)
@@ -42,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print("check-home: ok (no symlink in the home folder or ~/guppi-r0)")
         return 0
+    if args.cmd in ("stop", "erase-trial") and isinstance(args.trial_dir, _EmptyTrialDir):
+        # Path("") is ".", so an empty argument (for example an unset shell variable) would act on the current directory.
+        print(f"{args.cmd}: refuse: the trial directory argument is empty, and an empty path would mean the current directory", file=sys.stderr)
+        return 2
     if args.cmd == "stop":
         from .kill import request_stop
         request_stop(args.trial_dir)

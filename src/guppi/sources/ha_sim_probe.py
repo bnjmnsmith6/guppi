@@ -17,7 +17,8 @@ _CONSUMED = {"fw", "ts", "on", "power", "input"}
 
 class ProbeAdapter:
     def __init__(self, *, kind: str, resource_id: str, properties: dict[str, str]):
-        if kind not in ("lamp", "tv"):
+        kind = str.__str__(kind) if isinstance(kind, str) else kind     # judged by its real characters, stored plain
+        if not isinstance(kind, str) or kind not in ("lamp", "tv"):
             raise ValueError(f"unknown kind {kind!r}")
         self.kind, self.resource_id, self.properties = kind, resource_id, dict(properties)
 
@@ -30,6 +31,12 @@ class ProbeAdapter:
         return fw if isinstance(fw, str) else None
 
     def parse(self, payload: bytes) -> ParsedPayload:
+        try:
+            return self._parse(payload)
+        except RecursionError:
+            raise ValueError("JSON nested too deeply") from None     # malformed, refused like any other malformed document
+
+    def _parse(self, payload: bytes) -> ParsedPayload:
         doc = strict_json_loads(payload)
         if not isinstance(doc, dict):
             raise ValueError("expected a JSON object")

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import date
+from datetime import date, datetime
 
 from guppi.device_intelligence.textscan import HIDDEN_CHARS, is_secret_shaped
 
@@ -62,6 +62,10 @@ def holds_denied_id(text: str, hashes=None) -> bool:
 def check_owner_words_source(source: object, recorded: date, *, error=ValueError, denied_hashes=None) -> str:
     if not isinstance(source, str):
         raise error("owner_words_source must be text")
+    if not isinstance(recorded, date) or isinstance(recorded, datetime):
+        raise error("recorded_on must be a calendar date")
+    # Compare against the plain date with its real year/month/day: a date subclass can override comparison and subtraction.
+    recorded = date(date.year.__get__(recorded), date.month.__get__(recorded), date.day.__get__(recorded))
     check_plain_ascii(source, "owner_words_source", error=error)
     match = next((m for m in (form.fullmatch(source) for form in SOURCE_FORMS) if m), None)
     if not match:

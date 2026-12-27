@@ -28,6 +28,12 @@ class ThermostatAdapter:
         return fw if isinstance(fw, str) else None
 
     def parse(self, payload: bytes) -> ParsedPayload:
+        try:
+            return self._parse(payload)
+        except RecursionError:
+            raise ValueError("JSON nested too deeply") from None     # malformed, refused like any other malformed document
+
+    def _parse(self, payload: bytes) -> ParsedPayload:
         doc = strict_json_loads(payload)
         if not isinstance(doc, dict):
             raise ValueError("expected a JSON object")
