@@ -21,6 +21,11 @@ from .textscan import redact_url
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_REDIRECTS = 5
 _LINK = re.compile(r"https://[^\s\"'<>)\]]+")
+# redact_url (textscan) backtracks quadratically on some hostile spellings, and a redirect Location is not bounded by any response
+# limit.  The source checks have no length limit, so an approved URL can be longer than this.  Such a URL is refused before it is
+# fetched (URL_TOO_LONG): recording it by its length only would give distinct URLs of the same length one shared identity.  Any
+# refused or logged URL longer than this is still recorded by its length only, never echoed.
+_MAX_RECORDED_URL = 4096
 
 
 class ReplayTransport:
@@ -87,7 +92,10 @@ class Researcher:
             return result
         self._attempted: set[str] = set()                # review F10: a URL is requested at most once per run, across sources
         for src in self._registry.sources:
-            start = fill_template(src.query_template, tokens)
+            try:
+                start = fill_template(src.query_template, tokens)
+            except (TypeError, ValueError):              # tokens or a template that cannot form a request: nothing is sent
+                start = None
             if start is None:
                 result.events.append({"event": "SKIPPED", "reason": "MISSING_TOKEN", "source_id": src.source_id})
                 continue
@@ -151,7 +159,8 @@ class Researcher:
             if url in visited:
                 continue
             if pages >= src.max_pages:
-                result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_PAGES", "source_id": src.source_id, "url": redact_url(url)})
+                result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_PAGES", "source_id": src.source_id,
+                                      "url": _recorded_url(url)})
                 break
             snap = self._fetch(subject_id, url, visited, result, src, counter)
             if snap is None:
@@ -163,7 +172,7 @@ class Researcher:
                     scanned += 1
                     if scanned > self._budget.max_links_per_document:
                         result.events.append({"event": "LIMIT_REACHED", "reason": "LINKS_PER_DOCUMENT", "source_id": src.source_id,
-                                              "url": redact_url(url)})
+                                              "url": _recorded_url(url)})
                         break
                     link, _frag = urldefrag(m.group(0))
                     if link in visited or link in queued:
@@ -173,7 +182,7 @@ class Researcher:
                         verdict = "QUERY_NOT_ALLOWED"
                     if verdict != "ALLOW":
                         result.events.append({"event": "LINK_NOT_FOLLOWED", "reason": verdict, "source_id": src.source_id,
-                                              "url": redact_url(link)})
+                                              "url": _recorded_url(link)})
                         continue
                     if len(queue) >= self._budget.max_queue_per_source:
                         self._not_queued += 1
@@ -181,10 +190,11 @@ class Researcher:
                     queue.append((link, depth + 1))
                     queued.add(link)
             elif _LINK.search(snap.text()):
-                result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_DEPTH", "source_id": src.source_id, "url": redact_url(url)})
+                result.events.append({"event": "LIMIT_REACHED", "reason": "MAX_DEPTH", "source_id": src.source_id,
+                                      "url": _recorded_url(url)})
 
     def _refuse(self, result, event, reason, url):
-        result.events.append({"event": event, "reason": reason, "url": redact_url(url)})
+        result.events.append({"event": event, "reason": reason, "url": _recorded_url(url)})
         return None
 
     def _fetch(self, subject_id, url, visited, result, src, counter) -> Snapshot | None:
@@ -196,6 +206,8 @@ class Researcher:
                 return self._refuse(result, "REFUSED", verdict, url)
             if hops and not self._query_allowed(url, src):
                 return self._refuse(result, "REFUSED", "QUERY_NOT_ALLOWED", url)
+            if len(url) > _MAX_RECORDED_URL:              # PR #71 review M1: never fetch what cannot be recorded distinctly
+                return self._refuse(result, "REFUSED", "URL_TOO_LONG", url)
             host = (urlsplit(url).hostname or "").lower()
             if _canon(url) in self._attempted:            # re-check G6: one resource, however it is spelled
                 return self._refuse(result, "REFUSED", "ALREADY_ATTEMPTED", url)
@@ -205,13 +217,16 @@ class Researcher:
             if not decision.allowed:
                 return self._refuse(result, "REFUSED", decision.reason, url)
             resp = self._transport.fetch(decision.pinned_address, url)
+            if not isinstance(resp, dict):               # a transport answer that is not a response is a failed fetch
+                return self._refuse(result, "FETCH_FAILED", "MALFORMED_RESPONSE", url)
             now = self._read_clock(result, src)
             tls = verify_tls(host, resp.get("tls"), now)
             if tls != "OK":
                 return self._refuse(result, "TLS_FAILED", tls, url)
             status = resp.get("status")
             if status in REDIRECTS:
-                location = (resp.get("headers") or {}).get("location")
+                headers = resp.get("headers")
+                location = headers.get("location") if isinstance(headers, dict) else None
                 if not isinstance(location, str):
                     return self._refuse(result, "FETCH_FAILED", "REDIRECT_WITHOUT_LOCATION", url)
                 hops += 1
@@ -238,13 +253,22 @@ class Researcher:
             if result.bytes_stored + len(body) > self._budget.max_total_bytes:
                 self._limit(result, "BYTE_BUDGET", src, _StopAll())
             result.bytes_stored += len(body)
-            snap = Snapshot.create(url=redact_url(url), source_id=target.source_id, tier=target.tier, body=body, content_type=ctype,
-                                   retrieved_at=now, policy_version=self._registry.policy_version)
+            if not isinstance(now, int):                 # canonical JSON carries no floats: a float clock cannot stamp a retrieval
+                return self._refuse(result, "FETCH_FAILED", "CLOCK_INVALID", url)
+            snap = Snapshot.create(url=_recorded_url(url), source_id=target.source_id, tier=target.tier, body=body,
+                                   content_type=ctype, retrieved_at=now, policy_version=self._registry.policy_version)
             self.store.put(snap)
             self._quarantine.write({"type": "snapshot", "subject_id": subject_id, "snapshot": snap})
             result.snapshots.append(snap)
             result.events.append({"event": "FETCHED", "source_id": target.source_id, "url": snap.url, "snapshot_id": snap.snapshot_id})
             return snap
+
+
+def _recorded_url(url: str) -> str:
+    """The URL as events and snapshots record it: credentials redacted, or its length only when it is too long to record safely."""
+    if isinstance(url, str) and len(url) > _MAX_RECORDED_URL:
+        return f"<URL of {len(url)} characters not recorded>"
+    return redact_url(url)
 
 
 def _canon(url: str) -> str:
@@ -261,7 +285,15 @@ def _canon(url: str) -> str:
 
 def _bounded_body(resp: dict, max_bytes: int) -> bytes | None:
     raw = resp.get("body", b"")
-    data = raw.encode("utf-8") if isinstance(raw, str) else bytes(raw)
+    if isinstance(raw, str):
+        try:
+            data = raw.encode("utf-8")
+        except UnicodeEncodeError:                        # lone surrogates: not a document
+            return None
+    elif isinstance(raw, (bytes, bytearray, memoryview)):
+        data = bytes(raw)
+    else:                                                 # a body that is not text or bytes is not a document
+        return None
     if resp.get("encoding") == "gzip":
         if len(data) > max_bytes:
             return None

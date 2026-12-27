@@ -8,8 +8,14 @@ _VERSION = re.compile(r"^[0-9]+(\.[0-9]+)*$")
 
 
 def capability_status(claims: list[dict], policy: dict | None = None) -> str:
-    policy = policy or {}
-    usable = [c for c in claims if TIER_RANK.get(c.get("tier")) in (1, 2, 3, 4)]       # T5 (and anything unknown) is never evidence
+    policy = policy if isinstance(policy, dict) else {}   # a malformed policy grants nothing (as no policy)
+    if not isinstance(claims, (list, tuple)):
+        try:
+            claims = list(claims)                        # any other iterable of claims is read in order
+        except TypeError:                                # not a collection of claims: no evidence
+            return "UNKNOWN"
+    claims = [c for c in claims if isinstance(c, dict)]  # a claim that is not an object is not evidence
+    usable = [c for c in claims if isinstance(c.get("tier"), str) and TIER_RANK.get(c.get("tier")) in (1, 2, 3, 4)]
     support = [c for c in usable if c.get("supports") is True]
     negative = [c for c in usable if c.get("supports") is False]
     if support and negative:
@@ -35,7 +41,10 @@ def capability_status(claims: list[dict], policy: dict | None = None) -> str:
 def parse_version(v: str) -> tuple[int, ...] | None:
     if not isinstance(v, str) or not _VERSION.match(v.strip()):
         return None
-    return tuple(int(x) for x in v.strip().split("."))
+    try:
+        return tuple(int(x) for x in v.strip().split("."))
+    except ValueError:                                   # more digits than int() converts: incomparable
+        return None
 
 
 def covers(applicability: str, version: str) -> bool:
