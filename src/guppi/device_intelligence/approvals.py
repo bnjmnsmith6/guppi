@@ -138,7 +138,7 @@ class KeyRegistry:
         try:
             sig = bytes.fromhex(auth["signature"])
             ok = verify(signer["public"], signing_bytes(auth), sig)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):   # nested too deeply (or cyclic) to have a canonical form: not signed
             return False
         return (ok and auth.get("v") == 1 and auth.get("decision") == "registry_change" and auth.get("action") == action
                 and auth.get("target_public") == target_public.hex() and auth.get("target_role") == role)
@@ -184,7 +184,7 @@ def check_signature(stmt: Any, keys: KeyRegistry) -> str | None:
         return "UNKNOWN_KEY"
     try:
         ok = verify(public, signing_bytes(stmt), bytes.fromhex(stmt["signature"]))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):       # nested too deeply (or cyclic) to have a canonical form: cannot verify
         ok = False
     if not ok:
         return "SIGNATURE_INVALID"
