@@ -60,7 +60,10 @@ class CapabilityRegistry:
         self._specs[spec.capability] = spec
 
     def resolve(self, capability_id: str) -> CapabilitySpec:
-        """A free string becomes a registered capability only by lookup; anything else is refused."""
+        """A free string becomes a registered capability only by lookup; anything else is refused.  The lookup reads the
+        string's text, never a `str` subclass's own `__eq__`/`__hash__`, so `lock.unlock` spelled by a subclass stays refused."""
+        if isinstance(capability_id, str):
+            capability_id = str.__str__(capability_id)
         if capability_id in NEVER_REGISTERED:
             raise UnknownCapability(capability_id, deny_listed=True)
         try:
