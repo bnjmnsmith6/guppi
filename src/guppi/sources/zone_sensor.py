@@ -8,6 +8,7 @@ the device cannot be detected here (a documented limit, not something the adapte
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from fractions import Fraction
 from typing import Mapping
@@ -15,8 +16,14 @@ from typing import Mapping
 from guppi.kernel.contract import Claim, ParsedPayload
 
 
+_EPOCH_S = re.compile(r"-?[0-9]+", re.ASCII)     # epoch seconds as the protocol writes them: ASCII digits, optional leading '-'
+
+
 def _number_or_text(text: str):
-    """An exact number if the text is one; otherwise the text itself, so the kernel can flag it rather than the adapter hiding it."""
+    """An exact number if the text is one; otherwise the text itself, so the kernel can flag it rather than the adapter hiding it.
+    Python's number syntax also accepts '_' separators and non-ASCII decimal digits, which this wire format does not."""
+    if not text.isascii() or "_" in text:
+        return text
     try:
         return Fraction(text)
     except (ValueError, ZeroDivisionError):
@@ -46,7 +53,7 @@ class ZoneSensorAdapter:
                 unmapped[f"line{n}_unknown_zone"] = zone
                 continue
             observed = None
-            if epoch_s:
+            if epoch_s and _EPOCH_S.fullmatch(epoch_s):   # '1_0', '+5' or non-ASCII digits are not epoch seconds: no usable time
                 try:
                     observed = datetime.fromtimestamp(int(epoch_s), tz=timezone.utc)
                 except (ValueError, OverflowError, OSError):

@@ -22,7 +22,10 @@ def strict_json_loads(payload: bytes) -> Any:
             out[key] = value
         return out
 
-    return json.loads(payload.decode("utf-8"), parse_float=Fraction, parse_constant=no_constant, object_pairs_hook=no_duplicates)
+    try:
+        return json.loads(payload.decode("utf-8"), parse_float=Fraction, parse_constant=no_constant, object_pairs_hook=no_duplicates)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None     # malformed, refused like any other malformed document
 
 
 def parse_iso8601(text: str) -> datetime | None:
@@ -34,11 +37,19 @@ def parse_iso8601(text: str) -> datetime | None:
 
 
 def to_jsonable(obj: Any) -> Any:
-    """Make parsed values storable as an *annotation* (exactness lives in the raw bytes, not here)."""
+    """Make parsed values storable as an *annotation* (exactness lives in the raw bytes, not here).
+    Nesting too deep for the recursion limit is malformed, refused as ``ValueError`` like ``strict_json_loads`` does."""
+    try:
+        return _to_jsonable(obj)
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None
+
+
+def _to_jsonable(obj: Any) -> Any:
     if isinstance(obj, Fraction):
         return int(obj) if obj.denominator == 1 else float(obj)
     if isinstance(obj, dict):
-        return {str(k): to_jsonable(v) for k, v in obj.items()}
+        return {str(k): _to_jsonable(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple)):
-        return [to_jsonable(v) for v in obj]
+        return [_to_jsonable(v) for v in obj]
     return obj
