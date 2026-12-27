@@ -41,12 +41,19 @@ def _no_floats(text):
     raise ValueError("floats are not allowed (YAML and JSON read them differently)")
 
 
+def _no_constants(name):
+    raise ValueError("NaN and Infinity are not allowed (they are floats, and not JSON)")
+
+
 def load_package(text: str) -> dict:
     """Parse the package strictly: JSON, duplicate keys, floats and `\\u` escapes rejected (YAML reads the last two differently
     from JSON).  Raises ValueError otherwise."""
     if "\\u" in text:
         raise ValueError("\\u escapes are not allowed (YAML and JSON read surrogate pairs differently)")
-    doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_float=_no_floats)
+    try:
+        doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_float=_no_floats, parse_constant=_no_constants)
+    except RecursionError:
+        raise ValueError("the package is nested too deeply") from None
     if not isinstance(doc, dict):
         raise ValueError("the package must be a mapping")
     return doc

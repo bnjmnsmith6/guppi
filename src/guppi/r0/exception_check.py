@@ -8,6 +8,8 @@ an error here: the adapter refuses to register.  Never writes the gate file.
 from __future__ import annotations
 
 import hashlib
+import os
+import stat
 import json
 import re
 from datetime import date, datetime
@@ -233,8 +235,28 @@ def validate_gate(gate: dict, today: date, *, form_time: bool = False) -> None:
     _check_entry(entries[0], today, form_time=form_time)
 
 
+def _no_duplicate_keys(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("gate file has a duplicate key")
+    return dict(pairs)
+
+
+def _no_constants(name):
+    raise ValueError("gate file has NaN or Infinity, which are not JSON")
+
+
 def load_gate(path: Path) -> dict:
-    return json.loads(path.read_text())
+    """Read the gate file strictly: a regular file only (a FIFO would block forever), no duplicate keys (JSON keeps the
+    last one, so "status": "closed" followed by "status": "open" would read as open), and no NaN or Infinity.  Deep
+    nesting raises ValueError instead of RecursionError.  Callers treat ValueError as a refusal."""
+    if not stat.S_ISREG(os.stat(path).st_mode):   # a FIFO would block the read forever; a symlink to a regular file is fine
+        raise ValueError("gate file must be a regular file")
+    text = Path(path).read_text()
+    try:
+        return json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants)
+    except RecursionError:
+        raise ValueError("gate file is nested too deeply") from None
 
 
 def valid_entry(gate: dict, today: date) -> dict | None:
