@@ -21,6 +21,8 @@ if str(_SRC) not in sys.path:
 
 import argparse
 import json
+import os
+import stat
 import re
 from datetime import date, datetime
 from pathlib import Path
@@ -232,7 +234,7 @@ def build_entry(*, owner_words: str, owner_words_source: str, recorded_on: str, 
 def render_gate(gate_path: Path, *, owner_words: str, owner_words_source: str, recorded_on: str, trial_end: str,
                 today: date | None = None) -> str:
     """Return the exact gate-file text the form would write.  Does not write."""
-    gate = json.loads(Path(gate_path).read_text())
+    gate = read_gate(Path(gate_path))
     if _entries(gate):
         raise OwnerExceptionError("the gate file already has an owner_exceptions entry")
     entry = build_entry(owner_words=owner_words, owner_words_source=owner_words_source, recorded_on=recorded_on,
@@ -245,9 +247,44 @@ def render_gate(gate_path: Path, *, owner_words: str, owner_words_source: str, r
 
 
 
+def _no_duplicate_keys(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("gate file has a duplicate key")
+    return dict(pairs)
+
+
+def _no_constants(name):
+    raise ValueError("gate file has NaN or Infinity, which are not JSON")
+
+
+def read_gate(path: Path) -> object:
+    """Read a gate file strictly: a regular file only (opened non-blocking, so a FIFO cannot block the read forever),
+    no duplicate keys (JSON keeps the last one, so "status": "closed" followed by "status": "open" would read as open),
+    no NaN or Infinity, and deep nesting raises ValueError instead of RecursionError.  A symlink to a regular file is
+    still read.  The CLI turns ValueError and OSError into a clean refusal."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("gate file must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    text = b"".join(chunks).decode("utf-8")
+    try:
+        return json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants)
+    except RecursionError:
+        raise ValueError("gate file is nested too deeply") from None
+
+
 def load_and_validate_repo(repo: Path, today: date | None = None) -> None:
     path = Path(repo) / "docs" / "integration" / "di-enrollment-gate.json"
-    validate_gate(json.loads(path.read_text()), today if today is not None else today_chicago())
+    validate_gate(read_gate(path), today if today is not None else today_chicago())
 
 
 def _cli(argv: list[str] | None = None) -> int:
@@ -268,7 +305,7 @@ def _cli(argv: list[str] | None = None) -> int:
     day = date.fromisoformat(args.today) if getattr(args, "today", None) else today_chicago()
     try:
         if args.cmd == "validate":
-            validate_gate(json.loads(args.gate.read_text()), day, form_time=args.form_time)
+            validate_gate(read_gate(args.gate), day, form_time=args.form_time)
             sys.stdout.write("owner_exceptions: ok\n")
             return 0
         text = render_gate(args.gate, owner_words=args.owner_words, owner_words_source=args.owner_words_source,
@@ -276,7 +313,7 @@ def _cli(argv: list[str] | None = None) -> int:
                            trial_end=args.trial_end, today=day)
         sys.stdout.write(text)
         return 0
-    except (OwnerExceptionError, json.JSONDecodeError, ValueError) as exc:
+    except (OwnerExceptionError, json.JSONDecodeError, ValueError, OSError) as exc:
         sys.stderr.write(f"owner_exceptions: {exc}\n")
         return 1
 

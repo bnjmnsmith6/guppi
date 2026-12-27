@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import stat
 import re
 import subprocess
 import sys
@@ -61,13 +63,55 @@ def _ci(args, git) -> int:
     return 0
 
 
+def _no_duplicate_keys(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key in PR list")
+    return dict(pairs)
+
+
+def _no_constants(name):
+    raise ValueError(f"{name} is not allowed in a PR list")
+
+
+def _read_prs(path: str) -> object:
+    """Read the saved PR list strictly: regular file only (non-blocking open, so a FIFO cannot hang), no duplicate keys
+    (JSON keeps the last one, so a baseRefName of a stacked branch followed by "main" would read as main), and no NaN or
+    Infinity.  Deep nesting raises ValueError instead of RecursionError."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("PR list must be a regular file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    try:
+        return json.loads(b"".join(chunks).decode("utf-8"), object_pairs_hook=_no_duplicate_keys,
+                          parse_constant=_no_constants)
+    except RecursionError:
+        raise ValueError("PR list is nested too deeply") from None
+
+
+def _row(p) -> tuple[int, str, str]:
+    number, head, base = p["number"], p["headRefName"], p["baseRefName"]
+    if type(number) is not int or number < 1:
+        raise ValueError(f"PR number must be a positive integer, got {number!r}")
+    if type(head) is not str or type(base) is not str:
+        raise ValueError("headRefName and baseRefName must be strings")
+    return number, head, base
+
+
 def _plan(args) -> int:
     try:
-        with open(args.prs, encoding="utf-8") as fh:
-            prs = json.load(fh)
+        prs = _read_prs(args.prs)
         if not isinstance(prs, list):
             raise ValueError("not a list")
-        rows = [(int(p["number"]), str(p["headRefName"]), str(p["baseRefName"])) for p in prs]
+        rows = [_row(p) for p in prs]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"malformed PR list: {exc}")
         return 2
