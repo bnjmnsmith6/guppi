@@ -116,13 +116,26 @@ class NullProvider:
         return Unavailable("no_provider_approved")
 
 
+def _is_text_or_bytes_like(value: object) -> bool:
+    """A str, or anything that exports a raw buffer (bytes, bytearray, memoryview, array.array): iterating it yields characters or ints."""
+    if isinstance(value, str):
+        return True
+    try:
+        memoryview(value)  # type: ignore[call-overload]
+    except TypeError:
+        return False
+    return True
+
+
 class LookupService:
     def __init__(self, provider: LookupProvider | None = None, approved_provider_ids: frozenset = frozenset(), *,
                  clock: Callable[[], datetime] | None = None, max_per_minute: int = 10):
         self.provider: LookupProvider = provider if provider is not None else NullProvider()
-        self._approved = frozenset(approved_provider_ids)
+        # a bare string or bytes-like object is a sequence of characters or byte values, not a list of provider ids: it approves nothing
+        self._approved = frozenset() if _is_text_or_bytes_like(approved_provider_ids) else frozenset(approved_provider_ids)
         self._clock = clock
-        self._max_per_minute = max_per_minute
+        # only a plain non-negative int is a limit; anything else (bool, float, NaN, inf, None, text) allows nothing
+        self._max_per_minute = max_per_minute if type(max_per_minute) is int and max_per_minute >= 0 else 0
         self._recent: list[datetime] = []
 
     @staticmethod
