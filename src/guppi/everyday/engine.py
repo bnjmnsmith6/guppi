@@ -50,6 +50,39 @@ def _moment(us: int) -> datetime:
     return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=us)
 
 
+def _text(value: Any) -> Any:
+    """A str subclass is read by its text: its own __eq__, __hash__ or conversions are never consulted.  Anything else is unchanged."""
+    return str.__str__(value) if isinstance(value, str) else value
+
+
+def _number(value: Any) -> Any:
+    """An int or float subclass is read by its stored number, never by its own __int__ or comparisons."""
+    if isinstance(value, int):
+        return int.__int__(value)
+    if isinstance(value, float):
+        return float.__float__(value)
+    return value
+
+
+def _strength(value: Any) -> Any:
+    """The strength as the log stores it (``int(strength)``), except that an int or float subclass cannot lie about its value."""
+    return int(_number(value)) if isinstance(value, (int, float)) else int(value)
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Equality of two values by their text when both are strings (subclasses included); ordinary equality otherwise."""
+    if isinstance(a, str) and isinstance(b, str):
+        return str.__eq__(str.__str__(a), str.__str__(b))
+    return a == b
+
+
+def _replayable_key_part(value: Any) -> None:
+    """A tuple is stored by the log as a JSON list, which cannot be a dict key when the log is folded or replayed: refuse it before
+    anything is written (a list is already refused by the duplicate lookup, before any write)."""
+    if isinstance(value, tuple):
+        raise TypeError(f"unhashable type: 'list' (stored form of {type(value).__name__})")
+
+
 class Engine:
     def __init__(self, *, log: ExecutionLog, clock: Callable[[], datetime], registry: CapabilityRegistry, bindings: Bindings,
                  policy: Policy, actuator: Actuator, reader: KernelReader, verifier: Verifier, params: Params | None = None,
@@ -87,6 +120,7 @@ class Engine:
                 self._append("reconciling", rid, {})
 
     def view(self, request_id: str) -> RequestView:
+        request_id = _text(request_id)
         r = self._f.requests[request_id]
         auth = None
         if r.authorization:
@@ -116,6 +150,7 @@ class Engine:
         if channel is not Channel.PRINCIPAL_DIRECT:
             return self._refuse("not_a_principal_channel", who, channel, str(action))     # anything else is data, never a request
         if isinstance(action, str):
+            action = str.__str__(action)                          # resolved by its text, never by a subclass's equality
             try:
                 spec = self._registry.resolve(action)
             except UnknownCapability as exc:
@@ -124,13 +159,14 @@ class Engine:
                 action = TypedAction(spec.capability, param)
             except InvalidParameter:
                 return self._refuse("invalid_parameter", who, channel, f"{action}({param})")
-        if (who.id, key) in self._f.by_key:
-            prior = self._f.requests[self._f.by_key[(who.id, key)]]
+        principal_id, key = _text(who.id), _text(key)
+        if (principal_id, key) in self._f.by_key:
+            prior = self._f.requests[self._f.by_key[(principal_id, key)]]
             if prior.action_hash != action.digest():
                 # the key identifies a submission including its typed action (4.4): the same key with a different action is a
                 # conflict, never the earlier request (whose view a caller could then authorize and issue)
                 return self._refuse("action_mismatch", who, channel, action.canonical())
-            if who.strength < prior.strength:
+            if _number(who.strength) < prior.strength:
                 # the key identifies a submission by a principal, and a principal is its id plus its AuthStrength (3.5): a caller
                 # presenting the same id with a weaker strength is not the duplicate submitter, and the request would be authorized
                 # and issued under the strength recorded for the original submitter (3.5, B1, B2).  Refuse; the request is untouched
@@ -142,8 +178,10 @@ class Engine:
             return self._refuse("unsupported_capability", who, channel, action.canonical())
         if self._registry.spec(action.capability).kind is not Kind.COMMAND:
             return self._refuse("not_a_command", who, channel, action.canonical())
+        _replayable_key_part(key)
+        _replayable_key_part(principal_id)
         rid = f"r{sum(1 for _ in self._f.requests) + 1}"
-        self._append("requested", rid, {"key": key, "principal": who.id, "strength": int(who.strength), "channel": channel.value,
+        self._append("requested", rid, {"key": key, "principal": principal_id, "strength": _strength(who.strength), "channel": channel.value,
                                         "capability": action.capability.value, "param": action.param, "action_hash": action.digest()})
         return self.view(rid)
 
@@ -163,6 +201,7 @@ class Engine:
 
     # ------------------------------------------------------------------ authorized
     def authorize(self, request_id: str) -> RequestView:
+        request_id = _text(request_id)                   # looked up and recorded under the same text
         r = self._f.requests[request_id]
         if r.state is not State.REQUESTED:
             return self.view(request_id)
@@ -182,13 +221,14 @@ class Engine:
     def issue(self, request_id: str, *, authorization: Authorization | None = None, confirmed_action_hash: str | None = None) -> "RequestView | Refusal":
         """Issue the command.  The only authorization that counts is the one recorded for this request by `authorize()`: a presented
         `Authorization` is a claim that must repeat that record exactly, and is never a source of any field used below."""
+        request_id = _text(request_id)                   # looked up and recorded under the same text
         r = self._f.requests[request_id]
         if r.state not in (State.REQUESTED, State.AUTHORIZED):
             return self.view(request_id)                                                     # terminal, or already issued: nothing more to do
-        if authorization is not None and authorization.nonce in self._f.consumed:
+        if authorization is not None and _text(authorization.nonce) in self._f.consumed:
             return self._refuse_request(request_id, "nonce_consumed")
-        if (authorization is not None and authorization.action_hash != r.action_hash) or \
-                (confirmed_action_hash is not None and confirmed_action_hash != r.action_hash):
+        if (authorization is not None and not _same(authorization.action_hash, r.action_hash)) or \
+                (confirmed_action_hash is not None and not _same(confirmed_action_hash, r.action_hash)):
             return self._refuse_request(request_id, "action_mismatch")
         recorded = r.authorization
         if r.state is not State.AUTHORIZED or recorded is None:
@@ -226,9 +266,9 @@ class Engine:
 
     @staticmethod
     def _repeats(presented: Authorization, request_id: str, recorded: dict[str, Any]) -> bool:
-        return (presented.request_id == request_id and presented.nonce == recorded["nonce"] and presented.action_hash == recorded["action_hash"]
+        return (_same(presented.request_id, request_id) and _same(presented.nonce, recorded["nonce"]) and _same(presented.action_hash, recorded["action_hash"])
                 and to_us(presented.issued_at) == recorded["issued_us"] and to_us(presented.expires_at) == recorded["expires_us"]
-                and presented.policy_version == recorded["policy_version"])
+                and _same(presented.policy_version, recorded["policy_version"]))
 
     def _refuse_request(self, request_id: str, reason: str) -> Refusal:
         self._append("refused", request_id, {"reason": reason})
@@ -276,7 +316,7 @@ class Engine:
     def read_lock(self, who: Principal, channel: Channel) -> "StateAnswer | Denied | Refusal":
         if channel is not Channel.PRINCIPAL_DIRECT:
             return self._refuse("not_a_principal_channel", who, channel, Capability.LOCK_STATE_READ.value)
-        decision = self._policy.decide(who, Capability.LOCK_STATE_READ)
+        decision = self._policy.decide(Principal(_text(who.id), _number(who.strength)), Capability.LOCK_STATE_READ)
         if not decision.allow:
             self._append("lock_read", None, {"principal": who.id, "result": "denied", "reason": decision.reason})
             return Denied(decision.reason)

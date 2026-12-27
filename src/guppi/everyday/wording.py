@@ -48,6 +48,8 @@ _LAPSED = {
 
 def say(action: TypedAction, token: str, *, effect_attributable: bool = True) -> str:
     thing = _THING.get(action.capability, "that")
+    if isinstance(token, str):
+        token = str.__str__(token)          # judged by its text: a subclass may override __eq__, startswith, endswith or split
     if token == "matched":
         return (f"Done. I saw {thing} change." if effect_attributable
                 else f"{thing[0].upper()}{thing[1:]} was already in that state, and I confirmed it still is.")
