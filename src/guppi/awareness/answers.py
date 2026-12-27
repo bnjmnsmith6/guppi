@@ -142,8 +142,12 @@ class Answer:
 def line(tid: str, subject=None, **slots) -> Line:
     kind, text = TEMPLATES[tid]
     for k, v in slots.items():
-        if k in VOCAB and v not in VOCAB[k]:
-            raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
+        if k in VOCAB:
+            # exact built-in strings compared from the vocabulary side: a str subclass whose __eq__ returns True is not a word
+            if isinstance(v, str):
+                v = slots[k] = str.__str__(v)
+            if type(v) is not str or not any(str.__eq__(word, v) is True for word in VOCAB[k]):
+                raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
     if set(re.findall(r"\{(\w+)\}", text)) != set(slots):
         raise ValueError(f"{tid}: slots {sorted(slots)} do not match the template")
     rendered = re.sub(r"\{(\w+)\}", lambda m: slots[m.group(1)], text)        # one pass: slot text is never re-substituted
@@ -238,6 +242,11 @@ def registry_lines(scene, rooms) -> tuple:
 
 
 def freshness_lines(scene, *, now: datetime, devices=None) -> tuple:
+    if isinstance(devices, (str, bytes, bytearray, memoryview)):     # a bare string would be matched as a substring, not as device ids
+        raise TypeError("devices must be a collection of device ids, not a single string or bytes")
+    if devices is not None:
+        # membership from the plain device id side: a str subclass whose __eq__ returns True cannot select every device
+        devices = tuple(str.__str__(x) if isinstance(x, str) else x for x in devices)
     scene = hh.at_now(scene, now)              # spec "Answers at now": only what had arrived by now
     f = hh.staleness(scene, now=now)
     latest = hh.latest_step(scene)
@@ -442,9 +451,9 @@ def _no_rewind(steps: tuple) -> tuple:
     view to its own earlier stamp and appear as a reported change.  Every other step is returned unchanged."""
     out, latest = [], None
     for s in steps:
-        if s.refused is not None and latest is not None and s.received_at < latest:
+        if s.refused is not None and latest is not None and datetime.__lt__(s.received_at, latest):
             s = replace(s, received_at=latest)
-        elif latest is None or s.received_at > latest:
+        elif latest is None or datetime.__gt__(s.received_at, latest):
             latest = s.received_at
         out.append(s)
     return tuple(out)
@@ -453,10 +462,13 @@ def _no_rewind(steps: tuple) -> tuple:
 def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answer:
     hh.check_now(since)
     hh.check_now(now)
-    if since > now:
+    if datetime.__gt__(since, now):            # base comparison: a datetime subclass cannot skip the refusal
         raise ValueError("since must not be after now")
     layout = hh.check_layout(scene, rooms)
-    if not isinstance(room, str) or room not in layout.values():
+    # compared from the plain layout side: a str subclass whose __eq__ returns True cannot name a room the layout does not have
+    if isinstance(room, str):
+        room = str.__str__(room)              # the rest of the answer compares and quotes the plain text
+    if not isinstance(room, str) or not any(str.__eq__(v, room) is True for v in layout.values()):
         raise ValueError(ROOM_UNKNOWN)
     members = {res for res, r in layout.items() if r == room}
     targets = sorted({r.target for r in scene.routes.values() if r.target[0] in members})
@@ -468,7 +480,7 @@ def changes(scene, rooms, room: str, *, since: datetime, now: datetime) -> Answe
         if str(refused) != hh.NOW_BEFORE_FIRST:
             raise
         steps = ()                             # nothing had arrived by now: no change (no now-function reads this scene)
-    window = {s.index: s for s in _no_rewind(steps) if since < s.received_at}   # arrival order, as household.upto
+    window = {s.index: s for s in _no_rewind(steps) if datetime.__lt__(since, s.received_at)}   # base comparison: a datetime subclass cannot widen or hide the window
     timeline = tl.timeline(scene.kernel, _no_rewind(steps), targets, hh.roots_of(scene))
     out = []
     position = {s.index: k for k, s in enumerate(steps)}          # timeline.points hold one point per step, in step order

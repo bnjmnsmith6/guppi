@@ -138,8 +138,12 @@ class PowerBasis:
 def line(tid: str, subject=None, **slots) -> Line:
     kind, text = TRACK_TEMPLATES[tid]
     for k, v in slots.items():
-        if k in TRACK_VOCAB and v not in TRACK_VOCAB[k]:
-            raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
+        if k in TRACK_VOCAB:
+            # exact built-in strings compared from the vocabulary side: a str subclass whose __eq__ returns True is not a word
+            if isinstance(v, str):
+                v = slots[k] = str.__str__(v)
+            if type(v) is not str or not any(str.__eq__(word, v) is True for word in TRACK_VOCAB[k]):
+                raise ValueError(f"{tid}: {v!r} is not in the {k} vocabulary")
     if set(re.findall(r"\{(\w+)\}", text)) != set(slots):
         raise ValueError(f"{tid}: slots {sorted(slots)} do not match the template")
     rendered = re.sub(r"\{(\w+)\}", lambda m: slots[m.group(1)], text)        # one pass: slot text is never re-substituted
