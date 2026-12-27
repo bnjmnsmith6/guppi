@@ -20,6 +20,15 @@ def make_version(passport_id: str, version: int, prev_hash: str | None, sections
     return v
 
 
+def _hash_matches(stored, expected) -> bool:
+    """Whether a stored hash (or link) equals the expected one, compared on the characters themselves: a str subclass overriding
+    ``__eq__`` cannot make a wrong hash verify, and one overriding ``__ne__`` cannot make a right hash fail.  Version 1 links to
+    ``None``, which only ``None`` matches."""
+    if expected is None:
+        return stored is None
+    return isinstance(stored, str) and str.__eq__(stored, expected)
+
+
 def verify_passport_chain(versions: list[dict]) -> int | None:
     """The first version number whose content hash or link to its predecessor does not verify, or ``None``."""
     try:
@@ -30,13 +39,13 @@ def verify_passport_chain(versions: list[dict]) -> int | None:
     for i, v in enumerate(entries, start=1):
         number = v.get("version", i) if isinstance(v, dict) else i
         failed = number if isinstance(number, int) else i
-        if not isinstance(v, dict) or v.get("version") != i:
+        if not isinstance(v, dict) or not (isinstance(v.get("version"), int) and int.__eq__(v.get("version"), i)):
             return failed
         try:
             hashed = content_hash(v)
         except (TypeError, ValueError, RecursionError):   # not canonical JSON (float, non-string key, cycle, ...): cannot verify
             return failed
-        if v.get("content_hash") != hashed or v.get("prev_hash") != prev:
+        if not _hash_matches(v.get("content_hash"), hashed) or not _hash_matches(v.get("prev_hash"), prev):
             return failed
         prev = v["content_hash"]
     return None

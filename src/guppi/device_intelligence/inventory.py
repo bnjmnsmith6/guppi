@@ -14,16 +14,30 @@ def _list(x: Any) -> list:
     return x if isinstance(x, list) else []
 
 
+def _is(value: Any, expected: str) -> bool:
+    """Whether ``value`` is a string with exactly the characters of ``expected``.  Compared on the characters themselves, so a str
+    subclass overriding ``__eq__``/``__ne__`` cannot pose as (or deny being) a domain, connection type, channel or owner kind."""
+    return isinstance(value, str) and str.__eq__(value, expected)
+
+
+def _is_one_of(value: Any, options) -> bool:
+    return isinstance(value, str) and any(str.__eq__(value, o) for o in options)
+
+
+def _plain(value: str) -> str:
+    return str.__str__(value)                   # a plain copy: dict lookups on it never dispatch to a subclass's __eq__/__hash__
+
+
 def _device_record(d: dict) -> dict:
     keys: dict[str, Any] = {}
     for ident in _list(d.get("identifiers")):
         if isinstance(ident, (list, tuple)) and len(ident) == 2:
             domain, value = ident
-            if domain == "cast":
+            if _is(domain, "cast"):
                 keys["cast_uuid"] = value
             keys["ha_identifier"] = f"{domain}:{value}"
     for conn in _list(d.get("connections")):
-        if isinstance(conn, (list, tuple)) and len(conn) == 2 and conn[0] == "mac":
+        if isinstance(conn, (list, tuple)) and len(conn) == 2 and _is(conn[0], "mac"):
             keys["mac"] = conn[1]
     for src, dst in (("manufacturer", "manufacturer"), ("model", "model"), ("serial_number", "serial"), ("name", "name")):
         if d.get(src) is not None:
@@ -91,13 +105,13 @@ def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]
     records += [_flow_record(f) for f in sections["discovered"] if isinstance(f, dict)]
     for i, a in enumerate(sections["announcements"]):
         if isinstance(a, dict):
-            if a.get("channel") in ("mdns", "ssdp"):
+            if _is_one_of(a.get("channel"), ("mdns", "ssdp")):
                 records.append(_plain_record(a["channel"], a["channel"], i, a))
             else:
                 reject("announcements:UNSUPPORTED_CHANNEL")
     owner = sections["owner_records"]
-    accepted = {f"owner:{i}": o for i, o in enumerate(owner) if isinstance(o, dict) and o.get("kind") in _OWNER_KINDS}
-    reject("owner_records:UNKNOWN_KIND", sum(1 for o in owner if isinstance(o, dict) and o.get("kind") not in _OWNER_KINDS))
+    accepted = {f"owner:{i}": o for i, o in enumerate(owner) if isinstance(o, dict) and _is_one_of(o.get("kind"), _OWNER_KINDS)}
+    reject("owner_records:UNKNOWN_KIND", sum(1 for o in owner if isinstance(o, dict) and not _is_one_of(o.get("kind"), _OWNER_KINDS)))
 
     def resolves(rid: str) -> bool:
         """re-review N3: the owner may declare that one of their records copies another of theirs (one act, one root).  R6: the
@@ -108,7 +122,10 @@ def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]
             declared = accepted[rid].get("derived_from")
             if declared is None:
                 return True
-            if not isinstance(declared, str) or declared not in accepted or declared in seen or declared == rid:
+            if not isinstance(declared, str):
+                return False
+            declared = _plain(declared)
+            if declared not in accepted or declared in seen or declared == rid:
                 return False
             seen.add(rid)
             rid = declared
@@ -118,7 +135,7 @@ def load_ha_export_with_report(export: Any) -> tuple[list[dict], dict[str, int]]
         if rid not in accepted:
             continue
         declared = o.get("derived_from")
-        src = declared if declared is not None and resolves(rid) else None
+        src = _plain(declared) if declared is not None and resolves(rid) else None
         record = _plain_record("owner", o["kind"], i, o, derived_from=src)
         if declared is not None and src is None:
             # kept, never dropped and never independent: its root is its own and not independent (identity.root_of)
