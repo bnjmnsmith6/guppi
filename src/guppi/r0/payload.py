@@ -51,14 +51,17 @@ class InboxParser:
     def declared_version(self, payload: bytes) -> str | None:
         try:
             doc = json.loads(payload.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError):
             return None
         if not isinstance(doc, dict):
             return None
         return doc.get("schema") or SCHEMA
 
     def parse(self, payload: bytes) -> ParsedPayload:
-        doc = json.loads(payload.decode("utf-8"))
+        try:
+            doc = json.loads(payload.decode("utf-8"))
+        except RecursionError:  # deeply nested JSON is malformed, like any other unreadable payload
+            raise ValueError("payload is nested too deeply") from None
         if not isinstance(doc, dict):
             raise ValueError("payload must be a JSON object")
         received = parse_utc(doc["received_at"])
