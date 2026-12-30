@@ -34,7 +34,7 @@ python3 -m pip install pytest      # the only dependency (dev only)
 python3 -m pytest -q -p no:cacheprovider   # deterministic: fake clock, fixed fixtures, seeded randomness
 ```
 
-On `main` at `2154d80` the full suite is **4,907 tests, all passing on Python 3.11**. CI runs pytest and pyflakes.
+On `main` at `26f7461` (2026-12-27) the full suite is **7,697 tests, all passing on Python 3.11**. CI runs pytest and pyflakes.
 
 ## Limits
 
